@@ -817,20 +817,17 @@ class ClickzettaVector(BaseVector):
 
         # No need for dataset_id filter since each dataset has its own table
 
-        # Add distance threshold based on distance function
+        # Add distance threshold based on distance function. The bound is the inverse of
+        # _distance_to_score, so the SQL filter keeps exactly the hits whose reported score
+        # meets score_threshold.
         vector_dimension = len(query_vector)
-        if self._config.vector_distance_function == "cosine_distance":
-            # For cosine distance, smaller is better (0 = identical, 2 = opposite)
-            distance_func = "COSINE_DISTANCE"
-            if score_threshold > 0:
-                query_vector_str = f"CAST('[{self._format_vector_simple(query_vector)}]' AS VECTOR({vector_dimension}))"
-                filter_clauses.append(f"{distance_func}({Field.VECTOR}, {query_vector_str}) < {2 - score_threshold}")
-        else:
-            # For L2 distance, smaller is better
-            distance_func = "L2_DISTANCE"
-            if score_threshold > 0:
-                query_vector_str = f"CAST('[{self._format_vector_simple(query_vector)}]' AS VECTOR({vector_dimension}))"
-                filter_clauses.append(f"{distance_func}({Field.VECTOR}, {query_vector_str}) < {score_threshold}")
+        distance_func = (
+            "COSINE_DISTANCE" if self._config.vector_distance_function == "cosine_distance" else "L2_DISTANCE"
+        )
+        if score_threshold > 0:
+            query_vector_str = f"CAST('[{self._format_vector_simple(query_vector)}]' AS VECTOR({vector_dimension}))"
+            max_distance = self._max_distance_for_score(score_threshold)
+            filter_clauses.append(f"{distance_func}({Field.VECTOR}, {query_vector_str}) <= {max_distance}")
 
         where_clause = " AND ".join(filter_clauses) if filter_clauses else "1=1"
 
@@ -863,16 +860,32 @@ class ClickzettaVector(BaseVector):
                     # Parse metadata using centralized method
                     metadata = self._parse_metadata(row[2], row[0])
 
-                    # Add score based on distance
-                    if self._config.vector_distance_function == "cosine_distance":
-                        metadata["score"] = 1 - (row[3] / 2)
-                    else:
-                        metadata["score"] = 1 / (1 + row[3])
+                    metadata["score"] = self._distance_to_score(row[3])
 
                     doc = Document(page_content=row[1], metadata=metadata)
                     documents.append(doc)
 
         return documents
+
+    def _distance_to_score(self, distance: float) -> float:
+        """Map a vector distance to the higher-is-better score reported in metadata["score"].
+
+        Cosine distance lies in [0, 2] and maps to 1 - distance / 2; L2 distance lies in
+        [0, inf) and maps to 1 / (1 + distance). Both are strictly decreasing in distance.
+        """
+        if self._config.vector_distance_function == "cosine_distance":
+            return 1 - (distance / 2)
+        return 1 / (1 + distance)
+
+    def _max_distance_for_score(self, score_threshold: float) -> float:
+        """Return the largest distance whose score from _distance_to_score is >= score_threshold.
+
+        Precondition: score_threshold > 0. Because the mapping is strictly decreasing,
+        ``distance <= result`` holds exactly when ``_distance_to_score(distance) >= score_threshold``.
+        """
+        if self._config.vector_distance_function == "cosine_distance":
+            return 2 * (1 - score_threshold)
+        return 1 / score_threshold - 1
 
     @override
     def search_by_full_text(self, query: str, **kwargs: Any) -> list[Document]:
