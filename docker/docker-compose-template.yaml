@@ -496,6 +496,8 @@ services:
       - "${APP_RUNNER_ADVERTISE_ADDR:-app_runner:${APP_RUNNER_PORT:-50051}}"
       - "-workers"
       - "${APP_RUNNER_WORKERS:-4}"
+      - "-worker-max-runs"
+      - "${APP_RUNNER_WORKER_MAX_RUNS:-1}"
       - "-timeout"
       - "${APP_RUNNER_TIMEOUT:-2m}"
       - "-python"

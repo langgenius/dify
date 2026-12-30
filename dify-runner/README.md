@@ -144,8 +144,8 @@ inline DSL example exercises only the local subset.
   `RESOURCE_EXHAUSTED`; a retained run ID returns `ALREADY_EXISTS`.
   After admission a DSL error becomes a failed run.
 - Python preloads Graphon in a forkserver and keeps `-workers` children
-  ready. Each child accepts a single connection on a private Unix socket,
-  runs one workflow and exits. The supervisor replenishes the pool.
+  ready. Each child accepts one connection per workflow on a private Unix
+  socket and handles one workflow at a time. The supervisor replaces retired children.
 - Go sends one length-prefixed protobuf request (four-byte big-endian length)
   and reads newline-delimited JSON frames (under 3 MiB each). Go assigns
   sequence numbers and publishes terminal state together with the last event.
@@ -156,6 +156,24 @@ inline DSL example exercises only the local subset.
   executing attempt's epoch from `Start` or the persisted SQL route.
 - `SIGTERM` stops admission and drains accepted runs. The execution deadline
   includes waiting for a replacement worker.
+
+## Tuning worker reuse
+
+Set the maximum number of clean runs per Python process with a positive integer.
+The default is `1` (single-use). For example, to allow up to ten runs:
+
+| Deployment | Setting |
+| --- | --- |
+| Docker Compose (`docker/.env`) | `APP_RUNNER_WORKER_MAX_RUNS=10` |
+| Helm CLI | `--set appRunner.workerMaxRuns=10` |
+| Runner CLI | `-worker-max-runs 10` |
+
+Recreate or roll out the Runner after changing the limit. `-workers` controls
+concurrency independently. Reuse saves process startup and host channel setup,
+but successive requests can share a process across tenants. Test representative
+workloads for isolation, memory growth and tail latency before increasing the cap.
+Failed, stopped or timed-out runs, leaked Python threads and excess RSS can
+retire a worker early.
 
 ## Dify application execution
 

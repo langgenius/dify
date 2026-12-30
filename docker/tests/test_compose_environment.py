@@ -1296,6 +1296,8 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "runner-test-key",
         )
         self.assertNotIn("DB_PASSWORD", profile_services["app_runner"]["environment"])
+        command = profile_services["app_runner"]["command"]
+        self.assertEqual(command[command.index("-worker-max-runs") + 1], "1")
 
         self.copy_template(
             "docker-compose.app-runner.yaml", "docker-compose.app-runner.yaml"
@@ -1331,6 +1333,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             {
                 "APP_RUNTIME_ENDPOINT": "host.internal:6010",
                 "APP_RUNNER_ENDPOINT": "runner.internal:6011",
+                "APP_RUNNER_WORKER_MAX_RUNS": "10",
             }
         )
         custom = self.render(
@@ -1341,6 +1344,8 @@ class ComposeEnvironmentTests(unittest.TestCase):
             all_profiles=False,
         )
         self.assertIn("host.internal:6010", custom["app_runner"]["command"])
+        command = custom["app_runner"]["command"]
+        self.assertEqual(command[command.index("-worker-max-runs") + 1], "10")
         for service in ("api", "worker"):
             self.assertEqual(
                 custom[service]["environment"]["APP_RUNNER_ENDPOINT"],
