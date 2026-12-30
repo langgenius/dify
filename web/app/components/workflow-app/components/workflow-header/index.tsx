@@ -6,6 +6,7 @@ import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-ap
 import { editorResourceAtom, isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import Header from '@/app/components/workflow/header'
 import { workflowVersionHistoryKey } from '@/service/workflow-queries'
+import { BatchModelReplacement } from './batch-model-replacement'
 import ChatVariableTrigger from './chat-variable-trigger'
 import FeaturesTrigger from './features-trigger'
 
@@ -33,7 +34,12 @@ const WorkflowHeader = () => {
     return {
       normal: {
         components: {
-          middle: <FeaturesTrigger />,
+          middle: (
+            <>
+              <BatchModelReplacement />
+              <FeaturesTrigger />
+            </>
+          ),
           chatVariableTrigger: <ChatVariableTrigger />,
         },
         runAndHistoryProps: {
