@@ -142,8 +142,6 @@ class SystemParameters(BaseModel):
 
 
 class BlockingUsageResponse(ResponseModel):
-    model_config = ConfigDict(extra="allow")
-
     prompt_tokens: int | None = None
     prompt_unit_price: DecimalString | None = None
     prompt_price_unit: DecimalString | None = None
@@ -156,6 +154,9 @@ class BlockingUsageResponse(ResponseModel):
     total_price: DecimalString | None = None
     currency: str | None = None
     latency: DoubleNumber | None = None
+    # Providers may omit timings or report null when a measurement is unavailable.
+    time_to_first_token: DoubleNumber | None = None
+    time_to_generate: DoubleNumber | None = None
 
 
 class BlockingRetrieverResourceResponse(ResponseModel):

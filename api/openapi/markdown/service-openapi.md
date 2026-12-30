@@ -4392,6 +4392,8 @@ Audio size exceeded. {message}
 | prompt_price_unit | string |  | No |
 | prompt_tokens | integer |  | No |
 | prompt_unit_price | string |  | No |
+| time_to_first_token | number |  | No |
+| time_to_generate | number |  | No |
 | total_price | string |  | No |
 | total_tokens | integer |  | No |
 

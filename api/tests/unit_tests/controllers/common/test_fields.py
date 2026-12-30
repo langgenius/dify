@@ -4,8 +4,21 @@ import pytest
 
 from controllers.common.fields import BlockingMetadataResponse, Parameters, Site
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
+from graphon.model_runtime.entities.llm_entities import LLMUsage
 from models.model import IconType
 from services.knowledge.entities.citation import RetrievalSourceMetadata
+
+
+def test_blocking_metadata_preserves_usage_and_drops_unknown_usage_fields() -> None:
+    """Given serialized model usage with an extra key, expose only the provider-independent usage fields."""
+    usage = LLMUsage.empty_usage()
+    usage.time_to_first_token = 0.25
+    usage.time_to_generate = 1.5
+    payload = usage.model_dump(mode="json")
+
+    metadata = BlockingMetadataResponse.model_validate({"usage": payload | {"internal_only": "private"}})
+
+    assert metadata.model_dump(mode="json")["usage"] == payload
 
 
 def test_blocking_metadata_preserves_citations_and_drops_unknown_resource_fields() -> None:
