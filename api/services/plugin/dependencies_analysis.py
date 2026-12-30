@@ -19,8 +19,19 @@ from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeDat
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from models.provider_ids import GenericProviderID, ModelProviderID, ToolProviderID
 
-# Compile regex pattern for version extraction at module level for better performance
+# Compile regex patterns at module level for better performance
 _VERSION_REGEX = re.compile(r":(?P<version>[0-9]+(?:\.[0-9]+){2}(?:[+-][0-9A-Za-z.-]+)?)(?:@|$)")
+_PLUGIN_ID_REGEX = re.compile(r"^[a-z0-9_-]+/[a-z0-9_-]+$")
+
+
+def is_pinned_unique_identifier(identifier: str) -> bool:
+    """Return True when an identifier carries both version and package digest (author/plugin:version@checksum)."""
+    return ":" in identifier and "@" in identifier
+
+
+def plugin_id_from_identifier(identifier: str) -> str:
+    """Normalize either a bare plugin_id or a pinned plugin_unique_identifier to author/plugin."""
+    return identifier.split("@", 1)[0].split(":", 1)[0]
 
 
 class MissingProviderError(ValueError):
@@ -140,37 +151,68 @@ class DependenciesAnalysisService:
     def get_leaked_dependencies(cls, tenant_id: str, dependencies: list[PluginDependency]) -> list[PluginDependency]:
         """Return missing declared plugin dependencies in the current workspace.
 
-        An empty declared set has no missing members and performs no I/O. A
-        nonempty set still requires the daemon's real result; failures propagate.
+        An empty declared set has no missing members and performs no I/O. Pinned
+        unique identifiers are checked via the daemon's missing-dependency endpoint,
+        while unpinned plugin IDs retained during offline re-export are checked
+        against installed plugin IDs directly.
         """
         if not dependencies:
             return []
-        required_plugin_unique_identifiers = []
+        pinned_identifiers: list[str] = []
+        unpinned_plugin_ids: list[str] = []
         for dependency in dependencies:
-            required_plugin_unique_identifiers.append(dependency.value.plugin_unique_identifier)
+            unique_identifier = dependency.value.plugin_unique_identifier
+            if is_pinned_unique_identifier(unique_identifier):
+                pinned_identifiers.append(unique_identifier)
+            else:
+                plugin_id = plugin_id_from_identifier(unique_identifier)
+                if plugin_id not in unpinned_plugin_ids:
+                    unpinned_plugin_ids.append(plugin_id)
 
         manager = PluginInstaller()
 
-        # get leaked dependencies
-        missing_plugins = manager.fetch_missing_dependencies(tenant_id, required_plugin_unique_identifiers)
-        missing_plugin_unique_identifiers = {plugin.plugin_unique_identifier: plugin for plugin in missing_plugins}
+        missing_plugin_unique_identifiers = (
+            {
+                plugin.plugin_unique_identifier: plugin
+                for plugin in manager.fetch_missing_dependencies(tenant_id, pinned_identifiers)
+            }
+            if pinned_identifiers
+            else {}
+        )
+        installed_unpinned_ids = (
+            {
+                plugin.plugin_id
+                if isinstance(plugin.plugin_id, str) and plugin.plugin_id
+                else plugin_id_from_identifier(plugin.plugin_unique_identifier)
+                for plugin in manager.fetch_plugin_installation_by_ids(tenant_id, unpinned_plugin_ids)
+            }
+            if unpinned_plugin_ids
+            else set()
+        )
 
         leaked_dependencies = []
         for dependency in dependencies:
             unique_identifier = dependency.value.plugin_unique_identifier
-            if unique_identifier in missing_plugin_unique_identifiers:
-                # Extract version for Marketplace dependencies
+            is_pinned = is_pinned_unique_identifier(unique_identifier)
+            is_missing = (
+                unique_identifier in missing_plugin_unique_identifiers
+                if is_pinned
+                else plugin_id_from_identifier(unique_identifier) not in installed_unpinned_ids
+            )
+            if is_missing:
                 if dependency.type == PluginDependencyType.Marketplace:
                     version_match = _VERSION_REGEX.search(unique_identifier)
-                    if version_match:
+                    if version_match and isinstance(dependency.value, PluginDependency.Marketplace):
                         dependency.value.version = version_match.group("version")
 
-                # Create and append the dependency (same for all types)
+                current_identifier = (
+                    missing_plugin_unique_identifiers[unique_identifier].current_identifier if is_pinned else None
+                )
                 leaked_dependencies.append(
                     PluginDependency(
                         type=dependency.type,
                         value=dependency.value,
-                        current_identifier=missing_plugin_unique_identifiers[unique_identifier].current_identifier,
+                        current_identifier=current_identifier,
                     )
                 )
 
@@ -180,17 +222,24 @@ class DependenciesAnalysisService:
     def generate_dependencies(cls, tenant_id: str, dependencies: list[str]) -> list[PluginDependency]:
         """Resolve declared plugin IDs, without I/O for a dependency-free App.
 
-        Nonempty inputs preserve daemon validation and failure behavior. In
-        particular an External-only workflow does not require PluginInstaller
-        merely to serialize an empty dependency collection during copy/export.
+        Nonempty inputs preserve daemon validation and failure behavior. Plugin IDs
+        referenced by the App that are not currently installed in the workspace are
+        retained as Marketplace plugin declarations so re-exporting does not drop
+        dependency metadata.
         """
         if not dependencies:
             return []
-        dependencies = list(set(dependencies))
+        ordered_dependencies = list(dict.fromkeys(dependencies))
         manager = PluginInstaller()
-        plugins = manager.fetch_plugin_installation_by_ids(tenant_id, dependencies)
+        plugins = manager.fetch_plugin_installation_by_ids(tenant_id, ordered_dependencies)
         result = []
+        installed_ids: set[str] = set()
         for plugin in plugins:
+            installed_ids.add(
+                plugin.plugin_id
+                if isinstance(plugin.plugin_id, str) and plugin.plugin_id
+                else plugin_id_from_identifier(plugin.plugin_unique_identifier)
+            )
             if plugin.source == PluginInstallationSource.Github:
                 result.append(
                     PluginDependency(
@@ -222,10 +271,19 @@ class DependenciesAnalysisService:
             elif plugin.source == PluginInstallationSource.Remote:
                 raise UndeclarablePluginError(
                     f"You used a remote plugin: {plugin.plugin_unique_identifier} in the app, please remove it first"
-                    " if you want to export the DSL."
+                    + " if you want to export the DSL."
                 )
             else:
                 raise UndeclarablePluginError(f"Unknown plugin source: {plugin.source}")
+
+        for dep_id in ordered_dependencies:
+            if dep_id not in installed_ids and _PLUGIN_ID_REGEX.fullmatch(dep_id):
+                result.append(
+                    PluginDependency(
+                        type=PluginDependencyType.Marketplace,
+                        value=PluginDependency.Marketplace(marketplace_plugin_unique_identifier=dep_id),
+                    )
+                )
 
         return result
 

@@ -68,6 +68,7 @@ class AppDslExportData:
     tenant_id: str
     data: dict[str, Any]
     dependency_identifiers: list[str]
+    remembered_dependencies: tuple[PluginDependency, ...] = ()
 
 
 class PendingImportOwner(BaseModel):

@@ -8,6 +8,7 @@ dependencies via marketplace.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -288,6 +289,34 @@ class TestGetLeakedDependencies:
 
         assert len(result) == 1
 
+    @patch("services.plugin.dependencies_analysis.PluginInstaller")
+    def test_unpinned_plugin_id_checks_installed_plugins_when_missing(self, mock_installer_cls: MagicMock) -> None:
+        mock_installer_cls.return_value.fetch_plugin_installation_by_ids.return_value = list[object]()
+        deps = [self._make_dependency("langgenius/openai")]
+
+        result = DependenciesAnalysisService.get_leaked_dependencies("t1", deps)
+
+        mock_installer_cls.return_value.fetch_missing_dependencies.assert_not_called()
+        mock_installer_cls.return_value.fetch_plugin_installation_by_ids.assert_called_once_with(
+            "t1", ["langgenius/openai"]
+        )
+        assert len(result) == 1
+        assert result[0].value.plugin_unique_identifier == "langgenius/openai"
+        assert result[0].current_identifier is None
+
+    @patch("services.plugin.dependencies_analysis.PluginInstaller")
+    def test_unpinned_plugin_id_skips_installed_plugin(self, mock_installer_cls: MagicMock) -> None:
+        installed = MagicMock()
+        installed.plugin_id = "langgenius/openai"
+        installed.plugin_unique_identifier = "langgenius/openai:0.2.6@hash"
+        mock_installer_cls.return_value.fetch_plugin_installation_by_ids.return_value = [installed]
+        deps = [self._make_dependency("langgenius/openai")]
+
+        result = DependenciesAnalysisService.get_leaked_dependencies("t1", deps)
+
+        mock_installer_cls.return_value.fetch_missing_dependencies.assert_not_called()
+        assert result == []
+
 
 class TestGenerateDependencies:
     @patch("services.plugin.dependencies_analysis.PluginInstaller")
@@ -360,6 +389,25 @@ class TestGenerateDependencies:
         call_args = mock_installer_cls.return_value.fetch_plugin_installation_by_ids.call_args[0]
         assert len(call_args[1]) == 2  # deduplicated
 
+    @patch("services.plugin.dependencies_analysis.PluginInstaller")
+    def test_retains_uninstalled_plugin_ids_as_marketplace_declarations(self, mock_installer_cls: MagicMock) -> None:
+        install = self._make_installation(PluginInstallationSource.Marketplace, "langgenius/openai:0.2.6@hash")
+        install.plugin_id = "langgenius/openai"
+        mock_installer_cls.return_value.fetch_plugin_installation_by_ids.return_value = [install]
+
+        result = DependenciesAnalysisService.generate_dependencies(
+            "t1", ["langgenius/openai", "langgenius/tavily", "langgenius/tavily"]
+        )
+
+        assert [item.value.plugin_unique_identifier for item in result] == [
+            "langgenius/openai:0.2.6@hash",
+            "langgenius/tavily",
+        ]
+        assert [item.type for item in result] == [
+            PluginDependencyType.Marketplace,
+            PluginDependencyType.Marketplace,
+        ]
+
 
 class TestGenerateLatestDependencies:
     @patch("services.plugin.dependencies_analysis.marketplace")
@@ -381,9 +429,12 @@ class TestGenerateLatestDependencies:
     def test_returns_marketplace_deps_when_enabled(
         self, mock_marketplace: MagicMock, config_overrides: Callable[..., None]
     ) -> None:
+        @dataclass(frozen=True)
+        class _FakePluginManifest:
+            latest_package_identifier: str
+
         config_overrides(MARKETPLACE_ENABLED=True)
-        manifest = MagicMock()
-        manifest.latest_package_identifier = "org/plugin:2.0.0@newhash"
+        manifest = _FakePluginManifest(latest_package_identifier="org/plugin:2.0.0@newhash")
         mock_marketplace.batch_fetch_plugin_manifests.return_value = [manifest]
 
         result = DependenciesAnalysisService.generate_latest_dependencies(["p1"])
