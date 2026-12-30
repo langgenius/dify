@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
+from core.rag.datasource.vdb.vector_backend_registry import declared_retrieval_methods
 from extensions.application_services.data_sources import WebsiteSourceServices
 from extensions.application_services.rag_pipeline import KnowledgePipelineServices, build_knowledge_pipeline_services
 from extensions.ext_redis import RedisClientWrapper
@@ -260,6 +261,7 @@ def build_knowledge_services(
         service_api_url=dify_config.SERVICE_API_URL,
         vector_store=dify_config.VECTOR_STORE,
         tidb_fulltext=dify_config.TIDB_VECTOR_ENABLE_FULLTEXT_SEARCH,
+        declared_retrieval_methods=declared_retrieval_methods,
     )
     return KnowledgeServices(
         inner_retrieval=InnerKnowledgeRetrievalService(
