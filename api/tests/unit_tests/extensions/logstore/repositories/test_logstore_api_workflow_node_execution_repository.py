@@ -2,13 +2,14 @@ import datetime
 import json
 import sqlite3
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import closing
 from unittest.mock import MagicMock, patch
 
 import pytest
 from aliyun.log import GetLogsRequest, GetLogsResponse
 from pytest_mock import MockerFixture
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.logstore.aliyun_logstore import AliyunLogStore
@@ -17,11 +18,20 @@ from extensions.logstore.repositories.logstore_api_workflow_node_execution_repos
     LogstoreAPIWorkflowNodeExecutionRepository,
     _dict_to_workflow_node_execution_model,
 )
-from graphon.enums import WorkflowNodeExecutionStatus
-from models.enums import CreatorUserRole
-from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
+from models.workflow import (
+    ExecutionOffLoadType,
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionOffload,
+    WorkflowNodeExecutionTriggeredFrom,
+    WorkflowRun,
+    WorkflowType,
+)
+from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from tests.helpers.unit.config_override import config_overrides_context
+from services.retention.workflow_run.clear_free_plan_expired_workflow_run_logs import WorkflowRunCleanup
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 
 SqlRepositoryFixture = tuple[LogstoreAPIWorkflowNodeExecutionRepository, sqlite3.Connection]
 
@@ -503,3 +513,157 @@ def test_dict_to_node_execution_defaults_missing_created_at_to_naive_utc_now() -
 
     assert model.created_at.tzinfo is None
     assert abs((model.created_at - datetime.datetime.now(tz=datetime.UTC).replace(tzinfo=None)).total_seconds()) < 60
+
+
+_NOW = datetime.datetime(2026, 11, 16)
+_EXPIRED = _NOW - datetime.timedelta(days=60)
+_CUTOFF = _NOW - datetime.timedelta(days=30)
+
+
+def _sql_execution(
+    execution_id: str, *, workflow_run_id: str, created_at: datetime.datetime, tenant_id: str = "tenant"
+) -> WorkflowNodeExecutionModel:
+    """Build a SQL node execution row, like the caller rows LogStore deployments still write to SQL."""
+    execution = WorkflowNodeExecutionModel(
+        id=execution_id,
+        tenant_id=tenant_id,
+        app_id="app",
+        workflow_id="workflow",
+        workflow_run_id=workflow_run_id,
+        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        index=1,
+        node_id="agent",
+        node_type="agent",
+        title="Agent",
+        status=WorkflowNodeExecutionStatus.SUCCEEDED,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account",
+    )
+    execution.created_at = created_at
+    return execution
+
+
+def _sql_offload(node_execution_id: str) -> WorkflowNodeExecutionOffload:
+    """Build the SQL offload record of one node execution."""
+    return WorkflowNodeExecutionOffload(
+        tenant_id="tenant",
+        app_id="app",
+        node_execution_id=node_execution_id,
+        type_=ExecutionOffLoadType.OUTPUTS,
+        file_id="file",
+    )
+
+
+def test_maintenance_members_change_only_sql_rows(
+    sqlite_session_factory: sessionmaker[Session], mocker: MockerFixture
+) -> None:
+    """Retention reads and deletes SQL rows by owner scope and never calls the LogStore client."""
+    logstore_class = mocker.patch(
+        "extensions.logstore.repositories.logstore_api_workflow_node_execution_repository.AliyunLogStore"
+    )
+    repository = LogstoreAPIWorkflowNodeExecutionRepository(session_maker=sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                _sql_execution("run-1-node", workflow_run_id="run-1", created_at=_EXPIRED),
+                _sql_execution("run-2-node", workflow_run_id="run-2", created_at=_EXPIRED),
+                _sql_execution("recent-node", workflow_run_id="run-3", created_at=_NOW),
+                _sql_execution("other-node", workflow_run_id="run-4", created_at=_EXPIRED, tenant_id="other-tenant"),
+                _sql_offload("run-1-node"),
+            ]
+        )
+
+    with sqlite_session_factory.begin() as session:
+        offloads = repository.get_offloads_by_execution_ids(session, ["run-1-node", "run-2-node"])
+        assert [offload.node_execution_id for offload in offloads] == ["run-1-node"]
+        assert repository.count_by_runs(session, ["run-1"]) == (1, 1)
+        assert repository.delete_by_runs(session, ["run-1"]) == (1, 1)
+
+    expired = repository.get_expired_executions_batch("tenant", _CUTOFF)
+    assert [execution.id for execution in expired] == ["run-2-node"]
+    assert repository.delete_executions_by_ids([execution.id for execution in expired]) == 1
+    assert repository.delete_expired_executions("other-tenant", _CUTOFF) == 1
+
+    with sqlite_session_factory() as session:
+        assert session.scalars(select(WorkflowNodeExecutionModel.id)).all() == ["recent-node"]
+        assert session.scalars(select(WorkflowNodeExecutionOffload.id)).all() == []
+    assert logstore_class.return_value.mock_calls == []
+
+
+_MAINTENANCE_CALLS: dict[str, Callable[[LogstoreAPIWorkflowNodeExecutionRepository, Session], object]] = {
+    "count_by_runs": lambda repo, session: repo.count_by_runs(session, ["run"]),
+    "delete_by_runs": lambda repo, session: repo.delete_by_runs(session, ["run"]),
+    "delete_executions_by_app": lambda repo, _: repo.delete_executions_by_app("tenant", "app"),
+    "delete_executions_by_ids": lambda repo, _: repo.delete_executions_by_ids(["node"]),
+    "delete_expired_executions": lambda repo, _: repo.delete_expired_executions("tenant", _CUTOFF),
+    "get_expired_executions_batch": lambda repo, _: repo.get_expired_executions_batch("tenant", _CUTOFF),
+    "get_offloads_by_execution_ids": lambda repo, session: repo.get_offloads_by_execution_ids(session, ["node"]),
+}
+
+
+@pytest.mark.parametrize("member", sorted(_MAINTENANCE_CALLS))
+def test_maintenance_members_require_a_session_maker(
+    member: str, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Without a session maker, each maintenance member raises before reading or changing a record."""
+    with sqlite_session_factory.begin() as session:
+        session.add(_sql_execution("node", workflow_run_id="run", created_at=_EXPIRED))
+    with patch("extensions.logstore.repositories.logstore_api_workflow_node_execution_repository.AliyunLogStore"):
+        repository = LogstoreAPIWorkflowNodeExecutionRepository(session_maker=None)
+
+    with sqlite_session_factory.begin() as session, pytest.raises(ValueError, match="session_maker is required"):
+        _MAINTENANCE_CALLS[member](repository, session)
+
+    with sqlite_session_factory() as session:
+        assert session.scalars(select(WorkflowNodeExecutionModel.id)).all() == ["node"]
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_workflow_run_cleanup_handles_sql_node_rows_through_the_logstore_repository(
+    dry_run: bool,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+) -> None:
+    """Cleanup counts and deletes an expired run's SQL node rows when node executions use LogStore."""
+    apply_config_overrides(
+        monkeypatch,
+        API_WORKFLOW_NODE_EXECUTION_REPOSITORY=(
+            "extensions.logstore.repositories.logstore_api_workflow_node_execution_repository."
+            "LogstoreAPIWorkflowNodeExecutionRepository"
+        ),
+    )
+    mocker.patch("extensions.logstore.repositories.logstore_api_workflow_node_execution_repository.AliyunLogStore")
+    expired = datetime.datetime.now() - datetime.timedelta(days=60)
+    run = WorkflowRun(
+        id="run",
+        tenant_id="tenant",
+        app_id="app",
+        workflow_id="workflow",
+        type=WorkflowType.WORKFLOW,
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        version="1",
+        graph="{}",
+        inputs="{}",
+        status=WorkflowExecutionStatus.SUCCEEDED,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account",
+    )
+    run.created_at = expired
+    with sqlite_session_factory.begin() as session:
+        session.add_all([run, _sql_execution("node", workflow_run_id="run", created_at=expired), _sql_offload("node")])
+
+    WorkflowRunCleanup(
+        days=30,
+        batch_size=10,
+        workflow_run_repo=DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory),
+        dry_run=dry_run,
+    ).run()
+
+    with sqlite_session_factory() as session:
+        stored = (
+            session.scalars(select(WorkflowRun.id)).all(),
+            session.scalars(select(WorkflowNodeExecutionModel.id)).all(),
+            session.scalars(select(WorkflowNodeExecutionOffload.node_execution_id)).all(),
+        )
+    assert stored == ((["run"], ["node"], ["node"]) if dry_run else ([], [], []))
