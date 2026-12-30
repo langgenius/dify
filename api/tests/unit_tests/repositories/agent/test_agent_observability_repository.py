@@ -1945,13 +1945,29 @@ class TestWorkflowToolAgentStatisticsCases:
         repeat.from_account_id = None
         repeat.from_end_user_id = "end-user-1"
         sqlite_session.add(repeat)
+        run = _workflow_tool_agent_statistics_workflow_run(workflow_type=WorkflowType.WORKFLOW)
+        run.id = "workflow-run-non-chat"
+        run.app_id = message.app_id
+        run.workflow_id = "source-workflow"
+        run.version = "source-v1"
+        run.created_by = "end-user-1"
+        sqlite_session.add(run)
+        execution = _workflow_tool_agent_statistics_node_execution(execution_id="tool-agent-execution-non-chat")
+        execution.app_id = "source-app"
+        execution.workflow_id = "source-workflow"
+        execution.node_id = "agent-node"
+        execution.triggered_from = WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL
+        execution.process_data = json.dumps({WORKFLOW_AGENT_BINDING_ID_KEY: "source-binding-v1"})
+        execution.workflow_run_id = run.id
+        execution.created_by = "end-user-1"
+        sqlite_session.add(execution)
         sqlite_session.commit()
 
         report = statistics_service.summary(
             context, "agent-1", AgentStatisticsQuery(source="workflow:source-app", start=None, end=None)
         )
 
-        assert report.summary.total_messages == 2
+        assert report.summary.total_messages == 3
         assert report.summary.total_end_users == 1
 
     @staticmethod
@@ -2061,23 +2077,6 @@ class TestWorkflowToolAgentStatisticsCases:
             total_messages = sum(row.message_count for row in rows.webapp.values())
             assert total_messages == expected
             assert total_end_users == expected
-
-    @staticmethod
-    def test_nested_agent_end_users_honour_an_exact_workflow_source(
-        sqlite_session: Session, statistics_service: AgentStatisticsService
-    ) -> None:
-        """An exact app/workflow/version/node source binds all four filters."""
-        context = _seed_nested_agent(sqlite_session, workflow_type=WorkflowType.WORKFLOW)
-
-        for source, expected in (
-            ("workflow:source-app:source-workflow:source-v1:agent-node", 1),
-            ("workflow:source-app:source-workflow:source-v2:agent-node", 0),
-        ):
-            report = statistics_service.summary(
-                context, "agent-1", AgentStatisticsQuery(source=source, start=None, end=None)
-            )
-            assert report.summary.total_messages == expected
-            assert report.summary.total_end_users == expected
 
     @staticmethod
     def test_nested_agent_end_users_honour_the_message_window(

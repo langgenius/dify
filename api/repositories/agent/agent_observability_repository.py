@@ -1381,7 +1381,7 @@ class AgentObservabilityQueries:
         user cardinality. Reads only; no session state changes.
         """
         queries: list[str] = []
-        args: dict[str, Any] = {}
+        args: dict[str, object] = {}
         if source_filter.kind in {"all", "webapp"}:
             query, query_args = self._webapp_end_user_query(app=app, params=params, source_filter=source_filter)
             queries.append(query)
@@ -1398,14 +1398,14 @@ class AgentObservabilityQueries:
 
     def _webapp_end_user_query(
         self, *, app: App, params: AgentStatisticsQueryParams, source_filter: AgentSourceFilter
-    ) -> tuple[str, dict[str, Any]]:
+    ) -> tuple[str, dict[str, object]]:
         """Given a resolved source, build its scoped identity query without executing it."""
         sql_query = f"""SELECT DISTINCT m.from_end_user_id AS end_user_id
 FROM messages m
 WHERE
     {self._statistics_webapp_message_scope_sql(source_filter)}
     AND m.from_end_user_id IS NOT NULL"""
-        args: dict[str, Any] = {"tz": params.timezone, "app_id": app.id}
+        args: dict[str, object] = {"tz": params.timezone, "app_id": app.id}
         if source_filter.invoke_from is not None:
             args["source"] = source_filter.invoke_from
         if params.start:
@@ -1423,7 +1423,7 @@ WHERE
         agent_id: str,
         params: AgentStatisticsQueryParams,
         source_filter: AgentSourceFilter,
-    ) -> tuple[str, dict[str, Any]]:
+    ) -> tuple[str, dict[str, object]]:
         """Given a resolved source, build both scoped workflow identity queries.
 
         Returns a UNION over runs without a chat message and Chatflow messages,
@@ -1432,7 +1432,7 @@ WHERE
         """
         binding_filters = self._statistics_workflow_binding_filters_sql(source_filter)
         binding_join = self._statistics_workflow_node_binding_join_sql()
-        args: dict[str, Any] = {
+        args: dict[str, object] = {
             "tz": params.timezone,
             "tenant_id": app.tenant_id,
             "agent_id": agent_id,
