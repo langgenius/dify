@@ -58,7 +58,14 @@ export function MonitoringChart({
     const yMax = Math.max(minimumMax[metric], ...rows.map((row) => row[metric] ?? 0))
     return {
       animation: false,
-      grid: { top: 28, right: 12, bottom: 24, left: 0, containLabel: true },
+      grid: {
+        top: 28,
+        right: 12,
+        bottom: 24,
+        left: 0,
+        outerBoundsMode: 'same',
+        outerBoundsContain: 'axisLabel',
+      },
       tooltip: {
         trigger: 'axis',
         confine: true,

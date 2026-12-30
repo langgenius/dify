@@ -118,7 +118,14 @@ export const buildChartOptions = ({
       dimensions: ['date', valueKey],
       source: rows,
     },
-    grid: { top: 8, right: 36, bottom: 10, left: 25, containLabel: true },
+    grid: {
+      top: 8,
+      right: 36,
+      bottom: 10,
+      left: 25,
+      outerBoundsMode: 'same',
+      outerBoundsContain: 'axisLabel',
+    },
     tooltip: {
       trigger: 'item',
       position: 'top',
