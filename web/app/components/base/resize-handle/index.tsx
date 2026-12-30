@@ -114,7 +114,7 @@ export function ResizeHandle({
         const growsForward = physicalSide === 'right' || physicalSide === 'bottom'
         const next = Math.max(
           min,
-          Math.min(Math.round(drag.startValue + (growsForward ? moved : -moved)), max),
+          Math.min(drag.startValue + Math.round(growsForward ? moved : -moved), max),
         )
         if (next === drag.value) return
 

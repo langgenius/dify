@@ -147,6 +147,10 @@ function DraggablePanel({
 }
 
 const handle = () => page.getByRole('separator', { name: 'Panel size' })
+const handleCenter = () => {
+  const { left, top, width, height } = handle().element().getBoundingClientRect()
+  return { x: left + width / 2, y: top + height / 2 }
+}
 const target = () => page.getByRole('button', { name: 'Drop here' })
 
 it('changes the size throughout a drag and commits it once at the end', async () => {
@@ -184,26 +188,41 @@ it('resets on a double click without committing a size', async () => {
   expect(onValueCommitted).not.toHaveBeenCalled()
 })
 
-it('keeps the size of a drag that starts right after a click', async () => {
+it.each([
+  { moved: 2, resets: 1 },
+  { moved: 40, resets: 0 },
+])('resets $resets times when the second press moves $moved pixels', async ({ moved, resets }) => {
   const onValueCommitted = vi.fn()
   const onReset = vi.fn()
   await render(<DraggablePanel onValueCommitted={onValueCommitted} onReset={onReset} />)
-  const bounds = handle().element().getBoundingClientRect()
-  const x = bounds.left + bounds.width / 2
-  const y = bounds.top + bounds.height / 2
+  const { x, y } = handleCenter()
   await userEvent.pointer([
     { keys: '[MouseLeft]', coords: { x, y } },
     { keys: '[MouseLeft>]', coords: { x, y } },
-    { coords: { x, y: y + 40 } },
+    { coords: { x, y: y + moved } },
     { keys: '[/MouseLeft]' },
   ])
   // Chrome sends this for the sequence above; simulated input does not.
   handle()
     .element()
-    .dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: x, clientY: y + 40 }))
+    .dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: x, clientY: y + moved }))
 
-  expect(onValueCommitted).toHaveBeenCalledExactlyOnceWith(140)
-  expect(onReset).not.toHaveBeenCalled()
+  expect(onValueCommitted).toHaveBeenCalledExactlyOnceWith(100 + moved)
+  expect(onReset).toHaveBeenCalledTimes(resets)
+})
+
+it('commits nothing when the pointer moves only along the edge', async () => {
+  const onValueCommitted = vi.fn()
+  await render(<DraggablePanel initialValue={250.4} onValueCommitted={onValueCommitted} />)
+  const { x, y } = handleCenter()
+  await userEvent.pointer([
+    { keys: '[MouseLeft>]', coords: { x, y } },
+    { coords: { x: x + 20, y } },
+    { keys: '[/MouseLeft]' },
+  ])
+
+  await expect.element(handle()).toHaveAttribute('aria-valuenow', '250.4')
+  expect(onValueCommitted).not.toHaveBeenCalled()
 })
 
 it('ends the drag when the handle is removed', async () => {
@@ -230,9 +249,7 @@ it.each([
       </DirectionProvider>,
     )
     expectHandleOnEdge(edge)
-    const bounds = handle().element().getBoundingClientRect()
-    const x = bounds.left + bounds.width / 2
-    const y = bounds.top + bounds.height / 2
+    const { x, y } = handleCenter()
     await userEvent.pointer([
       { keys: '[MouseLeft>]', coords: { x, y } },
       { coords: { x: x + grow, y } },

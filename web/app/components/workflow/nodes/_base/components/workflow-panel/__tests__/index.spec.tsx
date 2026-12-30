@@ -541,6 +541,17 @@ it('resizes through the keyboard and persists the chosen width', async () => {
   expect(handle).not.toHaveFocus()
 })
 
+it('returns to the default width on a double click', async () => {
+  localStorage.setItem('workflow-node-panel-width', '480')
+  const user = userEvent.setup()
+  renderPanel()
+  const handle = screen.getByRole('separator', { name: 'workflow.panel.nodePanel' })
+  expect(handle).toHaveAttribute('aria-valuenow', '480')
+  await user.dblClick(handle)
+  expect(handle).toHaveAttribute('aria-valuenow', '400')
+  expect(localStorage.getItem('workflow-node-panel-width')).toBeNull()
+})
+
 it('clamps keyboard resizing to the available width and preserves unrelated keys', async () => {
   const user = userEvent.setup()
   const { store } = renderPanel()

@@ -282,6 +282,10 @@ describe('SkillDetailPage navigation', () => {
     expect(resizeHandle).toHaveAttribute('aria-valuenow', '420')
     await user.keyboard('{Home}')
     expect(resizeHandle).toHaveAttribute('aria-valuenow', '240')
+
+    await user.keyboard('{End}')
+    await user.dblClick(resizeHandle)
+    expect(resizeHandle).toHaveAttribute('aria-valuenow', '240')
   })
 
   it('navigates, filters, closes, and inserts from the source reference picker', async () => {
