@@ -298,6 +298,11 @@ def test_iris_vector_crud_and_vector_search(iris_module, monkeypatch: pytest.Mon
     assert len(docs) == 1
     assert docs[0].metadata["score"] == pytest.approx(0.9)
 
+    vector.search_by_vector([0.1, 0.2], top_k=3, score_threshold=0.5, document_ids_filter=["d-1", "d-2"])
+    sql, params = cursor.execute.call_args.args
+    assert "WHERE JSON_VALUE(meta, '$.document_id') IN (?,?)" in sql
+    assert list(params) == ["[0.1, 0.2]", "d-1", "d-2"]
+
 
 def test_iris_vector_full_text_search_paths(iris_module, monkeypatch: pytest.MonkeyPatch):
     cfg = _config(iris_module, IRIS_TEXT_INDEX=True)
