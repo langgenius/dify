@@ -55,6 +55,8 @@ from graphon.nodes.llm.entities import ModelConfig
 from graphon.template_rendering import TemplateRenderError
 from models.dataset import DatasetMetadata
 from models.workflow import Workflow
+from repositories.app_runtime.scope import run_message_scope, run_owner
+from repositories.conversation_access import tenant_conversation_scope
 from services.app_runtime import (
     AgentNodeEventData,
     ChatModel,
@@ -447,13 +449,14 @@ def build_annotation_reply_lookup(app: Flask):
 
     def lookup(
         session: Session,
+        tenant_id: str,
         app_id: str,
         message: object,
         query: str,
         user_id: str,
         invoke_from_str: str,
     ) -> dict[str, JsonValue] | None:
-        app_record = session.get(App, app_id)
+        app_record = session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id))
         if app_record is None:
             return None
         try:
@@ -503,7 +506,9 @@ def build_conversation_name_generator(app: Flask, sessions: sessionmaker[Session
         def _worker() -> None:
             with app.app_context():
                 with sessions() as session:
-                    app_row = session.get(App, run.revision.app_id)
+                    app_row = session.scalar(
+                        select(App).where(App.id == run.revision.app_id, App.tenant_id == run.revision.tenant_id)
+                    )
                     if app_row is None:
                         return
                     app_tracing = app_row.tracing
@@ -515,7 +520,7 @@ def build_conversation_name_generator(app: Flask, sessions: sessionmaker[Session
                     extras=extras,
                 )
                 query_hash = hashlib.md5(query.encode()).hexdigest()[:16]
-                cache_key = f"conv_name:{conversation_id}:{query_hash}"
+                cache_key = f"conv_name:{run.revision.tenant_id}:{run.revision.app_id}:{conversation_id}:{query_hash}"
                 cached = redis_client.get(cache_key)
                 if cached:
                     name = cached.decode("utf-8")
@@ -533,7 +538,18 @@ def build_conversation_name_generator(app: Flask, sessions: sessionmaker[Session
                     except Exception:
                         name = query[:47] + "..." if len(query) > 50 else query
                 with suppress(Exception), sessions.begin() as session:
-                    current = session.get(Conversation, conversation_id)
+                    current = session.scalar(
+                        select(Conversation)
+                        .join(App, App.id == Conversation.app_id)
+                        .where(
+                            *tenant_conversation_scope(
+                                tenant_id=run.revision.tenant_id,
+                                app_id=run.revision.app_id,
+                                conversation_id=conversation_id,
+                            )
+                        )
+                        .with_for_update()
+                    )
                     if current is not None:
                         current.name = name
 
@@ -574,23 +590,29 @@ def build_trace_finisher(app: Flask, sessions: sessionmaker[Session]):
                 logging.getLogger(__name__).exception("Failed to retire Agent workspaces for run %s", run.run_id)
         with suppress(Exception), app.app_context():
             with sessions() as session:
-                app_row = session.get(App, run.revision.app_id)
+                app_row = session.scalar(
+                    select(App).where(App.id == run.revision.app_id, App.tenant_id == run.revision.tenant_id)
+                )
                 if app_row is None or not app_row.tracing:
                     return
-                wf_run = session.get(WorkflowRun, run.run_id)
+                wf_run = session.scalar(select(WorkflowRun).where(*run_owner(run)))
                 if wf_run is None:
                     return
                 user_id = run.end_user_id
-                end_user = session.get(EndUser, run.end_user_id)
+                end_user = session.scalar(
+                    select(EndUser).where(
+                        EndUser.id == run.end_user_id,
+                        EndUser.tenant_id == run.revision.tenant_id,
+                        EndUser.app_id == run.revision.app_id,
+                    )
+                )
                 if end_user is not None and end_user.session_id:
                     user_id = end_user.session_id
                 eff_tokens = int(wf_run.total_tokens or total_tokens or 0)
                 eff_conv = conversation_id
                 eff_msg = message_id
                 if not eff_msg:
-                    msg_row = session.scalar(
-                        select(Message).where(Message.workflow_run_id == run.run_id, Message.app_id == app_row.id)
-                    )
+                    msg_row = session.scalar(select(Message).where(*run_message_scope(run)))
                     if msg_row is not None:
                         eff_msg = msg_row.id
                         eff_conv = msg_row.conversation_id
@@ -681,7 +703,7 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
             u_from = UserFrom.END_USER
             conv_id: str | None = None
             with sessions() as meta_session:
-                wf_run = meta_session.get(WorkflowRun, run.run_id)
+                wf_run = meta_session.scalar(select(WorkflowRun).where(*run_owner(run)))
                 if wf_run is not None and wf_run.graph:
                     parsed_graph = json.loads(wf_run.graph)
                     if isinstance(parsed_graph, dict):
@@ -695,9 +717,7 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                     u_from = (
                         UserFrom.ACCOUNT if wf_run.created_by_role == CreatorUserRole.ACCOUNT else UserFrom.END_USER
                     )
-                    msg = meta_session.scalar(
-                        select(Message).where(Message.workflow_run_id == run.run_id, Message.app_id == wf_run.app_id)
-                    )
+                    msg = meta_session.scalar(select(Message).where(*run_message_scope(run)))
                     if msg is not None:
                         conv_id = msg.conversation_id
                         with suppress(ValueError):
@@ -796,6 +816,7 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                 )
                 yield from _tool_output_events(
                     messages,
+                    tenant_id=run.revision.tenant_id,
                     text_only=not spec.allow_dynamic_params,
                     session=session,
                 )
@@ -805,7 +826,8 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
 
 def _extract_tool_file_payload(
     meta: dict[str, object] | None,
-    session: Session | None,
+    session: Session,
+    tenant_id: str,
 ) -> dict[str, JsonValue] | None:
     if not meta:
         return None
@@ -818,7 +840,7 @@ def _extract_tool_file_payload(
     tfid = meta.get("tool_file_id")
     if isinstance(tfid, str) and tfid:
         payload["tool_file_id"] = tfid
-        tf = session.get(ToolFile, tfid) if session is not None else None
+        tf = session.scalar(select(ToolFile).where(ToolFile.id == tfid, ToolFile.tenant_id == tenant_id))
         if tf is not None:
             ext = resolve_extension(filename=tf.name, mimetype=tf.mimetype)
             signed_uri = sign_tool_file_uri(tool_file_id=tf.id, extension=ext)
@@ -833,20 +855,7 @@ def _extract_tool_file_payload(
                 "type": get_file_type_by_mime_type(tf.mimetype).value,
             }
         else:
-            raw_mime = str(meta.get("mime_type") or meta.get("mimetype") or "application/octet-stream")
-            raw_name = str(meta.get("filename") or tfid)
-            ext = resolve_extension(filename=raw_name, mimetype=raw_mime)
-            signed_uri = sign_tool_file_uri(tool_file_id=tfid, extension=ext)
-            signed_url = bind_file_uri(signed_uri, dify_config.FILES_URL)
-            payload["file_info"] = {
-                "tool_file_id": tfid,
-                "filename": raw_name,
-                "mime_type": raw_mime,
-                "extension": ext,
-                "size": -1,
-                "signed_url": signed_url,
-                "type": get_file_type_by_mime_type(raw_mime).value,
-            }
+            raise MissingPublicationError("Tool file unavailable")
     file_obj = meta.get("file")
     if isinstance(file_obj, File):
         tm = (
@@ -880,7 +889,8 @@ def _tool_output_events(
     messages: Iterator[ToolInvokeMessage],
     *,
     text_only: bool,
-    session: Session | None = None,
+    session: Session,
+    tenant_id: str,
 ) -> Iterator[str | ToolOutputEvent]:
     for message in messages:
         if message.type == ToolInvokeMessage.MessageType.TEXT and isinstance(
@@ -902,7 +912,7 @@ def _tool_output_events(
             yield ToolOutputEvent(
                 event_type="link",
                 text=message.message.text,
-                payload=_extract_tool_file_payload(message.meta, session),
+                payload=_extract_tool_file_payload(message.meta, session, tenant_id),
             )
         elif message.type == ToolInvokeMessage.MessageType.VARIABLE and isinstance(
             message.message, ToolInvokeMessage.VariableMessage
@@ -921,7 +931,7 @@ def _tool_output_events(
             yield ToolOutputEvent(
                 event_type="image_link",
                 text=message.message.text,
-                payload=_extract_tool_file_payload(message.meta, session),
+                payload=_extract_tool_file_payload(message.meta, session, tenant_id),
             )
         elif message.type == ToolInvokeMessage.MessageType.BINARY_LINK and isinstance(
             message.message, ToolInvokeMessage.TextMessage
@@ -929,10 +939,10 @@ def _tool_output_events(
             yield ToolOutputEvent(
                 event_type="binary_link",
                 text=message.message.text,
-                payload=_extract_tool_file_payload(message.meta, session),
+                payload=_extract_tool_file_payload(message.meta, session, tenant_id),
             )
         elif message.type == ToolInvokeMessage.MessageType.FILE:
-            file_payload = _extract_tool_file_payload(message.meta, session) or {}
+            file_payload = _extract_tool_file_payload(message.meta, session, tenant_id) or {}
             marker = (
                 message.message.file_marker if isinstance(message.message, ToolInvokeMessage.FileMessage) else "file"
             )
@@ -1067,7 +1077,7 @@ def _resolve_host_node_owner(
             )
             return workflow.app_id, workflow.id, dict(workflow.graph_dict), ctx
     with sessions() as session:
-        wf_run = session.get(WorkflowRun, run.run_id)
+        wf_run = session.scalar(select(WorkflowRun).where(*run_owner(run)))
         if wf_run is None or not wf_run.graph:
             raise MissingPublicationError("Active run unavailable")
         conn_ctx = (
@@ -1078,9 +1088,7 @@ def _resolve_host_node_owner(
         u_from = UserFrom.ACCOUNT if wf_run.created_by_role == CreatorUserRole.ACCOUNT else UserFrom.END_USER
         inv_from = InvokeFrom.SERVICE_API
         conv_id: str | None = None
-        msg = session.scalar(
-            select(DbMessage).where(DbMessage.workflow_run_id == run.run_id, DbMessage.app_id == wf_run.app_id)
-        )
+        msg = session.scalar(select(DbMessage).where(*run_message_scope(run)))
         if msg is not None:
             conv_id = msg.conversation_id
             with suppress(ValueError):

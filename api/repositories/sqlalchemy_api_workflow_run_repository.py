@@ -1506,6 +1506,7 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         *,
         workspace_id: str,
         workflow_run_id: str,
+        app_id: str | None = None,
     ) -> WorkflowRunPauseRecord | None:
         stmt = (
             select(WorkflowRun)
@@ -1515,6 +1516,8 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
                 WorkflowRun.id == workflow_run_id,
             )
         )
+        if app_id is not None:
+            stmt = stmt.where(WorkflowRun.app_id == app_id)
         workflow_run = session.scalar(stmt)
         if workflow_run is None:
             return None

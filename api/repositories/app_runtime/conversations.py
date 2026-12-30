@@ -23,11 +23,12 @@ from models.enums import (
     ConversationStatus,
     MessageFileBelongsTo,
 )
-from models.model import AppMode, Conversation, Message, MessageFile
+from models.model import App, AppMode, Conversation, Message, MessageFile
 from models.workflow import (
     ConversationVariable,
     Workflow,
 )
+from repositories.conversation_access import conversation_messages, tenant_conversation_scope
 from repositories.message_repository import MessageRepository
 from services.app_runtime import (
     ChatTurn,
@@ -36,7 +37,7 @@ from services.app_runtime import (
 
 from .admission import Admission, StartRequest
 
-type AnnotationLookup = Callable[[Session, str, Message, str, str, str], dict[str, JsonValue] | None]
+type AnnotationLookup = Callable[[Session, str, str, Message, str, str, str], dict[str, JsonValue] | None]
 
 
 @dataclass(frozen=True)
@@ -70,11 +71,15 @@ class _ChatTurnBuilder:
         else:
             conversation.updated_at = started_at
         variables = self._variables(session, actor.workflow, conversation.id)
-        count = int(
-            session.scalar(select(func.count(Message.id)).where(Message.conversation_id == conversation.id)) or 0
+        revision = req.run.revision
+        messages = conversation_messages(
+            tenant_id=revision.tenant_id, app_id=revision.app_id, conversation_id=conversation.id
         )
+        count = int(session.scalar(messages.with_only_columns(func.count(Message.id))) or 0)
         history = tuple(
-            MessageRepository.recent_turns(session, app_id=req.run.revision.app_id, conversation_id=conversation.id)
+            MessageRepository.recent_turns(
+                session, tenant_id=revision.tenant_id, app_id=revision.app_id, conversation_id=conversation.id
+            )
         )
         message = self._message(session, req, actor, conversation.id, clean_query, started_at)
         self._attachments(session, req, actor, message.id)
@@ -94,15 +99,22 @@ class _ChatTurnBuilder:
     def _find(session: Session, req: StartRequest, actor: Admission) -> Conversation | None:
         conversation: Conversation | None = None
         if req.conversation_id:
+            scoped = (
+                select(Conversation)
+                .join(App, App.id == Conversation.app_id)
+                .where(
+                    *tenant_conversation_scope(
+                        tenant_id=req.run.revision.tenant_id,
+                        app_id=req.run.revision.app_id,
+                        conversation_id=req.conversation_id,
+                    )
+                )
+            )
             if actor.web_passport_actor is not None:
                 from repositories.conversation_access import conversation_owner_scope
 
                 conversation = session.scalar(
-                    select(Conversation).where(
-                        Conversation.id == req.conversation_id,
-                        *conversation_owner_scope(req.run.revision.app_id, actor.web_passport_actor),
-                        Conversation.is_deleted.is_(False),
-                    )
+                    scoped.where(*conversation_owner_scope(req.run.revision.app_id, actor.web_passport_actor))
                 )
             else:
                 conv_filter = (
@@ -110,14 +122,7 @@ class _ChatTurnBuilder:
                     if actor.created_by_role == CreatorUserRole.ACCOUNT
                     else Conversation.from_end_user_id == req.run.end_user_id
                 )
-                conversation = session.scalar(
-                    select(Conversation).where(
-                        Conversation.id == req.conversation_id,
-                        Conversation.app_id == req.run.revision.app_id,
-                        conv_filter,
-                        Conversation.is_deleted.is_(False),
-                    )
-                )
+                conversation = session.scalar(scoped.where(conv_filter))
             if conversation is None and req.effective_invoke != InvokeFrom.SERVICE_API:
                 raise MissingPublicationError("Conversation unavailable")
 
@@ -155,9 +160,14 @@ class _ChatTurnBuilder:
         # Initialize / sync conversation variables from the chatflow definition.
         existing_cv = list(
             session.scalars(
-                select(ConversationVariable).where(
-                    ConversationVariable.app_id == workflow.app_id,
-                    ConversationVariable.conversation_id == conv_id,
+                select(ConversationVariable)
+                .join(Conversation, Conversation.id == ConversationVariable.conversation_id)
+                .join(App, App.id == Conversation.app_id)
+                .where(
+                    *tenant_conversation_scope(
+                        tenant_id=workflow.tenant_id, app_id=workflow.app_id, conversation_id=conv_id
+                    ),
+                    ConversationVariable.app_id == App.id,
                 )
             ).all()
         )
@@ -269,7 +279,13 @@ class _ChatTurnBuilder:
             and ann_cfg.get("enabled")
         ):
             hit = self._query_annotation_reply(
-                session, req.run.revision.app_id, message, clean_query, req.run.end_user_id, str(req.effective_invoke)
+                session,
+                req.run.revision.tenant_id,
+                req.run.revision.app_id,
+                message,
+                clean_query,
+                req.run.end_user_id,
+                str(req.effective_invoke),
             )
             if hit is not None:
                 ann_answer = str(hit.get("answer") or "")

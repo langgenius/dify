@@ -24,7 +24,7 @@ from graphon.enums import WorkflowExecutionStatus
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from models.model import Message
 from models.workflow import WorkflowRun
-from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services.app_runtime.events import (
     generate,
     populate_application_event,
@@ -80,16 +80,19 @@ def _persisted_status(run: WorkflowRun) -> pb.RunStatusResponse:
 def _build_api_pause_enrichment(
     session_maker: sessionmaker[Session],
     *,
+    tenant_id: str,
+    app_id: str,
     run_id: str,
     task_id: str,
 ) -> tuple[list[pb.ApplicationEvent], list[dict[str, Any]], dict[str, Any]] | None:
     """Resolve v2 HumanInputRequired event and full reason payloads inside the trusted API host."""
     try:
-        repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
-        pause_entity = repo.get_workflow_pause(run_id)
-        if pause_entity is None:
+        repo = DifyAPISQLAlchemyWorkflowRunRepository(session_maker)
+        with session_maker() as session:
+            record = repo.get_pause_record(session, workspace_id=tenant_id, app_id=app_id, workflow_run_id=run_id)
+        if record is None or record.pause is None:
             return None
-        snapshot = load_workflow_pause_snapshot(pause_entity, session_factory=session_maker, context=None)
+        snapshot = load_workflow_pause_snapshot(record.pause, session_factory=session_maker, context=None)
         outputs = dict(WorkflowRuntimeTypeConverter().to_json_encodable(snapshot.runtime_state.outputs or {}))
         resolved_reasons = resolve_human_input_pause_reason_inputs(
             snapshot.reasons,
@@ -160,24 +163,42 @@ class RemoteApplication(Application):
             return cast(sessionmaker[Session], factory)
         return cast(Callable[[], sessionmaker[Session]], factory)()
 
-    def _load_run(self, app_id: str, run_id: str, tenant_id: str = "") -> WorkflowRun | None:
+    def _load_run(self, app_id: str, run_id: str, *, tenant_id: str) -> WorkflowRun | None:
         effective_tenant = tenant_id or self._tenant_id
+        if not effective_tenant or (self._tenant_id and self._tenant_id != effective_tenant):
+            return None
         with self._sessions()() as session:
-            stmt = select(WorkflowRun).where(WorkflowRun.id == run_id, WorkflowRun.app_id == app_id)
-            if effective_tenant:
-                stmt = stmt.where(WorkflowRun.tenant_id == effective_tenant)
+            stmt = select(WorkflowRun).where(
+                WorkflowRun.id == run_id, WorkflowRun.app_id == app_id, WorkflowRun.tenant_id == effective_tenant
+            )
             return session.scalar(stmt)
 
-    def _load_chat_message(self, app_id: str, run_id: str) -> Message | None:
+    def _load_chat_message(self, run: WorkflowRun) -> Message | None:
         with self._sessions()() as session:
             return session.scalar(
-                select(Message).where(Message.workflow_run_id == run_id, Message.app_id == app_id).limit(1)
+                select(Message)
+                .join(WorkflowRun, WorkflowRun.id == Message.workflow_run_id)
+                .where(
+                    WorkflowRun.tenant_id == run.tenant_id,
+                    WorkflowRun.app_id == run.app_id,
+                    WorkflowRun.id == run.id,
+                    Message.app_id == WorkflowRun.app_id,
+                )
+                .limit(1)
             )
 
-    def _enrich_paused_invoke_response(self, result: pb.InvokeResponse) -> pb.InvokeResponse:
+    def _enrich_paused_invoke_response(self, result: pb.InvokeResponse, request: pb.InvokeRequest) -> pb.InvokeResponse:
         if result.status != "PAUSED" or not any(r.pause_type == "hitl_required" for r in result.pause_reasons):
             return result
-        enriched = _build_api_pause_enrichment(self._sessions(), run_id=result.run_id, task_id=result.task_id)
+        if result.run_id != request.run_id:
+            raise ValueError("Unexpected paused run")
+        enriched = _build_api_pause_enrichment(
+            self._sessions(),
+            tenant_id=request.actor.tenant_id,
+            app_id=request.app_id,
+            run_id=request.run_id,
+            task_id=result.task_id,
+        )
         if enriched is None:
             return result
         _, reasons, outputs = enriched
@@ -197,13 +218,23 @@ class RemoteApplication(Application):
         return updated
 
     def _enrich_stream_events(
-        self, events: Generator[pb.ApplicationEvent], *, emit_human_input_event: bool = True
+        self,
+        events: Generator[pb.ApplicationEvent],
+        *,
+        tenant_id: str,
+        app_id: str,
+        run_id: str,
+        emit_human_input_event: bool = True,
     ) -> Generator[pb.ApplicationEvent]:
         """Enrich a form pause using its first form ID; pass external-only pauses through and close the stream."""
         try:
             for event in events:
                 if event.WhichOneof("event") == "workflow_paused" and event.workflow_paused.form_id:
-                    enriched = _build_api_pause_enrichment(self._sessions(), run_id=event.run_id, task_id=event.task_id)
+                    if event.run_id != run_id:
+                        raise ValueError("Unexpected paused run")
+                    enriched = _build_api_pause_enrichment(
+                        self._sessions(), tenant_id=tenant_id, app_id=app_id, run_id=run_id, task_id=event.task_id
+                    )
                     if enriched is not None:
                         hi_events, reasons, outputs = enriched
                         if emit_human_input_event:
@@ -237,7 +268,7 @@ class RemoteApplication(Application):
         )
         with self._application_factory(target.endpoint, self._shared_key()) as application:
             response = application.invoke(request)
-        return self._enrich_paused_invoke_response(response)
+        return self._enrich_paused_invoke_response(response, request)
 
     def invoke_stream(self, request: pb.InvokeRequest) -> Generator[pb.ApplicationEvent]:
         target = self._scheduler.ensure_ready(
@@ -268,7 +299,9 @@ class RemoteApplication(Application):
 
     def invoke_enriched_stream(self, request: pb.InvokeRequest) -> Generator[pb.ApplicationEvent]:
         """Stream live ApplicationEvents with trusted-API human_input_required enrichment for SSE."""
-        return self._enrich_stream_events(self.invoke_stream(request), emit_human_input_event=True)
+        return self._enrich_stream_events(
+            self.invoke_stream(request), tenant_id=request.actor.tenant_id, app_id=request.app_id, run_id=request.run_id
+        )
 
     def _probe_live_status(self, route: routing.RunRoute, run: WorkflowRun) -> pb.RunStatusResponse | None:
         endpoint = route.target.endpoint
@@ -298,7 +331,7 @@ class RemoteApplication(Application):
         return live
 
     def get_run_status(self, request: pb.GetRunStatusRequest) -> pb.RunStatusResponse:
-        run = self._load_run(request.app_id, request.run_id)
+        run = self._load_run(request.app_id, request.run_id, tenant_id=request.tenant_id)
         if run is None:
             raise LookupError("Unknown workflow run")
         return self.get_status_for_run(run)
@@ -370,7 +403,7 @@ class RemoteApplication(Application):
             ).accepted
 
     def stop(self, request: pb.StopRequest) -> pb.StopResponse:
-        run = self._load_run(request.app_id, request.run_id)
+        run = self._load_run(request.app_id, request.run_id, tenant_id=request.tenant_id)
         if run is None:
             raise LookupError("Unknown workflow run")
         accepted = self.stop_for_run(run, expected_runner_epoch=request.expected_runner_epoch, reason=request.reason)
@@ -384,12 +417,18 @@ class RemoteApplication(Application):
         task_id = status.task_id or refreshed.task_id or refreshed.id
         now_ms = time.time_ns() // 1_000_000
         created_unix = int(refreshed.created_at.timestamp()) if refreshed.created_at else now_ms // 1000
-        msg = self._load_chat_message(refreshed.app_id, refreshed.id) if chat else None
+        msg = self._load_chat_message(refreshed) if chat else None
         conv_id = status.conversation_id or (msg.conversation_id if msg is not None else "")
         msg_id = status.message_id or (msg.id if msg is not None else "")
 
         if status.status == "PAUSED" or refreshed.status == WorkflowExecutionStatus.PAUSED:
-            enriched = _build_api_pause_enrichment(self._sessions(), run_id=refreshed.id, task_id=task_id)
+            enriched = _build_api_pause_enrichment(
+                self._sessions(),
+                tenant_id=refreshed.tenant_id,
+                app_id=refreshed.app_id,
+                run_id=refreshed.id,
+                task_id=task_id,
+            )
             reasons: list[dict[str, Any]] = []
             outputs: dict[str, Any] = {}
             paused_nodes: list[str] = list(status.paused_nodes)
@@ -604,7 +643,7 @@ class RemoteApplication(Application):
         return auto_stream()
 
     def attach_event_stream(self, request: pb.AttachStreamRequest) -> Generator[pb.ApplicationEvent]:
-        run = self._load_run(request.app_id, request.run_id)
+        run = self._load_run(request.app_id, request.run_id, tenant_id=request.tenant_id)
         if run is None:
             raise LookupError("Unknown workflow run")
         return self.attach_for_run(run, after_seq=request.after_seq)
@@ -862,6 +901,9 @@ def replay_remote(
     )
     events = application._enrich_stream_events(
         application.attach_for_run(run, after_seq=after_seq, chat=chat, snapshot_seq=snapshot_seq),
+        tenant_id=run.tenant_id,
+        app_id=run.app_id,
+        run_id=run.id,
         emit_human_input_event=True,
     )
     return render_events(events, chat=chat, detail=detail)

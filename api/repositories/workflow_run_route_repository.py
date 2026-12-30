@@ -110,7 +110,16 @@ class SQLAlchemyWorkflowRunRouteRepository(WorkflowRunRouteStore):
                     WorkflowRun.app_id == app_id,
                 )
             )
-            pause = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run_id))
+            pause = session.scalar(
+                select(WorkflowPause)
+                .join(WorkflowRun, WorkflowRun.id == WorkflowPause.workflow_run_id)
+                .where(
+                    WorkflowRun.id == run_id,
+                    WorkflowRun.tenant_id == tenant_id,
+                    WorkflowRun.app_id == app_id,
+                    WorkflowRun.workflow_id == WorkflowPause.workflow_id,
+                )
+            )
             route = session.scalar(
                 select(WorkflowRunRoute).where(
                     WorkflowRunRoute.workflow_run_id == run_id,
@@ -184,8 +193,8 @@ def has_pinned_workflow_tools(
             pass
         graph_str = root_graph_json
         if not graph_str and workflow_id:
-            wf = session.get(Workflow, workflow_id)
-            if wf is not None and wf.tenant_id == tenant_id:
+            wf = session.scalar(select(Workflow).where(Workflow.id == workflow_id, Workflow.tenant_id == tenant_id))
+            if wf is not None:
                 graph_str = wf.graph
         if not graph_str:
             return False
@@ -207,34 +216,37 @@ def upsert_route_in_session(
 ) -> bool:
     """Stage an owner-scoped route in the caller transaction. Return False on a stale fence or scope mismatch."""
     now = naive_utc_now()
-    existing = session.scalar(
-        select(WorkflowRunRoute).where(WorkflowRunRoute.workflow_run_id == route.run_id).with_for_update()
-    )
-    if existing is None:
-        if expected_runner_epoch or previous_task_id:
-            return False
-        session.add(
-            WorkflowRunRoute(
-                workflow_run_id=route.run_id,
-                tenant_id=route.tenant_id,
-                app_id=route.app_id,
-                workflow_id=route.revision_id,
-                generation=route.generation,
-                task_id=route.task_id,
-                attempt_id=route.attempt_id,
-                backend=backend_name,
-                runner_endpoint=route.target.endpoint,
-                runner_id=route.target.runner_id,
-                runner_epoch=route.target.runner_epoch,
-                updated_at=now,
-            )
-        )
-        return True
     predicates = [
         WorkflowRunRoute.workflow_run_id == route.run_id,
         WorkflowRunRoute.tenant_id == route.tenant_id,
         WorkflowRunRoute.app_id == route.app_id,
     ]
+    existing = session.scalar(select(WorkflowRunRoute).where(*predicates).with_for_update())
+    if existing is None:
+        if expected_runner_epoch or previous_task_id:
+            return False
+        new_route = WorkflowRunRoute(
+            workflow_run_id=route.run_id,
+            tenant_id=route.tenant_id,
+            app_id=route.app_id,
+            workflow_id=route.revision_id,
+            generation=route.generation,
+            task_id=route.task_id,
+            attempt_id=route.attempt_id,
+            backend=backend_name,
+            runner_endpoint=route.target.endpoint,
+            runner_id=route.target.runner_id,
+            runner_epoch=route.target.runner_epoch,
+            updated_at=now,
+        )
+        # A conflicting run ID outside this scope must not be read or overwritten.
+        # Let the unique constraint arbitrate concurrent inserts as well.
+        try:
+            with session.begin_nested():
+                session.add(new_route)
+        except IntegrityError:
+            return False
+        return True
     if expected_runner_epoch:
         predicates.append(WorkflowRunRoute.runner_epoch == expected_runner_epoch)
     if previous_task_id:

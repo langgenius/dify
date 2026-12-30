@@ -57,7 +57,7 @@ from .conversations import ChatStart, _ChatTurnBuilder
 from .drafts import resolve_debug_variables
 from .files import run_file_grants
 from .publications import SQLWorkflowPublicationStore, execution_environment
-from .scope import _TRIGGER_RUN_SOURCES, _draft_secret_key, run_owner, upsert_route
+from .scope import _TRIGGER_RUN_SOURCES, _draft_secret_key, run_message_scope, run_owner, upsert_route
 
 
 @dataclass
@@ -286,7 +286,11 @@ class SQLWorkflowRunStore:
             ):
                 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 
-                chat_app = session.get_one(App, req.run.revision.app_id)
+                chat_app = session.scalar(
+                    select(App).where(App.id == req.run.revision.app_id, App.tenant_id == req.run.revision.tenant_id)
+                )
+                if chat_app is None:
+                    raise MissingPublicationError("Chat app unavailable")
                 sys_vars["conversation_id"] = WorkflowDraftVariableService(session).get_or_create_conversation(
                     account_id=req.run.end_user_id, app=chat_app, workflow=actor.workflow
                 )
@@ -423,7 +427,12 @@ class SQLWorkflowRunStore:
             secret_env: dict[str, str] = {}
             if workflow.version == Workflow.VERSION_DRAFT:
                 draft_secrets = draft_variables_in_session(
-                    session, app_id=run.revision.app_id, user_id=run.end_user_id, value_type=SegmentType.SECRET
+                    session,
+                    tenant_id=run.revision.tenant_id,
+                    app_id=run.revision.app_id,
+                    workflow_id=run.revision.revision_id,
+                    user_id=run.end_user_id,
+                    value_type=SegmentType.SECRET,
                 )
                 for draft_secret in draft_secrets:
                     secret_env[_draft_secret_key(draft_secret)] = str(draft_secret.get_value(session=session).value)
@@ -454,7 +463,9 @@ class SQLWorkflowRunStore:
             elapsed_time = max(0.0, (finished_at - row.created_at).total_seconds())
             if row.elapsed_time:
                 resumed_at = session.scalar(
-                    select(WorkflowPause.resumed_at).where(WorkflowPause.workflow_run_id == run.run_id)
+                    select(WorkflowPause.resumed_at)
+                    .join(WorkflowRun, WorkflowRun.id == WorkflowPause.workflow_run_id)
+                    .where(*owner, WorkflowPause.workflow_id == run.revision.revision_id)
                 )
                 if resumed_at is not None:
                     # A human's wait is not execution or provider latency.
@@ -548,8 +559,4 @@ class SQLWorkflowRunStore:
         if terminal == WorkflowExecutionStatus.FAILED:
             msg_values["status"] = MessageStatus.ERROR
             msg_values["error"] = result.error or "Chatflow execution failed"
-        session.execute(
-            update(Message)
-            .where(Message.workflow_run_id == run.run_id, Message.app_id == run.revision.app_id)
-            .values(**msg_values)
-        )
+        session.execute(update(Message).where(*run_message_scope(run)).values(**msg_values))

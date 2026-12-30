@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast, override
 
 from pydantic import JsonValue
-from sqlalchemy import ColumnElement, delete, func, orm, select
+from sqlalchemy import ColumnElement, delete, func, or_, orm, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import FileAccessControllerProtocol
@@ -29,6 +29,9 @@ from graphon.variables import SecretSegment, SecretVariable, VariableBase, build
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment
 from graphon.variables.types import SegmentType
 from libs.datetime_utils import naive_utc_now
+from models.dataset import Pipeline
+from models.model import App
+from models.snippet import CustomizedSnippet
 from models.utils.file_input_compat import resolve_upload_file_ids_from_serialized_file_value
 from models.workflow import (
     NodeNotFoundError,
@@ -36,6 +39,7 @@ from models.workflow import (
     WorkflowDraftVariable,
     WorkflowDraftVariableFile,
     WorkflowNodeExecutionModel,
+    WorkflowType,
     is_system_variable_editable,
 )
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
@@ -97,7 +101,12 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
             elif active_snapshot(session, run).version != Workflow.VERSION_DRAFT:
                 raise UnsupportedWorkflowError("Draft variables require a draft run")
             rows = draft_variables_in_session(
-                session, app_id=run.revision.app_id, user_id=run.end_user_id, node_ids=node_ids
+                session,
+                tenant_id=run.revision.tenant_id,
+                app_id=run.revision.app_id,
+                workflow_id=run.revision.revision_id,
+                user_id=run.end_user_id,
+                node_ids=node_ids,
             )
             result: dict[str, dict[str, JsonValue]] = {}
             for draft_var in rows:
@@ -119,6 +128,20 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
             row = active_snapshot(session, run)
             if row.version != Workflow.VERSION_DRAFT:
                 raise UnsupportedWorkflowError("Draft variables require a draft run")
+            revision = run.revision
+            if (
+                session.scalar(
+                    select(Workflow.id)
+                    .where(
+                        *_draft_owner_scope(
+                            tenant_id=revision.tenant_id, app_id=revision.app_id, workflow_id=revision.revision_id
+                        )
+                    )
+                    .with_for_update(read=True)
+                )
+                is None
+            ):
+                raise MissingPublicationError("Draft workflow unavailable")
             executions = dict(
                 session.execute(
                     select(WorkflowNodeExecutionModel.node_id, WorkflowNodeExecutionModel.id)
@@ -635,12 +658,46 @@ def find_draft_workflow_id(
     return session.scalar(statement.limit(1))
 
 
+def _draft_owner_scope(*, tenant_id: str, app_id: str, workflow_id: str) -> tuple[ColumnElement[bool], ...]:
+    """Draft values use the owner ID, which may point to an app, snippet or pipeline."""
+    return (
+        Workflow.id == workflow_id,
+        Workflow.tenant_id == tenant_id,
+        Workflow.app_id == app_id,
+        Workflow.version == Workflow.VERSION_DRAFT,
+        or_(
+            (Workflow.type == WorkflowType.RAG_PIPELINE)
+            & select(Pipeline.id).where(Pipeline.id == app_id, Pipeline.tenant_id == tenant_id).exists(),
+            (Workflow.kind == WorkflowKind.SNIPPET)
+            & select(CustomizedSnippet.id)
+            .where(CustomizedSnippet.id == app_id, CustomizedSnippet.tenant_id == tenant_id)
+            .exists(),
+            (Workflow.type != WorkflowType.RAG_PIPELINE)
+            & or_(Workflow.kind.is_(None), Workflow.kind != WorkflowKind.SNIPPET)
+            & select(App.id).where(App.id == app_id, App.tenant_id == tenant_id).exists(),
+        ),
+    )
+
+
 def draft_variables_in_session(
-    session: Session, *, app_id: str, user_id: str, node_ids: Sequence[str] = (), value_type: SegmentType | None = None
+    session: Session,
+    *,
+    tenant_id: str,
+    app_id: str,
+    workflow_id: str,
+    user_id: str,
+    node_ids: Sequence[str] = (),
+    value_type: SegmentType | None = None,
 ) -> Sequence[WorkflowDraftVariable]:
     """Read the authorized actor's draft values without leaving the run transaction."""
-    stmt = select(WorkflowDraftVariable).where(
-        WorkflowDraftVariable.app_id == app_id, WorkflowDraftVariable.user_id == user_id
+    stmt = (
+        select(WorkflowDraftVariable)
+        .join(Workflow, Workflow.app_id == WorkflowDraftVariable.app_id)
+        .where(
+            *_draft_owner_scope(tenant_id=tenant_id, app_id=app_id, workflow_id=workflow_id),
+            WorkflowDraftVariable.app_id == app_id,
+            WorkflowDraftVariable.user_id == user_id,
+        )
     )
     if node_ids:
         stmt = stmt.where(WorkflowDraftVariable.node_id.in_(node_ids))

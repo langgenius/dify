@@ -8,7 +8,6 @@ import grpc
 import httpx
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
 from flask import Flask
-from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -26,9 +25,9 @@ from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc
 from models.dataset import SegmentAttachmentBinding
 from models.enums import WorkflowRunTriggeredFrom
-from models.model import Message, UploadFile
+from models.model import UploadFile
 from models.workflow import Workflow, WorkflowRun
-from repositories.app_runtime.conversations import _ChatTurnBuilder
+from repositories.app_runtime.conversations import AnnotationLookup, _ChatTurnBuilder
 from repositories.app_runtime.pauses import SQLWorkflowPauseStore
 from repositories.app_runtime.publications import SQLWorkflowPublicationStore
 from repositories.app_runtime.runs import SQLWorkflowRunStore
@@ -89,7 +88,7 @@ def build_runtime_server(
     load_attachments: LoadAttachmentsFn | None = None,
     write_tool_file: WriteToolFileFn | None = None,
     read_remote_url: ReadRemoteUrlFn | None = None,
-    query_annotation_reply: Callable[[Session, str, Message, str, str, str], dict[str, JsonValue] | None] | None = None,
+    query_annotation_reply: AnnotationLookup | None = None,
     on_new_conversation: OnNewConversationFn | None = None,
     on_run_finished: OnRunFinishedFn | None = None,
     retrieve_v2: RetrieveKnowledgeV2Fn | None = None,
@@ -192,6 +191,7 @@ def build_runtime_server(
                 .join(UploadFile, UploadFile.id == SegmentAttachmentBinding.attachment_id)
                 .where(
                     SegmentAttachmentBinding.segment_id.in_(segment_ids),
+                    SegmentAttachmentBinding.tenant_id == run.revision.tenant_id,
                     UploadFile.tenant_id == run.revision.tenant_id,
                     UploadFile.size.between(0, 32 << 20),
                 )

@@ -415,7 +415,7 @@ def _standalone_runner(
     load_attachments: LoadAttachmentsFn | None = None,
     write_tool_file: WriteToolFileFn | None = None,
     read_remote_url: ReadRemoteUrlFn | None = None,
-    query_annotation_reply: Callable[[Session, str, StoredMessage, str, str, str], dict[str, JsonValue] | None]
+    query_annotation_reply: Callable[[Session, str, str, StoredMessage, str, str, str], dict[str, JsonValue] | None]
     | None = None,
     on_new_conversation: OnNewConversationFn | None = None,
     on_run_finished: OnRunFinishedFn | None = None,
@@ -1286,7 +1286,14 @@ def test_differential_human_input_v2_pause_and_resume(
         from adapters.app_runner.remote_application import RemoteApplication
 
         host = RemoteApplication(session_factory=sqlite_session_factory)
-        rem_pause_events = list(host._enrich_stream_events(remote.invoke_stream(rem_req)))
+        rem_pause_events = list(
+            host._enrich_stream_events(
+                remote.invoke_stream(rem_req),
+                tenant_id=rem_req.actor.tenant_id,
+                app_id=rem_req.app_id,
+                run_id=rem_req.run_id,
+            )
+        )
         assert rem_pause_events[-2].human_input_required.form_token
         reason = json.loads(rem_pause_events[-1].workflow_paused.reasons_json)[0]
         assert reason["form_token"] == rem_pause_events[-2].human_input_required.form_token
@@ -3654,6 +3661,7 @@ def test_phase1_app_features_surfaces_pinned_version_and_single_container_runner
 
     def annotation_lookup(
         _session: Session,
+        _tenant_id: str,
         _app_id: str,
         _message: object,
         query: str,
@@ -3926,6 +3934,7 @@ def test_phase2_sys_files_remote_url_multimodal_vision_http_upload_and_tool_file
     from libs.datetime_utils import naive_utc_now
     from models.enums import CreatorUserRole, MessageFileBelongsTo
     from models.model import MessageFile, UploadFile
+    from models.tools import ToolFile
     from services.app_runtime import (
         HttpProxyResponseData,
         StoredFileData,
@@ -3952,7 +3961,19 @@ def test_phase2_sys_files_remote_url_multimodal_vision_http_upload_and_tool_file
 
     def fake_write_tool_file(_run: Run, name: str, mime_type: str, data: bytes) -> StoredFileData:
         written_tool_files.append((name, mime_type, data))
-        tf_id = str(uuid4())
+        with sqlite_session_factory.begin() as db:
+            tool_file = ToolFile(
+                tenant_id=_run.revision.tenant_id,
+                user_id=_run.end_user_id,
+                conversation_id=None,
+                file_key="tools/http.png",
+                mimetype=mime_type,
+                name=name,
+                size=len(data),
+            )
+            db.add(tool_file)
+            db.flush()
+            tf_id = tool_file.id
         return StoredFileData(
             file_id=tf_id,
             name=name,
@@ -4127,7 +4148,16 @@ def test_phase2_sys_files_remote_url_multimodal_vision_http_upload_and_tool_file
             used=False,
         )
         uf.id = upload_id
-        db.add_all([app_row, wf, eu, uf])
+        generated = ToolFile(
+            tenant_id=ids.tenant,
+            user_id=ids.user,
+            conversation_id=None,
+            file_key="tools/generated.png",
+            mimetype="image/png",
+            name="generated.png",
+        )
+        generated.id = tool_file_id
+        db.add_all([app_row, wf, eu, uf, generated])
 
     with _standalone_runner(
         sqlite_session_factory,
@@ -4595,7 +4625,14 @@ def test_external_agent_resumes_same_execution(
         assert request is not None
         assert request.allow_pause
         host = RemoteApplication(session_factory=sqlite_session_factory)
-        events = list(host._enrich_stream_events(remote.invoke_stream(request)))
+        events = list(
+            host._enrich_stream_events(
+                remote.invoke_stream(request),
+                tenant_id=request.actor.tenant_id,
+                app_id=request.app_id,
+                run_id=request.run_id,
+            )
+        )
         assert events[-1].HasField("workflow_paused"), events[-2:]
         with sqlite_session_factory() as db:
             invocation = db.scalars(
@@ -5285,7 +5322,9 @@ def test_phase3_parallel_and_sequential_hitl_with_env_vars_and_studio_draft(
         req.allow_pause = True
 
         # 1. Parallel barrier pause creates TWO forms and emits TWO human_input_required SSE events!
-        pause1_evs = list(host._enrich_stream_events(remote.invoke_stream(req)))
+        pause1_evs = list(
+            host._enrich_stream_events(remote.invoke_stream(req), tenant_id=ids.tenant, app_id=ids.app, run_id=run_id)
+        )
         hi_req_evs = [e.human_input_required for e in pause1_evs if e.WhichOneof("event") == "human_input_required"]
         assert len(hi_req_evs) == 2, pause1_evs
         tokens_by_node = {e.node_id: e.form_token for e in hi_req_evs}
@@ -5316,7 +5355,10 @@ def test_phase3_parallel_and_sequential_hitl_with_env_vars_and_studio_draft(
             host._enrich_stream_events(
                 remote.attach_event_stream(
                     app.AttachStreamRequest(app_id=ids.app, run_id=run_id, after_seq=last_seq_1, tenant_id=ids.tenant)
-                )
+                ),
+                tenant_id=ids.tenant,
+                app_id=ids.app,
+                run_id=run_id,
             )
         )
         assert pause2_evs[-1].WhichOneof("event") == "workflow_paused", pause2_evs
@@ -5359,7 +5401,14 @@ def test_phase3_parallel_and_sequential_hitl_with_env_vars_and_studio_draft(
             args={"inputs": {}},
             run_id=draft_run_id,
         )
-        draft_pause_evs = list(host._enrich_stream_events(remote.invoke_stream(draft_req)))
+        draft_pause_evs = list(
+            host._enrich_stream_events(
+                remote.invoke_stream(draft_req),
+                tenant_id=draft_req.actor.tenant_id,
+                app_id=draft_req.app_id,
+                run_id=draft_req.run_id,
+            )
+        )
         assert draft_pause_evs[-1].WhichOneof("event") == "workflow_paused", draft_pause_evs
         draft_pause_entity = repo.get_workflow_pause(draft_run_id)
         assert draft_pause_entity is not None

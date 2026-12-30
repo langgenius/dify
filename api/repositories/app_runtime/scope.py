@@ -32,6 +32,7 @@ from models.workflow import (
     WorkflowType,
 )
 from repositories.app_definition_query_repository import load_published_workflow
+from repositories.conversation_access import conversation_messages
 from services.app_runtime import (
     MissingPublicationError,
     Revision,
@@ -475,15 +476,24 @@ def run_owner(run: Run):
     )
 
 
+def run_message_scope(run: Run) -> tuple[ColumnElement[bool], ...]:
+    """Messages inherit their tenant from the current application."""
+    return (
+        Message.workflow_run_id == run.run_id,
+        Message.app_id == run.revision.app_id,
+        Message.app_id.in_(select(App.id).where(App.tenant_id == run.revision.tenant_id)),
+    )
+
+
 def require_run_message(session: Session, run: Run, conversation_id: str) -> str:
     """Check the live attempt and its conversation in the caller's transaction."""
     active_snapshot(session, run)
     linked = session.scalar(
-        select(Message.id).where(
-            Message.workflow_run_id == run.run_id,
-            Message.app_id == run.revision.app_id,
-            Message.conversation_id == conversation_id,
+        conversation_messages(
+            tenant_id=run.revision.tenant_id, app_id=run.revision.app_id, conversation_id=conversation_id
         )
+        .with_only_columns(Message.id)
+        .where(Message.workflow_run_id == run.run_id)
     )
     if linked is None:
         raise MissingPublicationError("Conversation unavailable")

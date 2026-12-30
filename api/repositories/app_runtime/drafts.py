@@ -124,7 +124,9 @@ def _debug_pool(
             environment_variables=workflow.environment_variables,
         ),
     )
-    draft_rows = draft_variables_in_session(session, app_id=workflow.app_id, user_id=user_id)
+    draft_rows = draft_variables_in_session(
+        session, tenant_id=workflow.tenant_id, app_id=workflow.app_id, workflow_id=workflow.id, user_id=user_id
+    )
     for dv in draft_rows:
         value = dv.get_value(session=session)
         if isinstance(value, SecretSegment):

@@ -356,9 +356,7 @@ def test_standalone_scheduling_pause_survives_restart(
             assert db.get_one(WorkflowPause, second.pause_id).resumed_at is not None
 
 
-def test_chat_history_and_variables_are_scoped_to_the_active_turn(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
+def _seed_chatflow(sqlite_session_factory: sessionmaker[Session]) -> None:
     from factories.variable_factory import build_conversation_variable_from_mapping
 
     _seed(sqlite_session_factory)
@@ -371,6 +369,173 @@ def test_chat_history_and_variables_are_scoped_to_the_active_turn(
                 {"id": str(uuid4()), "name": "topic", "value_type": "string", "value": "initial"}
             )
         ]
+
+
+def test_chat_callbacks_recheck_current_tenant_after_app_transfer(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    from models.model import Conversation
+    from models.model import Message as StoredMessage
+    from models.workflow import ConversationVariable
+
+    _seed_chatflow(sqlite_session_factory)
+    server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
+    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    run_id = str(uuid4())
+    try:
+        with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as channel:
+            state = rpc.ExecutionStateServiceStub(channel)
+            turn = state.StartRun(
+                rt.StartRunRequest(run_id=run_id, identity=_identity(), query="question", inputs_json=b"{}"),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            with sqlite_session_factory.begin() as session:
+                updated_at = session.get_one(Conversation, turn.conversation_id).updated_at
+                original = session.get_one(StoredMessage, turn.message_id).answer
+                session.get_one(App, _APP).tenant_id = str(uuid4())
+            with pytest.raises(grpc.RpcError) as denied:
+                state.SaveChatMessage(
+                    rt.SaveChatMessageRequest(
+                        run_id=run_id,
+                        identity=_identity(),
+                        conversation_id=turn.conversation_id,
+                        message=rt.ChatMessage(message_id=turn.message_id, answer="invalid"),
+                    ),
+                    metadata=_HEADERS,
+                    timeout=5,
+                )
+            assert denied.value.code() == grpc.StatusCode.NOT_FOUND
+            with pytest.raises(grpc.RpcError) as denied:
+                state.UpdateConversationVariable(
+                    rt.UpdateConvVarRequest(
+                        run_id=run_id,
+                        identity=_identity(),
+                        conversation_id=turn.conversation_id,
+                        variable_id="topic",
+                        value_json=b'"invalid"',
+                    ),
+                    metadata=_HEADERS,
+                    timeout=5,
+                )
+            assert denied.value.code() == grpc.StatusCode.NOT_FOUND
+            with pytest.raises(grpc.RpcError) as denied:
+                state.LoadConversationHistory(
+                    rt.LoadHistoryRequest(run_id=run_id, identity=_identity(), conversation_id=turn.conversation_id),
+                    metadata=_HEADERS,
+                    timeout=5,
+                )
+            assert denied.value.code() == grpc.StatusCode.NOT_FOUND
+        with sqlite_session_factory() as session:
+            assert session.get_one(StoredMessage, turn.message_id).answer == original
+            assert session.get_one(Conversation, turn.conversation_id).updated_at == updated_at
+            assert session.scalars(select(ConversationVariable)).one().to_variable().value == "initial"
+    finally:
+        server.stop(0).wait()
+
+
+def test_draft_reads_require_the_tenant_of_the_workflow(sqlite_session_factory: sessionmaker[Session]) -> None:
+    from graphon.variables import StringSegment
+    from models.workflow import WorkflowDraftVariable
+    from repositories.workflow.draft_variable_repository import draft_variables_in_session
+
+    _seed(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.get_one(Workflow, _REV).version = Workflow.VERSION_DRAFT
+        session.add(
+            WorkflowDraftVariable.new_node_variable(
+                app_id=_APP,
+                user_id=_USER,
+                node_id="s",
+                name="topic",
+                value=StringSegment(value="private"),
+                node_execution_id=str(uuid4()),
+            )
+        )
+        session.flush()
+        assert (
+            len(draft_variables_in_session(session, tenant_id=_TENANT, app_id=_APP, workflow_id=_REV, user_id=_USER))
+            == 1
+        )
+        assert not draft_variables_in_session(
+            session, tenant_id=str(uuid4()), app_id=_APP, workflow_id=_REV, user_id=_USER
+        )
+        session.get_one(App, _APP).tenant_id = str(uuid4())
+        session.flush()
+        assert not draft_variables_in_session(session, tenant_id=_TENANT, app_id=_APP, workflow_id=_REV, user_id=_USER)
+
+
+def test_tool_file_metadata_is_not_signed_for_another_tenant(sqlite_session_factory: sessionmaker[Session]) -> None:
+    from app_runtime_server import _extract_tool_file_payload
+    from models.tools import ToolFile
+    from services.app_runtime import MissingPublicationError
+
+    with sqlite_session_factory.begin() as session:
+        tool = ToolFile(
+            tenant_id=_TENANT,
+            user_id=_USER,
+            conversation_id=None,
+            file_key="test",
+            mimetype="text/plain",
+            name="test.txt",
+        )
+        session.add(tool)
+        session.flush()
+        with pytest.raises(MissingPublicationError):
+            _extract_tool_file_payload({"tool_file_id": tool.id}, session, str(uuid4()))
+
+
+def test_foreign_assistant_file_rolls_back_chat_answer(sqlite_session_factory: sessionmaker[Session]) -> None:
+    from models.model import Message as StoredMessage
+    from models.model import MessageFile
+    from models.tools import ToolFile
+
+    _seed_chatflow(sqlite_session_factory)
+    server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
+    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    run_id = str(uuid4())
+    try:
+        with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as channel:
+            state = rpc.ExecutionStateServiceStub(channel)
+            turn = state.StartRun(
+                rt.StartRunRequest(run_id=run_id, identity=_identity(), query="question", inputs_json=b"{}"),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            with sqlite_session_factory.begin() as session:
+                tool = ToolFile(
+                    tenant_id=str(uuid4()), user_id=_USER, conversation_id=None, file_key="other", mimetype="text/plain"
+                )
+                session.add(tool)
+                session.flush()
+                metadata = json.dumps(
+                    {"__assistant_files__": [{"related_id": tool.id, "transfer_method": "tool_file"}]}
+                ).encode()
+            with pytest.raises(grpc.RpcError) as denied:
+                state.SaveChatMessage(
+                    rt.SaveChatMessageRequest(
+                        run_id=run_id,
+                        identity=_identity(),
+                        conversation_id=turn.conversation_id,
+                        message=rt.ChatMessage(message_id=turn.message_id, answer="invalid", metadata_json=metadata),
+                    ),
+                    metadata=_HEADERS,
+                    timeout=5,
+                )
+            assert denied.value.code() == grpc.StatusCode.NOT_FOUND
+        with sqlite_session_factory() as session:
+            assert session.get_one(StoredMessage, turn.message_id).answer == ""
+            assert session.scalar(select(MessageFile.id).where(MessageFile.message_id == turn.message_id)) is None
+    finally:
+        server.stop(0).wait()
+
+
+def test_chat_history_and_variables_are_scoped_to_the_active_turn(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    _seed_chatflow(sqlite_session_factory)
     server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
     port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
     server.start()

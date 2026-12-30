@@ -16,6 +16,7 @@ from models.enums import AppStatus, ConversationFromSource
 from models.model import Conversation, EndUser
 from repositories.app.console_repository import find_console_app
 from repositories.app_runtime.scope import require_run_message
+from repositories.conversation_access import tenant_conversation_scope
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.app_runtime import MissingPublicationError, Run
 from services.conversation_variable_query import (
@@ -42,11 +43,17 @@ class ConversationVariableRepository(ConversationVariableQuery):
             rows = list(
                 session.scalars(
                     select(ConversationVariable)
+                    .join(Conversation, Conversation.id == ConversationVariable.conversation_id)
+                    .join(App, App.id == Conversation.app_id)
                     .where(
-                        ConversationVariable.app_id == run.revision.app_id,
-                        ConversationVariable.conversation_id == conversation_id,
+                        *tenant_conversation_scope(
+                            tenant_id=run.revision.tenant_id,
+                            app_id=run.revision.app_id,
+                            conversation_id=conversation_id,
+                        ),
+                        ConversationVariable.app_id == App.id,
                     )
-                    .with_for_update()
+                    .with_for_update(of=(ConversationVariable, App))
                 ).all()
             )
             for row in rows:

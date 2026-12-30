@@ -30,6 +30,7 @@ from repositories.agent_calls.history import with_direct_calls
 from repositories.app_runtime.scope import active_snapshot, require_run_message
 from repositories.conversation_access import (
     conversation_actor_scope,
+    conversation_messages,
     message_actor_scope,
     message_sender_scope,
     transferred_web_message_scope,
@@ -79,18 +80,17 @@ class MessageRepository:
         """Persist the final assistant answer and metadata for an active chatflow run."""
         with self._session_factory.begin() as session:
             active_snapshot(session, run)
-            msg = session.scalar(
-                select(Message)
-                .where(
-                    Message.id == message_id,
-                    Message.app_id == run.revision.app_id,
-                    Message.conversation_id == conversation_id,
-                    Message.workflow_run_id == run.run_id,
+            turn = session.execute(
+                conversation_messages(
+                    tenant_id=run.revision.tenant_id, app_id=run.revision.app_id, conversation_id=conversation_id
                 )
+                .add_columns(Conversation)
+                .where(Message.id == message_id, Message.workflow_run_id == run.run_id)
                 .with_for_update()
-            )
-            if msg is None:
+            ).one_or_none()
+            if turn is None:
                 raise MissingPublicationError("Chat message unavailable")
+            msg, conv = turn
             now = naive_utc_now()
             parsed_meta = json.loads(metadata or "{}")
             assistant_files = parsed_meta.pop("__assistant_files__", None) if isinstance(parsed_meta, dict) else None
@@ -99,16 +99,18 @@ class MessageRepository:
             msg.message_metadata = clean_metadata
             msg.updated_at = now
             if isinstance(assistant_files, list) and assistant_files:
-                self._save_assistant_files(session, msg, run.end_user_id, assistant_files)
-            conv = session.get(Conversation, conversation_id)
-            if conv is not None:
-                conv.updated_at = now
+                self._save_assistant_files(session, run, msg, assistant_files)
+            conv.updated_at = now
 
     @staticmethod
-    def _save_assistant_files(session: Session, msg: Message, actor_id: str, assistant_files: list[object]) -> None:
+    def _save_assistant_files(session: Session, run: Run, msg: Message, assistant_files: list[object]) -> None:
         existing_af = session.scalar(
             select(MessageFile.id)
+            .join(Message, Message.id == MessageFile.message_id)
+            .join(App, App.id == Message.app_id)
             .where(
+                App.tenant_id == run.revision.tenant_id,
+                App.id == run.revision.app_id,
                 MessageFile.message_id == msg.id,
                 MessageFile.belongs_to == MessageFileBelongsTo.ASSISTANT,
             )
@@ -117,7 +119,7 @@ class MessageRepository:
         if existing_af is not None:
             return
         msg_role = CreatorUserRole.ACCOUNT if msg.from_account_id is not None else CreatorUserRole.END_USER
-        msg_actor = msg.from_account_id or msg.from_end_user_id or actor_id
+        msg_actor = msg.from_account_id or msg.from_end_user_id or run.end_user_id
         new_af_rows: list[MessageFile] = []
         for af in assistant_files:
             if not isinstance(af, dict):
@@ -139,7 +141,32 @@ class MessageRepository:
                 )
             )
         if new_af_rows:
+            MessageRepository._require_file_tenant(session, run.revision.tenant_id, new_af_rows)
             session.add_all(new_af_rows)
+
+    @staticmethod
+    def _require_file_tenant(session: Session, tenant_id: str, rows: list[MessageFile]) -> None:
+        from models.model import UploadFile
+        from models.tools import ToolFile
+
+        uploads: set[str] = set()
+        tools: set[str] = set()
+        for row in rows:
+            if row.upload_file_id:
+                ids = tools if row.transfer_method == FileTransferMethod.TOOL_FILE else uploads
+                ids.add(row.upload_file_id)
+        if uploads and uploads != set(
+            session.scalars(select(UploadFile.id).where(UploadFile.tenant_id == tenant_id, UploadFile.id.in_(uploads)))
+        ):
+            raise MissingPublicationError("Assistant file unavailable")
+        if tools and tools != set(
+            session.scalars(
+                select(ToolFile.id).where(
+                    ToolFile.tenant_id == tenant_id, ToolFile.id.in_(tools), ToolFile.agent_run_id.is_(None)
+                )
+            )
+        ):
+            raise MissingPublicationError("Assistant file unavailable")
 
     def load_conversation_history(
         self, run: Run, conversation_id: str, before_message_id: str = "", limit: int = 20
@@ -150,6 +177,7 @@ class MessageRepository:
             linked = require_run_message(session, run, conversation_id)
             return self.recent_turns(
                 session,
+                tenant_id=run.revision.tenant_id,
                 app_id=run.revision.app_id,
                 conversation_id=conversation_id,
                 exclude=linked,
@@ -161,6 +189,7 @@ class MessageRepository:
     def recent_turns(
         session: Session,
         *,
+        tenant_id: str,
         app_id: str,
         conversation_id: str,
         exclude: str = "",
@@ -168,17 +197,15 @@ class MessageRepository:
         limit: int = 20,
     ) -> list[ChatTurn]:
         """Read completed turns in chronological order inside the caller's transaction."""
-        stmt = select(Message).where(
-            Message.conversation_id == conversation_id,
-            Message.app_id == app_id,
-            Message.status == MessageStatus.NORMAL,
-        )
+        scoped = conversation_messages(tenant_id=tenant_id, app_id=app_id, conversation_id=conversation_id)
+        stmt = scoped.where(Message.status == MessageStatus.NORMAL)
         if exclude:
             stmt = stmt.where(Message.id != exclude)
         if before_message_id:
-            anchor = session.get(Message, before_message_id)
-            if anchor is not None and anchor.conversation_id == conversation_id:
-                stmt = stmt.where(Message.created_at < anchor.created_at)
+            anchor = session.scalar(scoped.with_only_columns(Message.created_at).where(Message.id == before_message_id))
+            if anchor is None:
+                raise MissingPublicationError("History cursor unavailable")
+            stmt = stmt.where(Message.created_at < anchor)
         rows = list(session.scalars(stmt.order_by(desc(Message.created_at)).limit(limit)).all())
         return [
             ChatTurn(

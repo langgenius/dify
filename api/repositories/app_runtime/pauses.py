@@ -89,6 +89,7 @@ from .scope import (
     _TRIGGER_RUN_SOURCES,
     _require_run_actor,
     active_snapshot,
+    run_message_scope,
     run_owner,
     upsert_route,
 )
@@ -98,8 +99,7 @@ def _chat_message(session: Session, run: Run) -> Message:
     """Load the original message of an already owner-checked Chatflow; reject missing or ambiguous turns."""
     message = session.scalars(
         select(Message).where(
-            Message.app_id == run.revision.app_id,
-            Message.workflow_run_id == run.run_id,
+            *run_message_scope(run),
             or_(Message.from_end_user_id == run.end_user_id, Message.from_account_id == run.end_user_id),
         )
     ).one_or_none()
@@ -516,7 +516,11 @@ class SQLWorkflowPauseStore:
                 WorkflowExecutionStatus.PAUSED,
                 elapsed_time=max(0.0, (naive_utc_now() - plan.created).total_seconds()) if plan.created else None,
             )
-            previous = session.scalar(select(WorkflowPause).where(WorkflowPause.workflow_run_id == run.run_id))
+            previous = session.scalar(
+                select(WorkflowPause)
+                .join(WorkflowRun, WorkflowRun.id == WorkflowPause.workflow_run_id)
+                .where(*run_owner(run), WorkflowPause.workflow_id == run.revision.revision_id)
+            )
             if previous:
                 if not is_standalone_pause_key(previous.state_object_key) or previous.resumed_at is None:
                     raise RunConflictError("Previous pause remains active")
@@ -746,15 +750,21 @@ class SQLWorkflowPauseStore:
             user_id=run.end_user_id,
         ):
             raise RunConflictError("External invocation still pending")
-        workflow = session.get(Workflow, run.revision.revision_id)
+        workflow = session.scalar(
+            select(Workflow).where(
+                Workflow.id == run.revision.revision_id,
+                Workflow.tenant_id == run.revision.tenant_id,
+                Workflow.app_id == run.revision.app_id,
+            )
+        )
+        if workflow is None:
+            raise MissingPublicationError("Resume workflow unavailable")
         if nids:
-            if workflow is None:
-                raise MissingPublicationError("Approval workflow unavailable")
             for nid, fid in zip(nids, fids, strict=True):
                 frame = approval_frame(snap, nid)
                 approval_source_graph(session, run.revision, workflow.graph, frame)
                 approvals_list.append(settled_approval(session, run, nid, frame.execution_id, fid))
-        environment = execution_environment(workflow, secret_handle_fn) if workflow else b"{}"
+        environment = execution_environment(workflow, secret_handle_fn)
         return approvals_list, environment
 
     def _resume_attempt(

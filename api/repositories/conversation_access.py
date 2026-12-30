@@ -13,6 +13,31 @@ class ConversationAccessDeniedError(LookupError):
     pass
 
 
+def tenant_conversation_scope(
+    *, tenant_id: str, app_id: str, conversation_id: str
+) -> tuple[sa.ColumnElement[bool], ...]:
+    """Scope a conversation through its current app; conversations have no tenant column."""
+    return (
+        App.tenant_id == tenant_id,
+        App.id == app_id,
+        Conversation.app_id == App.id,
+        Conversation.id == conversation_id,
+        Conversation.is_deleted.is_(False),
+    )
+
+
+def conversation_messages(*, tenant_id: str, app_id: str, conversation_id: str) -> sa.Select[tuple[Message]]:
+    return (
+        sa.select(Message)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .join(App, App.id == Conversation.app_id)
+        .where(
+            *tenant_conversation_scope(tenant_id=tenant_id, app_id=app_id, conversation_id=conversation_id),
+            Message.app_id == App.id,
+        )
+    )
+
+
 def conversation_actor_scope(
     app_id: str, *, end_user_id: str | None, account_id: str | None
 ) -> tuple[sa.ColumnElement[bool], ...]:

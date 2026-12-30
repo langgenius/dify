@@ -130,7 +130,13 @@ class FileGrantRepository:
                     raise MissingPublicationError("Remote file unavailable")
                 allowed_urls = _collect_all_remote_urls(record.inputs)
                 if remote_url not in allowed_urls and record.version == Workflow.VERSION_DRAFT:
-                    for dv in draft_variables_in_session(session, app_id=record.app_id, user_id=run.end_user_id):
+                    for dv in draft_variables_in_session(
+                        session,
+                        tenant_id=run.revision.tenant_id,
+                        app_id=record.app_id,
+                        workflow_id=run.revision.revision_id,
+                        user_id=run.end_user_id,
+                    ):
                         allowed_urls |= _collect_all_remote_urls(json.dumps(dv.get_value(session=session).to_object()))
                 if remote_url not in allowed_urls:
                     raise MissingPublicationError("Remote file unavailable")
@@ -145,7 +151,13 @@ class FileGrantRepository:
                 record.inputs
             )
             if file_id not in allowed_local and record.version == Workflow.VERSION_DRAFT:
-                for dv in draft_variables_in_session(session, app_id=record.app_id, user_id=run.end_user_id):
+                for dv in draft_variables_in_session(
+                    session,
+                    tenant_id=run.revision.tenant_id,
+                    app_id=record.app_id,
+                    workflow_id=run.revision.revision_id,
+                    user_id=run.end_user_id,
+                ):
                     allowed_local |= _collect_all_local_file_ids(json.dumps(dv.get_value(session=session).to_object()))
             if file_id in allowed_local:
                 return _run_uploads(policy, session, run, {file_id}, created_by_role=record.created_by_role)[0]
@@ -182,6 +194,7 @@ class FileGrantRepository:
             .where(
                 UploadFile.id == file_id,
                 UploadFile.tenant_id == tenant_id,
+                SegmentAttachmentBinding.tenant_id == tenant_id,
                 UploadFile.size.between(0, 32 << 20),
             )
         )

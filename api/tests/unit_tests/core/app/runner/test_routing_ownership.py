@@ -169,6 +169,31 @@ def _seed_run(
         return db.get_one(WorkflowRun, run_id), pause_id
 
 
+def test_remote_run_lookup_requires_matching_tenant(sqlite_session_factory: sessionmaker[Session]) -> None:
+    run, _ = _seed_run(sqlite_session_factory)
+    unbound = RemoteApplication(session_factory=sqlite_session_factory)
+    bound = RemoteApplication(session_factory=sqlite_session_factory, tenant_id=run.tenant_id)
+    with pytest.raises(LookupError):
+        unbound.get_run_status(app.GetRunStatusRequest(app_id=run.app_id, run_id=run.id))
+    with pytest.raises(LookupError):
+        bound.get_run_status(app.GetRunStatusRequest(app_id=run.app_id, run_id=run.id, tenant_id=str(uuid4())))
+
+
+def test_resume_lookup_does_not_expose_another_tenants_pause(sqlite_session_factory: sessionmaker[Session]) -> None:
+    from repositories.workflow_run_route_repository import SQLAlchemyWorkflowRunRouteRepository
+
+    run, pause_id = _seed_run(sqlite_session_factory, status=WorkflowExecutionStatus.PAUSED, pause_key="checkpoint")
+    repository = SQLAlchemyWorkflowRunRouteRepository(sqlite_session_factory)
+    _, pause, _ = repository.load_resume_ownership(tenant_id=run.tenant_id, app_id=run.app_id, run_id=run.id)
+    assert pause
+    assert pause.id == pause_id
+    assert repository.load_resume_ownership(tenant_id=str(uuid4()), app_id=run.app_id, run_id=run.id) == (
+        None,
+        None,
+        None,
+    )
+
+
 def test_local_router_persisted_ownership_and_cas_sink(
     sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
