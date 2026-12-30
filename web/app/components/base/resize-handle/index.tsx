@@ -1,20 +1,27 @@
-import type { ComponentProps, PointerEvent } from 'react'
+import type { PointerEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
+import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getKeyboardResizeValue } from './keyboard'
 
-type ResizeHandleProps = Pick<ComponentProps<'div'>, 'className' | 'children'> & {
-  side: 'left' | 'right' | 'top' | 'bottom'
+type Side = 'inline-start' | 'inline-end' | 'top' | 'bottom'
+
+type ResizeHandleProps = {
+  /** The edge of the panel that moves. The handle places itself on that edge. */
+  side: Side
+  /** The size the panel has now, in pixels. */
   value: number
   min: number
   max: number
-  label: string
-  controls: string
   /** Called with each new size while the user resizes. */
   onValueChange: (value: number) => void
-  /** Called with the final size when a resize that changed it ends. */
-  onValueCommitted: (value: number) => void
+  /** Called once with the final size when a resize that changed it ends. Save preferences here. */
+  onValueCommitted?: (value: number) => void
+  /** Names the panel being resized. */
+  'aria-label': string
+  /** The id of the panel being resized. */
+  'aria-controls': string
 }
 
 type Drag = {
@@ -25,39 +32,59 @@ type Drag = {
   changed: boolean
 }
 
-export default function ResizeHandle({
+// The line sits just outside the panel. The area around it reaches further into the panel than out
+// of it, so it stays off the scrollbar of a panel next to it.
+const sideClassNames = {
+  'inline-start':
+    'inset-y-0 -inset-s-1 w-2.5 cursor-col-resize pointer-coarse:w-6 before:inset-y-0 before:inset-s-px before:w-0.5 after:inset-s-px after:top-1/2 after:h-10 after:w-0.5 after:-translate-y-1/2',
+  'inline-end':
+    'inset-y-0 -inset-e-1 w-2.5 cursor-col-resize pointer-coarse:w-6 before:inset-y-0 before:inset-e-px before:w-0.5 after:inset-e-px after:top-1/2 after:h-10 after:w-0.5 after:-translate-y-1/2',
+  top: 'inset-x-0 -top-1 h-2.5 cursor-row-resize pointer-coarse:h-6 before:inset-x-0 before:top-px before:h-0.5 after:inset-x-0 after:top-px after:mx-auto after:h-0.5 after:w-10',
+  bottom:
+    'inset-x-0 -bottom-1 h-2.5 cursor-row-resize pointer-coarse:h-6 before:inset-x-0 before:bottom-px before:h-0.5 after:inset-x-0 after:bottom-px after:mx-auto after:h-0.5 after:w-10',
+} satisfies Record<Side, string>
+
+/**
+ * Resizes a panel by dragging one of its edges or with the keyboard.
+ *
+ * Render it last inside the positioned element that has the panel's size, so its area lies over the
+ * content without a z-index. The owner holds the size, keeps it between `min` and `max`, and applies
+ * it without a transition so the edge follows the pointer.
+ */
+export function ResizeHandle({
   side,
   value,
   min,
   max,
-  label,
-  controls,
   onValueChange,
   onValueCommitted,
-  className,
-  children,
+  ...ariaProps
 }: ResizeHandleProps) {
   const { t } = useTranslation(['common'])
-  const horizontal = side === 'left' || side === 'right'
+  const direction = useDirection()
   const dragRef = useRef<Drag>(null)
+  const horizontal = side === 'inline-start' || side === 'inline-end'
+  const physicalSide = horizontal
+    ? (side === 'inline-start') === (direction === 'ltr')
+      ? 'left'
+      : 'right'
+    : side
 
   const getPosition = (event: PointerEvent) => (horizontal ? event.clientX : event.clientY)
   const endDrag = () => {
     const drag = dragRef.current
     dragRef.current = null
-    if (drag?.changed) onValueCommitted(drag.value)
+    if (drag?.changed) onValueCommitted?.(drag.value)
   }
-
   // A handle removed during a drag gets no lostpointercapture.
   const endDragOnUnmount = useEffectEvent(endDrag)
   useEffect(() => () => endDragOnUnmount(), [])
 
   return (
     <div
+      {...ariaProps}
       role="separator"
       tabIndex={0}
-      aria-label={label}
-      aria-controls={controls}
       aria-orientation={horizontal ? 'vertical' : 'horizontal'}
       aria-valuemin={min}
       aria-valuemax={Math.max(min, max)}
@@ -85,7 +112,7 @@ export default function ResizeHandle({
         if (drag?.pointerId !== event.pointerId) return
 
         const moved = getPosition(event) - drag.startPosition
-        const growsForward = side === 'right' || side === 'bottom'
+        const growsForward = physicalSide === 'right' || physicalSide === 'bottom'
         const next = Math.round(
           Math.max(min, Math.min(drag.startValue + (growsForward ? moved : -moved), max)),
         )
@@ -100,20 +127,22 @@ export default function ResizeHandle({
         if (dragRef.current?.pointerId === event.pointerId) endDrag()
       }}
       onKeyDown={(event) => {
-        const next = getKeyboardResizeValue(event, { side, value, min, max })
+        const next = getKeyboardResizeValue(event, { side: physicalSide, value, min, max })
         if (next === undefined) return
         event.preventDefault()
         event.stopPropagation()
         if (next === value) return
         onValueChange(next)
-        onValueCommitted(next)
+        onValueCommitted?.(next)
       }}
       className={cn(
-        'group/resize touch-none rounded-sm select-none focus-visible:bg-state-accent-solid focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid',
-        className,
+        'absolute touch-none outline-hidden select-none',
+        // The full edge while it is pointed at or dragged.
+        'before:absolute before:rounded-full before:bg-state-accent-solid before:opacity-0 hover:before:opacity-100 active:before:opacity-100',
+        // The grip, which carries the focus ring.
+        'after:absolute after:rounded-full after:bg-state-base-handle after:outline-offset-2 after:outline-state-accent-solid hover:after:bg-transparent focus-visible:after:outline-2 focus-visible:after:outline-solid active:after:bg-transparent',
+        sideClassNames[side],
       )}
-    >
-      {children}
-    </div>
+    />
   )
 }

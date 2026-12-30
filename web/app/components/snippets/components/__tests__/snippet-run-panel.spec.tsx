@@ -1,5 +1,5 @@
 import type { InputVar } from '@/models/pipeline'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ReactFlowProvider } from 'reactflow'
 import { renderWorkflowComponent as renderWithWorkflowStoreWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -77,9 +77,8 @@ describe('SnippetRunPanel', () => {
     renderWorkflowComponent(<SnippetRunPanel fields={[]} />, {
       initialStoreState: { workflowCanvasWidth: 1000 },
     })
-    await user.tab()
     const handle = screen.getByRole('separator', { name: 'workflow.singleRun.testRun' })
-    expect(handle).toHaveFocus()
+    act(() => handle.focus())
     await user.keyboard('{ArrowLeft}{Shift>}{ArrowLeft}{/Shift}')
     expect(handle).toHaveAttribute('aria-valuenow', '520')
     expect(localStorage.getItem('debug-and-preview-panel-width')).toBe('520')

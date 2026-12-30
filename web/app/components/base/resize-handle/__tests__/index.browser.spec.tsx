@@ -1,36 +1,35 @@
 import type { ComponentProps } from 'react'
+import { DirectionProvider } from '@langgenius/dify-ui/direction-provider'
 import { createInstance } from 'i18next'
 import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import common from '@/i18n/locales/en-US/common.json'
-import ResizeHandle from '..'
+import { ResizeHandle } from '..'
 
 vi.unmock('react-i18next')
 
 function Panel({ side }: Pick<ComponentProps<typeof ResizeHandle>, 'side'>) {
   const [value, setValue] = useState(480)
-  const horizontal = side === 'left' || side === 'right'
+  const horizontal = side === 'inline-start' || side === 'inline-end'
   return (
     <>
-      <ResizeHandle
-        side={side}
-        value={value}
-        min={400}
-        max={600}
-        controls="panel"
-        label="Panel size"
-        onValueChange={setValue}
-        onValueCommitted={() => {}}
-        className="h-5 w-5"
-      />
       <section
         id="panel"
         aria-label="Resizable panel"
+        className="relative"
         style={horizontal ? { width: value, height: 100 } : { width: 100, height: value }}
       >
-        Content
+        <ResizeHandle
+          side={side}
+          value={value}
+          min={400}
+          max={600}
+          aria-controls="panel"
+          aria-label="Panel size"
+          onValueChange={setValue}
+        />
       </section>
       <button type="button">Next control</button>
     </>
@@ -38,8 +37,8 @@ function Panel({ side }: Pick<ComponentProps<typeof ResizeHandle>, 'side'>) {
 }
 
 it.each([
-  ['left', 'ArrowLeft', 'ArrowRight', 'vertical'],
-  ['right', 'ArrowRight', 'ArrowLeft', 'vertical'],
+  ['inline-start', 'ArrowLeft', 'ArrowRight', 'vertical'],
+  ['inline-end', 'ArrowRight', 'ArrowLeft', 'vertical'],
   ['top', 'ArrowUp', 'ArrowDown', 'horizontal'],
   ['bottom', 'ArrowDown', 'ArrowUp', 'horizontal'],
 ] as const)(
@@ -103,24 +102,29 @@ function DraggablePanel({
   const [handleShown, setHandleShown] = useState(true)
   return (
     <>
-      {handleShown && (
-        <ResizeHandle
-          side="bottom"
-          value={value}
-          min={50}
-          max={max}
-          controls="panel"
-          label="Panel size"
-          onValueChange={(next) => {
-            setValue(next)
-            onValueChange?.(next)
-            if (hideWhileDragging) setHandleShown(false)
-          }}
-          onValueCommitted={onValueCommitted}
-          className="h-5 w-40"
-        />
-      )}
-      <section id="panel" aria-label="Resizable panel" style={{ height: value }} />
+      <section
+        id="panel"
+        aria-label="Resizable panel"
+        className="relative"
+        style={{ height: value }}
+      >
+        {handleShown && (
+          <ResizeHandle
+            side="bottom"
+            value={value}
+            min={50}
+            max={max}
+            aria-controls="panel"
+            aria-label="Panel size"
+            onValueChange={(next) => {
+              setValue(next)
+              onValueChange?.(next)
+              if (hideWhileDragging) setHandleShown(false)
+            }}
+            onValueCommitted={onValueCommitted}
+          />
+        )}
+      </section>
       <button type="button">Drop here</button>
     </>
   )
@@ -162,3 +166,31 @@ it('ends the drag when the handle is removed', async () => {
   await expect.poll(() => onValueCommitted.mock.calls.length).toBe(1)
   await expect.element(handle()).not.toBeInTheDocument()
 })
+
+it.each([
+  { side: 'inline-start', grow: 40, increase: 'ArrowRight' },
+  { side: 'inline-end', grow: -40, increase: 'ArrowLeft' },
+] as const)(
+  'follows the pointer and arrow keys from the $side edge in a right-to-left page',
+  async ({ side, grow, increase }) => {
+    await page.viewport(900, 600)
+    await render(
+      <DirectionProvider direction="rtl">
+        <div dir="rtl" style={{ width: 700, paddingInline: 40 }}>
+          <Panel side={side} />
+        </div>
+      </DirectionProvider>,
+    )
+    const bounds = handle().element().getBoundingClientRect()
+    const x = bounds.left + bounds.width / 2
+    const y = bounds.top + bounds.height / 2
+    await userEvent.pointer([
+      { keys: '[MouseLeft>]', coords: { x, y } },
+      { coords: { x: x + grow, y } },
+      { keys: '[/MouseLeft]' },
+    ])
+    await expect.element(handle()).toHaveAttribute('aria-valuenow', '520')
+    await userEvent.keyboard(`{${increase}}`)
+    await expect.element(handle()).toHaveAttribute('aria-valuenow', '528')
+  },
+)
