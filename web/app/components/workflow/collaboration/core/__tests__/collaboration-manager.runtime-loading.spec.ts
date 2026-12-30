@@ -16,10 +16,11 @@ const connect = async (manager: CollaborationManager, appId: string) => {
 }
 
 const loadManager = async () => {
-  const [{ CollaborationManager }, { webSocketClient }] = await Promise.all([
+  const [{ CollaborationManager }, websocketManager] = await Promise.all([
     import('../collaboration-manager'),
     import('../websocket-manager'),
   ])
+  const { webSocketClient } = websocketManager
   const transport = createSocket('socket-runtime-loading')
   const open = vi.spyOn(webSocketClient, 'connect').mockReturnValue(transport.socket)
   const close = vi.spyOn(webSocketClient, 'disconnect').mockImplementation(() => {
@@ -28,7 +29,7 @@ const loadManager = async () => {
   })
   vi.spyOn(webSocketClient, 'getSocket').mockReturnValue(transport.socket)
   vi.spyOn(webSocketClient, 'isConnected').mockImplementation(() => transport.socket.connected)
-  return { manager: new CollaborationManager(), open, close }
+  return { manager: new CollaborationManager(), open, close, websocketManager }
 }
 
 const delayRuntimeModule = () => {
@@ -60,20 +61,38 @@ it('keeps Loro unevaluated until a collaboration session connects', async () => 
   expect(open).toHaveBeenCalledExactlyOnceWith('app-lazy')
 })
 
-it('does not open a socket after a runtime import failure and can retry a successful import', async () => {
+it('falls back to local editing instead of leaving the UI stuck when the runtime fails to load and can retry a successful import', async () => {
   const runtimeError = new Error('runtime-load-failed')
   vi.doMock('../crdt-runtime', () => {
     throw runtimeError
   })
-  const { manager, open } = await loadManager()
-  await expect(connect(manager, 'app-retry')).rejects.toMatchObject({ cause: runtimeError })
+  const { manager, open, websocketManager } = await loadManager()
+  vi.spyOn(websocketManager, 'isDefaultSocketUrl').mockReturnValue(true)
+  const connectionId = await connect(manager, 'app-runtime-failure')
   expect(open).not.toHaveBeenCalled()
   expect(manager.isConnected()).toBe(false)
+  expect(manager.canApplyLocalGraphMutation()).toBe(true)
+  expect(manager.canPersistLocalGraph()).toBe(true)
+  manager.disconnect(connectionId)
   vi.doMock('../crdt-runtime', () =>
     vi.importActual<typeof import('../crdt-runtime')>('../crdt-runtime'),
   )
-  await connect(manager, 'app-retry')
-  expect(open).toHaveBeenCalledExactlyOnceWith('app-retry')
+  await connect(manager, 'app-runtime-failure')
+  expect(open).toHaveBeenCalledExactlyOnceWith('app-runtime-failure')
+})
+
+it('keeps editing blocked when the runtime fails to load on a configured socket URL', async () => {
+  const runtimeError = new Error('runtime-load-failed')
+  vi.doMock('../crdt-runtime', () => {
+    throw runtimeError
+  })
+  const { manager, open, websocketManager } = await loadManager()
+  vi.spyOn(websocketManager, 'isDefaultSocketUrl').mockReturnValue(false)
+  await connect(manager, 'app-runtime-failure-configured-socket')
+  expect(open).not.toHaveBeenCalled()
+  expect(manager.isConnected()).toBe(false)
+  expect(manager.canApplyLocalGraphMutation()).toBe(false)
+  expect(manager.canPersistLocalGraph()).toBe(false)
 })
 
 it('shares one session between consumers awaiting the same runtime import', async () => {
