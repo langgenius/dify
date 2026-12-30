@@ -958,16 +958,7 @@ class DatasetDocumentApplicationService:
             raise DocumentIndexingStateError("Document is not in paused status.")
         self._recover(ref)
 
-    def retry_documents(self, context: RequestContext, *, dataset_id: str, document_ids: Sequence[str]) -> None:
-        ref = self._dataset(context, dataset_id)
-        states = {state.id: state for state in self._documents.get_states(ref, document_ids)}
-        retry_ids = [
-            document_id
-            for document_id in dict.fromkeys(document_ids)
-            if (state := states.get(document_id)) is not None
-            and state.indexing_status == "error"
-            and not state.archived
-        ]
+    def _schedule_retry(self, context: RequestContext, ref: DatasetRef, retry_ids: list[str]) -> None:
         if not retry_ids:
             return
         leases: dict[str, KnowledgeIndexingLease] = {}
@@ -1012,6 +1003,32 @@ class DatasetDocumentApplicationService:
             for lease in leases.values():
                 lease.release()
             raise
+
+    def retry_documents(self, context: RequestContext, *, dataset_id: str, document_ids: Sequence[str]) -> None:
+        ref = self._dataset(context, dataset_id)
+        states = {state.id: state for state in self._documents.get_states(ref, document_ids)}
+        retry_ids = [
+            document_id
+            for document_id in dict.fromkeys(document_ids)
+            if (state := states.get(document_id)) is not None
+            and state.indexing_status == "error"
+            and not state.archived
+        ]
+        self._schedule_retry(context, ref, retry_ids)
+
+    def retry_failed_documents(self, context: RequestContext, *, dataset_id: str, document_ids: Sequence[str]) -> None:
+        """Validate the complete Service API retry batch before scheduling it."""
+        ref = self._dataset(context, dataset_id)
+        retry_ids = list(dict.fromkeys(document_ids))
+        states = {state.id: state for state in self._documents.get_states(ref, retry_ids)}
+        for document_id in retry_ids:
+            state = states.get(document_id)
+            if state is None:
+                raise DocumentNotFoundError("Document not found.")
+            self._require_mutable(state)
+            if state.indexing_status != "error" or state.is_paused:
+                raise DocumentIndexingStateError("Only failed documents that are not paused can be retried.")
+        self._schedule_retry(context, ref, retry_ids)
 
     def rename_document(
         self, context: RequestContext, *, dataset_id: str, document_id: str, name: str

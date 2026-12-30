@@ -347,6 +347,9 @@ import {
   zPostDatasetsByDatasetIdDocumentsMetadataBody,
   zPostDatasetsByDatasetIdDocumentsMetadataPath,
   zPostDatasetsByDatasetIdDocumentsMetadataResponse,
+  zPostDatasetsByDatasetIdDocumentsRetryBody,
+  zPostDatasetsByDatasetIdDocumentsRetryPath,
+  zPostDatasetsByDatasetIdDocumentsRetryResponse,
   zPostDatasetsByDatasetIdHitTestingBody,
   zPostDatasetsByDatasetIdHitTestingPath,
   zPostDatasetsByDatasetIdHitTestingResponse,
@@ -1467,6 +1470,35 @@ export const metadata = {
 }
 
 /**
+ * Retry Failed Document Indexing
+ *
+ * Retry indexing using the existing stored source without changing document IDs or batch IDs. Every requested document must belong to this knowledge base, have indexing_status `error` and be neither archived nor paused. An invalid batch is rejected before any retries are scheduled. A 204 response acknowledges asynchronous scheduling; poll the existing indexing-status endpoint with each document's batch ID to track completion.
+ */
+export const post19 = oc
+  .route({
+    description:
+      "Retry indexing using the existing stored source without changing document IDs or batch IDs. Every requested document must belong to this knowledge base, have indexing_status `error` and be neither archived nor paused. An invalid batch is rejected before any retries are scheduled. A 204 response acknowledges asynchronous scheduling; poll the existing indexing-status endpoint with each document's batch ID to track completion.",
+    inputStructure: 'detailed',
+    method: 'POST',
+    operationId: 'postDatasetsByDatasetIdDocumentsRetry',
+    path: '/datasets/{dataset_id}/documents/retry',
+    successStatus: 204,
+    summary: 'Retry Failed Document Indexing',
+    tags: ['Documents'],
+  })
+  .input(
+    z.object({
+      body: zPostDatasetsByDatasetIdDocumentsRetryBody,
+      params: zPostDatasetsByDatasetIdDocumentsRetryPath,
+    }),
+  )
+  .output(zPostDatasetsByDatasetIdDocumentsRetryResponse)
+
+export const retry = {
+  post: post19,
+}
+
+/**
  * Update Document Status in Batch
  *
  * Enable, disable, archive, or unarchive multiple documents at once.
@@ -1635,7 +1667,7 @@ export const get10 = oc
  *
  * Create a child chunk under the specified segment.
  */
-export const post19 = oc
+export const post20 = oc
   .route({
     description: 'Create a child chunk under the specified segment.',
     inputStructure: 'detailed',
@@ -1656,7 +1688,7 @@ export const post19 = oc
 
 export const childChunks = {
   get: get10,
-  post: post19,
+  post: post20,
   byChildChunkId,
 }
 
@@ -1705,7 +1737,7 @@ export const get11 = oc
  *
  * Update a chunk's content, keywords, or answer. Re-triggers indexing for the modified chunk.
  */
-export const post20 = oc
+export const post21 = oc
   .route({
     description:
       "Update a chunk's content, keywords, or answer. Re-triggers indexing for the modified chunk.",
@@ -1731,7 +1763,7 @@ export const post20 = oc
 export const bySegmentId = {
   delete: delete5,
   get: get11,
-  post: post20,
+  post: post21,
   childChunks,
 }
 
@@ -1765,7 +1797,7 @@ export const get12 = oc
  *
  * Create one or more chunks within a document. Each chunk can include optional keywords and an answer field (for QA-mode documents).
  */
-export const post21 = oc
+export const post22 = oc
   .route({
     description:
       'Create one or more chunks within a document. Each chunk can include optional keywords and an answer field (for QA-mode documents).',
@@ -1787,7 +1819,7 @@ export const post21 = oc
 
 export const segments = {
   get: get12,
-  post: post21,
+  post: post22,
   bySegmentId,
 }
 
@@ -1798,7 +1830,7 @@ export const segments = {
  *
  * @deprecated
  */
-export const post22 = oc
+export const post23 = oc
   .route({
     deprecated: true,
     description:
@@ -1834,7 +1866,7 @@ export const post22 = oc
  *
  * @deprecated
  */
-export const post23 = oc
+export const post24 = oc
   .route({
     deprecated: true,
     description:
@@ -1864,7 +1896,7 @@ export const post23 = oc
   })
 
 export const updateByFile = {
-  post: post23,
+  post: post24,
 }
 
 /**
@@ -1872,7 +1904,7 @@ export const updateByFile = {
  *
  * Update an existing document's text content, name, or processing configuration. Changing only the name updates document metadata without reindexing. Providing text, including an empty string, or a processing rule re-triggers indexing; use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.
  */
-export const post24 = oc
+export const post25 = oc
   .route({
     description:
       "Update an existing document's text content, name, or processing configuration. Changing only the name updates document metadata without reindexing. Providing text, including an empty string, or a processing rule re-triggers indexing; use the returned `batch` ID with [Get Document Indexing Status](/api-reference/documents/get-document-indexing-status) to track progress.",
@@ -1903,7 +1935,7 @@ export const post24 = oc
  *
  * @deprecated
  */
-export const post25 = oc
+export const post26 = oc
   .route({
     deprecated: true,
     description:
@@ -1929,7 +1961,7 @@ export const post25 = oc
   })
 
 export const updateByText = {
-  post: post25,
+  post: post26,
 }
 
 /**
@@ -2048,6 +2080,7 @@ export const documents = {
   get: get14,
   downloadZip,
   metadata,
+  retry,
   status: status2,
   byBatch,
   byDocumentId,
@@ -2060,7 +2093,7 @@ export const documents = {
  *
  * @deprecated
  */
-export const post26 = oc
+export const post27 = oc
   .route({
     deprecated: true,
     description:
@@ -2088,7 +2121,7 @@ export const post26 = oc
   })
 
 export const hitTesting = {
-  post: post26,
+  post: post27,
 }
 
 /**
@@ -2096,7 +2129,7 @@ export const hitTesting = {
  *
  * Enable or disable built-in metadata fields for the knowledge base.
  */
-export const post27 = oc
+export const post28 = oc
   .route({
     description: 'Enable or disable built-in metadata fields for the knowledge base.',
     inputStructure: 'detailed',
@@ -2110,7 +2143,7 @@ export const post27 = oc
   .output(zPostDatasetsByDatasetIdMetadataBuiltInByActionResponse)
 
 export const byAction3 = {
-  post: post27,
+  post: post28,
 }
 
 /**
@@ -2209,7 +2242,7 @@ export const get16 = oc
  *
  * Create a custom metadata field for the knowledge base. Metadata fields can be used to annotate documents with structured information.
  */
-export const post28 = oc
+export const post29 = oc
   .route({
     description:
       'Create a custom metadata field for the knowledge base. Metadata fields can be used to annotate documents with structured information.',
@@ -2231,7 +2264,7 @@ export const post28 = oc
 
 export const metadata2 = {
   get: get16,
-  post: post28,
+  post: post29,
   builtIn,
   byMetadataId,
 }
@@ -2269,7 +2302,7 @@ export const datasourcePlugins = {
  *
  * Execute a single datasource node within the knowledge pipeline. Returns a streaming response with the node execution results.
  */
-export const post29 = oc
+export const post30 = oc
   .route({
     description:
       'Execute a single datasource node within the knowledge pipeline. Returns a streaming response with the node execution results.',
@@ -2289,7 +2322,7 @@ export const post29 = oc
   .output(zPostDatasetsByDatasetIdPipelineDatasourceNodesByNodeIdRunResponse)
 
 export const run = {
-  post: post29,
+  post: post30,
 }
 
 export const byNodeId = {
@@ -2309,7 +2342,7 @@ export const datasource = {
  *
  * Execute the full knowledge pipeline for a knowledge base. Published runs are queued and return batch metadata as JSON. Draft runs support blocking JSON and streaming Server-Sent Events.
  */
-export const post30 = oc
+export const post31 = oc
   .route({
     description:
       'Execute the full knowledge pipeline for a knowledge base. Published runs are queued and return batch metadata as JSON. Draft runs support blocking JSON and streaming Server-Sent Events.',
@@ -2330,7 +2363,7 @@ export const post30 = oc
   .errors({ pipeline_run_error: { status: 500, data: zPipelineRunError } })
 
 export const run2 = {
-  post: post30,
+  post: post31,
 }
 
 export const pipeline2 = {
@@ -2344,7 +2377,7 @@ export const pipeline2 = {
  *
  * Performs a search query against a knowledge base to retrieve the most relevant chunks. This endpoint can be used for both production retrieval and test retrieval.
  */
-export const post31 = oc
+export const post32 = oc
   .route({
     description:
       'Performs a search query against a knowledge base to retrieve the most relevant chunks. This endpoint can be used for both production retrieval and test retrieval.',
@@ -2371,7 +2404,7 @@ export const post31 = oc
   })
 
 export const retrieve = {
-  post: post31,
+  post: post32,
 }
 
 /**
@@ -2491,7 +2524,7 @@ export const get20 = oc
  *
  * Create a new empty knowledge base. After creation, use [Create Document by Text](/api-reference/documents/create-document-by-text) or [Create Document by File](/api-reference/documents/create-document-by-file) to add documents.
  */
-export const post32 = oc
+export const post33 = oc
   .route({
     description:
       'Create a new empty knowledge base. After creation, use [Create Document by Text](/api-reference/documents/create-document-by-text) or [Create Document by File](/api-reference/documents/create-document-by-file) to add documents.',
@@ -2508,7 +2541,7 @@ export const post32 = oc
 
 export const datasets = {
   get: get20,
-  post: post32,
+  post: post33,
   pipeline,
   tags,
   byDatasetId,
@@ -2547,7 +2580,7 @@ export const endUsers = {
  *
  * Upload a file for use when sending messages, enabling multimodal understanding of images, documents, audio, and video. Uploaded files are for use by the current end-user only.
  */
-export const post33 = oc
+export const post34 = oc
   .route({
     description:
       'Upload a file for use when sending messages, enabling multimodal understanding of images, documents, audio, and video. Uploaded files are for use by the current end-user only.',
@@ -2571,7 +2604,7 @@ export const post33 = oc
   })
 
 export const upload = {
-  post: post33,
+  post: post34,
 }
 
 /**
@@ -2643,7 +2676,7 @@ export const get23 = oc
  *
  * Submit the recipient's response to a paused Human Input form. The workflow resumes on acceptance; use [Stream Workflow Events](/api-reference/chatflows/stream-workflow-events) to follow subsequent events. Requires **WebApp** delivery.
  */
-export const post34 = oc
+export const post35 = oc
   .route({
     description:
       "Submit the recipient's response to a paused Human Input form. The workflow resumes on acceptance; use [Stream Workflow Events](/api-reference/chatflows/stream-workflow-events) to follow subsequent events. Requires **WebApp** delivery.",
@@ -2669,7 +2702,7 @@ export const post34 = oc
 
 export const byFormToken = {
   get: get23,
-  post: post34,
+  post: post35,
 }
 
 export const humanInput = {
@@ -2703,7 +2736,7 @@ export const info = {
   get: get24,
 }
 
-export const post35 = oc
+export const post36 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2724,7 +2757,7 @@ export const post35 = oc
   })
 
 export const queryStream = {
-  post: post35,
+  post: post36,
 }
 
 export const get25 = oc
@@ -2819,7 +2852,7 @@ export const deletionBatches = {
   byBatchId,
 }
 
-export const post36 = oc
+export const post37 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2847,8 +2880,8 @@ export const post36 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const retry = {
-  post: post36,
+export const retry2 = {
+  post: post37,
 }
 
 export const get28 = oc
@@ -2875,7 +2908,7 @@ export const get28 = oc
 
 export const byJobId3 = {
   get: get28,
-  retry,
+  retry: retry2,
 }
 
 export const deletionJobs = {
@@ -2951,7 +2984,7 @@ export const bulk = {
   delete: delete9,
 }
 
-export const post37 = oc
+export const post38 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -2983,7 +3016,7 @@ export const post37 = oc
   })
 
 export const reindex = {
-  post: post37,
+  post: post38,
 }
 
 export const get30 = oc
@@ -3243,7 +3276,7 @@ export const documents2 = {
   byDocumentId: byDocumentId2,
 }
 
-export const post38 = oc
+export const post39 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3266,8 +3299,8 @@ export const post38 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const retry2 = {
-  post: post38,
+export const retry3 = {
+  post: post39,
 }
 
 export const delete11 = oc
@@ -3318,7 +3351,7 @@ export const get36 = oc
 export const byJobId4 = {
   delete: delete11,
   get: get36,
-  retry: retry2,
+  retry: retry3,
 }
 
 export const jobs = {
@@ -3489,7 +3522,7 @@ export const logicalDocuments = {
   byDocumentId: byDocumentId3,
 }
 
-export const post39 = oc
+export const post40 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3518,14 +3551,14 @@ export const post39 = oc
   })
 
 export const admission = {
-  post: post39,
+  post: post40,
 }
 
 export const queries = {
   admission,
 }
 
-export const post40 = oc
+export const post41 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3554,10 +3587,10 @@ export const post40 = oc
   })
 
 export const queryImages = {
-  post: post40,
+  post: post41,
 }
 
-export const post41 = oc
+export const post42 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3587,7 +3620,7 @@ export const post41 = oc
   })
 
 export const plan = {
-  post: post41,
+  post: post42,
 }
 
 export const get41 = oc
@@ -3621,7 +3654,7 @@ export const partials = {
   get: get41,
 }
 
-export const post42 = oc
+export const post43 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3647,7 +3680,7 @@ export const post42 = oc
   })
 
 export const resume = {
-  post: post42,
+  post: post43,
 }
 
 export const delete13 = oc
@@ -3729,7 +3762,7 @@ export const get43 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post43 = oc
+export const post44 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3763,7 +3796,7 @@ export const post43 = oc
 
 export const researchTasks = {
   get: get43,
-  post: post43,
+  post: post44,
   plan,
   byTaskId: byTaskId4,
 }
@@ -3857,7 +3890,7 @@ export const settings = {
   migrations,
 }
 
-export const post44 = oc
+export const post45 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3886,7 +3919,7 @@ export const post44 = oc
   })
 
 export const refresh = {
-  post: post44,
+  post: post45,
 }
 
 export const byConnectionId = {
@@ -3919,7 +3952,7 @@ export const get46 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post45 = oc
+export const post46 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -3950,7 +3983,7 @@ export const post45 = oc
 
 export const sourceConnections = {
   get: get46,
-  post: post45,
+  post: post46,
   byConnectionId,
 }
 
@@ -3979,7 +4012,7 @@ export const sourceProviders = {
   get: get47,
 }
 
-export const post46 = oc
+export const post47 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4008,7 +4041,7 @@ export const post46 = oc
   })
 
 export const cancel = {
-  post: post46,
+  post: post47,
 }
 
 export const get48 = oc
@@ -4042,7 +4075,7 @@ export const pages = {
   get: get48,
 }
 
-export const post47 = oc
+export const post48 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4067,11 +4100,11 @@ export const post47 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const retry3 = {
-  post: post47,
+export const retry4 = {
+  post: post48,
 }
 
-export const post48 = oc
+export const post49 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4102,7 +4135,7 @@ export const post48 = oc
   })
 
 export const selection = {
-  post: post48,
+  post: post49,
 }
 
 export const get49 = oc
@@ -4131,7 +4164,7 @@ export const byRunId = {
   get: get49,
   cancel,
   pages,
-  retry: retry3,
+  retry: retry4,
   selection,
 }
 
@@ -4169,7 +4202,7 @@ export const sourceWorkflows = {
 /**
  * @deprecated
  */
-export const post49 = oc
+export const post50 = oc
   .route({
     deprecated: true,
     inputStructure: 'detailed',
@@ -4200,10 +4233,10 @@ export const post49 = oc
   })
 
 export const crawl = {
-  post: post49,
+  post: post50,
 }
 
-export const post50 = oc
+export const post51 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4234,10 +4267,10 @@ export const post50 = oc
   })
 
 export const crawlImport = {
-  post: post50,
+  post: post51,
 }
 
-export const post51 = oc
+export const post52 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4267,7 +4300,7 @@ export const post51 = oc
   })
 
 export const crawlPreview = {
-  post: post51,
+  post: post52,
 }
 
 export const get51 = oc
@@ -4304,7 +4337,7 @@ export const files2 = {
 /**
  * @deprecated
  */
-export const post52 = oc
+export const post53 = oc
   .route({
     deprecated: true,
     inputStructure: 'detailed',
@@ -4336,13 +4369,13 @@ export const post52 = oc
   })
 
 export const import_ = {
-  post: post52,
+  post: post53,
 }
 
 /**
  * @deprecated
  */
-export const post53 = oc
+export const post54 = oc
   .route({
     deprecated: true,
     inputStructure: 'detailed',
@@ -4374,7 +4407,7 @@ export const post53 = oc
   })
 
 export const importFiles = {
-  post: post53,
+  post: post54,
 }
 
 export const get52 = oc
@@ -4408,7 +4441,7 @@ export const pages2 = {
   get: get52,
 }
 
-export const post54 = oc
+export const post55 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4438,7 +4471,7 @@ export const post54 = oc
   })
 
 export const sync = {
-  post: post54,
+  post: post55,
 }
 
 export const get53 = oc
@@ -4496,7 +4529,7 @@ export const syncPolicy = {
   put: put3,
 }
 
-export const post55 = oc
+export const post56 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4519,10 +4552,10 @@ export const post55 = oc
   })
 
 export const test = {
-  post: post55,
+  post: post56,
 }
 
-export const post56 = oc
+export const post57 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4553,7 +4586,7 @@ export const post56 = oc
   })
 
 export const workflowImports = {
-  post: post56,
+  post: post57,
 }
 
 export const delete14 = oc
@@ -4681,7 +4714,7 @@ export const get55 = oc
     knowledge_fs_upstream_unavailable: { status: 502, data: zKnowledgeFsUpstreamUnavailableError },
   })
 
-export const post57 = oc
+export const post58 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4713,7 +4746,7 @@ export const post57 = oc
 
 export const sources = {
   get: get55,
-  post: post57,
+  post: post58,
   bySourceId,
 }
 
@@ -4906,7 +4939,7 @@ export const knowledgeFs = {
  *
  * Submit feedback for a message. End users can rate messages as `like` or `dislike`, and optionally provide text feedback. Pass `null` for `rating` to revoke previously submitted feedback.
  */
-export const post58 = oc
+export const post59 = oc
   .route({
     description:
       'Submit feedback for a message. End users can rate messages as `like` or `dislike`, and optionally provide text feedback. Pass `null` for `rating` to revoke previously submitted feedback.',
@@ -4936,7 +4969,7 @@ export const post58 = oc
   })
 
 export const feedbacks2 = {
-  post: post58,
+  post: post59,
 }
 
 /**
@@ -5101,7 +5134,7 @@ export const site = {
  *
  * Convert text to speech.
  */
-export const post59 = oc
+export const post60 = oc
   .route({
     description: 'Convert text to speech.',
     inputStructure: 'detailed',
@@ -5128,7 +5161,7 @@ export const post59 = oc
   })
 
 export const textToAudio = {
-  post: post59,
+  post: post60,
 }
 
 /**
@@ -5219,7 +5252,7 @@ export const byWorkflowRunId2 = {
  *
  * Execute a workflow. Cannot be executed without a published workflow.
  */
-export const post60 = oc
+export const post61 = oc
   .route({
     description: 'Execute a workflow. Cannot be executed without a published workflow.',
     inputStructure: 'detailed',
@@ -5245,7 +5278,7 @@ export const post60 = oc
   })
 
 export const run3 = {
-  post: post60,
+  post: post61,
   byWorkflowRunId: byWorkflowRunId2,
 }
 
@@ -5254,7 +5287,7 @@ export const run3 = {
  *
  * Stop a running workflow task. Only supported in `streaming` mode.
  */
-export const post61 = oc
+export const post62 = oc
   .route({
     description: 'Stop a running workflow task. Only supported in `streaming` mode.',
     inputStructure: 'detailed',
@@ -5274,7 +5307,7 @@ export const post61 = oc
   .errors({ not_workflow_app: { status: 400, data: zNotWorkflowAppError } })
 
 export const stop3 = {
-  post: post61,
+  post: post62,
 }
 
 export const byTaskId5 = {
@@ -5290,7 +5323,7 @@ export const tasks = {
  *
  * Execute a specific workflow version identified by its ID. Useful for running a particular published version of the workflow.
  */
-export const post62 = oc
+export const post63 = oc
   .route({
     description:
       'Execute a specific workflow version identified by its ID. Useful for running a particular published version of the workflow.',
@@ -5326,7 +5359,7 @@ export const post62 = oc
   })
 
 export const run4 = {
-  post: post62,
+  post: post63,
 }
 
 export const byWorkflowId = {

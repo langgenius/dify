@@ -1,6 +1,7 @@
 """Request and response schemas for Service API document endpoints."""
 
 from typing import Annotated, Any, Literal, Self, override
+from uuid import UUID
 
 from pydantic import (
     BaseModel,
@@ -180,6 +181,14 @@ class DocumentListQuery(BaseModel):
     limit: int = Field(default=20, description="Number of items per page. Server caps at `100`.")
     keyword: str | None = Field(default=None, description="Search keyword to filter by document name.")
     status: DocumentDisplayStatus = Field(default=None, description="Filter by display status.")
+
+
+class DocumentRetryPayload(BaseModel):
+    document_ids: list[UUID] = Field(
+        min_length=1,
+        max_length=100,
+        description="IDs of failed documents to retry in this knowledge base. Duplicate IDs are retried once.",
+    )
 
 
 class DocumentGetQuery(BaseModel):

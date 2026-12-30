@@ -373,6 +373,93 @@ def test_retry_releases_producer_leases_when_enqueue_fails(
     lease.release.assert_called_once_with()
 
 
+def test_retry_failed_documents_preserves_order_and_deduplicates(
+    service: DatasetDocumentApplicationService,
+    documents: Mock,
+    access: Mock,
+    indexing_locks: Mock,
+    tasks: Mock,
+) -> None:
+    documents.get_states.return_value = [
+        replace(STATE, id="second", indexing_status="error"),
+        replace(STATE, id="first", indexing_status="error"),
+    ]
+    documents.retry_documents.return_value = DocumentRetryBatch(("first", "second"), RETRY_STARTED_AT)
+
+    service.retry_failed_documents(CONTEXT, dataset_id="dataset-1", document_ids=["first", "second", "first"])
+
+    access.require_accessible.assert_called_once_with(CONTEXT, "dataset-1")
+    documents.retry_documents.assert_called_once_with(DATASET, ["first", "second"], actor_id="actor-1")
+    tasks.retry.assert_called_once_with(DATASET, ("first", "second"), actor_id="actor-1")
+    assert indexing_locks.try_acquire_handoff.call_count == 2
+
+
+@pytest.mark.parametrize("status", ["waiting", "parsing", "cleaning", "splitting", "indexing", "completed"])
+def test_retry_failed_documents_rejects_non_failed_batch_without_scheduling(
+    service: DatasetDocumentApplicationService,
+    documents: Mock,
+    indexing_locks: Mock,
+    tasks: Mock,
+    status: str,
+) -> None:
+    documents.get_states.return_value = [
+        replace(STATE, id="failed", indexing_status="error"),
+        replace(STATE, id="other", indexing_status=status),
+    ]
+
+    with pytest.raises(DocumentIndexingStateError, match="Only failed documents"):
+        service.retry_failed_documents(CONTEXT, dataset_id="dataset-1", document_ids=["failed", "other"])
+
+    documents.retry_documents.assert_not_called()
+    indexing_locks.try_acquire_handoff.assert_not_called()
+    tasks.retry.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("state", "error"),
+    [
+        (None, DocumentNotFoundError),
+        (replace(STATE, indexing_status="error", archived=True), DocumentArchivedError),
+        (replace(STATE, indexing_status="error", is_paused=True), DocumentIndexingStateError),
+    ],
+)
+def test_retry_failed_documents_rejects_unavailable_batch_without_scheduling(
+    service: DatasetDocumentApplicationService,
+    documents: Mock,
+    indexing_locks: Mock,
+    tasks: Mock,
+    state: DocumentState | None,
+    error: type[Exception],
+) -> None:
+    documents.get_states.return_value = [replace(STATE, id="failed", indexing_status="error")]
+    if state is not None:
+        documents.get_states.return_value.append(state)
+
+    with pytest.raises(error):
+        service.retry_failed_documents(CONTEXT, dataset_id="dataset-1", document_ids=["failed", "document-1"])
+
+    documents.retry_documents.assert_not_called()
+    indexing_locks.try_acquire_handoff.assert_not_called()
+    tasks.retry.assert_not_called()
+
+
+def test_retry_failed_documents_checks_dataset_access_before_loading_documents(
+    service: DatasetDocumentApplicationService,
+    access: Mock,
+    documents: Mock,
+    indexing_locks: Mock,
+    tasks: Mock,
+) -> None:
+    access.require_accessible.side_effect = DatasetAccessDeniedError()
+
+    with pytest.raises(DatasetAccessDeniedError):
+        service.retry_failed_documents(CONTEXT, dataset_id="dataset-1", document_ids=["document-1"])
+
+    assert documents.mock_calls == []
+    assert indexing_locks.mock_calls == []
+    assert tasks.mock_calls == []
+
+
 def test_summary_missing_document_cannot_partially_schedule(
     service: DatasetDocumentApplicationService, documents: Mock
 ) -> None:

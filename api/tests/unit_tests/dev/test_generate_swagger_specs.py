@@ -903,3 +903,19 @@ def test_service_api_knowledge_availability_responses(generated_specs: list[Path
     )
     for method, path in vector_space_operations:
         assert payload["paths"][path][method]["responses"]["503"]["description"] == vector_space_description
+
+
+def test_service_document_retry_schema_matches_batch_validation(generated_specs: list[Path]) -> None:
+    payload = json.loads((generated_specs[0].parent / "service-openapi.json").read_text(encoding="utf-8"))
+    operation = payload["paths"]["/datasets/{dataset_id}/documents/retry"]["post"]
+
+    assert operation["operationId"] == "retry_document_indexing"
+    assert set(operation["responses"]) == {"204", "400", "401", "403", "404", "default"}
+    assert "content" not in operation["responses"]["204"]
+    assert _request_schema(operation) == {"$ref": "#/components/schemas/DocumentRetryPayload"}
+    schema = payload["components"]["schemas"]["DocumentRetryPayload"]
+    assert schema["required"] == ["document_ids"]
+    document_ids = schema["properties"]["document_ids"]
+    assert document_ids["minItems"] == 1
+    assert document_ids["maxItems"] == 100
+    assert document_ids["items"] == {"format": "uuid", "type": "string"}

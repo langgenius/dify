@@ -40,6 +40,8 @@ from controllers.service_api.app.error import (
 )
 from controllers.service_api.dataset.error import (
     ArchivedDocumentImmutableError,
+    DocumentIndexingError,
+    InvalidActionError,
     InvalidMetadataError,
 )
 from controllers.service_api.flask_admission import DatasetApiResource, dataset_admission
@@ -58,6 +60,7 @@ from fields.service_api.document import (
     DocumentDetailResponse,
     DocumentGetQuery,
     DocumentListQuery,
+    DocumentRetryPayload,
     DocumentTextCreatePayload,
     DocumentTextUpdate,
 )
@@ -68,6 +71,8 @@ from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetN
 from services.knowledge.documents.application import (
     DatasetDocumentApplicationService,
     DocumentArchivedError,
+    DocumentIndexingStateError,
+    DocumentInvalidActionError,
     DocumentNotFoundError,
     DocumentProviderError,
     DocumentUploadError,
@@ -121,6 +126,10 @@ def _raise_document_error(error: Exception, *, unsupported_file_as_invalid_param
         raise ForbiddenError(description=str(error)) from error
     if isinstance(error, DocumentArchivedError):
         raise ArchivedDocumentImmutableError() from error
+    if isinstance(error, DocumentIndexingStateError):
+        raise DocumentIndexingError(str(error)) from error
+    if isinstance(error, DocumentInvalidActionError):
+        raise InvalidActionError(str(error)) from error
     if isinstance(error, DocumentProviderError):
         if error.kind == "quota":
             raise ProviderQuotaExceededError() from error
@@ -184,6 +193,7 @@ register_schema_models(
     DocumentListQuery,
     DocumentGetQuery,
     DocumentBatchDownloadZipPayload,
+    DocumentRetryPayload,
     Rule,
     PreProcessingRule,
     Segmentation,
@@ -675,6 +685,40 @@ class DocumentBatchDownloadZipApi(DatasetApiResource):
             _raise_document_error(error)
         # response-contract:ignore binary send_file response
         return response
+
+
+@service_api_ns.route("/datasets/<uuid:dataset_id>/documents/retry")
+class DocumentRetryApi(DatasetApiResource):
+    @service_api_ns.doc(
+        "retry_document_indexing",
+        summary="Retry Failed Document Indexing",
+        description=(
+            "Retry indexing using the existing stored source without changing document IDs or batch IDs. "
+            "Every requested document must belong to this knowledge base, have indexing_status `error` "
+            "and be neither archived nor paused. An invalid batch is rejected before any retries are scheduled. "
+            "A 204 response acknowledges asynchronous scheduling; poll the existing indexing-status endpoint "
+            "with each document's batch ID to track completion."
+        ),
+        tags=["Documents"],
+        params={"dataset_id": "Knowledge base ID."},
+        responses={
+            400: "Invalid document IDs, document state or a retry already in progress.",
+            403: "Dataset access denied, an archived document or knowledge request rate limit exceeded.",
+            404: "Dataset or document not found.",
+        },
+    )
+    @service_api_ns.expect(service_api_ns.models[DocumentRetryPayload.__name__])
+    @service_api_ns.response(204, "Document indexing retries scheduled.")
+    @dataset_admission(rate_limit=True)
+    def post(self, context: RequestContext, dataset_id: UUID):
+        payload = DocumentRetryPayload.model_validate(service_api_ns.payload or {})
+        try:
+            application_services().knowledge.documents.retry_failed_documents(
+                context, dataset_id=str(dataset_id), document_ids=[str(value) for value in payload.document_ids]
+            )
+        except Exception as error:
+            _raise_document_error(error)
+        return "", 204
 
 
 @service_api_ns.route("/datasets/<uuid:dataset_id>/documents/<string:batch>/indexing-status")

@@ -1069,6 +1069,10 @@ export type DocumentResponse = {
   word_count?: number | null
 }
 
+export type DocumentRetryPayload = {
+  document_ids: Array<string>
+}
+
 export type DocumentSourceDetailResponse = {
   upload_file?: DocumentUploadFileDetailResponse | null
   [key: string]: unknown
@@ -5898,6 +5902,33 @@ export type PostDatasetsByDatasetIdDocumentsMetadataResponses = {
 
 export type PostDatasetsByDatasetIdDocumentsMetadataResponse =
   PostDatasetsByDatasetIdDocumentsMetadataResponses[keyof PostDatasetsByDatasetIdDocumentsMetadataResponses]
+
+export type PostDatasetsByDatasetIdDocumentsRetryData = {
+  body: DocumentRetryPayload
+  path: {
+    dataset_id: string
+  }
+  query?: never
+  url: '/datasets/{dataset_id}/documents/retry'
+}
+
+export type PostDatasetsByDatasetIdDocumentsRetryErrors = {
+  400: ErrorResponse
+  401: ErrorResponse
+  403: ErrorResponse
+  404: ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostDatasetsByDatasetIdDocumentsRetryError =
+  PostDatasetsByDatasetIdDocumentsRetryErrors[keyof PostDatasetsByDatasetIdDocumentsRetryErrors]
+
+export type PostDatasetsByDatasetIdDocumentsRetryResponses = {
+  204: void
+}
+
+export type PostDatasetsByDatasetIdDocumentsRetryResponse =
+  PostDatasetsByDatasetIdDocumentsRetryResponses[keyof PostDatasetsByDatasetIdDocumentsRetryResponses]
 
 export type PatchDatasetsByDatasetIdDocumentsStatusByActionData = {
   body: DocumentStatusPayload
