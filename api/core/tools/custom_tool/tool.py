@@ -23,6 +23,13 @@ API_TOOL_DEFAULT_TIMEOUT = (
 )
 
 
+def _form_field_text(value: Any) -> str:
+    # The text httpx sends for a form field value in a multipart body
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return "" if value is None else str(value)
+
+
 @dataclass
 class ParsedResponse:
     """Represents a parsed HTTP response with type information"""
@@ -282,6 +289,15 @@ class ApiTool(Tool):
                         for item in (value if isinstance(value, (list, tuple)) else [value])
                     ]
                 )
+            elif content_type_media_type(headers["Content-Type"]) == "multipart/form-data" and not files:
+                # httpx encodes form fields as multipart only next to a file. Send each field
+                # as a part without a filename, with the text httpx gives form fields.
+                files = [
+                    (name, (None, _form_field_text(item)))
+                    for name, value in body.items()
+                    for item in (value if isinstance(value, (list, tuple)) else [value])
+                ]
+                body = {}
             else:
                 body = body
 
