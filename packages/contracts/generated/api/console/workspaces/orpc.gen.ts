@@ -380,6 +380,7 @@ import {
   zPostWorkspacesCurrentPluginUploadPkgResponse,
   zPostWorkspacesCurrentRbacAccessPoliciesBody,
   zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath,
+  zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery,
   zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyResponse,
   zPostWorkspacesCurrentRbacAccessPoliciesResponse,
   zPostWorkspacesCurrentRbacRolesByRoleIdCopyPath,
@@ -2307,15 +2308,28 @@ export const plugin2 = {
   byCategory,
 }
 
+/**
+ * Copy a permission set
+ *
+ * A built-in's name and description are saved in `language`, or English if omitted.
+ */
 export const post44 = oc
   .route({
+    description:
+      "A built-in's name and description are saved in `language`, or English if omitted.",
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopy',
     path: '/workspaces/current/rbac/access-policies/{policy_id}/copy',
+    summary: 'Copy a permission set',
     tags: ['console'],
   })
-  .input(z.object({ params: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath }))
+  .input(
+    z.object({
+      params: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath,
+      query: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery.optional(),
+    }),
+  )
   .output(zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyResponse)
 
 export const copy = {

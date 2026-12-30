@@ -257,6 +257,14 @@ class TestAccessPolicies:
         assert call.endpoint == "/rbac/access-policies/copy"
         assert call.params == {"id": "policy-1"}
 
+    @pytest.mark.parametrize("language", ["en", "ja", "zh"])
+    def test_copy_forwards_language_query_param(self, mock_send: MagicMock, language: str):
+        mock_send.return_value = {"id": "policy-1-copy", "resource_type": "app", "name": "copy"}
+        with Flask(__name__).test_request_context(f"/?language={language}", method="POST"):
+            svc.RBACService.AccessPolicies.copy("tenant-1", "acct-1", "policy-1")
+
+        assert _call_args(mock_send).params == {"id": "policy-1", "language": language}
+
     def test_create_serialises_resource_type_enum(self, mock_send: MagicMock):
         mock_send.return_value = {"id": "policy-1", "resource_type": "dataset", "name": "KB only"}
         payload = svc.AccessPolicyCreate(
