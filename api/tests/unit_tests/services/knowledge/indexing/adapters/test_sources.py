@@ -513,3 +513,37 @@ def test_a_website_source_cannot_be_resolved_without_the_crawl_job_service() -> 
                 },
             )
         )
+
+
+@pytest.mark.parametrize(
+    "workspace_info",
+    [{"notion_workspace_id": ""}, {}],
+    ids=["empty", "missing"],
+)
+def test_stored_notion_source_without_workspace_id_still_resolves_for_indexing(
+    workspace_info: dict[str, object],
+) -> None:
+    source = _source(
+        "notion_import",
+        {"credential_id": "credential-1", "notion_page_id": "notion-page-1", "type": "page", **workspace_info},
+    )
+    resolver = CompositeStoredSourceResolver(adapters={"notion_import": _notion_resolver()})
+
+    extraction = resolver.resolve(source)
+
+    assert extraction.notion_info is not None
+    assert extraction.notion_info.notion_workspace_id == ""
+    assert extraction.notion_info.notion_obj_id == "notion-page-1"
+    assert extraction.notion_info.notion_access_token == "stored-secret"
+
+
+def test_stored_notion_source_without_page_id_is_rejected() -> None:
+    resolver = _notion_resolver()
+
+    with pytest.raises(IndexingInputSourceError, match="notion_page_id"):
+        resolver.resolve(
+            _source(
+                "notion_import",
+                {"credential_id": "credential-1", "notion_workspace_id": "", "notion_page_id": "", "type": "page"},
+            ),
+        )
