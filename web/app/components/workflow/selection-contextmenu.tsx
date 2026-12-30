@@ -20,7 +20,7 @@ import { useNodesInteractions } from './hooks/use-nodes-interactions'
 import { useNodesSyncDraft } from './hooks/use-nodes-sync-draft'
 import { useNodesReadOnly } from './hooks/use-workflow'
 import { useWorkflowHistory, WorkflowHistoryEvent } from './hooks/use-workflow-history'
-import { useWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
+import { handleWorkflowMenuKeyDown } from './shortcuts/handle-workflow-menu-key-down'
 import { ShortcutKbd } from './shortcuts/shortcut-kbd'
 import { useStore, useWorkflowStore } from './store/workflow'
 import { BlockEnum } from './types'
@@ -252,7 +252,6 @@ const distributeNodes = (nodesToAlign: Node[], nodes: Node[], alignType: AlignTy
 export function SelectionContextmenu({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(['common', 'workflow'])
   const { getNodesReadOnly } = useNodesReadOnly()
-  const handleMenuKeyDown = useWorkflowMenuKeyDown()
   const flowStore = useStoreApi()
   const deletingRef = useRef(false)
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
@@ -405,11 +404,11 @@ export function SelectionContextmenu({ onClose }: { onClose: () => void }) {
         className="w-60"
         onKeyDown={(event) => {
           if (getNodesReadOnly()) return
-          handleMenuKeyDown(event, {
-            'workflow.copy': handleCopyNodes,
-            'workflow.duplicate': handleDuplicateNodes,
-            'workflow.delete': handleDeleteNodes,
-          })
+          handleWorkflowMenuKeyDown(event, [
+            ['workflow.copy', handleCopyNodes],
+            ['workflow.duplicate', handleDuplicateNodes],
+            ['workflow.delete', handleDeleteNodes],
+          ])
         }}
       >
         {canCreateSnippet && (

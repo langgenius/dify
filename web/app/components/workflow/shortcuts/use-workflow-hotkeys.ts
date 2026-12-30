@@ -1,7 +1,11 @@
-import type { KeyboardEvent, RefObject } from 'react'
-import type { WorkflowCanvasHotkeyId } from './definitions'
-import type { WorkflowShortcutHandlers } from './dispatch-workflow-shortcut'
-import { useKeyHold } from '@tanstack/react-hotkeys'
+import type { HotkeyCallback, UseHotkeyDefinition, UseHotkeyOptions } from '@tanstack/react-hotkeys'
+import type { RefObject } from 'react'
+import type {
+  WorkflowCanvasHotkeyDefinition,
+  WorkflowCanvasHotkeyId,
+  WorkflowCanvasHotkeyMeta,
+} from './definitions'
+import { useHotkeys, useKeyHold } from '@tanstack/react-hotkeys'
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { useReactFlow } from 'reactflow'
 import { collaborationManager } from '../collaboration/core/collaboration-manager'
@@ -13,12 +17,58 @@ import { useWorkflowOrganize } from '../hooks/use-workflow-organize'
 import { useWorkflowMoveMode } from '../hooks/use-workflow-panel-interactions'
 import { useStore } from '../store/workflow'
 import { WORKFLOW_CANVAS_SHORTCUTS } from './definitions'
-import { dispatchWorkflowShortcut, useWorkflowShortcutPlatform } from './dispatch-workflow-shortcut'
+
+const workflowHotkeyOptions = {
+  ignoreInputs: true,
+  preventDefault: false,
+  stopPropagation: false,
+} satisfies UseHotkeyOptions
+
+type WorkflowHotkeyOptions = {
+  enabled?: boolean
+  allowRepeat?: boolean
+  shouldHandle?: () => boolean
+}
+
+const toHotkeyDefinitions = (
+  id: WorkflowCanvasHotkeyId,
+  shortcut: WorkflowCanvasHotkeyDefinition,
+  callback: HotkeyCallback,
+  target: RefObject<HTMLDivElement | null>,
+  options?: WorkflowHotkeyOptions,
+): UseHotkeyDefinition[] => {
+  const { allowRepeat = false, shouldHandle, ...registrationOptions } = options ?? {}
+  return shortcut.hotkeys.map((hotkey) => ({
+    hotkey,
+    callback: (event, context) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        !(event.target instanceof Node) ||
+        !target.current?.contains(event.target) ||
+        (shouldHandle && !shouldHandle())
+      )
+        return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.repeat && !allowRepeat) return
+      callback(event, context)
+    },
+    options: {
+      ...registrationOptions,
+      meta: {
+        id,
+        name: shortcut.name,
+        description: shortcut.description,
+      } satisfies WorkflowCanvasHotkeyMeta,
+    },
+  }))
+}
 
 export const useWorkflowHotkeys = (
   target: RefObject<HTMLDivElement | null>,
   canvasHasFocus: boolean,
-): ((event: KeyboardEvent<HTMLDivElement>) => void) => {
+): void => {
   const {
     handleNodesCopy,
     handleNodesPaste,
@@ -41,7 +91,6 @@ export const useWorkflowHotkeys = (
   } = useWorkflowMoveMode()
   const { handleLayout } = useWorkflowOrganize()
   const { nodesReadOnly } = useNodesReadOnly()
-  const platform = useWorkflowShortcutPlatform()
 
   const { zoomTo, getZoom, fitView, getNodes } = useReactFlow()
   const isShiftHeld = useKeyHold(WORKFLOW_CANVAS_SHORTCUTS['workflow.dim-other-nodes'].holdKey)
@@ -67,102 +116,134 @@ export const useWorkflowHotkeys = (
     return !selection || selection.isCollapsed || !selection.rangeCount
   }
 
-  const handlers = {
-    'workflow.save-draft': {
-      handler: () => {
+  const bind = (
+    id: WorkflowCanvasHotkeyId,
+    callback: HotkeyCallback,
+    options?: WorkflowHotkeyOptions,
+  ) => toHotkeyDefinitions(id, WORKFLOW_CANVAS_SHORTCUTS[id], callback, target, options)
+
+  const hotkeys: UseHotkeyDefinition[] = [
+    ...bind(
+      'workflow.save-draft',
+      () => {
         handleSyncWorkflowDraft()
       },
-      enabled: !nodesReadOnly,
-    },
-    'workflow.delete': {
-      handler: () => {
+      { enabled: !nodesReadOnly },
+    ),
+    ...bind(
+      'workflow.delete',
+      () => {
         target.current?.focus({ preventScroll: true })
         handleNodesDelete()
         handleEdgeDelete()
       },
-      enabled: !nodesReadOnly,
-    },
-    'workflow.copy': {
-      handler: () => {
-        handleNodesCopy()
-      },
+      { enabled: !nodesReadOnly },
+    ),
+    ...bind('workflow.copy', () => handleNodesCopy(), {
       shouldHandle: shouldHandleCopy,
       enabled: !nodesReadOnly && !showDebugAndPreviewPanel,
-    },
-    'workflow.paste': {
-      handler: () => {
+    }),
+    ...bind(
+      'workflow.paste',
+      () => {
         handleNodesPaste()
       },
-      enabled: !nodesReadOnly && !showDebugAndPreviewPanel,
-    },
-    'workflow.duplicate': {
-      handler: () => {
+      {
+        enabled: !nodesReadOnly && !showDebugAndPreviewPanel,
+      },
+    ),
+    ...bind(
+      'workflow.duplicate',
+      () => {
         handleNodesDuplicate()
       },
-      enabled: !nodesReadOnly,
-    },
-    'workflow.undo': {
-      handler: () => {
+      { enabled: !nodesReadOnly },
+    ),
+    ...bind(
+      'workflow.undo',
+      () => {
         target.current?.focus({ preventScroll: true })
         handleHistoryBack()
       },
-      enabled: !nodesReadOnly && !showDebugAndPreviewPanel,
-    },
-    'workflow.redo': {
-      handler: () => {
+      {
+        enabled: !nodesReadOnly && !showDebugAndPreviewPanel,
+      },
+    ),
+    ...bind(
+      'workflow.redo',
+      () => {
         target.current?.focus({ preventScroll: true })
         handleHistoryForward()
       },
-      enabled: !nodesReadOnly && !showDebugAndPreviewPanel,
-    },
-    'workflow.hand-mode': {
-      handler: () => {
+      {
+        enabled: !nodesReadOnly && !showDebugAndPreviewPanel,
+      },
+    ),
+    ...bind(
+      'workflow.hand-mode',
+      () => {
         handleModeHand()
       },
-      enabled: !moveModeReadOnly,
-    },
-    'workflow.pointer-mode': {
-      handler: () => {
+      { enabled: !moveModeReadOnly },
+    ),
+    ...bind(
+      'workflow.pointer-mode',
+      () => {
         handleModePointer()
       },
-      enabled: !moveModeReadOnly,
-    },
-    'workflow.comment-mode': {
-      handler: () => {
+      { enabled: !moveModeReadOnly },
+    ),
+    ...bind(
+      'workflow.comment-mode',
+      () => {
         handleModeComment()
       },
-      enabled: canUseCommentMode,
-    },
-    'workflow.organize': {
-      handler: () => {
+      {
+        enabled: canUseCommentMode,
+      },
+    ),
+    ...bind(
+      'workflow.organize',
+      () => {
         handleLayout()
       },
-      enabled: !nodesReadOnly,
-    },
-    'workflow.zoom-to-fit': () => {
+      { enabled: !nodesReadOnly },
+    ),
+    ...bind('workflow.zoom-to-fit', () => {
       fitView()
       handleSyncWorkflowDraft()
-    },
-    'workflow.zoom-to-100': () => {
+    }),
+    ...bind('workflow.zoom-to-100', () => {
       zoomTo(1)
       handleSyncWorkflowDraft()
-    },
-    'workflow.zoom-to-50': () => {
+    }),
+    ...bind('workflow.zoom-to-50', () => {
       zoomTo(0.5)
       handleSyncWorkflowDraft()
-    },
-    'workflow.zoom-out': () => {
-      constrainedZoomOut()
-      handleSyncWorkflowDraft()
-    },
-    'workflow.zoom-in': () => {
-      constrainedZoomIn()
-      handleSyncWorkflowDraft()
-    },
-    'workflow.download-import-log': () => {
+    }),
+    ...bind(
+      'workflow.zoom-out',
+      () => {
+        constrainedZoomOut()
+        handleSyncWorkflowDraft()
+      },
+      { allowRepeat: true },
+    ),
+    ...bind(
+      'workflow.zoom-in',
+      () => {
+        constrainedZoomIn()
+        handleSyncWorkflowDraft()
+      },
+      { allowRepeat: true },
+    ),
+    ...bind('workflow.download-import-log', () => {
       collaborationManager.downloadGraphImportLog()
-    },
-  } satisfies WorkflowShortcutHandlers<WorkflowCanvasHotkeyId>
+    }),
+  ]
+
+  // Listen after React's delegated child handlers, then claim only events from this canvas.
+  useHotkeys(hotkeys, workflowHotkeyOptions)
 
   useEffect(() => {
     if (isShiftHeld && canvasHasFocus) {
@@ -184,11 +265,4 @@ export const useWorkflowHotkeys = (
       if (shiftDimmedRef.current) undimAllNodesOnUnmount()
     }
   }, [])
-
-  return (event: KeyboardEvent<HTMLDivElement>) => {
-    dispatchWorkflowShortcut(event, handlers, {
-      container: target.current,
-      platform,
-    })
-  }
 }

@@ -54,36 +54,12 @@ function CanvasStateProbe() {
   )
 }
 
-function Canvas({
-  nodes,
-  edges,
-  onKeyDown,
-}: {
-  nodes: Node[]
-  edges: Edge[]
-  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>
-}) {
+function Canvas({ nodes, edges }: { nodes: Node[]; edges: Edge[] }) {
   return (
     <>
-      <WorkflowCanvas
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        deleteKeyCode={null}
-        onKeyDown={onKeyDown}
-      >
+      <WorkflowCanvas nodes={nodes} edges={edges} nodeTypes={nodeTypes} deleteKeyCode={null}>
         <input aria-label="Node name" />
         <textarea aria-label="Node prompt" />
-        <select aria-label="Node option">
-          <option value="a">A</option>
-        </select>
-        <div
-          role="combobox"
-          aria-controls="node-combobox-listbox"
-          aria-expanded={false}
-          aria-label="Node combobox"
-          tabIndex={0}
-        />
         <div contentEditable suppressContentEditableWarning role="textbox" aria-label="Note">
           <span>Note content</span>
         </div>
@@ -116,14 +92,12 @@ function renderCanvas({
   readOnly = false,
   collaborationEnabled = false,
   platform = 'windows',
-  onKeyDown,
 }: {
   nodes?: Node[]
   edges?: Edge[]
   readOnly?: boolean
   collaborationEnabled?: boolean
   platform?: 'mac' | 'windows'
-  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>
 } = {}) {
   const { queryClient } = createConsoleQueryWrapper({ appDslVersion: '1.0.0' })
   seedModelProviderQueries(queryClient)
@@ -132,7 +106,7 @@ function renderCanvas({
   const rendered = renderWorkflowComponent(
     <HotkeysProvider defaultOptions={{ hotkey: { platform } }}>
       <ReactFlowProvider>
-        <Canvas nodes={nodes} edges={edges} onKeyDown={onKeyDown} />
+        <Canvas nodes={nodes} edges={edges} />
       </ReactFlowProvider>
     </HotkeysProvider>,
     {
@@ -200,43 +174,40 @@ describe('Workflow canvas commands', () => {
     },
   )
 
-  it.each([
-    { name: 'Node name', query: () => screen.getByRole('textbox', { name: 'Node name' }) },
-    { name: 'Node prompt', query: () => screen.getByRole('textbox', { name: 'Node prompt' }) },
-    { name: 'Node option', query: () => screen.getByRole('combobox', { name: 'Node option' }) },
-    { name: 'Node combobox', query: () => screen.getByRole('combobox', { name: 'Node combobox' }) },
-    { name: 'Note', query: () => screen.getByRole('textbox', { name: 'Note' }) },
-    { name: 'Note content', query: () => screen.getByText('Note content') },
-  ])('leaves editor shortcuts and native defaults to $name', ({ query }) => {
-    const { store, sync } = renderCanvas()
-    const editor = query()
+  it.each(['Node name', 'Node prompt', 'Note', 'Note content'])(
+    'leaves editor shortcuts and native defaults to %s',
+    (name) => {
+      const { store, sync } = renderCanvas()
+      const editor =
+        name === 'Note content' ? screen.getByText(name) : screen.getByRole('textbox', { name })
 
-    for (const key of ['s', 'z', 'c', 'v']) {
-      const event = new KeyboardEvent('keydown', {
-        key,
-        ctrlKey: true,
+      for (const key of ['s', 'z', 'c', 'v']) {
+        const event = new KeyboardEvent('keydown', {
+          key,
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        })
+        fireEvent(editor, event)
+        fireEvent.keyUp(editor, { key, ctrlKey: true })
+        expect(event.defaultPrevented).toBe(false)
+      }
+      const deletion = new KeyboardEvent('keydown', {
+        key: 'Delete',
         bubbles: true,
         cancelable: true,
       })
-      fireEvent(editor, event)
-      fireEvent.keyUp(editor, { key, ctrlKey: true })
-      expect(event.defaultPrevented).toBe(false)
-    }
-    const deletion = new KeyboardEvent('keydown', {
-      key: 'Delete',
-      bubbles: true,
-      cancelable: true,
-    })
-    fireEvent(editor, deletion)
-    expect(deletion.defaultPrevented).toBe(false)
+      fireEvent(editor, deletion)
+      expect(deletion.defaultPrevented).toBe(false)
 
-    act(() => store.getState().flushPendingSync())
+      act(() => store.getState().flushPendingSync())
 
-    expect(store.getState().controlMode).toBe(ControlMode.Pointer)
-    expect(canvasNodeIds()).toEqual(['node-1*'])
-    expect(store.getState().clipboardElements).toEqual([])
-    expect(sync).not.toHaveBeenCalled()
-  })
+      expect(store.getState().controlMode).toBe(ControlMode.Pointer)
+      expect(canvasNodeIds()).toEqual(['node-1*'])
+      expect(store.getState().clipboardElements).toEqual([])
+      expect(sync).not.toHaveBeenCalled()
+    },
+  )
 
   it('ignores locally claimed and composing events', async () => {
     const user = userEvent.setup()
@@ -481,111 +452,6 @@ describe('Workflow canvas commands', () => {
     await user.keyboard('{Delete}')
 
     expect(canvasNodeIds()).toEqual(['source', 'target'])
-    expect(screen.getByLabelText('Canvas edges')).toBeEmptyDOMElement()
-  })
-
-  it('allows repeating zoom shortcuts while held', async () => {
-    renderCanvas()
-    const canvas = focusCanvas()
-
-    const initialZoomIn = new KeyboardEvent('keydown', {
-      key: '=',
-      ctrlKey: true,
-      repeat: false,
-      bubbles: true,
-      cancelable: true,
-    })
-    fireEvent(canvas, initialZoomIn)
-    expect(initialZoomIn.defaultPrevented).toBe(true)
-    await waitFor(() =>
-      expect(screen.getByLabelText('Canvas viewport')).toHaveTextContent('0:0:1.1'),
-    )
-
-    const repeatedZoomIn = new KeyboardEvent('keydown', {
-      key: '=',
-      ctrlKey: true,
-      repeat: true,
-      bubbles: true,
-      cancelable: true,
-    })
-    fireEvent(canvas, repeatedZoomIn)
-    expect(repeatedZoomIn.defaultPrevented).toBe(true)
-    await waitFor(() => {
-      const zoom = Number(screen.getByLabelText('Canvas viewport').textContent.split(':')[2])
-      expect(zoom).toBeCloseTo(1.2)
-    })
-
-    const repeatedZoomOut = new KeyboardEvent('keydown', {
-      key: '-',
-      ctrlKey: true,
-      repeat: true,
-      bubbles: true,
-      cancelable: true,
-    })
-    fireEvent(canvas, repeatedZoomOut)
-    expect(repeatedZoomOut.defaultPrevented).toBe(true)
-    await waitFor(() => {
-      const zoom = Number(screen.getByLabelText('Canvas viewport').textContent.split(':')[2])
-      expect(zoom).toBeCloseTo(1.1)
-    })
-  })
-
-  it('lets a consumer onKeyDown claim a key before canvas shortcuts run', () => {
-    const { store } = renderCanvas({
-      onKeyDown: (event) => {
-        if (event.key === 'h') event.preventDefault()
-      },
-    })
-    const canvas = focusCanvas()
-
-    const event = new KeyboardEvent('keydown', {
-      key: 'h',
-      bubbles: true,
-      cancelable: true,
-    })
-    fireEvent(canvas, event)
-
-    expect(event.defaultPrevented).toBe(true)
-    expect(store.getState().controlMode).toBe(ControlMode.Pointer)
-  })
-
-  it('deletes a selected edge when the event target is an SVG element inside the canvas', () => {
-    const nodes = [
-      createNode({
-        id: 'source',
-        width: 240,
-        height: 80,
-        data: { type: BlockEnum.Code, title: 'Source', selected: false },
-      }),
-      createNode({
-        id: 'target',
-        width: 240,
-        height: 80,
-        position: { x: 300, y: 0 },
-        data: { type: BlockEnum.Code, title: 'Target', selected: false },
-      }),
-    ]
-    renderCanvas({
-      nodes,
-      edges: [
-        createEdge({ id: 'selected-edge', source: 'source', target: 'target', selected: true }),
-      ],
-    })
-    const canvas = focusCanvas()
-    expect(screen.getByLabelText('Canvas edges')).toHaveTextContent('selected-edge')
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-    const edgeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g')
-    svg.appendChild(edgeGroup)
-    canvas.appendChild(svg)
-
-    const deletion = new KeyboardEvent('keydown', {
-      key: 'Delete',
-      bubbles: true,
-      cancelable: true,
-    })
-    fireEvent(edgeGroup, deletion)
-
-    expect(deletion.defaultPrevented).toBe(true)
     expect(screen.getByLabelText('Canvas edges')).toBeEmptyDOMElement()
   })
 
