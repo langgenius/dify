@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from configs import dify_config
 from core.entities.provider_entities import BasicProviderConfig, ProviderConfigType
@@ -46,8 +46,23 @@ class IdentityMode(StrEnum):
 
 
 class MCPAuthentication(BaseModel):
+    """OAuth client credentials supplied for an MCP provider.
+
+    None client_secret means the client has no secret (for example after a
+    dynamic client registration). The console sends an empty string for that
+    case, so empty strings are normalized to None at this boundary; no stored
+    credential ever needs to distinguish them.
+    """
+
     client_id: str
     client_secret: str | None = None
+
+    @field_validator("client_secret", mode="before")
+    @classmethod
+    def _empty_client_secret_means_no_secret(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 class MCPConfiguration(BaseModel):
@@ -220,6 +235,11 @@ class MCPProviderEntity(BaseModel):
         client_info_data = credentials["client_information"]
         if isinstance(client_info_data, dict):
             if "encrypted_client_secret" in client_info_data:
+                # Copy before decrypting: decrypt_credentials() returns the stored
+                # mapping itself (or a shallow copy), so writing the plaintext
+                # secret here in place would leak it into everything that shares
+                # the nested dict, including re-serialized encrypted_credentials.
+                client_info_data = dict(client_info_data)
                 client_info_data["client_secret"] = encrypter.decrypt_token(
                     self.tenant_id, client_info_data["encrypted_client_secret"]
                 )
