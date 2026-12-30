@@ -214,10 +214,12 @@ def test_list_authorized_pages_groups_paginated_results_by_workspace(
 
     gateway = PluginNotionSourceGateway(credentials=resolver, runtime_loader=loader)
 
-    workspaces = gateway.list_authorized_pages(
+    result = gateway.list_authorized_pages(
         workspace_id="workspace-1", actor_id="actor-1", credential_id=CREDENTIAL_ID
     )
 
+    workspaces = result.workspaces
+    assert result.next_cursor is None
     assert [workspace.workspace_id for workspace in workspaces] == ["w1", "w2"]
     assert [page.page_id for page in workspaces[0].pages] == ["p1", "p3"]
     assert [page.page_id for page in workspaces[1].pages] == ["p2"]
@@ -266,11 +268,66 @@ def test_list_authorized_pages_skips_unknown_page_types(
         runtime_loader=_runtime_loader(runtime),
     )
 
-    workspaces = gateway.list_authorized_pages(
+    result = gateway.list_authorized_pages(
         workspace_id="workspace-1", actor_id="actor-1", credential_id=CREDENTIAL_ID
     )
 
-    assert [page.page_id for page in workspaces[0].pages] == ["known"]
+    assert [page.page_id for page in result.workspaces[0].pages] == ["known"]
+
+
+def test_list_authorized_pages_forwards_pagination_and_stops_after_first_page(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    credential_resolver: tuple[ActorAwareDatasourceCredentialGateway, CredentialCalls],
+) -> None:
+    _store_credentials(sqlite_session_factory, {"integration_secret": "encrypted-secret"})
+    runtime, runtime_calls = _runtime(
+        monkeypatch,
+        messages=(
+            OnlineDocumentPagesMessage(
+                result=[
+                    OnlineDocumentInfo(
+                        workspace_id="w1",
+                        workspace_name="One",
+                        workspace_icon=None,
+                        total=1,
+                        pages=[_page("p1")],
+                    )
+                ],
+                next_cursor="cursor-2",
+            ),
+            OnlineDocumentPagesMessage(
+                result=[
+                    OnlineDocumentInfo(
+                        workspace_id="w1",
+                        workspace_name="One",
+                        workspace_icon=None,
+                        total=1,
+                        pages=[_page("p2")],
+                    )
+                ],
+                next_cursor="cursor-3",
+            ),
+        ),
+    )
+    gateway = PluginNotionSourceGateway(
+        credentials=credential_resolver[0],
+        runtime_loader=_runtime_loader(runtime),
+    )
+
+    result = gateway.list_authorized_pages(
+        workspace_id="workspace-1",
+        actor_id="actor-1",
+        credential_id=CREDENTIAL_ID,
+        page_size=50,
+        start_cursor="cursor-1",
+    )
+
+    assert [page.page_id for page in result.workspaces[0].pages] == ["p1"]
+    assert result.next_cursor == "cursor-2"
+    assert runtime_calls == [
+        ("actor-1", {"page_size": 50, "start_cursor": "cursor-1"}, DatasourceProviderType.ONLINE_DOCUMENT)
+    ]
 
 
 def test_preview_requires_secret_and_passes_it_only_to_extractor(

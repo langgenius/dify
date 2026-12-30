@@ -4,11 +4,11 @@ from typing import Protocol
 
 from machinery.context import RequestContext
 from services.data_source.entities.notion_import import (
+    AuthorizedNotionPagesResult,
     NotionImportPage,
     NotionImportResult,
     NotionImportWorkspace,
     NotionPageType,
-    NotionWorkspace,
 )
 from services.knowledge.dataset_access import DatasetAccess
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -29,7 +29,9 @@ class NotionSourceGateway(Protocol):
         workspace_id: str,
         actor_id: str,
         credential_id: str,
-    ) -> tuple[NotionWorkspace, ...]: ...
+        page_size: int | None = None,
+        start_cursor: str | None = None,
+    ) -> AuthorizedNotionPagesResult: ...
 
     def preview_page(
         self,
@@ -76,6 +78,8 @@ class NotionImportApplicationService:
         *,
         credential_id: str,
         dataset_id: str | None = None,
+        page_size: int | None = None,
+        start_cursor: str | None = None,
     ) -> NotionImportResult:
         bound_page_ids: frozenset[str] = frozenset()
         if dataset_id is not None:
@@ -85,10 +89,12 @@ class NotionImportApplicationService:
                 raise DatasetIsNotNotionSourceError()
             bound_page_ids = self._documents.list_bound_notion_page_ids(dataset_ref)
 
-        workspaces = self._source.list_authorized_pages(
+        authorized = self._source.list_authorized_pages(
             workspace_id=context.active_workspace_id,
             actor_id=context.account_id,
             credential_id=credential_id,
+            page_size=page_size,
+            start_cursor=start_cursor,
         )
         return NotionImportResult(
             workspaces=tuple(
@@ -108,8 +114,9 @@ class NotionImportApplicationService:
                         for page in workspace.pages
                     ),
                 )
-                for workspace in workspaces
-            )
+                for workspace in authorized.workspaces
+            ),
+            next_cursor=authorized.next_cursor,
         )
 
     def preview_page(

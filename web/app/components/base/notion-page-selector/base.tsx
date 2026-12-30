@@ -7,7 +7,7 @@ import type {
   NotionPage,
 } from '@/models/common'
 import { Button } from '@langgenius/dify-ui/button'
-import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -24,22 +24,50 @@ import WorkspaceSelector from './credential-selector'
 import PageSelector from './page-selector'
 import SearchInput from './search-input'
 
+const NOTION_PRE_IMPORT_PAGE_SIZE = 50
+
+const createPreImportPagesInput =
+  (credentialId: string, datasetId?: string) => (pageParam: string | undefined) => ({
+    query: {
+      credential_id: credentialId,
+      ...(datasetId && { dataset_id: datasetId }),
+      page_size: NOTION_PRE_IMPORT_PAGE_SIZE,
+      ...(pageParam ? { start_cursor: pageParam } : {}),
+    },
+  })
+
 // Top-level pages have no parent in the API response; the page tree calls them `root`.
-const toNotionWorkspaces = ({ notion_info }: NotionIntegrateInfoListResponse) =>
-  notion_info.map((workspace): DataSourceNotionWorkspace => ({
-    ...workspace,
-    workspace_id: workspace.workspace_id ?? '',
-    workspace_name: workspace.workspace_name ?? '',
-    pages: workspace.pages.map((page) => ({
-      ...page,
-      parent_id: page.parent_id ?? 'root',
-      page_icon: page.page_icon && {
-        type: page.page_icon.type ?? null,
-        url: page.page_icon.url ?? null,
-        emoji: page.page_icon.emoji ?? null,
-      },
-    })),
-  }))
+const toNotionWorkspaces = (
+  pages: readonly NotionIntegrateInfoListResponse[],
+): DataSourceNotionWorkspace[] => {
+  const byWorkspace = new Map<string, DataSourceNotionWorkspace>()
+  for (const batch of pages) {
+    for (const workspace of batch.notion_info) {
+      const normalizedPages = workspace.pages.map((page) => ({
+        ...page,
+        parent_id: page.parent_id ?? 'root',
+        page_icon: page.page_icon && {
+          type: page.page_icon.type ?? null,
+          url: page.page_icon.url ?? null,
+          emoji: page.page_icon.emoji ?? null,
+        },
+      }))
+      const workspaceId = workspace.workspace_id ?? ''
+      const existing = byWorkspace.get(workspaceId)
+      if (existing) {
+        existing.pages = [...existing.pages, ...normalizedPages]
+      } else {
+        byWorkspace.set(workspaceId, {
+          ...workspace,
+          workspace_id: workspaceId,
+          workspace_name: workspace.workspace_name ?? '',
+          pages: normalizedPages,
+        })
+      }
+    }
+  }
+  return [...byWorkspace.values()]
+}
 
 const getStringField = (record: Record<string, unknown>, key: string) => {
   const value = record[key]
@@ -75,10 +103,9 @@ const NotionPageSelector = ({
   const invalidPreImportNotionPages = useCallback(
     ({ datasetId, credentialId }: { datasetId?: string; credentialId: string }) =>
       invalidateQueryKeys(queryClient, [
-        consoleQuery.notion.preImport.pages.get.queryKey({
-          input: {
-            query: { credential_id: credentialId, ...(datasetId && { dataset_id: datasetId }) },
-          },
+        consoleQuery.notion.preImport.pages.get.infiniteKey({
+          input: createPreImportPagesInput(credentialId, datasetId),
+          initialPageParam: undefined as string | undefined,
         }),
       ]),
     [queryClient],
@@ -125,24 +152,43 @@ const NotionPageSelector = ({
   ])
 
   const {
-    data: notionsPages,
+    data: notionPagesData,
+    dataUpdatedAt,
+    fetchNextPage,
+    hasNextPage,
     isFetching: isFetchingNotionPages,
+    isFetchingNextPage,
+    isFetchNextPageError,
     isLoadingError: isLoadingNotionPagesError,
     isPending: isLoadingNotionPages,
     refetch: refetchNotionPages,
-  } = useQuery(
-    consoleQuery.notion.preImport.pages.get.queryOptions({
+  } = useInfiniteQuery(
+    consoleQuery.notion.preImport.pages.get.infiniteOptions({
       input: currentCredentialId
-        ? {
-            query: {
-              credential_id: currentCredentialId,
-              ...(datasetId && { dataset_id: datasetId }),
-            },
-          }
+        ? createPreImportPagesInput(currentCredentialId, datasetId)
         : skipToken,
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
       retry: 0,
-      select: toNotionWorkspaces,
     }),
+  )
+
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && !isLoadingNotionPages && !isFetchNextPageError) {
+      void fetchNextPage()
+    }
+  }, [
+    dataUpdatedAt,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    isLoadingNotionPages,
+  ])
+
+  const notionsPages = useMemo(
+    () => (notionPagesData ? toNotionWorkspaces(notionPagesData.pages) : undefined),
+    [notionPagesData],
   )
   const notionPages = notionsPages?.flatMap((workspace) => workspace.pages) || []
 

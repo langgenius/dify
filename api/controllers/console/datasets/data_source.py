@@ -67,6 +67,8 @@ class NotionEstimatePayload(BaseModel):
 class DataSourceNotionListQuery(BaseModel):
     dataset_id: str | None = Field(default=None, description="Dataset ID")
     credential_id: str = Field(..., description="Credential ID", min_length=1)
+    page_size: int | None = Field(default=None, ge=1, le=100, description="Notion search page size")
+    start_cursor: str | None = Field(default=None, description="Notion search pagination cursor")
 
     @field_validator("dataset_id", mode="before")
     @classmethod
@@ -136,6 +138,7 @@ class NotionIntegrateWorkspaceResponse(ResponseModel):
 
 class NotionIntegrateInfoListResponse(ResponseModel):
     notion_info: list[NotionIntegrateWorkspaceResponse]
+    next_cursor: str | None = None
 
 
 register_schema_models(console_ns, NotionEstimatePayload)
@@ -228,6 +231,8 @@ class DataSourceNotionListApi(Resource):
                 request_context,
                 credential_id=req_data.credential_id,
                 dataset_id=req_data.dataset_id,
+                page_size=req_data.page_size,
+                start_cursor=req_data.start_cursor,
             )
         except NotionImportCredentialUnavailableError as error:
             raise NotFoundError(description="Credential not found.") from error
@@ -235,7 +240,13 @@ class DataSourceNotionListApi(Resource):
             _raise_dataset_access_error(error)
         except DatasetIsNotNotionSourceError as error:
             raise InvalidArgumentError(description="Dataset is not notion type.") from error
-        return dump_response(NotionIntegrateInfoListResponse, {"notion_info": result.workspaces}), 200
+        return (
+            dump_response(
+                NotionIntegrateInfoListResponse,
+                {"notion_info": result.workspaces, "next_cursor": result.next_cursor},
+            ),
+            200,
+        )
 
 
 @console_ns.route("/notion/pages/<uuid:page_id>/<string:page_type>/preview")

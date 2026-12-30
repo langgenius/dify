@@ -45,6 +45,12 @@ class NotionWorkspace:
 
 
 @dataclass(frozen=True, slots=True)
+class AuthorizedNotionPagesResult:
+    workspaces: tuple[NotionWorkspace, ...]
+    next_cursor: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class NotionImportWorkspace:
     workspace_id: str | None
     workspace_name: str | None
@@ -55,6 +61,7 @@ class NotionImportWorkspace:
 @dataclass(frozen=True, slots=True)
 class NotionImportResult:
     workspaces: tuple[NotionImportWorkspace, ...]
+    next_cursor: str | None = None
 
 
 def notion_page_icon(value: Mapping[str, object] | None) -> NotionPageIcon | None:

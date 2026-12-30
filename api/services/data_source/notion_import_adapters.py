@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable, Mapping
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 
 from core.datasource.entities.datasource_entities import DatasourceProviderType
 from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
@@ -11,6 +11,7 @@ from core.rag.models.document import Document as ExtractedDocument
 from services.data_source.credential_gateway import ActorDatasourceCredentialResolver, DatasourceCredentialError
 from services.data_source.entities.notion_import import (
     AuthorizedNotionPage,
+    AuthorizedNotionPagesResult,
     NotionPageType,
     NotionWorkspace,
     notion_page_icon,
@@ -56,7 +57,9 @@ class PluginNotionSourceGateway:
         workspace_id: str,
         actor_id: str,
         credential_id: str,
-    ) -> tuple[NotionWorkspace, ...]:
+        page_size: int | None = None,
+        start_cursor: str | None = None,
+    ) -> AuthorizedNotionPagesResult:
         credentials = self._resolve_credentials(workspace_id, actor_id, credential_id)
         runtime = cast(
             OnlineDocumentDatasourcePlugin,
@@ -69,10 +72,17 @@ class PluginNotionSourceGateway:
         )
         runtime.runtime.credentials = dict(credentials)
 
+        datasource_parameters: dict[str, Any] = {}
+        if page_size is not None:
+            datasource_parameters["page_size"] = page_size
+        if start_cursor:
+            datasource_parameters["start_cursor"] = start_cursor
+
         workspaces: dict[str | None, tuple[str | None, str | None, list[AuthorizedNotionPage]]] = {}
+        next_cursor: str | None = None
         for message in runtime.get_online_document_pages(
             user_id=actor_id,
-            datasource_parameters={},
+            datasource_parameters=datasource_parameters,
             provider_type=runtime.datasource_provider_type(),
         ):
             for workspace in message.result:
@@ -95,14 +105,20 @@ class PluginNotionSourceGateway:
                             page_type=page_type,
                         )
                     )
-        return tuple(
-            NotionWorkspace(
-                workspace_id=workspace_id,
-                workspace_name=workspace_name,
-                workspace_icon=workspace_icon,
-                pages=tuple(pages),
-            )
-            for workspace_id, (workspace_name, workspace_icon, pages) in workspaces.items()
+            if page_size is not None:
+                next_cursor = message.next_cursor
+                break
+        return AuthorizedNotionPagesResult(
+            workspaces=tuple(
+                NotionWorkspace(
+                    workspace_id=ws_id,
+                    workspace_name=workspace_name,
+                    workspace_icon=workspace_icon,
+                    pages=tuple(pages),
+                )
+                for ws_id, (workspace_name, workspace_icon, pages) in workspaces.items()
+            ),
+            next_cursor=next_cursor,
         )
 
     def preview_page(

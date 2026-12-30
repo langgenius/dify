@@ -113,15 +113,20 @@ function render(ui: ReactElement<ComponentProps<typeof NotionPageSelector>>) {
   const queryClient = createConsoleQueryClient()
   if (seedPages)
     queryClient.setQueryData(
-      consoleQuery.notion.preImport.pages.get.queryKey({
-        input: {
+      consoleQuery.notion.preImport.pages.get.infiniteKey({
+        input: () => ({
           query: {
             credential_id: ui.props.credentialList[0]?.id ?? '',
             ...(ui.props.datasetId && { dataset_id: ui.props.datasetId }),
+            page_size: 50,
           },
-        },
+        }),
+        initialPageParam: undefined as string | undefined,
       }),
-      zNotionIntegrateInfoListResponse.parse(response()),
+      {
+        pages: [zNotionIntegrateInfoListResponse.parse(response())],
+        pageParams: [undefined],
+      },
     )
   return renderWithUrlState(ui, { queryClient })
 }
@@ -167,9 +172,76 @@ describe('NotionPageSelector Base', () => {
       )
 
       expect(await screen.findByText('Root 1')).toBeInTheDocument()
-      expect(fetchPages).toHaveBeenCalledWith({ query: { credential_id: 'c1' } })
+      expect(fetchPages).toHaveBeenCalledWith({ query: { credential_id: 'c1', page_size: 50 } })
     },
   )
+
+  it('fetches subsequent pages with start_cursor and merges workspaces across batches', async () => {
+    seedPages = false
+    fetchPages
+      .mockResolvedValueOnce({
+        notion_info: [
+          {
+            workspace_id: 'w1',
+            workspace_icon: '',
+            workspace_name: 'Workspace 1',
+            pages: [
+              {
+                page_id: 'root-1',
+                page_name: 'Root 1',
+                parent_id: null,
+                page_icon: null,
+                type: 'page',
+                is_bound: false,
+              },
+            ],
+          },
+        ],
+        next_cursor: 'cursor-2',
+      })
+      .mockResolvedValueOnce({
+        notion_info: [
+          {
+            workspace_id: 'w1',
+            workspace_icon: '',
+            workspace_name: 'Workspace 1',
+            pages: [
+              {
+                page_id: 'root-2',
+                page_name: 'Root 2',
+                parent_id: null,
+                page_icon: null,
+                type: 'page',
+                is_bound: false,
+              },
+            ],
+          },
+        ],
+        next_cursor: null,
+      })
+
+    render(
+      <NotionPageSelector
+        credentialList={mockCredentialList}
+        onSelect={vi.fn()}
+        datasetId="dataset-1"
+      />,
+    )
+
+    expect(await screen.findByText('Root 1')).toBeInTheDocument()
+    expect(await screen.findByText('Root 2')).toBeInTheDocument()
+    expect(fetchPages).toHaveBeenNthCalledWith(1, {
+      query: { credential_id: 'c1', dataset_id: 'dataset-1', page_size: 50 },
+    })
+    expect(fetchPages).toHaveBeenNthCalledWith(2, {
+      query: {
+        credential_id: 'c1',
+        dataset_id: 'dataset-1',
+        page_size: 50,
+        start_cursor: 'cursor-2',
+      },
+    })
+  })
 
   it('shows a retryable error instead of a connector when page loading fails', async () => {
     seedPages = false
@@ -200,7 +272,7 @@ describe('NotionPageSelector Base', () => {
 
       const refresh = createDeferred<ReturnType<typeof response>>()
       fetchPages.mockReturnValueOnce(refresh.promise)
-      const pages = { queryKey: consoleQuery.notion.preImport.pages.get.key({ type: 'query' }) }
+      const pages = { queryKey: consoleQuery.notion.preImport.pages.get.key({ type: 'infinite' }) }
       act(() => void queryClient.refetchQueries(pages))
       await waitFor(() => expect(queryClient.isFetching(pages)).toBe(1))
       expect(screen.getByText('Child 1')).toBeInTheDocument()
@@ -279,7 +351,7 @@ describe('NotionPageSelector Base', () => {
 
     await waitFor(() =>
       expect(fetchPages).toHaveBeenCalledWith({
-        query: { dataset_id: 'dataset-1', credential_id: 'c2' },
+        query: { dataset_id: 'dataset-1', credential_id: 'c2', page_size: 50 },
       }),
     )
     expect(handleSelect).toHaveBeenCalledWith([])
@@ -342,7 +414,7 @@ describe('NotionPageSelector Base', () => {
 
     await waitFor(() => {
       expect(fetchPages).toHaveBeenCalledWith({
-        query: { dataset_id: 'dataset-fallback', credential_id: 'c3' },
+        query: { dataset_id: 'dataset-fallback', credential_id: 'c3', page_size: 50 },
       })
       expect(onSelect).toHaveBeenCalledWith([])
       expect(onSelectCredential).toHaveBeenLastCalledWith('c3')

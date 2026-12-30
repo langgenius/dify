@@ -182,7 +182,7 @@ describe('Base Notion Page Selector Flow', () => {
 
     await waitFor(() =>
       expect(mockUsePreImportNotionPages).toHaveBeenCalledWith({
-        query: { dataset_id: 'dataset-1', credential_id: 'c2' },
+        query: { dataset_id: 'dataset-1', credential_id: 'c2', page_size: 50 },
       }),
     )
     expect(onSelect).toHaveBeenCalledWith([])

@@ -19,6 +19,7 @@ export type ErrorResponse = {
 }
 
 export type NotionIntegrateInfoListResponse = {
+  next_cursor?: string | null
   notion_info: Array<NotionIntegrateWorkspaceResponse>
 }
 
@@ -83,6 +84,8 @@ export type GetNotionPreImportPagesData = {
   query: {
     credential_id: string
     dataset_id?: string
+    page_size?: number
+    start_cursor?: string
   }
   url: '/notion/pre-import/pages'
 }

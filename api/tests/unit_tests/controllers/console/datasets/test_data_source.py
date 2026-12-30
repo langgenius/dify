@@ -33,6 +33,7 @@ from services.data_source.binding_application_service import (
 )
 from services.data_source.entities.notion_import import (
     AuthorizedNotionPage,
+    AuthorizedNotionPagesResult,
     NotionPageIcon,
     NotionPageType,
     NotionWorkspace,
@@ -174,8 +175,9 @@ class KnowledgeDocuments:
 @dataclass
 class RecordingNotionSource:
     workspaces: tuple[NotionWorkspace, ...]
+    next_cursor: str | None = None
     error: Exception | None = None
-    list_calls: list[tuple[str, str, str]] = field(default_factory=list)
+    list_calls: list[tuple[str, str, str, int | None, str | None]] = field(default_factory=list)
     preview_calls: list[tuple[str, str, str, str, str]] = field(default_factory=list)
 
     def list_authorized_pages(
@@ -184,11 +186,13 @@ class RecordingNotionSource:
         workspace_id: str,
         actor_id: str,
         credential_id: str,
-    ) -> tuple[NotionWorkspace, ...]:
-        self.list_calls.append((workspace_id, actor_id, credential_id))
+        page_size: int | None = None,
+        start_cursor: str | None = None,
+    ) -> AuthorizedNotionPagesResult:
+        self.list_calls.append((workspace_id, actor_id, credential_id, page_size, start_cursor))
         if self.error is not None:
             raise self.error
-        return self.workspaces
+        return AuthorizedNotionPagesResult(workspaces=self.workspaces, next_cursor=self.next_cursor)
 
     def preview_page(
         self,
@@ -486,7 +490,9 @@ def test_notion_list_preserves_workspace_groups_and_bound_state(collaborators: C
     )
 
     assert response.status_code == 200
-    payload = response.get_json()["notion_info"]
+    body = response.get_json()
+    payload = body["notion_info"]
+    assert body["next_cursor"] is None
     assert [workspace["workspace_id"] for workspace in payload] == [
         "notion-workspace-1",
         "notion-workspace-2",
@@ -494,7 +500,24 @@ def test_notion_list_preserves_workspace_groups_and_bound_state(collaborators: C
     assert payload[0]["pages"][0]["is_bound"] is True
     assert payload[0]["pages"][0]["type"] == "page"
     assert "page_type" not in payload[0]["pages"][0]
-    assert collaborators.notion_source.list_calls == [(TENANT_ID, ACCOUNT_ID, "credential-1")]
+    assert collaborators.notion_source.list_calls == [(TENANT_ID, ACCOUNT_ID, "credential-1", None, None)]
+
+
+def test_notion_list_forwards_pagination_and_returns_next_cursor(collaborators: ControllerCollaborators) -> None:
+    collaborators.notion_source.next_cursor = "cursor-2"
+
+    response = collaborators.client.get(
+        "/console/api/notion/pre-import/pages",
+        query_string={
+            "credential_id": "credential-1",
+            "page_size": "50",
+            "start_cursor": "cursor-1",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["next_cursor"] == "cursor-2"
+    assert collaborators.notion_source.list_calls == [(TENANT_ID, ACCOUNT_ID, "credential-1", 50, "cursor-1")]
 
 
 @pytest.mark.parametrize("page_type", ["page", "database"])
