@@ -8,10 +8,11 @@ import type { ExternalTraceSource } from '@/app/components/workflow/run/external
 import { Button } from '@langgenius/dify-ui/button'
 import { SheetHeader, SheetHeaderCloseButton, SheetTitle } from '@langgenius/dify-ui/sheet'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { useMutation } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { validate as isUuid } from 'uuid'
+import AgentLogModal from '@/app/components/base/agent-log-modal'
 import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
 import Chat from '@/app/components/base/chat/chat'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
@@ -63,6 +64,13 @@ export function AgentLogDetailPanel({
   const { t } = useTranslation(['agentV2', 'appLog', 'common'])
   const { t: tAgentV2 } = useTranslation(['agentV2', 'agentRoster'])
   const { formatTime } = useTimestamp()
+  const [selectedLogItem, setSelectedLogItem] = useState<IChatItem | null>(null)
+  const agentQuery = useQuery(
+    consoleQuery.agent.byAgentId.get.queryOptions({
+      input: selectedLogItem ? { params: { agent_id: agentId } } : skipToken,
+    }),
+  )
+  const backingAppId = agentQuery.data?.backing_app_id
   const feedbackMutation = useMutation(
     consoleQuery.agent.byAgentId.feedbacks.post.mutationOptions({
       meta: { errorToast: false },
@@ -302,6 +310,7 @@ export function AgentLogDetailPanel({
               hideProcessDetail
               chatContainerInnerClassName="px-3"
               onFeedback={handleFeedback}
+              onOpenLog={setSelectedLogItem}
             />
             {!checkPreview && hasNextPage && (
               <Button
@@ -316,6 +325,15 @@ export function AgentLogDetailPanel({
           </div>
         )}
       </div>
+      {selectedLogItem && backingAppId && (
+        <AgentLogModal
+          appId={backingAppId}
+          floating
+          width={1024}
+          currentLogItem={selectedLogItem}
+          onCancel={() => setSelectedLogItem(null)}
+        />
+      )}
     </>
   )
 }

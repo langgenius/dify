@@ -2,6 +2,7 @@ import type {
   AgentLogConversationItemResponse,
   AgentLogMessageListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
+import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { QueryClient } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -12,8 +13,19 @@ import { AgentLogDetailPanel } from '../components/log-detail-panel'
 const mocks = vi.hoisted(() => ({
   feedbackMutationFn: vi.fn(),
   messagesQueryFn: vi.fn(),
+  agentQueryFn: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
+}))
+
+vi.mock('@/app/components/base/agent-log-modal', () => ({
+  default: ({ currentLogItem, onCancel }: { currentLogItem?: IChatItem; onCancel: () => void }) =>
+    currentLogItem ? (
+      <div>
+        <span>agent-log-modal</span>
+        <button onClick={onCancel}>close-modal</button>
+      </div>
+    ) : null,
 }))
 
 vi.mock('@/app/notifications', () => ({
@@ -35,6 +47,7 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'agent.byAgentId.get': mocks.agentQueryFn,
       'agent.byAgentId.feedbacks.post': mocks.feedbackMutationFn,
       'agent.byAgentId.traceRuns.byMessageId.get': async () => ({ status: 'not_collected' }),
       'apps.byAppId.traceRuns.bySourceKind.bySourceId.get': async () => ({
@@ -129,6 +142,7 @@ describe('AgentLogDetailPanel', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.feedbackMutationFn.mockResolvedValue({ result: 'success' })
+    mocks.agentQueryFn.mockResolvedValue({ backing_app_id: 'backing-app-1' })
   })
 
   it('maps user and admin feedback and removes operator feedback for webapp messages', async () => {
@@ -225,5 +239,19 @@ describe('AgentLogDetailPanel', () => {
 
     expect(await screen.findByText('Question')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'common.operation.edit' })).not.toBeInTheDocument()
+  })
+
+  it('opens the agent log modal for a message and closes it', async () => {
+    const user = userEvent.setup()
+    renderPanel(webappLog, webappMessages)
+
+    await screen.findByRole('button', { name: 'common.operation.log' })
+    expect(screen.queryByText('agent-log-modal')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'common.operation.log' }))
+    expect(await screen.findByText('agent-log-modal')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'close-modal' }))
+    expect(screen.queryByText('agent-log-modal')).not.toBeInTheDocument()
   })
 })
