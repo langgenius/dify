@@ -10,6 +10,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import dayjs from 'dayjs'
 import ReactECharts from 'echarts-for-react/lib/core'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -179,6 +180,7 @@ const Chart = ({
 function ChartCard({
   appId,
   statisticsKey,
+  statisticsQuery,
   retry,
   period,
   config: {
@@ -198,6 +200,7 @@ function ChartCard({
   appId: string
   /** Matches the statistics of this app only. */
   statisticsKey: QueryKey
+  statisticsQuery?: PeriodParams['query']
   retry: () => void
   period: PeriodParams
 }) {
@@ -208,7 +211,7 @@ function ChartCard({
     isPending,
     isPlaceholderData,
   } = useQuery({
-    ...queryOptions(appId, period.query),
+    ...queryOptions(appId, statisticsQuery),
     placeholderData: keepPreviousDataForKey(statisticsKey),
   })
   const fallbackKey = emptyValueKey ?? valueKey
@@ -291,6 +294,11 @@ export function AppCharts({ id, period, appMode }: AppChartsProps) {
   const { statistics } =
     appMode === 'workflow' ? consoleQuery.apps.byAppId.workflow : consoleQuery.apps.byAppId
   const statisticsKey = statistics.key({ input: { params: { app_id: id } }, type: 'query' })
+  // The statistics API treats `end` as exclusive, so request through the end of the selected date.
+  const statisticsQuery = period.query && {
+    start: period.query.start,
+    end: dayjs(period.query.end).add(1, 'day').startOf('day').format('YYYY-MM-DD HH:mm'),
+  }
   const retryFailedQueries = () => {
     void queryClient.refetchQueries({
       queryKey: statisticsKey,
@@ -306,6 +314,7 @@ export function AppCharts({ id, period, appMode }: AppChartsProps) {
           config={config}
           appId={id}
           statisticsKey={statisticsKey}
+          statisticsQuery={statisticsQuery}
           retry={retryFailedQueries}
           period={period}
         />
