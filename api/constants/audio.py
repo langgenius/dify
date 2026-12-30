@@ -14,5 +14,7 @@ AUDIO_MIME_TYPES = (
     "audio/x-m4a",
     "audio/wav",
     "audio/x-wav",
+    "audio/wave",
+    "audio/vnd.wave",
     "audio/amr",
 )
