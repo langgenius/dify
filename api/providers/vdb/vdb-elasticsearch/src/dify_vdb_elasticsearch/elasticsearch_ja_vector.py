@@ -2,28 +2,29 @@ import json
 from typing import override
 
 from flask import current_app
-from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
 from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.embedding.embedding_base import Embeddings
 from dify_vdb_elasticsearch.elasticsearch_vector import (
+    ContentMapping,
     ElasticsearchClientFactory,
     ElasticSearchConfig,
     ElasticSearchVector,
     ElasticSearchVectorFactory,
+    IndexSettings,
 )
 from models.dataset import Dataset
 
 
 class ElasticSearchJaVector(ElasticSearchVector):
     @override
-    def _content_mapping(self) -> dict[str, str]:
+    def _content_mapping(self) -> ContentMapping:
         """Apply the Japanese analyzer to both indexed text and search queries."""
         return {"type": "text", "analyzer": "ja_analyzer", "search_analyzer": "ja_analyzer"}
 
     @override
-    def _index_settings(self) -> dict[str, JsonValue]:
+    def _index_settings(self) -> IndexSettings:
         """Define the Kuromoji analysis chain used by the Japanese text field."""
         return {
             "analysis": {

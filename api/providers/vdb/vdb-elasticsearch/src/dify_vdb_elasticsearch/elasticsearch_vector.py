@@ -2,14 +2,14 @@ import json
 import logging
 import math
 from contextlib import AbstractContextManager
-from typing import Any, Protocol, cast, override
+from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast, override
 from urllib.parse import urlparse
 
 from elasticsearch import ConnectionError as ElasticsearchConnectionError
 from elasticsearch import Elasticsearch, NotFoundError
 from flask import current_app
 from packaging.version import parse as parse_version
-from pydantic import BaseModel, JsonValue, model_validator
+from pydantic import BaseModel, model_validator
 from redis.lock import Lock
 from sqlalchemy.orm import Session
 
@@ -87,6 +87,27 @@ class CollectionCache(Protocol):
     def get(self, name: str) -> bytes | str | int | None: ...
 
     def set(self, name: str, value: int, *, ex: int) -> bool | None: ...
+
+
+class ContentMapping(TypedDict):
+    type: Literal["text"]
+    analyzer: NotRequired[str]
+    search_analyzer: NotRequired[str]
+
+
+class CustomAnalyzer(TypedDict):
+    type: Literal["custom"]
+    char_filter: list[str]
+    tokenizer: str
+    filter: list[str]
+
+
+class IndexAnalysis(TypedDict):
+    analyzer: dict[str, CustomAnalyzer]
+
+
+class IndexSettings(TypedDict):
+    analysis: IndexAnalysis
 
 
 class ElasticSearchVector(BaseVector):
@@ -300,11 +321,11 @@ class ElasticSearchVector(BaseVector):
         self.create_collection(embeddings, metadatas)
         self.add_texts(texts, embeddings, **kwargs)
 
-    def _content_mapping(self) -> dict[str, str]:
+    def _content_mapping(self) -> ContentMapping:
         """Use the default text analyzer for both indexing and search."""
         return {"type": "text"}
 
-    def _index_settings(self) -> dict[str, JsonValue] | None:
+    def _index_settings(self) -> IndexSettings | None:
         """Leave index settings to Elasticsearch unless a provider supplies its own analysis chain."""
         return None
 
