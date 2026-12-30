@@ -2,16 +2,17 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.entities.mcp_provider import IdentityMode
+from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
 from core.mcp.types import (
     AudioContent,
     BlobResourceContents,
@@ -54,6 +55,32 @@ def _build_mcp_tool(*, with_output_schema: bool = True) -> MCPTool:
         server_url="https://mcp.example.com",
         server_identifier="mcp_server",
         headers={"x-auth": "token"},
+    )
+
+
+def _build_oauth_provider_entity() -> MCPProviderEntity:
+    """Real provider entity for invoke-path OAuth header tests.
+
+    Decryption is stubbed per-test via ``patch.object`` so no ``MagicMock``
+    doubles are introduced (see ``scripts/check_no_new_test_doubles.py``).
+    """
+    now = datetime(2024, 1, 1)
+    return MCPProviderEntity(
+        id="db-id",
+        server_identifier="mcp_server",
+        name="MCP Provider",
+        tenant_id="tenant-1",
+        user_id="user-1",
+        server_url="https://mcp.example.com/mcp/",
+        headers={"X-Tenant": "abc"},
+        timeout=30,
+        sse_read_timeout=300,
+        authed=True,
+        credentials={},
+        tools=[],
+        icon="icon.svg",
+        created_at=now,
+        updated_at=now,
     )
 
 
@@ -352,20 +379,23 @@ class TestMcpToolCases:
         from services.tools.mcp_tools_manage_service import MCPToolManageService
 
         tool = _build_mcp_tool()
-        provider_entity = MagicMock()
-        provider_entity.decrypt_server_url.return_value = "https://mcp.example.com/mcp/"
-        provider_entity.decrypt_headers.return_value = {"X-Tenant": "abc"}
-        provider_entity.retrieve_tokens.return_value = OAuthTokens(
-            access_token="oauth-access-token",
-            token_type="bearer",
-            expires_in=3600,
-            refresh_token="",
-        )
+        provider_entity = _build_oauth_provider_entity()
 
         with (
+            patch.object(MCPProviderEntity, "decrypt_server_url", return_value="https://mcp.example.com/mcp/"),
+            patch.object(MCPProviderEntity, "decrypt_headers", return_value={"X-Tenant": "abc"}),
+            patch.object(
+                MCPProviderEntity,
+                "retrieve_tokens",
+                return_value=OAuthTokens(
+                    access_token="oauth-access-token",
+                    token_type="bearer",
+                    expires_in=3600,
+                    refresh_token="",
+                ),
+            ),
             patch("core.tools.mcp_tool.tool.MCPClientWithAuthRetry") as client_cls,
             patch("extensions.ext_database.db") as mock_db,
-            patch("sqlalchemy.orm.Session") as session_cls,
             patch.object(
                 MCPToolManageService,
                 "get_provider_entity_by_server_identifier",
@@ -377,7 +407,6 @@ class TestMcpToolCases:
                 _meta=None,
             )
             mock_db.engine = object()
-            session_cls.return_value.__enter__.return_value = MagicMock()
             tool.invoke_remote_mcp_tool({}, user_id="user-1")
 
         headers_passed = client_cls.call_args.kwargs["headers"]
@@ -390,20 +419,23 @@ class TestMcpToolCases:
         from services.tools.mcp_tools_manage_service import MCPToolManageService
 
         tool = _build_mcp_tool()
-        provider_entity = MagicMock()
-        provider_entity.decrypt_server_url.return_value = "https://mcp.example.com/mcp/"
-        provider_entity.decrypt_headers.return_value = {}
-        provider_entity.retrieve_tokens.return_value = OAuthTokens(
-            access_token="only-oauth",
-            token_type="bearer",
-            expires_in=3600,
-            refresh_token="",
-        )
+        provider_entity = _build_oauth_provider_entity()
 
         with (
+            patch.object(MCPProviderEntity, "decrypt_server_url", return_value="https://mcp.example.com/mcp/"),
+            patch.object(MCPProviderEntity, "decrypt_headers", return_value={}),
+            patch.object(
+                MCPProviderEntity,
+                "retrieve_tokens",
+                return_value=OAuthTokens(
+                    access_token="only-oauth",
+                    token_type="bearer",
+                    expires_in=3600,
+                    refresh_token="",
+                ),
+            ),
             patch("core.tools.mcp_tool.tool.MCPClientWithAuthRetry") as client_cls,
             patch("extensions.ext_database.db") as mock_db,
-            patch("sqlalchemy.orm.Session") as session_cls,
             patch.object(
                 MCPToolManageService,
                 "get_provider_entity_by_server_identifier",
@@ -415,7 +447,6 @@ class TestMcpToolCases:
                 _meta=None,
             )
             mock_db.engine = object()
-            session_cls.return_value.__enter__.return_value = MagicMock()
             tool.invoke_remote_mcp_tool({}, user_id="user-1")
 
         headers_passed = client_cls.call_args.kwargs["headers"]
