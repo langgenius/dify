@@ -5,7 +5,7 @@ import types
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Protocol
+from typing import Any, Protocol
 from unittest.mock import MagicMock, create_autospec, patch
 from uuid import uuid4
 
@@ -102,7 +102,7 @@ def _make_vector(
     processor: object | None = None,
     dataset: Dataset | None = None,
     session: Session | None = None,
-) -> object:
+) -> Any:
     """Construct ``Vector`` through ``__init__`` with a fake backend processor.
 
     ``_init_vector`` is patched so no real vector backend is created; the
