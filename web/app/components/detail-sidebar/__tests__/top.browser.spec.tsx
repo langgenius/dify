@@ -76,12 +76,17 @@ describe('DetailSidebarTop', () => {
 
   it('collapses and expands without dropping keyboard focus', async () => {
     const screen = await render(<TopOwner />)
-    await userEvent.click(screen.getByRole('button', { name: 'layout.sidebar.collapseSidebar' }))
+    const collapse = screen.getByRole('button', { name: 'layout.sidebar.collapseSidebar' })
+    await expect.element(collapse).toBeVisible()
+    collapse.element().focus()
+
+    await userEvent.keyboard('{Enter}')
     const expand = screen.getByRole('button', { name: 'layout.sidebar.expandSidebar' })
     await expect.element(expand).toHaveFocus()
     await expect.element(screen.getByRole('link', { name: 'Studio' })).not.toBeInTheDocument()
 
-    await userEvent.click(expand)
+    await userEvent.keyboard('{Enter}')
     await expect.element(screen.getByRole('link', { name: 'Studio' })).toBeVisible()
+    await expect.element(collapse).toHaveFocus()
   })
 })
