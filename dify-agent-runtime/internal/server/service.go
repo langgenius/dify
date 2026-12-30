@@ -172,6 +172,15 @@ func (s *Service) StartBackgroundPipeMonitor() {
 	}()
 }
 
+// MarshalJobEnv serializes a job environment for the runner's JSON loader.
+// A nil environment is encoded as an empty object to preserve the runner contract.
+func MarshalJobEnv(env map[string]string) ([]byte, error) {
+	if env == nil {
+		return []byte("{}"), nil
+	}
+	return json.Marshal(env)
+}
+
 // RunJob creates and starts a new tmux-backed job, then waits for initial output.
 func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 	log.Printf("RunJob: script=%d bytes, cwd=%v, env_keys=%d", len(req.Script), req.Cwd, len(req.Env))
@@ -247,14 +256,10 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 		s.cleanupStarting(jobID, jobDir)
 		return nil, err
 	}
-	envJSON := []byte("{}")
-	if len(jobEnv) > 0 {
-		encoded, err := json.Marshal(jobEnv)
-		if err != nil {
-			s.cleanupStarting(jobID, jobDir)
-			return nil, err
-		}
-		envJSON = encoded
+	envJSON, err := MarshalJobEnv(jobEnv)
+	if err != nil {
+		s.cleanupStarting(jobID, jobDir)
+		return nil, err
 	}
 	if err := os.WriteFile(envPath, envJSON, 0600); err != nil {
 		s.cleanupStarting(jobID, jobDir)
