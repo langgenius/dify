@@ -1,8 +1,8 @@
 import json
-from collections.abc import Callable, Generator, Iterator
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from functools import partial
-from typing import override
+from typing import Self, override
 from unittest.mock import MagicMock
 
 import gevent
@@ -135,6 +135,12 @@ class _Pipeline:
         self._entries = entries
         self._commands: list[Callable[[], object]] = []
 
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._commands.clear()
+
     def _read(self, key: str) -> bytes | None:
         entry = self._entries.get(key)
         return entry[0] if entry else None
@@ -145,28 +151,26 @@ class _Pipeline:
     def set(self, key: str, value: bytes, *, ex: int) -> None:
         self._commands.append(lambda: self._entries.__setitem__(key, (value, ex)))
 
-    def execute(self) -> list[object]:
+    def execute(self, **_options: object) -> list[object]:
         return [command() for command in self._commands]
 
 
 class _Redis(RedisClientWrapper):
     """Capture physical keys and expiry at the Redis command boundary."""
 
-    def __init__(self) -> None:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         super().__init__()
         self.entries: dict[str, tuple[bytes, int]] = {}
-
-    @override
-    @contextmanager
-    def pipeline(self, transaction: bool = True, shard_hint: str | None = None) -> Generator[_Pipeline]:
-        assert not transaction
-        assert shard_hint is None
-        yield _Pipeline(self.entries)
+        raw = Redis()
+        monkeypatch.setattr(raw, "pipeline", lambda **_options: _Pipeline(self.entries))
+        self.initialize(raw)
 
 
-def test_redis_stores_only_scoped_digests_and_booleans_with_ttl(config_overrides: Callable[..., None]) -> None:
+def test_redis_stores_only_scoped_digests_and_booleans_with_ttl(
+    config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
     config_overrides(REDIS_KEY_PREFIX="deployment-1")
-    redis = _Redis()
+    redis = _Redis(monkeypatch)
     cache = RedisHostedModerationVerdictCache(redis, ttl=600, hash_key=_client().cache_key)
     verdicts = {"private allow": False, "private flag": True}
     cache.store("tenant-1", verdicts)
@@ -189,10 +193,11 @@ def test_a_rebuilt_service_reuses_redis_verdicts_and_only_sends_new_segments(
     caplog: pytest.LogCaptureFixture,
     openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
     rpm_quota: tuple[Callable[[], int], MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requests, responses = openai_transport
     acquire, commands = rpm_quota
-    redis = _Redis()
+    redis = _Redis(monkeypatch)
     context = AppRequestContext(tenant_id="tenant-1", app_id="app-1")
     rule = ModerationRule(type="openai_moderation", config={"inputs_config": {"enabled": True}})
 
@@ -229,6 +234,7 @@ def test_stream_uses_cache_only_after_outage_and_retries_on_the_next_invocation(
     openai_transport: tuple[list[httpx.Request], list[httpx.Response]],
     config_overrides: Callable[..., None],
     rpm_quota: tuple[Callable[[], int], MagicMock],
+    monkeypatch: pytest.MonkeyPatch,
     buffer_size: int,
     quota_exhausted: bool,
 ) -> None:
@@ -237,7 +243,7 @@ def test_stream_uses_cache_only_after_outage_and_retries_on_the_next_invocation(
     acquire, quota = rpm_quota
     context = AppRequestContext(tenant_id="test-tenant-id", app_id="app-1")
     client = _client(acquire_slot_ms=acquire)
-    cache = RedisHostedModerationVerdictCache(_Redis(), ttl=600, hash_key=client.cache_key)
+    cache = RedisHostedModerationVerdictCache(_Redis(monkeypatch), ttl=600, hash_key=client.cache_key)
     cache.store(context.tenant_id, {"flag": True})
     service = BatchedHostedModerationService(
         client=client, cache=cache, check_timeout_ms=15_000, batch_max_items=32, batch_max_text_bytes=8192

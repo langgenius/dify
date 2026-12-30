@@ -29,7 +29,7 @@ from services.trigger.subscription_gateway import enqueue_subscription_refresh
 from services.trigger.subscription_refresh_service import TriggerSubscriptionRefreshJob, TriggerSubscriptionRefreshRef
 from tasks.trigger_subscription_refresh_tasks import trigger_subscription_refresh
 from tests.e2e_tests.containers.services import test_trigger_subscription_builder
-from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 from tests.unit_tests.controllers.console.workspace import test_trigger_oauth_client
 from tests.unit_tests.controllers.console.workspace.test_trigger_oauth_client import _Harness
 from tests.unit_tests.repositories.trigger.test_subscription_repository import _persist, _snapshot
@@ -175,9 +175,11 @@ def test_failed_serialization_keeps_published_reservation_and_releases_failed_an
             application_redis.delete(key)
 
 
+@pytest.mark.parametrize("prefix", ["", "enterprise-a"], ids=["unprefixed", "prefixed"])
 def test_reservation_scope_and_expired_owner_cannot_release_replacement(
-    harness: _Harness, application_redis: RedisClientWrapper
+    harness: _Harness, application_redis: RedisClientWrapper, prefix: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    apply_config_overrides(monkeypatch, REDIS_KEY_PREFIX=prefix)
     store = RedisTriggerSubscriptionRefreshReservations(redis=application_redis)
     ref = _ref(tenant_id=harness.tenant_id)
     other_tenant = replace(ref, tenant_id=str(uuid4()))
@@ -192,7 +194,11 @@ def test_reservation_scope_and_expired_owner_cannot_release_replacement(
     assert store.owns(replacement)
     assert store.owns(first[1])
     store.release(replacement)
+    assert not store.owns(replacement)
+    assert not application_redis.exists(_key(replacement.subscription))
     store.release(first[1])
+    assert not store.owns(first[1])
+    assert not application_redis.exists(_key(first[1].subscription))
 
 
 @pytest.mark.parametrize("publisher", ["legacy", "new"])

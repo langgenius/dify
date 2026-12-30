@@ -3,27 +3,34 @@ import logging
 import socket
 import ssl
 import sys
-from collections.abc import Callable
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterable, Iterator
 from datetime import timedelta
-from typing import Any, Protocol, cast, runtime_checkable
+from types import TracebackType
+from typing import Any, Protocol, Self, override, runtime_checkable
 
 import redis
 from pydantic import TypeAdapter
 from redis import RedisError
 from redis.backoff import ExponentialWithJitterBackoff  # type: ignore
 from redis.cache import CacheConfig
-from redis.client import PubSub
-from redis.cluster import ClusterNode, RedisCluster
+from redis.client import Pipeline, PubSub
+from redis.cluster import ClusterNode, ClusterPipeline, RedisCluster
 from redis.connection import Connection, SSLConnection
 from redis.exceptions import ConnectionError, TimeoutError
 from redis.retry import Retry
 from redis.sentinel import Sentinel
+from redis.typing import EncodableT
 from typing_extensions import TypedDict
 
 from configs import dify_config
 from dify_app import DifyApp
 from extensions.redis_names import (
+    RedisKeyArg,
+    deserialize_redis_name_arg,
+    get_redis_key_prefix,
     normalize_redis_key_prefix,
+    serialize_redis_match_pattern,
     serialize_redis_name,
     serialize_redis_name_arg,
     serialize_redis_name_args,
@@ -43,6 +50,11 @@ _serialize_redis_name = serialize_redis_name
 _serialize_redis_name_arg = serialize_redis_name_arg
 _serialize_redis_name_args = serialize_redis_name_args
 
+_PREFIX_EXEMPT_CLIENT_ATTRIBUTES = frozenset(
+    ("close", "connection_pool", "dbsize", "echo", "flushall", "flushdb", "get_default_node", "get_encoder")
+    + ("get_nodes", "get_primaries", "get_replicas", "info", "ping", "publish", "response_callbacks", "time")
+)
+
 
 @runtime_checkable
 class _ScriptRegistrar(Protocol):
@@ -60,25 +72,240 @@ return redis.call('INCR', KEYS[1])
 """
 
 
-class RedisClientWrapper:
+class _PrefixedRedisCommands(ABC):
+    """Translate logical keys for an initialized client or pipeline using a normalized prefix.
+
+    Redis-py handles options, fields, members and values unchanged. Results also pass
+    through, except for self-returning commands on a wrapped pipeline.
     """
-    A wrapper class for the Redis client that addresses the issue where the global
-    `redis_client` variable cannot be updated when a new Redis instance is returned
-    by Sentinel.
 
-    This class allows for deferred initialization of the Redis client, enabling the
-    client to be re-initialized with a new instance when necessary. This is particularly
-    useful in scenarios where the Redis instance may change dynamically, such as during
-    a failover in a Sentinel-managed Redis setup.
+    __slots__ = ()
 
-    Attributes:
-        _client: The actual Redis client instance. It remains None until
-                 initialized with the `initialize` method.
+    @abstractmethod
+    def _command_target(self) -> Any: ...
 
-    Methods:
-        initialize(client): Initializes the Redis client if it hasn't been initialized already.
-        __getattr__(item): Delegates attribute access to the Redis client, raising an error
-                           if the client is not initialized.
+    @abstractmethod
+    def _command_prefix(self) -> str: ...
+
+    def _wrap_command_result(self, result: Any) -> Any:
+        return result
+
+    def _key(self, name: RedisKeyArg) -> RedisKeyArg:
+        return _serialize_redis_name_arg(name, self._command_prefix())
+
+    def get(self, name: str | bytes) -> Any:
+        return self._wrap_command_result(self._command_target().get(self._key(name)))
+
+    def set(self, name: RedisKeyArg, value: Any, *args: Any, **kwargs: Any) -> Any:
+        return self._wrap_command_result(self._command_target().set(self._key(name), value, *args, **kwargs))
+
+    def setex(self, name: str | bytes, time: int | timedelta, value: Any) -> Any:
+        return self._wrap_command_result(self._command_target().setex(self._key(name), time, value))
+
+    def setnx(self, name: RedisKeyArg, value: Any) -> Any:
+        return self._wrap_command_result(self._command_target().setnx(self._key(name), value))
+
+    def mget(self, keys: RedisKeyArg | Iterable[RedisKeyArg], *args: RedisKeyArg) -> Any:
+        """Read or queue a read of scalar or iterable keys in input order."""
+        target = self._command_target()
+        prefix = self._command_prefix()
+        if not prefix:
+            return self._wrap_command_result(target.mget(keys, *args))
+        if isinstance(keys, memoryview):
+            keys = keys.tobytes()
+        physical_keys = (
+            _serialize_redis_name_arg(keys, prefix)
+            if isinstance(keys, (str, bytes, bytearray))
+            else (_serialize_redis_name_arg(key, prefix) for key in keys)
+        )
+        return self._wrap_command_result(target.mget(physical_keys, *_serialize_redis_name_args(args, prefix)))
+
+    def delete(self, *names: RedisKeyArg) -> Any:
+        keys = _serialize_redis_name_args(names, self._command_prefix())
+        return self._wrap_command_result(self._command_target().delete(*keys))
+
+    def unlink(self, *names: RedisKeyArg) -> Any:
+        keys = _serialize_redis_name_args(names, self._command_prefix())
+        return self._wrap_command_result(self._command_target().unlink(*keys))
+
+    def incr(self, name: RedisKeyArg, amount: int = 1) -> Any:
+        return self._wrap_command_result(self._command_target().incr(self._key(name), amount))
+
+    def incrby(self, name: RedisKeyArg, amount: int = 1) -> Any:
+        return self._wrap_command_result(self._command_target().incrby(self._key(name), amount))
+
+    def decr(self, name: RedisKeyArg, amount: int = 1) -> Any:
+        return self._wrap_command_result(self._command_target().decr(self._key(name), amount))
+
+    def decrby(self, name: RedisKeyArg, amount: int = 1) -> Any:
+        return self._wrap_command_result(self._command_target().decrby(self._key(name), amount))
+
+    def expire(self, name: RedisKeyArg, time: int | timedelta, *args: bool, **kwargs: bool) -> Any:
+        return self._wrap_command_result(self._command_target().expire(self._key(name), time, *args, **kwargs))
+
+    def pexpire(self, name: RedisKeyArg, time: int | timedelta, *args: bool, **kwargs: bool) -> Any:
+        return self._wrap_command_result(self._command_target().pexpire(self._key(name), time, *args, **kwargs))
+
+    def exists(self, *names: RedisKeyArg) -> Any:
+        keys = _serialize_redis_name_args(names, self._command_prefix())
+        return self._wrap_command_result(self._command_target().exists(*keys))
+
+    def ttl(self, name: RedisKeyArg) -> Any:
+        return self._wrap_command_result(self._command_target().ttl(self._key(name)))
+
+    def pttl(self, name: RedisKeyArg) -> Any:
+        return self._wrap_command_result(self._command_target().pttl(self._key(name)))
+
+    def getdel(self, name: RedisKeyArg) -> Any:
+        return self._wrap_command_result(self._command_target().getdel(self._key(name)))
+
+    def hset(self, name: RedisKeyArg, *args: Any, **kwargs: Any) -> Any:
+        return self._wrap_command_result(self._command_target().hset(self._key(name), *args, **kwargs))
+
+    def hget(self, name: RedisKeyArg, key: EncodableT) -> Any:
+        return self._wrap_command_result(self._command_target().hget(self._key(name), key))
+
+    def hmget(self, name: RedisKeyArg, keys: EncodableT | Iterable[EncodableT], *args: EncodableT) -> Any:
+        return self._wrap_command_result(self._command_target().hmget(self._key(name), keys, *args))
+
+    def hgetall(self, name: RedisKeyArg) -> Any:
+        return self._wrap_command_result(self._command_target().hgetall(self._key(name)))
+
+    def hkeys(self, name: RedisKeyArg) -> Any:
+        return self._wrap_command_result(self._command_target().hkeys(self._key(name)))
+
+    def hexists(self, name: RedisKeyArg, key: str | bytes) -> Any:
+        return self._wrap_command_result(self._command_target().hexists(self._key(name), key))
+
+    def hsetnx(self, name: RedisKeyArg, key: str | bytes, value: str | bytes) -> Any:
+        return self._wrap_command_result(self._command_target().hsetnx(self._key(name), key, value))
+
+    def hincrby(self, name: RedisKeyArg, key: EncodableT, amount: int = 1) -> Any:
+        return self._wrap_command_result(self._command_target().hincrby(self._key(name), key, amount))
+
+    def hdel(self, name: RedisKeyArg, *keys: str | bytes) -> Any:
+        return self._wrap_command_result(self._command_target().hdel(self._key(name), *keys))
+
+    def hlen(self, name: RedisKeyArg) -> Any:
+        return self._wrap_command_result(self._command_target().hlen(self._key(name)))
+
+    def sadd(self, name: RedisKeyArg, *values: EncodableT) -> Any:
+        return self._wrap_command_result(self._command_target().sadd(self._key(name), *values))
+
+    def srem(self, name: RedisKeyArg, *values: EncodableT) -> Any:
+        return self._wrap_command_result(self._command_target().srem(self._key(name), *values))
+
+    def smembers(self, name: RedisKeyArg) -> Any:
+        return self._wrap_command_result(self._command_target().smembers(self._key(name)))
+
+    def scard(self, name: RedisKeyArg) -> Any:
+        return self._wrap_command_result(self._command_target().scard(self._key(name)))
+
+    def sismember(self, name: RedisKeyArg, value: EncodableT) -> Any:
+        return self._wrap_command_result(self._command_target().sismember(self._key(name), value))
+
+    def lpush(self, name: RedisKeyArg, *values: EncodableT) -> Any:
+        return self._wrap_command_result(self._command_target().lpush(self._key(name), *values))
+
+    def rpush(self, name: RedisKeyArg, *values: EncodableT) -> Any:
+        return self._wrap_command_result(self._command_target().rpush(self._key(name), *values))
+
+    def lpop(self, name: RedisKeyArg, count: int | None = None) -> Any:
+        return self._wrap_command_result(self._command_target().lpop(self._key(name), count=count))
+
+    def rpop(self, name: RedisKeyArg, count: int | None = None) -> Any:
+        return self._wrap_command_result(self._command_target().rpop(self._key(name), count=count))
+
+    def lrange(self, name: RedisKeyArg, start: int, end: int) -> Any:
+        return self._wrap_command_result(self._command_target().lrange(self._key(name), start, end))
+
+    def llen(self, name: RedisKeyArg) -> Any:
+        return self._wrap_command_result(self._command_target().llen(self._key(name)))
+
+    def zadd(
+        self,
+        name: RedisKeyArg,
+        mapping: Any,
+        nx: bool = False,
+        xx: bool = False,
+        ch: bool = False,
+        incr: bool = False,
+        gt: bool = False,
+        lt: bool = False,
+    ) -> Any:
+        result = self._command_target().zadd(self._key(name), mapping, nx=nx, xx=xx, ch=ch, incr=incr, gt=gt, lt=lt)
+        return self._wrap_command_result(result)
+
+    def zrange(self, name: RedisKeyArg, *args: Any, **kwargs: Any) -> Any:
+        return self._wrap_command_result(self._command_target().zrange(self._key(name), *args, **kwargs))
+
+    def zrem(self, name: RedisKeyArg, *values: str | bytes | int | float) -> Any:
+        return self._wrap_command_result(self._command_target().zrem(self._key(name), *values))
+
+    def zremrangebyscore(self, name: RedisKeyArg, min: float | str, max: float | str) -> Any:
+        return self._wrap_command_result(self._command_target().zremrangebyscore(self._key(name), min, max))
+
+    def zcard(self, name: RedisKeyArg) -> Any:
+        return self._wrap_command_result(self._command_target().zcard(self._key(name)))
+
+    def zscore(self, name: RedisKeyArg, value: EncodableT) -> Any:
+        return self._wrap_command_result(self._command_target().zscore(self._key(name), value))
+
+    def zincrby(self, name: RedisKeyArg, amount: float, value: EncodableT) -> Any:
+        return self._wrap_command_result(self._command_target().zincrby(self._key(name), amount, value))
+
+
+class _PrefixedPipelineWrapper(_PrefixedRedisCommands):
+    """Bind an SDK pipeline to a fixed nonempty prefix without exposing it through chaining.
+
+    Preserve the SDK's context, queue, and error semantics; block exceptions propagate.
+    """
+
+    __slots__ = ("_pipeline", "_prefix")
+
+    def __init__(self, pipeline: Pipeline | ClusterPipeline, prefix: str) -> None:
+        self._pipeline = pipeline
+        self._prefix = prefix
+
+    @override
+    def _command_target(self) -> Any:
+        return self._pipeline
+
+    @override
+    def _command_prefix(self) -> str:
+        return self._prefix
+
+    @override
+    def _wrap_command_result(self, result: Any) -> Any:
+        return self if result is self._pipeline else result
+
+    def __bool__(self) -> bool:
+        return True
+
+    def __enter__(self) -> Self:
+        self._pipeline.__enter__()
+        return self
+
+    def __exit__(
+        self, exc_type: type[BaseException] | None, exc_value: BaseException | None, traceback: TracebackType | None
+    ) -> None:
+        self._pipeline.__exit__(exc_type, exc_value, traceback)
+
+    def __len__(self) -> int:
+        return len(self._pipeline)
+
+    def execute(self, raise_on_error: bool = True) -> list[Any]:
+        return self._pipeline.execute(raise_on_error=raise_on_error)
+
+    def reset(self) -> None:
+        self._pipeline.reset()
+
+
+class RedisClientWrapper(_PrefixedRedisCommands):
+    """Dispatch only after initialization, applying the current prefix to logical keys.
+
+    An empty prefix preserves raw pipelines and delegated commands. A nonempty
+    prefix restricts delegation to commands that do not translate keys.
     """
 
     _client: redis.Redis | RedisCluster | None
@@ -96,78 +323,15 @@ class RedisClientWrapper:
         return self._client
 
     def _get_prefix(self) -> str:
-        return dify_config.REDIS_KEY_PREFIX
+        return get_redis_key_prefix()
 
-    def get(self, name: str | bytes) -> Any:
-        return self._require_client().get(_serialize_redis_name_arg(name, self._get_prefix()))
+    @override
+    def _command_target(self) -> Any:
+        return self._require_client()
 
-    def set(
-        self,
-        name: str | bytes,
-        value: Any,
-        ex: int | None = None,
-        px: int | None = None,
-        nx: bool = False,
-        xx: bool = False,
-        keepttl: bool = False,
-        get: bool = False,
-        exat: int | None = None,
-        pxat: int | None = None,
-    ) -> Any:
-        return self._require_client().set(
-            _serialize_redis_name_arg(name, self._get_prefix()),
-            value,
-            ex=ex,
-            px=px,
-            nx=nx,
-            xx=xx,
-            keepttl=keepttl,
-            get=get,
-            exat=exat,
-            pxat=pxat,
-        )
-
-    def setex(self, name: str | bytes, time: int | timedelta, value: Any) -> Any:
-        return self._require_client().setex(_serialize_redis_name_arg(name, self._get_prefix()), time, value)
-
-    def setnx(self, name: str | bytes, value: Any) -> Any:
-        return self._require_client().setnx(_serialize_redis_name_arg(name, self._get_prefix()), value)
-
-    def delete(self, *names: str | bytes) -> Any:
-        return self._require_client().delete(*_serialize_redis_name_args(names, self._get_prefix()))
-
-    def incr(self, name: str | bytes, amount: int = 1) -> Any:
-        return self._require_client().incr(_serialize_redis_name_arg(name, self._get_prefix()), amount)
-
-    def expire(
-        self,
-        name: str | bytes,
-        time: int | timedelta,
-        nx: bool = False,
-        xx: bool = False,
-        gt: bool = False,
-        lt: bool = False,
-    ) -> Any:
-        return self._require_client().expire(
-            _serialize_redis_name_arg(name, self._get_prefix()),
-            time,
-            nx=nx,
-            xx=xx,
-            gt=gt,
-            lt=lt,
-        )
-
-    def exists(self, *names: str | bytes) -> Any:
-        return self._require_client().exists(*_serialize_redis_name_args(names, self._get_prefix()))
-
-    def ttl(self, name: str | bytes) -> Any:
-        return self._require_client().ttl(_serialize_redis_name_arg(name, self._get_prefix()))
-
-    def pttl(self, name: str | bytes) -> Any:
-        return self._require_client().pttl(_serialize_redis_name_arg(name, self._get_prefix()))
-
-    def getdel(self, name: str | bytes) -> Any:
-        return self._require_client().getdel(_serialize_redis_name_arg(name, self._get_prefix()))
+    @override
+    def _command_prefix(self) -> str:
+        return self._get_prefix()
 
     def lock(
         self,
@@ -187,9 +351,6 @@ class RedisClientWrapper:
             thread_local=thread_local,
         )
 
-    def hset(self, name: str | bytes, *args: Any, **kwargs: Any) -> Any:
-        return self._require_client().hset(_serialize_redis_name_arg(name, self._get_prefix()), *args, **kwargs)
-
     def incr_if_exists(self, name: str) -> int | None:
         """Increment an existing integer counter, preserving TTL; return None if absent."""
         count = self.eval(_INCR_IF_EXISTS_LUA, 1, _serialize_redis_name(name, self._get_prefix()))
@@ -197,61 +358,12 @@ class RedisClientWrapper:
             raise ValueError("Invalid Redis counter response")
         return count
 
-    def hgetall(self, name: str | bytes) -> Any:
-        return self._require_client().hgetall(_serialize_redis_name_arg(name, self._get_prefix()))
-
-    def hkeys(self, name: str | bytes) -> Any:
-        return self._require_client().hkeys(_serialize_redis_name_arg(name, self._get_prefix()))
-
-    def hexists(self, name: str | bytes, key: str | bytes) -> Any:
-        return self._require_client().hexists(_serialize_redis_name_arg(name, self._get_prefix()), key)
-
-    def hsetnx(self, name: str | bytes, key: str | bytes, value: str | bytes) -> Any:
-        return self._require_client().hsetnx(_serialize_redis_name_arg(name, self._get_prefix()), key, value)
-
-    def hdel(self, name: str | bytes, *keys: str | bytes) -> Any:
-        return self._require_client().hdel(_serialize_redis_name_arg(name, self._get_prefix()), *keys)
-
-    def hlen(self, name: str | bytes) -> Any:
-        return self._require_client().hlen(_serialize_redis_name_arg(name, self._get_prefix()))
-
-    def zadd(
-        self,
-        name: str | bytes,
-        mapping: dict[str | bytes | int | float, float | int | str | bytes],
-        nx: bool = False,
-        xx: bool = False,
-        ch: bool = False,
-        incr: bool = False,
-        gt: bool = False,
-        lt: bool = False,
-    ) -> Any:
-        return self._require_client().zadd(
-            _serialize_redis_name_arg(name, self._get_prefix()),
-            cast(Any, mapping),
-            nx=nx,
-            xx=xx,
-            ch=ch,
-            incr=incr,
-            gt=gt,
-            lt=lt,
-        )
-
     def zrangebyscore_withscores(self, name: str, minimum: str, maximum: str) -> list[tuple[bytes, float]]:
         """Read the scored entries in the given range from a logical Redis key."""
         entries = self._require_client().zrangebyscore(
             _serialize_redis_name(name, self._get_prefix()), minimum, maximum, withscores=True
         )
         return _sorted_set_entries.validate_python(entries)
-
-    def zrem(self, name: str | bytes, *values: str | bytes | int | float) -> Any:
-        return self._require_client().zrem(_serialize_redis_name_arg(name, self._get_prefix()), *values)
-
-    def zremrangebyscore(self, name: str | bytes, min: float | str, max: float | str) -> Any:
-        return self._require_client().zremrangebyscore(_serialize_redis_name_arg(name, self._get_prefix()), min, max)
-
-    def zcard(self, name: str | bytes) -> Any:
-        return self._require_client().zcard(_serialize_redis_name_arg(name, self._get_prefix()))
 
     def pubsub(self) -> PubSub:
         return self._require_client().pubsub()
@@ -262,31 +374,72 @@ class RedisClientWrapper:
         return self._require_client().execute_command("EVAL", script, numkeys, *args)
 
     def pipeline(self, transaction: bool = True, shard_hint: str | None = None) -> Any:
-        return self._require_client().pipeline(transaction=transaction, shard_hint=shard_hint)
+        """Create a pipeline on the initialized client, wrapping it only for a configured namespace."""
+        raw_pipeline = self._require_client().pipeline(transaction=transaction, shard_hint=shard_hint)
+        prefix = self._get_prefix()
+        return _PrefixedPipelineWrapper(raw_pipeline, prefix) if prefix else raw_pipeline
+
+    def scan_iter(
+        self, match: RedisKeyArg | None = None, count: int | None = None, _type: str | None = None, **kwargs: Any
+    ) -> Iterator[Any]:
+        """Return an iterator from the initialized client, scoped to logical keys if prefixed.
+
+        A None match scans the entire namespace. The namespace is captured before
+        iteration, and result keys retain the SDK's str or bytes representation.
+        """
+        client = self._command_target()
+        prefix = self._get_prefix()
+        pattern = serialize_redis_match_pattern(match, prefix) if prefix else match
+        keys = client.scan_iter(match=pattern, count=count, _type=_type, **kwargs)
+        if not prefix:
+            return keys
+        return (deserialize_redis_name_arg(key, prefix) for key in keys)
+
+    def keys(self, pattern: RedisKeyArg = "*", **kwargs: Any) -> list[Any]:
+        """List logical keys matching a pattern on the initialized client.
+
+        RedisCluster defaults to a single primary for KEYS. Use scan_iter for
+        cluster-wide iteration.
+        """
+        client = self._command_target()
+        prefix = self._get_prefix()
+        if not prefix:
+            return client.keys(pattern, **kwargs)
+        keys = client.keys(serialize_redis_match_pattern(pattern, prefix), **kwargs)
+        return [deserialize_redis_name_arg(key, prefix) for key in keys]
 
     def register_script(self, script: str) -> Callable[..., Any]:
-        """Register a Lua script whose key arguments use logical Redis names."""
+        """Register a script on the initialized client; execution takes logical Redis keys."""
         client = self._require_client()
         if not isinstance(client, _ScriptRegistrar):
             raise RuntimeError("Redis client does not support Lua script registration")
         registered_script = client.register_script(script)
 
         def execute(
-            keys: list[str | bytes] | tuple[str | bytes, ...] | None = None,
+            keys: list[RedisKeyArg] | tuple[RedisKeyArg, ...] | None = None,
             args: list[Any] | tuple[Any, ...] | None = None,
-            client: RedisClientWrapper | redis.Redis | RedisCluster | None = None,
+            client: RedisClientWrapper | redis.Redis | RedisCluster | _PrefixedPipelineWrapper | None = None,
         ) -> Any:
-            redis_keys = _serialize_redis_name_args(tuple(keys or ()), self._get_prefix())
-            execution_client = client._require_client() if isinstance(client, RedisClientWrapper) else client
-            return registered_script(
-                keys=redis_keys,
-                args=args,
-                client=execution_client or self._require_client(),
-            )
+            """Run against the chosen client and namespace, rejecting prefixed pipelines."""
+            if isinstance(client, _PrefixedPipelineWrapper):
+                raise NotImplementedError("Registered Lua scripts are not supported on prefixed pipelines")
+            if isinstance(client, RedisClientWrapper):
+                prefix = client._get_prefix()
+                execution_client = client._require_client()
+            else:
+                prefix = self._get_prefix()
+                execution_client = client if client is not None else self._require_client()
+            redis_keys = _serialize_redis_name_args(tuple(keys or ()), prefix)
+            return registered_script(keys=redis_keys, args=args, client=execution_client)
 
         return execute
 
     def __getattr__(self, item: str) -> Any:
+        """Delegate permitted attributes to the initialized client; reject unsafe fallbacks."""
+        if item.startswith("__") and item.endswith("__"):
+            raise AttributeError(item)
+        if self._get_prefix() and item not in _PREFIX_EXEMPT_CLIENT_ATTRIBUTES:
+            raise NotImplementedError(f"Redis attribute {item!r} is not supported with REDIS_KEY_PREFIX")
         return getattr(self._require_client(), item)
 
 

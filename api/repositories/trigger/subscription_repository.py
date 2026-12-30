@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.ext_redis import RedisClientWrapper
+from extensions.redis_names import serialize_redis_name
 from models.enums import AppTriggerStatus
 from models.provider_ids import TriggerProviderID
 from models.trigger import AppTrigger, TriggerSubscription, WorkflowPluginTrigger
@@ -477,7 +478,8 @@ class RedisTriggerSubscriptionRefreshReservations:
         return self._redis.get(self._key(job)) in (job.token, job.token.encode())
 
     def release(self, job: TriggerSubscriptionRefreshJob) -> None:
-        self._redis.eval(self._RELEASE, 1, self._key(job), job.token)
+        """Remove the reservation only if its physical Redis key still contains this job's token."""
+        self._redis.eval(self._RELEASE, 1, serialize_redis_name(self._key(job)), job.token)
 
     @staticmethod
     def _key(job: TriggerSubscriptionRefreshJob) -> str:
