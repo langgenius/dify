@@ -12,12 +12,10 @@ from dify_app_proto.routing.v1 import routing_pb2 as routing
 
 from configs import dify_config
 from services.app_runtime.ports import (
-    HealthProbe,
     Router,
     Scheduler,
     StaleRunnerEpochError,
     WarmupProbe,
-    require_serving_epoch,
 )
 
 from .grpc_client import runner_application
@@ -28,12 +26,10 @@ _health_cache_lock = Lock()
 _health_cache: dict[tuple[str, str], tuple[float, routing.RunnerEndpoint]] = {}
 
 __all__ = [
-    "HealthProbe",
     "LocalScheduler",
     "Scheduler",
     "StaleRunnerEpochError",
     "WarmupProbe",
-    "require_serving_epoch",
 ]
 
 

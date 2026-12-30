@@ -25,7 +25,7 @@ from adapters.app_runner.grpc_client import GrpcApplication
 from adapters.app_runner.local_router import LocalRouter, owns_initial_run
 from adapters.app_runner.local_scheduler import LocalScheduler
 from adapters.app_runner.remote_application import get_run_status, replay_remote, stop_remote
-from adapters.app_runner.selector import selected_request
+from adapters.app_runner.selector import RunnerInputs, selected_request
 from app_runtime_server import build_search, build_tool_stream
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -247,7 +247,7 @@ def test_runtime_rejects_local_resume(sqlite_session_factory: sessionmaker[Sessi
                 run_id=str(uuid4()), local_task_id=str(uuid4()), pause_id=str(uuid4()), identity=_identity()
             )
             for metadata, status in [
-                ([], grpc.StatusCode.UNAUTHENTICATED),
+                ((), grpc.StatusCode.UNAUTHENTICATED),
                 (_HEADERS, grpc.StatusCode.FAILED_PRECONDITION),
             ]:
                 with pytest.raises(grpc.RpcError) as denied:
@@ -354,6 +354,78 @@ def test_standalone_scheduling_pause_survives_restart(
         with sqlite_session_factory() as db:
             assert db.get_one(WorkflowRun, run_id).status == WorkflowExecutionStatus.STOPPED
             assert db.get_one(WorkflowPause, second.pause_id).resumed_at is not None
+
+
+def test_chat_history_and_variables_are_scoped_to_the_active_turn(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    from factories.variable_factory import build_conversation_variable_from_mapping
+
+    _seed(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.get_one(App, _APP).mode = AppMode.ADVANCED_CHAT
+        workflow = session.get_one(Workflow, _REV)
+        workflow.type = WorkflowType.CHAT
+        workflow.conversation_variables = [
+            build_conversation_variable_from_mapping(
+                {"id": str(uuid4()), "name": "topic", "value_type": "string", "value": "initial"}
+            )
+        ]
+    server = build_runtime_server(sqlite_session_factory, _KEY, _chat)
+    port = server.add_secure_port("127.0.0.1:0", grpc.local_server_credentials())
+    server.start()
+    try:
+        with grpc.secure_channel(f"127.0.0.1:{port}", grpc.local_channel_credentials()) as channel:
+            state = rpc.ExecutionStateServiceStub(channel)
+            first, second = str(uuid4()), str(uuid4())
+            turn = state.StartRun(
+                rt.StartRunRequest(run_id=first, identity=_identity(), query="question", inputs_json=b"{}"),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            state.SaveChatMessage(
+                rt.SaveChatMessageRequest(
+                    run_id=first,
+                    identity=_identity(),
+                    conversation_id=turn.conversation_id,
+                    message=rt.ChatMessage(message_id=turn.message_id, answer="answer", metadata_json=b"{}"),
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            state.UpdateConversationVariable(
+                rt.UpdateConvVarRequest(
+                    run_id=first,
+                    identity=_identity(),
+                    conversation_id=turn.conversation_id,
+                    variable_id="topic",
+                    value_json=b'"updated"',
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            followup = state.StartRun(
+                rt.StartRunRequest(
+                    run_id=second,
+                    identity=_identity(),
+                    conversation_id=turn.conversation_id,
+                    query="followup",
+                    inputs_json=b"{}",
+                ),
+                metadata=_HEADERS,
+                timeout=5,
+            )
+            assert json.loads(followup.conversation_variables_json)["topic"] == "updated"
+            request = rt.LoadHistoryRequest(run_id=second, identity=_identity(), conversation_id=turn.conversation_id)
+            history = state.LoadConversationHistory(request, metadata=_HEADERS, timeout=5)
+            assert [(m.query, m.answer) for m in history.messages] == [("question", "answer")]
+            request.run_id = first
+            request.conversation_id = str(uuid4())
+            with pytest.raises(grpc.RpcError) as denied:
+                state.LoadConversationHistory(request, metadata=_HEADERS, timeout=5)
+            assert denied.value.code() == grpc.StatusCode.NOT_FOUND
+    finally:
+        server.stop(0).wait()
 
 
 def test_runtime_auth_and_terminal_fence(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -1160,9 +1232,6 @@ def test_route_requires_exact_publication(
         model = db.get_one(App, _APP)
         workflow = db.get_one(Workflow, _REV)
         user = db.get_one(EndUser, _USER)
-        generator = WorkflowAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
-        )
 
         def select_route(args: dict[str, object]) -> app.InvokeRequest | None:
             return selected_request(
@@ -1171,7 +1240,7 @@ def test_route_requires_exact_publication(
                 user=user,
                 args=args,
                 run_id=str(uuid4()),
-                generator_factory=lambda: generator,
+                generator_factory=RunnerInputs,
             )
 
         assert select_route({"inputs": {"name": "local"}}) is not None

@@ -62,7 +62,7 @@ def runner_channel(endpoint: str) -> Generator[grpc.Channel]:
 
 
 class GrpcApplication:
-    """gRPC adapter implementing Application, Starter, Stopper, Resumer, Replay, and WarmupProbe."""
+    """Client for the Runner application RPCs."""
 
     def __init__(self, channel: grpc.Channel, *, key: str, timeout: float = 130) -> None:
         """Use a trusted caller-owned channel. No automatic failover or invocation retry."""

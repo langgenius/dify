@@ -677,60 +677,15 @@ class SQLWorkflowPauseStore:
         secret_handle_fn: SecretHandleFn | None = None,
     ) -> StandaloneResume:
         """Verify stored bytes before claiming. Only one caller can rotate the attempt and resume the old revision."""
-        with self._sessions() as session:
-            self._publications.scheduling_graph(session, run)
-            key = self._pending(session, run, pause_id).state_object_key
-        data = storage.load(key)
-        if key != _checkpoint_key(pause_id, data):
-            raise RunConflictError("Corrupt scheduling checkpoint")
-        state = StandaloneCheckpoint.model_validate_json(data)
-        nids = list(state.node_ids) if state.node_ids else ([state.node_id] if state.node_id else [])
-        fids = list(state.form_ids) if state.form_ids else ([state.form_id] if state.form_id else [])
-        if len(nids) != len(fids):
-            raise RunConflictError("Corrupt approval checkpoint")
-        if pause_type != (PauseType.HITL_REQUIRED if nids else PauseType.SCHEDULED_PAUSE):
-            raise UnsupportedWorkflowError("Mismatched pause type")
-        approvals_list: list[ApprovalOutcome] = []
+        key, state, nids, fids = self._load_checkpoint(run, pause_id, pause_type)
         successor = replace(run, attempt_id=str(uuid4()))
         with self._sessions.begin() as session:
             publication = self._publications.scheduling_graph(session, run)
             pause = self._pending(session, run, pause_id)
             if pause.state_object_key != key:
                 raise RunConflictError("Scheduling checkpoint replaced")
-            snap = RuntimeState.from_snapshot(state.serialized_graph_runtime_state)
-            if not external_waits_ready(
-                session,
-                _external_waits(snap),
-                tenant_id=run.revision.tenant_id,
-                app_id=run.revision.app_id,
-                run_id=run.run_id,
-                user_id=run.end_user_id,
-            ):
-                raise RunConflictError("External invocation still pending")
-            workflow = session.get(Workflow, run.revision.revision_id)
-            if nids:
-                if workflow is None:
-                    raise MissingPublicationError("Approval workflow unavailable")
-                for nid, fid in zip(nids, fids, strict=True):
-                    frame = approval_frame(snap, nid)
-                    approval_source_graph(session, run.revision, workflow.graph, frame)
-                    approvals_list.append(settled_approval(session, run, nid, frame.execution_id, fid))
-            environment = execution_environment(workflow, secret_handle_fn) if workflow else b"{}"
-            self._transition(
-                session, run, WorkflowExecutionStatus.PAUSED, WorkflowExecutionStatus.RUNNING, successor=successor
-            )
-            pause.resumed_at = naive_utc_now()
-            session.execute(
-                update(WorkflowTriggerLog)
-                .where(
-                    WorkflowTriggerLog.workflow_run_id == run.run_id,
-                    WorkflowTriggerLog.tenant_id == run.revision.tenant_id,
-                    WorkflowTriggerLog.app_id == run.revision.app_id,
-                    WorkflowTriggerLog.status == WorkflowTriggerStatus.PAUSED,
-                )
-                .values(status=WorkflowTriggerStatus.RUNNING)
-            )
-            upsert_route(session, successor, owner)
+            approvals_list, environment = self._resume_inputs(session, run, state, nids, fids, secret_handle_fn)
+            self._resume_attempt(session, run, pause, successor, owner)
             entity = state.get_generate_entity()
             turn = None
             if isinstance(entity, AdvancedChatAppGenerateEntity):
@@ -752,6 +707,74 @@ class SQLWorkflowPauseStore:
                 response_stream_filter_state=state.serialized_response_stream_filter_state or "",
                 environment=environment,
             )
+
+    def _load_checkpoint(
+        self, run: Run, pause_id: str, pause_type: str
+    ) -> tuple[str, StandaloneCheckpoint, list[str], list[str]]:
+        with self._sessions() as session:
+            self._publications.scheduling_graph(session, run)
+            key = self._pending(session, run, pause_id).state_object_key
+        data = storage.load(key)
+        if key != _checkpoint_key(pause_id, data):
+            raise RunConflictError("Corrupt scheduling checkpoint")
+        state = StandaloneCheckpoint.model_validate_json(data)
+        nids = list(state.node_ids) if state.node_ids else ([state.node_id] if state.node_id else [])
+        fids = list(state.form_ids) if state.form_ids else ([state.form_id] if state.form_id else [])
+        if len(nids) != len(fids):
+            raise RunConflictError("Corrupt approval checkpoint")
+        if pause_type != (PauseType.HITL_REQUIRED if nids else PauseType.SCHEDULED_PAUSE):
+            raise UnsupportedWorkflowError("Mismatched pause type")
+        return key, state, nids, fids
+
+    @staticmethod
+    def _resume_inputs(
+        session: Session,
+        run: Run,
+        state: StandaloneCheckpoint,
+        nids: list[str],
+        fids: list[str],
+        secret_handle_fn: SecretHandleFn | None,
+    ) -> tuple[list[ApprovalOutcome], bytes]:
+        approvals_list: list[ApprovalOutcome] = []
+        snap = RuntimeState.from_snapshot(state.serialized_graph_runtime_state)
+        if not external_waits_ready(
+            session,
+            _external_waits(snap),
+            tenant_id=run.revision.tenant_id,
+            app_id=run.revision.app_id,
+            run_id=run.run_id,
+            user_id=run.end_user_id,
+        ):
+            raise RunConflictError("External invocation still pending")
+        workflow = session.get(Workflow, run.revision.revision_id)
+        if nids:
+            if workflow is None:
+                raise MissingPublicationError("Approval workflow unavailable")
+            for nid, fid in zip(nids, fids, strict=True):
+                frame = approval_frame(snap, nid)
+                approval_source_graph(session, run.revision, workflow.graph, frame)
+                approvals_list.append(settled_approval(session, run, nid, frame.execution_id, fid))
+        environment = execution_environment(workflow, secret_handle_fn) if workflow else b"{}"
+        return approvals_list, environment
+
+    def _resume_attempt(
+        self, session: Session, run: Run, pause: WorkflowPause, successor: Run, owner: RunnerOwner | None
+    ) -> None:
+        self._transition(
+            session, run, WorkflowExecutionStatus.PAUSED, WorkflowExecutionStatus.RUNNING, successor=successor
+        )
+        pause.resumed_at = naive_utc_now()
+        session.execute(
+            update(WorkflowTriggerLog)
+            .where(
+                WorkflowTriggerLog.workflow_run_id == run.run_id,
+                WorkflowTriggerLog.tenant_id == run.revision.tenant_id,
+                WorkflowTriggerLog.app_id == run.revision.app_id,
+                WorkflowTriggerLog.status == WorkflowTriggerStatus.PAUSED,
+            )
+            .values(status=WorkflowTriggerStatus.RUNNING)
+        )
+        upsert_route(session, successor, owner)
 
     def cancel_pause(self, run: Run, pause_id: str) -> None:
         """Stop a pending standalone pause once. Retain the consumed snapshot for normal pruning."""

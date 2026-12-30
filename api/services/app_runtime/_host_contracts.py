@@ -8,7 +8,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Protocol, Self, cast
+from typing import Self, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from dify_runner_core.capabilities import LOCAL_NODES
@@ -1020,140 +1020,6 @@ class StartRunData:
 
 type OnNewConversationFn = Callable[[Run, str, str, str, dict[str, JsonValue]], None]
 type OnRunFinishedFn = Callable[[Run, str, str, int, dict[str, JsonValue]], None]
-
-
-class RuntimeStore(Protocol):
-    def pause(
-        self,
-        run: Run,
-        checkpoint: bytes,
-        last_seq: int,
-        node_id: str,
-        *,
-        paused_node_ids: Sequence[str] = (),
-        trigger_delivery_id: str = "",
-        partial_answer: str = "",
-        response_stream_filter_state: str = "",
-    ) -> tuple[str, tuple[str, ...]]:
-        """Persist the pause and return its ID plus the host-created form IDs, empty for scheduling."""
-        ...
-
-    def claim_pause(
-        self,
-        run: Run,
-        pause_id: str,
-        pause_type: str,
-        owner: RunnerOwner | None = None,
-        *,
-        secret_handle_fn: SecretHandleFn | None = None,
-    ) -> StandaloneResume:
-        """Claim a paused snapshot once, fencing the previous writer before returning state."""
-        ...
-
-    def cancel_pause(self, run: Run, pause_id: str) -> None:
-        """Stop only the exact pending pause, leaving other attempts untouched."""
-        ...
-
-    def active_search(self, run: Run, node_id: str = "") -> tuple[KnowledgeSearch, str | None]:
-        """Recheck active ownership and all application dataset bindings before returning the frozen query."""
-        ...
-
-    def active_tool(self, run: Run, path: tuple[str, ...], node_id: str = "") -> tuple[TextTool, dict[str, str] | None]:
-        """Return the admitted tool and optional bound arguments for a live standalone owner, or deny."""
-        ...
-
-    def extractor_file(self, run: Run, path: tuple[str, ...], node_id: str, file_id: str) -> Upload:
-        """Return a named upload only for a live, authorized extractor or run file binding."""
-        ...
-
-    def runtime_file(
-        self,
-        run: Run,
-        file_id: str,
-        transfer_method: str = "local_file",
-        remote_url: str = "",
-    ) -> Upload:
-        """Authorize a local_file, tool_file, or admitted remote_url for an active run's file runtime."""
-        ...
-
-    def verify_dataset_binding(self, run: Run, dataset_id: str) -> None:
-        """Verify that dataset_id is tenant-owned and bound to the active run's application."""
-        ...
-
-    def publication(
-        self, revision: Revision, *, evaluation_account_id: str = "", internal_source: str = ""
-    ) -> Publication:
-        """Load an enabled root and its previously authorized dependencies."""
-        ...
-
-    def save_nodes(self, run: Run, nodes: list[NodeResult]) -> None: ...
-    def load_nodes(self, run: Run, after: int, limit: int) -> list[NodeResult]: ...
-    def active_graph(self, run: Run, *, tool_path: tuple[str, ...]) -> str:
-        """Return an owned active root or an authorized child reached through its pinned Tool nodes."""
-        ...
-
-    def active_run_env(self, run: Run) -> RunEnvData:
-        """Load host-only resolved LLM, plain, and decrypted secret env vars for an active run."""
-        ...
-
-    def graph(self, revision: Revision, end_user_id: str | None) -> str:
-        """Read only the owner's current API-enabled publication."""
-        ...
-
-    def start(
-        self,
-        run: Run,
-        inputs: str,
-        owner: RunnerOwner | None = None,
-        *,
-        conversation_id: str = "",
-        parent_message_id: str = "",
-        query: str = "",
-        execution_mode: str = "",
-        root_node_id: str = "",
-        invoke_from: str = "",
-        trigger_delivery_id: str = "",
-        secret_handle_fn: SecretHandleFn | None = None,
-        files_json: str = "[]",
-        connection_context_json: str = "",
-        extras_json: str = "{}",
-    ) -> StartRunData:
-        """Recheck publication/draft and actor, insert once and return environment JSON, system vars, and graphs."""
-        ...
-
-    def load_draft_variables(
-        self, run: Run, node_ids: list[str], *, issue_handle: SecretHandleFn
-    ) -> dict[str, dict[str, JsonValue]]:
-        """Load persisted Studio draft variables for the requested node IDs (or all nodes when empty)."""
-        ...
-
-    def save_draft_variables(
-        self, run: Run, variables_by_node: dict[str, dict[str, JsonValue]], *, secrets: Mapping[str, str]
-    ) -> None:
-        """Persist Studio draft node outputs for subsequent single-node or draft debug runs."""
-        ...
-
-    def update_conversation_variable(
-        self, run: Run, conversation_id: str, variable_name: str, value: JsonValue
-    ) -> None:
-        """Update one persisted conversation variable for an active chatflow run."""
-        ...
-
-    def save_chat_message(
-        self, run: Run, conversation_id: str, message_id: str, answer: str, metadata: str = "{}"
-    ) -> None:
-        """Persist the final assistant answer for an active chatflow run."""
-        ...
-
-    def load_conversation_history(
-        self, run: Run, conversation_id: str, before_message_id: str = "", limit: int = 20
-    ) -> list[ChatTurn]:
-        """Return recent chronological turns for an active chatflow run's conversation."""
-        ...
-
-    def finish(self, run: Run, result: Result, *, trigger_delivery_id: str = "") -> None:
-        """Conditionally settle the owner's RUNNING record once; reject conflicting terminal writes."""
-        ...
 
 
 _MODEL_NODE_TYPES = MODEL_NODE_TYPES

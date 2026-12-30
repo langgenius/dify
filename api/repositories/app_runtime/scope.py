@@ -23,7 +23,7 @@ from models.enums import (
     EndUserType,
     WorkflowRunTriggeredFrom,
 )
-from models.model import App, AppMode, EndUser, InstalledApp
+from models.model import App, AppMode, EndUser, InstalledApp, Message
 from models.trigger import AppTrigger, WorkflowTriggerLog
 from models.workflow import (
     Workflow,
@@ -473,6 +473,21 @@ def run_owner(run: Run):
         WorkflowRun.created_by == run.end_user_id,
         actor_match,
     )
+
+
+def require_run_message(session: Session, run: Run, conversation_id: str) -> str:
+    """Check the live attempt and its conversation in the caller's transaction."""
+    active_snapshot(session, run)
+    linked = session.scalar(
+        select(Message.id).where(
+            Message.workflow_run_id == run.run_id,
+            Message.app_id == run.revision.app_id,
+            Message.conversation_id == conversation_id,
+        )
+    )
+    if linked is None:
+        raise MissingPublicationError("Conversation unavailable")
+    return linked
 
 
 def active_snapshot(session: Session, run: Run):

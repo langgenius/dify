@@ -8,8 +8,8 @@ from decimal import Decimal
 
 from dify_runner_core.file_reference import resolve_local_file_record_id
 from pydantic import JsonValue
-from sqlalchemy import desc, func, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants import UUID_NIL
@@ -19,25 +19,22 @@ from core.app.entities.app_invoke_entities import (
 )
 from enums.creator import CreatorUserRole
 from graphon.file import FileTransferMethod, FileType
-from libs.datetime_utils import naive_utc_now
 from models.enums import (
     ConversationStatus,
     MessageFileBelongsTo,
-    MessageStatus,
 )
 from models.model import AppMode, Conversation, Message, MessageFile
 from models.workflow import (
     ConversationVariable,
     Workflow,
 )
+from repositories.message_repository import MessageRepository
 from services.app_runtime import (
     ChatTurn,
     MissingPublicationError,
-    Run,
 )
 
 from .admission import Admission, StartRequest
-from .scope import active_snapshot
 
 type AnnotationLookup = Callable[[Session, str, Message, str, str, str], dict[str, JsonValue] | None]
 
@@ -56,144 +53,9 @@ class ChatStart:
 
 
 @dataclass
-class SQLConversationStore:
-    _sessions: sessionmaker[Session]
+class _ChatTurnBuilder:
     _query_annotation_reply: AnnotationLookup | None
     _initialize_connections: Callable[[Session, ConnectionExecutionContext, Conversation], None]
-
-    def update_conversation_variable(
-        self, run: Run, conversation_id: str, variable_name: str, value: JsonValue
-    ) -> None:
-        """Persist a conversation variable mutation for an active chatflow run."""
-        with self._sessions.begin() as session:
-            active_snapshot(session, run)
-            linked = session.scalar(
-                select(Message.id).where(
-                    Message.workflow_run_id == run.run_id,
-                    Message.app_id == run.revision.app_id,
-                    Message.conversation_id == conversation_id,
-                )
-            )
-            if linked is None:
-                raise MissingPublicationError("Conversation unavailable")
-            rows = list(
-                session.scalars(
-                    select(ConversationVariable)
-                    .where(
-                        ConversationVariable.app_id == run.revision.app_id,
-                        ConversationVariable.conversation_id == conversation_id,
-                    )
-                    .with_for_update()
-                ).all()
-            )
-            for row in rows:
-                var = row.to_variable()
-                if variable_name in {var.name, row.id}:
-                    updated = var.model_copy(update={"value": value})
-                    row.data = updated.model_dump_json()
-                    row.updated_at = naive_utc_now()
-                    return
-            raise MissingPublicationError("Conversation variable unavailable")
-
-    def save_chat_message(
-        self, run: Run, conversation_id: str, message_id: str, answer: str, metadata: str = "{}"
-    ) -> None:
-        """Persist the final assistant answer and metadata for an active chatflow run."""
-        with self._sessions.begin() as session:
-            active_snapshot(session, run)
-            msg = session.scalar(
-                select(Message)
-                .where(
-                    Message.id == message_id,
-                    Message.app_id == run.revision.app_id,
-                    Message.conversation_id == conversation_id,
-                    Message.workflow_run_id == run.run_id,
-                )
-                .with_for_update()
-            )
-            if msg is None:
-                raise MissingPublicationError("Chat message unavailable")
-            now = naive_utc_now()
-            parsed_meta = json.loads(metadata or "{}")
-            assistant_files = parsed_meta.pop("__assistant_files__", None) if isinstance(parsed_meta, dict) else None
-            clean_metadata = json.dumps(parsed_meta, ensure_ascii=False, allow_nan=False)
-            msg.answer = answer
-            msg.message_metadata = clean_metadata
-            msg.updated_at = now
-            if isinstance(assistant_files, list) and assistant_files:
-                existing_af = session.scalar(
-                    select(MessageFile.id)
-                    .where(
-                        MessageFile.message_id == msg.id,
-                        MessageFile.belongs_to == MessageFileBelongsTo.ASSISTANT,
-                    )
-                    .limit(1)
-                )
-                if existing_af is None:
-                    msg_role = CreatorUserRole.ACCOUNT if msg.from_account_id is not None else CreatorUserRole.END_USER
-                    msg_actor = msg.from_account_id or msg.from_end_user_id or run.end_user_id
-                    new_af_rows: list[MessageFile] = []
-                    for af in assistant_files:
-                        if not isinstance(af, dict):
-                            continue
-                        af_type = str(af.get("type") or "document")
-                        af_tm = str(af.get("transfer_method") or "tool_file")
-                        af_rel = af.get("related_id")
-                        af_remote = af.get("remote_url") or (af.get("url") if af_tm == "remote_url" else None)
-                        new_af_rows.append(
-                            MessageFile(
-                                message_id=msg.id,
-                                type=FileType(af_type),
-                                transfer_method=FileTransferMethod(af_tm),
-                                url=str(af_remote) if isinstance(af_remote, str) else None,
-                                belongs_to=MessageFileBelongsTo.ASSISTANT,
-                                upload_file_id=str(af_rel) if isinstance(af_rel, str) and af_rel else None,
-                                created_by_role=msg_role,
-                                created_by=msg_actor,
-                            )
-                        )
-                    if new_af_rows:
-                        session.add_all(new_af_rows)
-            conv = session.get(Conversation, conversation_id)
-            if conv is not None:
-                conv.updated_at = now
-
-    def load_conversation_history(
-        self, run: Run, conversation_id: str, before_message_id: str = "", limit: int = 20
-    ) -> list[ChatTurn]:
-        """Load recent chronological conversation turns for an active chatflow run."""
-        bounded = max(1, min(limit or 20, 100))
-        with self._sessions() as session:
-            active_snapshot(session, run)
-            linked = session.scalar(
-                select(Message.id).where(
-                    Message.workflow_run_id == run.run_id,
-                    Message.app_id == run.revision.app_id,
-                    Message.conversation_id == conversation_id,
-                )
-            )
-            if linked is None:
-                raise MissingPublicationError("Conversation unavailable")
-            stmt = select(Message).where(
-                Message.conversation_id == conversation_id,
-                Message.app_id == run.revision.app_id,
-                Message.status == MessageStatus.NORMAL,
-                Message.id != linked,
-            )
-            if before_message_id:
-                anchor = session.get(Message, before_message_id)
-                if anchor is not None and anchor.conversation_id == conversation_id:
-                    stmt = stmt.where(Message.created_at < anchor.created_at)
-            rows = list(session.scalars(stmt.order_by(desc(Message.created_at)).limit(bounded)).all())
-            return [
-                ChatTurn(
-                    message_id=m.id,
-                    query=m.query or "",
-                    answer=m.answer or "",
-                    metadata=m.message_metadata or "{}",
-                )
-                for m in reversed(rows)
-            ]
 
     def start_turn(self, session: Session, req: StartRequest, actor: Admission, started_at: datetime) -> ChatStart:
         """Create a message in the run transaction after checking conversation ownership."""
@@ -208,7 +70,12 @@ class SQLConversationStore:
         else:
             conversation.updated_at = started_at
         variables = self._variables(session, actor.workflow, conversation.id)
-        count, history = self._history(session, conversation.id)
+        count = int(
+            session.scalar(select(func.count(Message.id)).where(Message.conversation_id == conversation.id)) or 0
+        )
+        history = tuple(
+            MessageRepository.recent_turns(session, app_id=req.run.revision.app_id, conversation_id=conversation.id)
+        )
         message = self._message(session, req, actor, conversation.id, clean_query, started_at)
         self._attachments(session, req, actor, message.id)
         return ChatStart(
@@ -309,31 +176,6 @@ class SQLConversationStore:
         conv_vars_json = json.dumps(conv_vars_map, ensure_ascii=False, allow_nan=False).encode()
 
         return conv_vars_json
-
-    @staticmethod
-    def _history(session: Session, conv_id: str) -> tuple[int, tuple[ChatTurn, ...]]:
-        dialogue_count = int(
-            session.scalar(select(func.count(Message.id)).where(Message.conversation_id == conv_id)) or 0
-        )
-        recent_rows = list(
-            session.scalars(
-                select(Message)
-                .where(Message.conversation_id == conv_id, Message.status == MessageStatus.NORMAL)
-                .order_by(desc(Message.created_at))
-                .limit(20)
-            ).all()
-        )
-        history = [
-            ChatTurn(
-                message_id=m.id,
-                query=m.query or "",
-                answer=m.answer or "",
-                metadata=m.message_metadata or "{}",
-            )
-            for m in reversed(recent_rows)
-        ]
-
-        return dialogue_count, tuple(history)
 
     @staticmethod
     def _message(

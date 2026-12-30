@@ -33,12 +33,9 @@ from services.app_runtime.events import (
 )
 from services.app_runtime.ports import (
     Application,
-    Replay,
-    Resumer,
     Router,
     Scheduler,
     StaleRunnerEpochError,
-    Stopper,
 )
 from services.workflow_pause_service import load_workflow_pause_snapshot
 
@@ -126,7 +123,7 @@ def _build_api_pause_enrichment(
         return None
 
 
-class RemoteApplication(Application, Stopper, Replay, Resumer):
+class RemoteApplication(Application):
     """Managed gRPC Application backed by injected Scheduler and Router ports."""
 
     def __init__(

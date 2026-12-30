@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
+from graphon.enums import BuiltinNodeTypes
+from models.dataset import SegmentAttachmentBinding
 from models.enums import EndUserType
 from models.model import App, EndUser, UploadFile
 from models.tools import ToolFile
+from models.workflow import Workflow
 from services.entities.file_grant_entities import (
     FileContentRecord,
     FileGrantContext,
@@ -19,6 +24,9 @@ from services.entities.file_grant_entities import (
     FileRef,
     ResolvedFile,
 )
+
+if TYPE_CHECKING:
+    from services.app_runtime import Run, RuntimePolicy, Upload
 
 
 def find_file_row(
@@ -48,6 +56,146 @@ def find_file_row(
 class FileGrantRepository:
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    def extractor_file(
+        self, run: Run, path: tuple[str, ...], node_id: str, file_id: str, *, policy: RuntimePolicy
+    ) -> Upload:
+        """Recheck live standalone ownership and exact variable forwarding before opening storage."""
+        from repositories.app_runtime.files import (
+            _collect_all_local_file_ids,
+            _collect_input_file_ids,
+            _run_uploads,
+            _text_uploads,
+        )
+        from repositories.app_runtime.scope import active_snapshot
+        from repositories.workflow.runtime_pins import extractor_upload
+        from services.app_runtime import MissingPublicationError
+
+        with self._session_factory() as session:
+            if not policy.allow_uploads:
+                raise MissingPublicationError("Upload unavailable")
+            record = active_snapshot(session, run)
+            if path:
+                if not (policy.allow_tools or policy.allow_workflow_tools):
+                    raise MissingPublicationError("Upload unavailable")
+                if extractor_upload(session, run.revision, record.graph, record.inputs, path, node_id) != file_id:
+                    raise MissingPublicationError("Upload unavailable")
+                return _text_uploads(policy, session, run, {file_id}, created_by_role=record.created_by_role)[0]
+            # Direct root graph access (document-extractor, http-request, llm vision):
+            nodes = {
+                n.get("id"): n.get("data", {}) for n in json.loads(record.graph).get("nodes", []) if isinstance(n, dict)
+            }
+            node_data = nodes.get(node_id)
+            if not isinstance(node_data, dict) or node_data.get("type") not in {
+                BuiltinNodeTypes.DOCUMENT_EXTRACTOR,
+                BuiltinNodeTypes.HTTP_REQUEST,
+                BuiltinNodeTypes.LLM,
+                BuiltinNodeTypes.QUESTION_CLASSIFIER,
+                BuiltinNodeTypes.PARAMETER_EXTRACTOR,
+            }:
+                raise MissingPublicationError("Upload node unavailable")
+            allowed_ids = _collect_input_file_ids(record.graph, record.inputs) | _collect_all_local_file_ids(
+                record.inputs
+            )
+            if file_id not in allowed_ids:
+                raise MissingPublicationError("Upload unavailable")
+            return _run_uploads(policy, session, run, {file_id}, created_by_role=record.created_by_role)[0]
+
+    def runtime_file(
+        self,
+        run: Run,
+        file_id: str,
+        transfer_method: str = "local_file",
+        remote_url: str = "",
+        *,
+        policy: RuntimePolicy,
+    ) -> Upload:
+        """Authorize only files associated with the active run."""
+        from repositories.app_runtime.files import (
+            _collect_all_local_file_ids,
+            _collect_all_remote_urls,
+            _collect_input_file_ids,
+            _run_uploads,
+        )
+        from repositories.app_runtime.scope import active_snapshot
+        from repositories.workflow.draft_variable_repository import draft_variables_in_session
+        from services.app_runtime import MissingPublicationError, Upload
+
+        with self._session_factory() as session:
+            if not policy.allow_uploads:
+                raise MissingPublicationError("Upload unavailable")
+            record = active_snapshot(session, run)
+            if transfer_method == "remote_url":
+                if not remote_url.startswith(("http://", "https://")):
+                    raise MissingPublicationError("Remote file unavailable")
+                allowed_urls = _collect_all_remote_urls(record.inputs)
+                if remote_url not in allowed_urls and record.version == Workflow.VERSION_DRAFT:
+                    for dv in draft_variables_in_session(session, app_id=record.app_id, user_id=run.end_user_id):
+                        allowed_urls |= _collect_all_remote_urls(json.dumps(dv.get_value(session=session).to_object()))
+                if remote_url not in allowed_urls:
+                    raise MissingPublicationError("Remote file unavailable")
+                return Upload(file_id="", key="", size=-1, transfer_method="remote_url", remote_url=remote_url)
+
+            if transfer_method == "tool_file":
+                return self._tool_upload(session, run, file_id, record.created_by_role)
+
+            if transfer_method != "local_file":
+                raise MissingPublicationError("Upload unavailable")
+            allowed_local = _collect_input_file_ids(record.graph, record.inputs) | _collect_all_local_file_ids(
+                record.inputs
+            )
+            if file_id not in allowed_local and record.version == Workflow.VERSION_DRAFT:
+                for dv in draft_variables_in_session(session, app_id=record.app_id, user_id=run.end_user_id):
+                    allowed_local |= _collect_all_local_file_ids(json.dumps(dv.get_value(session=session).to_object()))
+            if file_id in allowed_local:
+                return _run_uploads(policy, session, run, {file_id}, created_by_role=record.created_by_role)[0]
+            return self._segment_upload(session, run.revision.tenant_id, file_id)
+
+    @staticmethod
+    def _tool_upload(session: Session, run: Run, file_id: str, role: CreatorUserRole) -> Upload:
+        from services.app_runtime import MissingPublicationError, UnsupportedWorkflowError, Upload
+
+        tf = find_file_row(session, file_id=file_id, kind=FileKind.TOOL, tenant_id=run.revision.tenant_id)
+        if not isinstance(tf, ToolFile) or (role == CreatorUserRole.END_USER and tf.user_id != run.end_user_id):
+            raise MissingPublicationError("Tool file unavailable")
+        tf_size = int(tf.size) if tf.size is not None and 0 <= tf.size <= 32 << 20 else -1
+        if tf.size is not None and tf.size > 32 << 20:
+            raise UnsupportedWorkflowError("Tool file too large")
+        return Upload(
+            tf.id,
+            tf.file_key,
+            tf_size,
+            tf.name or "",
+            tf.mimetype or "",
+            "",
+            transfer_method="tool_file",
+        )
+
+    @staticmethod
+    def _segment_upload(session: Session, tenant_id: str, file_id: str) -> Upload:
+        from services.app_runtime import MissingPublicationError, Upload
+
+        # Check authorized retriever segment image attachment in the run's tenant.
+        bound_uf = session.scalar(
+            select(UploadFile)
+            .join(SegmentAttachmentBinding, SegmentAttachmentBinding.attachment_id == UploadFile.id)
+            .where(
+                UploadFile.id == file_id,
+                UploadFile.tenant_id == tenant_id,
+                UploadFile.size.between(0, 32 << 20),
+            )
+        )
+        if bound_uf is not None:
+            return Upload(
+                bound_uf.id,
+                bound_uf.key,
+                bound_uf.size,
+                bound_uf.name or "",
+                bound_uf.mime_type or "",
+                bound_uf.extension or "",
+                transfer_method="local_file",
+            )
+        raise MissingPublicationError("Upload unavailable")
 
     def get_or_create_subject(
         self,

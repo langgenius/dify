@@ -1287,6 +1287,7 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
 
     from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
     from core.app.file_access import FileAccessScope, bind_file_access_scope
+    from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
     from core.tools.signature import bind_file_uri, sign_tool_file_uri
     from core.tools.tool_file_manager import resolve_extension
     from core.workflow.agent_log_events import AgentLogEvent
@@ -1307,7 +1308,6 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
     from graphon.variables import SecretVariable
     from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
     from libs.datetime_utils import naive_utc_now
-    from repositories.app_runtime.files import SQLRunFileStore
 
     def _serialize_agent_output(
         val: object,
@@ -1331,7 +1331,7 @@ def build_agent_node_stream(app: Flask, sessions: sessionmaker[Session]) -> Stre
                         sign_tool_file_uri(tool_file_id=rel_id, extension=eff_ext), dify_config.FILES_URL
                     )
                 elif val.transfer_method == FileTransferMethod.LOCAL_FILE:
-                    signed_url = SQLRunFileStore.sign_upload_file_url(rel_id)
+                    signed_url = create_dify_workflow_file_runtime().resolve_upload_file_url(upload_file_id=rel_id)
             if rel_id:
                 file_grants.append(
                     {

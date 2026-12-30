@@ -15,15 +15,19 @@ from copy import deepcopy
 from typing import NamedTuple, cast
 
 from pydantic import JsonValue
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import Select, and_, desc, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.memory.token_buffer_memory import PreparedHistory, TokenBufferMemory
+from enums.creator import CreatorUserRole
+from graphon.file import FileTransferMethod, FileType
+from libs.datetime_utils import naive_utc_now
 from models import Account, App, AppModelConfig, Conversation, EndUser, Message, MessageFile
-from models.enums import FeedbackFromSource, FeedbackRating
+from models.enums import FeedbackFromSource, FeedbackRating, MessageFileBelongsTo, MessageStatus
 from models.model import AppMode, InstalledApp, MessageFeedback, load_annotation_reply_config
 from repositories.agent_calls.history import with_direct_calls
+from repositories.app_runtime.scope import active_snapshot, require_run_message
 from repositories.conversation_access import (
     conversation_actor_scope,
     message_actor_scope,
@@ -32,6 +36,7 @@ from repositories.conversation_access import (
 )
 from repositories.message_projection import snapshot_console_message, snapshot_message
 from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app_runtime import ChatTurn, MissingPublicationError, Run
 from services.entities.message_entities import (
     ConsoleMessageRecord,
     MessageAccount,
@@ -67,6 +72,123 @@ class SuggestedQuestionsRecords(NamedTuple):
 class MessageRepository:
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory: sessionmaker[Session] = session_factory
+
+    def save_chat_message(
+        self, run: Run, conversation_id: str, message_id: str, answer: str, metadata: str = "{}"
+    ) -> None:
+        """Persist the final assistant answer and metadata for an active chatflow run."""
+        with self._session_factory.begin() as session:
+            active_snapshot(session, run)
+            msg = session.scalar(
+                select(Message)
+                .where(
+                    Message.id == message_id,
+                    Message.app_id == run.revision.app_id,
+                    Message.conversation_id == conversation_id,
+                    Message.workflow_run_id == run.run_id,
+                )
+                .with_for_update()
+            )
+            if msg is None:
+                raise MissingPublicationError("Chat message unavailable")
+            now = naive_utc_now()
+            parsed_meta = json.loads(metadata or "{}")
+            assistant_files = parsed_meta.pop("__assistant_files__", None) if isinstance(parsed_meta, dict) else None
+            clean_metadata = json.dumps(parsed_meta, ensure_ascii=False, allow_nan=False)
+            msg.answer = answer
+            msg.message_metadata = clean_metadata
+            msg.updated_at = now
+            if isinstance(assistant_files, list) and assistant_files:
+                self._save_assistant_files(session, msg, run.end_user_id, assistant_files)
+            conv = session.get(Conversation, conversation_id)
+            if conv is not None:
+                conv.updated_at = now
+
+    @staticmethod
+    def _save_assistant_files(session: Session, msg: Message, actor_id: str, assistant_files: list[object]) -> None:
+        existing_af = session.scalar(
+            select(MessageFile.id)
+            .where(
+                MessageFile.message_id == msg.id,
+                MessageFile.belongs_to == MessageFileBelongsTo.ASSISTANT,
+            )
+            .limit(1)
+        )
+        if existing_af is not None:
+            return
+        msg_role = CreatorUserRole.ACCOUNT if msg.from_account_id is not None else CreatorUserRole.END_USER
+        msg_actor = msg.from_account_id or msg.from_end_user_id or actor_id
+        new_af_rows: list[MessageFile] = []
+        for af in assistant_files:
+            if not isinstance(af, dict):
+                continue
+            af_type = str(af.get("type") or "document")
+            af_tm = str(af.get("transfer_method") or "tool_file")
+            af_rel = af.get("related_id")
+            af_remote = af.get("remote_url") or (af.get("url") if af_tm == "remote_url" else None)
+            new_af_rows.append(
+                MessageFile(
+                    message_id=msg.id,
+                    type=FileType(af_type),
+                    transfer_method=FileTransferMethod(af_tm),
+                    url=str(af_remote) if isinstance(af_remote, str) else None,
+                    belongs_to=MessageFileBelongsTo.ASSISTANT,
+                    upload_file_id=str(af_rel) if isinstance(af_rel, str) and af_rel else None,
+                    created_by_role=msg_role,
+                    created_by=msg_actor,
+                )
+            )
+        if new_af_rows:
+            session.add_all(new_af_rows)
+
+    def load_conversation_history(
+        self, run: Run, conversation_id: str, before_message_id: str = "", limit: int = 20
+    ) -> list[ChatTurn]:
+        """Load recent chronological conversation turns for an active chatflow run."""
+        bounded = max(1, min(limit or 20, 100))
+        with self._session_factory() as session:
+            linked = require_run_message(session, run, conversation_id)
+            return self.recent_turns(
+                session,
+                app_id=run.revision.app_id,
+                conversation_id=conversation_id,
+                exclude=linked,
+                before_message_id=before_message_id,
+                limit=bounded,
+            )
+
+    @staticmethod
+    def recent_turns(
+        session: Session,
+        *,
+        app_id: str,
+        conversation_id: str,
+        exclude: str = "",
+        before_message_id: str = "",
+        limit: int = 20,
+    ) -> list[ChatTurn]:
+        """Read completed turns in chronological order inside the caller's transaction."""
+        stmt = select(Message).where(
+            Message.conversation_id == conversation_id,
+            Message.app_id == app_id,
+            Message.status == MessageStatus.NORMAL,
+        )
+        if exclude:
+            stmt = stmt.where(Message.id != exclude)
+        if before_message_id:
+            anchor = session.get(Message, before_message_id)
+            if anchor is not None and anchor.conversation_id == conversation_id:
+                stmt = stmt.where(Message.created_at < anchor.created_at)
+        rows = list(session.scalars(stmt.order_by(desc(Message.created_at)).limit(limit)).all())
+        return [
+            ChatTurn(
+                message_id=m.id,
+                query=m.query or "",
+                answer=m.answer or "",
+                metadata=m.message_metadata or "{}",
+            )
+            for m in reversed(rows)
+        ]
 
     def get_message_page(
         self,

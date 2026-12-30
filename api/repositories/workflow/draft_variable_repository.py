@@ -5,10 +5,12 @@ writes lock the variable row so edits, resets and reruns of the same variable ar
 Stored files of offloaded values are removed only after the deleting transaction commits.
 """
 
+import json
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Any, override
+from typing import Any, cast, override
 
+from pydantic import JsonValue
 from sqlalchemy import ColumnElement, delete, func, orm, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -23,7 +25,7 @@ from factories.file_factory import build_from_mapping, build_from_mappings
 from factories.variable_factory import TypeMismatchError, UnsupportedSegmentTypeError, build_segment_with_type
 from graphon.file import File
 from graphon.nodes import BuiltinNodeTypes
-from graphon.variables import SecretVariable, VariableBase
+from graphon.variables import SecretSegment, SecretVariable, VariableBase, build_segment
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment
 from graphon.variables.types import SegmentType
 from libs.datetime_utils import naive_utc_now
@@ -33,10 +35,13 @@ from models.workflow import (
     Workflow,
     WorkflowDraftVariable,
     WorkflowDraftVariableFile,
+    WorkflowNodeExecutionModel,
     is_system_variable_editable,
 )
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
+from repositories.app_runtime.scope import _draft_secret_key, active_snapshot
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from services.app_runtime import MissingPublicationError, Run, SecretHandleFn, UnsupportedWorkflowError
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.workflow.draft_variables.contracts import (
     DraftVariableDetail,
@@ -79,6 +84,88 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
         self._node_executions = node_executions
         self._file_access = file_access
         self._storage = storage
+
+    def load_draft_variables(
+        self, run: Run, node_ids: list[str], *, issue_handle: SecretHandleFn
+    ) -> dict[str, dict[str, JsonValue]]:
+        """Load an active draft actor's variables; only opaque references may cross the Host for secrets."""
+        with self._session_factory() as session:
+            if run.internal_source == "preview":
+                from repositories.preview_runtime import preview_owner
+
+                preview_owner(session, run)
+            elif active_snapshot(session, run).version != Workflow.VERSION_DRAFT:
+                raise UnsupportedWorkflowError("Draft variables require a draft run")
+            rows = draft_variables_in_session(
+                session, app_id=run.revision.app_id, user_id=run.end_user_id, node_ids=node_ids
+            )
+            result: dict[str, dict[str, JsonValue]] = {}
+            for draft_var in rows:
+                seg = draft_var.get_value(session=session)
+                result.setdefault(draft_var.node_id, {})[draft_var.name] = (
+                    issue_handle(_draft_secret_key(draft_var))
+                    if isinstance(seg, SecretSegment)
+                    else cast(JsonValue, seg.to_object())
+                )
+            return result
+
+    def save_draft_variables(
+        self, run: Run, variables_by_node: dict[str, dict[str, JsonValue]], *, secrets: Mapping[str, str]
+    ) -> None:
+        """Store exact active handles as typed secrets; never expand embedded references into plain outputs."""
+        from services.workflow_draft_variable_service import batch_upsert_draft_variables
+
+        with self._session_factory.begin() as session:
+            row = active_snapshot(session, run)
+            if row.version != Workflow.VERSION_DRAFT:
+                raise UnsupportedWorkflowError("Draft variables require a draft run")
+            executions = dict(
+                session.execute(
+                    select(WorkflowNodeExecutionModel.node_id, WorkflowNodeExecutionModel.id)
+                    .where(
+                        WorkflowNodeExecutionModel.workflow_run_id == run.run_id,
+                        WorkflowNodeExecutionModel.tenant_id == run.revision.tenant_id,
+                        WorkflowNodeExecutionModel.workflow_id == run.revision.revision_id,
+                        WorkflowNodeExecutionModel.app_id == run.revision.app_id,
+                        WorkflowNodeExecutionModel.node_id.in_(variables_by_node),
+                    )
+                    .order_by(WorkflowNodeExecutionModel.index)
+                )
+                .tuples()
+                .all()
+            )
+            pending: list[WorkflowDraftVariable] = []
+            for node_id, values in variables_by_node.items():
+                if node_id not in executions:
+                    raise MissingPublicationError("Draft node execution unavailable")
+                for name, raw_value in values.items():
+                    segment = self._draft_segment(raw_value, secrets)
+                    pending.append(
+                        WorkflowDraftVariable.new_node_variable(
+                            app_id=run.revision.app_id,
+                            user_id=run.end_user_id,
+                            node_id=node_id,
+                            name=name,
+                            value=segment,
+                            node_execution_id=executions[node_id],
+                        )
+                    )
+            batch_upsert_draft_variables(session, pending, tenant_id=run.revision.tenant_id)
+
+    @staticmethod
+    def _draft_segment(raw_value: JsonValue, secrets: Mapping[str, str]) -> Segment:
+        """Only exact handles become secrets; embedded handles are masked before storage."""
+        if isinstance(raw_value, str) and raw_value in secrets:
+            return SecretSegment(value=secrets[raw_value])
+        else:
+            encoded = json.dumps(raw_value, ensure_ascii=False, allow_nan=False)
+            if "__DIFY_SECRET_HANDLE__:" in encoded:
+                for handle in secrets:
+                    encoded = encoded.replace(handle, "*" * 20)
+                if "__DIFY_SECRET_HANDLE__:" in encoded:
+                    raise ValueError("Unknown draft secret handle")
+                raw_value = json.loads(encoded)
+            return build_segment(raw_value)
 
     @override
     def page(self, scope: DraftVariableScope, *, page: int, limit: int) -> DraftVariablePage:
@@ -546,3 +633,17 @@ def find_draft_workflow_id(
     if kind is not None:
         statement = statement.where(Workflow.kind == kind.value)
     return session.scalar(statement.limit(1))
+
+
+def draft_variables_in_session(
+    session: Session, *, app_id: str, user_id: str, node_ids: Sequence[str] = (), value_type: SegmentType | None = None
+) -> Sequence[WorkflowDraftVariable]:
+    """Read the authorized actor's draft values without leaving the run transaction."""
+    stmt = select(WorkflowDraftVariable).where(
+        WorkflowDraftVariable.app_id == app_id, WorkflowDraftVariable.user_id == user_id
+    )
+    if node_ids:
+        stmt = stmt.where(WorkflowDraftVariable.node_id.in_(node_ids))
+    if value_type is not None:
+        stmt = stmt.where(WorkflowDraftVariable.value_type == value_type)
+    return session.scalars(stmt).all()

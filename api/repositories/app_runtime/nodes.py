@@ -1,16 +1,15 @@
 """Node execution history scoped to the owning run and tool invocation."""
 
 import json
-from dataclasses import dataclass
 
 from dify_runner_core.constants import (
     ToolProviderKind,
 )
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
-from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from graphon.enums import WorkflowNodeExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from models.workflow import (
     WorkflowNodeExecutionModel as NodeRow,
@@ -26,13 +25,10 @@ from repositories.workflow.runtime_pins import (
 from services.app_runtime import (
     MissingPublicationError,
     NodeResult,
-    Run,
     RunConflictError,
     RuntimePolicy,
     UnsupportedWorkflowError,
 )
-
-from .scope import run_owner
 
 
 def _node_result(row: NodeRow) -> NodeResult:
@@ -51,53 +47,6 @@ def _node_result(row: NodeRow) -> NodeResult:
             "source_workflow_id": row.workflow_id if child else "",
         }
     )
-
-
-@dataclass
-class SQLNodeExecutionStore:
-    _sessions: sessionmaker[Session]
-    _policy: RuntimePolicy
-
-    def save_nodes(self, run: Run, nodes: list[NodeResult]) -> None:
-        """Serialize batches against FinishRun. Repeated identical results are safe; conflicts roll back the batch."""
-        from services.workflow.inspector_events import publish_node_changed
-
-        changed = []
-        with self._sessions.begin() as session:
-            record = session.scalar(select(WorkflowRun).where(*run_owner(run)).with_for_update())
-            if not record or record.status != WorkflowExecutionStatus.RUNNING:
-                raise MissingPublicationError("Active run unavailable")
-            batch = _NodeBatch(session, record, nodes, self._policy)
-            for item in sorted(nodes, key=lambda n: n.index):
-                if batch.stage(session, item):
-                    changed.append(item)
-
-        for item in changed:
-            publish_node_changed(workflow_run_id=run.run_id, node_id=item.node_id, status=item.status.value)
-
-    def load_nodes(self, run: Run, after: int, limit: int) -> list[NodeResult]:
-        """Read one page of standalone execution metadata after an exclusive start index."""
-        with self._sessions() as session:
-            if not session.scalar(select(WorkflowRun.id).where(*run_owner(run))):
-                raise MissingPublicationError("Run unavailable")
-            rows = session.scalars(
-                select(NodeRow)
-                .where(
-                    NodeRow.workflow_run_id == run.run_id,
-                    NodeRow.tenant_id == run.revision.tenant_id,
-                    NodeRow.status != WorkflowNodeExecutionStatus.PAUSED,
-                    or_(
-                        (NodeRow.app_id == run.revision.app_id) & (NodeRow.workflow_id == run.revision.revision_id),
-                        NodeRow.workflow_tool_owned_by_app(
-                            tenant_id=run.revision.tenant_id, app_id=run.revision.app_id
-                        ),
-                    ),
-                    NodeRow.index > after,
-                )
-                .order_by(NodeRow.index)
-                .limit(limit)
-            )
-            return [_node_result(row) for row in rows]
 
 
 class _NodeBatch:

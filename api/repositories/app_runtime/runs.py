@@ -31,11 +31,11 @@ from models.trigger import WorkflowTriggerLog
 from models.workflow import (
     Workflow,
     WorkflowAppLog,
-    WorkflowDraftVariable,
     WorkflowPause,
     WorkflowRun,
     WorkflowType,
 )
+from repositories.workflow.draft_variable_repository import draft_variables_in_session
 from services.app_runtime import (
     MissingPublicationError,
     Publication,
@@ -53,9 +53,9 @@ from services.app_runtime import (
 )
 
 from .admission import Admission, StartRequest, admit, parse_start
-from .conversations import ChatStart, SQLConversationStore
-from .drafts import SQLDraftVariableStore
-from .files import SQLRunFileStore
+from .conversations import ChatStart, _ChatTurnBuilder
+from .drafts import resolve_debug_variables
+from .files import run_file_grants
 from .publications import SQLWorkflowPublicationStore, execution_environment
 from .scope import _TRIGGER_RUN_SOURCES, _draft_secret_key, run_owner, upsert_route
 
@@ -65,9 +65,7 @@ class SQLWorkflowRunStore:
     _sessions: sessionmaker[Session]
     _policy: RuntimePolicy
     _publications: SQLWorkflowPublicationStore
-    _files: SQLRunFileStore
-    _drafts: SQLDraftVariableStore
-    _conversations: SQLConversationStore
+    _conversations: _ChatTurnBuilder
 
     def start(
         self,
@@ -147,8 +145,16 @@ class SQLWorkflowRunStore:
                 raise MissingPublicationError("Root node unavailable")
 
         publication, variables, extra_ids = self._publication_inputs(session, req, actor, secret_handle_fn)
-        uploads = self._files.grants(
-            session, req.run, actor.workflow, req.inputs, actor.created_by_role, publication, req.top_files, extra_ids
+        uploads = run_file_grants(
+            self._policy,
+            session,
+            req.run,
+            actor.workflow,
+            req.inputs,
+            actor.created_by_role,
+            publication,
+            req.top_files,
+            extra_ids,
         )
         return StartRunData(
             environment=execution_environment(actor.workflow, secret_handle_fn),
@@ -175,7 +181,7 @@ class SQLWorkflowRunStore:
                     pipeline=actor.pipeline_context is not None,
                 )
             publication = self._publications.project(session, actor.workflow, None)
-            prepopulated_variables, extra_file_ids = self._drafts.resolve_debug_variables(
+            prepopulated_variables, extra_file_ids = resolve_debug_variables(
                 session,
                 actor.workflow,
                 req.run.end_user_id,
@@ -416,12 +422,8 @@ class SQLWorkflowRunStore:
             plain_env: dict[str, str] = {}
             secret_env: dict[str, str] = {}
             if workflow.version == Workflow.VERSION_DRAFT:
-                draft_secrets = session.scalars(
-                    select(WorkflowDraftVariable).where(
-                        WorkflowDraftVariable.app_id == run.revision.app_id,
-                        WorkflowDraftVariable.user_id == run.end_user_id,
-                        WorkflowDraftVariable.value_type == SegmentType.SECRET,
-                    )
+                draft_secrets = draft_variables_in_session(
+                    session, app_id=run.revision.app_id, user_id=run.end_user_id, value_type=SegmentType.SECRET
                 )
                 for draft_secret in draft_secrets:
                     secret_env[_draft_secret_key(draft_secret)] = str(draft_secret.get_value(session=session).value)

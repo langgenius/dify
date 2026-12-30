@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from typing import override
 
+from pydantic import JsonValue
 from sqlalchemy import JSON, ColumnElement, Select, cast, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -14,7 +15,9 @@ from models import App, AppMode, ConversationVariable
 from models.enums import AppStatus, ConversationFromSource
 from models.model import Conversation, EndUser
 from repositories.app.console_repository import find_console_app
+from repositories.app_runtime.scope import require_run_message
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from services.app_runtime import MissingPublicationError, Run
 from services.conversation_variable_query import (
     CONVERSATION_VARIABLE_LIMIT,
     ConversationVariableAppNotFoundError,
@@ -29,6 +32,42 @@ from services.errors.conversation import ConversationNotExistsError, Conversatio
 class ConversationVariableRepository(ConversationVariableQuery):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    def update_conversation_variable(
+        self, run: Run, conversation_id: str, variable_name: str, value: JsonValue
+    ) -> None:
+        """Persist a conversation variable mutation for an active chatflow run."""
+        with self._session_factory.begin() as session:
+            require_run_message(session, run, conversation_id)
+            rows = list(
+                session.scalars(
+                    select(ConversationVariable)
+                    .where(
+                        ConversationVariable.app_id == run.revision.app_id,
+                        ConversationVariable.conversation_id == conversation_id,
+                    )
+                    .with_for_update()
+                ).all()
+            )
+            for row in rows:
+                var = row.to_variable()
+                if variable_name in {var.name, row.id}:
+                    updated = var.model_copy(update={"value": value})
+                    self._write_value(session, run.revision.tenant_id, row, updated)
+                    return
+            raise MissingPublicationError("Conversation variable unavailable")
+
+    @staticmethod
+    def _write_value(session: Session, tenant_id: str, row: ConversationVariable, variable: VariableBase) -> None:
+        serialized = variable.model_dump_json()
+        lock_new_workflow_upload_file_references(
+            session,
+            tenant_id=tenant_id,
+            previous_payloads=(row.data,),
+            current_payloads=(serialized,),
+        )
+        row.data = serialized
+        row.updated_at = naive_utc_now()
 
     @override
     def require_app(self, context: RequestContext, app_id: str) -> None:
@@ -115,15 +154,7 @@ class ConversationVariableRepository(ConversationVariableQuery):
             if row is None:
                 raise ConversationVariableNotExistsError()
             variable = transform(row.to_variable())
-            serialized = variable.model_dump_json()
-            lock_new_workflow_upload_file_references(
-                session,
-                tenant_id=ref.tenant_id,
-                previous_payloads=(row.data,),
-                current_payloads=(serialized,),
-            )
-            row.data = serialized
-            row.updated_at = naive_utc_now()
+            self._write_value(session, ref.tenant_id, row, variable)
             record = ConversationVariableRecord(
                 id=row.id,
                 variable=variable,

@@ -5,7 +5,7 @@ import hmac
 import json
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
-from typing import Literal, override
+from typing import TYPE_CHECKING, Literal, override
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -56,7 +56,7 @@ from services.app_runtime import (
     RunEnvData,
     RunnerOwner,
     RuntimeExecutionError,
-    RuntimeStore,
+    RuntimePolicy,
     StreamAgentNodeFn,
     StreamModel,
     StreamTool,
@@ -151,6 +151,19 @@ def _runner_owner(raw: rt.RunnerOwner | None) -> RunnerOwner | None:
     return RunnerOwner(runner_id=raw.runner_id, endpoint=raw.endpoint, runner_epoch=raw.runner_epoch)
 
 
+if TYPE_CHECKING:
+    from repositories.app_runtime.pauses import SQLWorkflowPauseStore
+    from repositories.app_runtime.publications import SQLWorkflowPublicationStore
+    from repositories.app_runtime.runs import SQLWorkflowRunStore
+    from repositories.conversation_variable_repository import ConversationVariableRepository
+    from repositories.file.file_grant_repository import FileGrantRepository
+    from repositories.message_repository import MessageRepository
+    from repositories.sqlalchemy_api_workflow_node_execution_repository import (
+        DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
+    )
+    from repositories.workflow.draft_variable_repository import SQLAlchemyDraftVariableRepository
+
+
 class RuntimeHost(
     rpc.RuntimeDiscoveryServiceServicer,
     rpc.RevisionServiceServicer,
@@ -162,7 +175,6 @@ class RuntimeHost(
 ):
     def __init__(
         self,
-        store: RuntimeStore,
         key: str,
         stream_model: StreamModel,
         read_storage: ReadStorage,
@@ -170,6 +182,16 @@ class RuntimeHost(
         stream_tool: StreamTool | None,
         retrieve: RetrieveKnowledge | None,
         allow_approval: bool,
+        *,
+        runs: "SQLWorkflowRunStore",
+        publications: "SQLWorkflowPublicationStore",
+        files: "FileGrantRepository",
+        drafts: "SQLAlchemyDraftVariableRepository",
+        messages: "MessageRepository",
+        variables: "ConversationVariableRepository",
+        policy: RuntimePolicy,
+        nodes: "DifyAPISQLAlchemyWorkflowNodeExecutionRepository",
+        pauses: "SQLWorkflowPauseStore",
         execute_code: ExecuteCode | None = None,
         render_template: RenderTemplate | None = None,
         http_proxy: HttpProxy | None = None,
@@ -190,7 +212,15 @@ class RuntimeHost(
         """Fail closed on a missing key or characters invalid for gRPC metadata."""
         if not key or not key.isascii() or not key.isprintable() or " " in key:
             raise ValueError("INNER_API_KEY must be nonempty printable ASCII without whitespace")
-        self._store = store
+        self._runs = runs
+        self._publications = publications
+        self._files = files
+        self._drafts = drafts
+        self._messages = messages
+        self._variables = variables
+        self._policy = policy
+        self._nodes = nodes
+        self._pauses = pauses
         self._key = key
         self._stream_model = stream_model
         self._stream_tool = stream_tool
@@ -226,7 +256,7 @@ class RuntimeHost(
             or any(not part or len(part) > 255 for part in (*path, node_id))
         ):
             raise ValueError("Invalid extractor scope")
-        return [self._store.extractor_file(run, path, node_id, str(UUID(ids[0])))]
+        return [self._files.extractor_file(run, path, node_id, str(UUID(ids[0])), policy=self._policy)]
 
     @override
     def AuthorizeFiles(self, request: rt.AuthorizeFilesRequest, context: grpc.ServicerContext) -> rt.RunFileContext:
@@ -264,11 +294,12 @@ class RuntimeHost(
                 if request.transfer_method == "remote_url":
                     if not request.remote_url or len(request.remote_url) > 8192:
                         raise ValueError("Invalid remote_url")
-                    self._store.runtime_file(
+                    self._files.runtime_file(
                         run,
                         "",
                         transfer_method="remote_url",
                         remote_url=request.remote_url,
+                        policy=self._policy,
                     )
                     if self._read_remote_url is None:
                         raise UnsupportedWorkflowError("Remote URL file reads disabled")
@@ -284,10 +315,11 @@ class RuntimeHost(
                     return
                 if request.transfer_method not in ("local_file", "tool_file"):
                     raise ValueError("Unsupported file transfer_method")
-                upload = self._store.runtime_file(
+                upload = self._files.runtime_file(
                     run,
                     str(UUID(request.file_id)),
                     transfer_method=request.transfer_method,
+                    policy=self._policy,
                 )
                 expected = upload.size
                 sent = 0
@@ -339,7 +371,7 @@ class RuntimeHost(
             if detail is not None:
                 node = node.model_copy(update={"detail": detail})
             parsed.append(node)
-        self._store.save_nodes(run, parsed)
+        self._nodes.save_nodes(run, parsed, policy=self._policy)
         return rt.Empty()
 
     @override
@@ -367,7 +399,7 @@ class RuntimeHost(
             size = request.page_size or 64
             if size > 128 or not 0 <= after < 2**31:
                 raise ValueError("Invalid page")
-            rows = self._store.load_nodes(run, after, size + 1)
+            rows = self._nodes.load_nodes(run, after, size + 1)
             return rt.NodeExecutionList(
                 executions=[rt.NodeExecution(**n.model_dump()) for n in rows[:size]],
                 next_page_token=str(rows[size - 1].index) if len(rows) > size else "",
@@ -395,8 +427,8 @@ class RuntimeHost(
             path = tuple(request.workflow_tool_path)
             if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
                 raise ValueError("Invalid Workflow Tool path")
-            graph = self._store.active_graph(run, tool_path=path)
-            run_env = self._store.active_run_env(run)
+            graph = self._publications.active_graph(run, tool_path=path)
+            run_env = self._runs.active_run_env(run)
             model = selected_model(graph, request.node_id, llm_env_vars=run_env.llm_vars)
             if request.model != rt.ModelRef(provider=model.provider, model=model.name, model_type=EnvVarValueType.LLM):
                 raise UnsupportedWorkflowError("Model configuration mismatch")
@@ -435,7 +467,7 @@ class RuntimeHost(
         """Estimate token count for prompt messages under an active run's tenant model."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            self._store.active_graph(run, tool_path=())
+            self._publications.active_graph(run, tool_path=())
             messages = TypeAdapter(list[Message]).validate_json(request.input_json)
             model = ChatModel(provider=request.model.provider, name=request.model.model, mode="chat")
             if self._count_tokens is not None:
@@ -449,7 +481,7 @@ class RuntimeHost(
         """Apply configured host input moderation for an active run."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            self._store.active_graph(run, tool_path=())
+            self._publications.active_graph(run, tool_path=())
             if self._moderate_input is None:
                 return rt.ModerateResponse(blocked=False)
             inputs = _object.validate_json(request.inputs_json or b"{}")
@@ -465,7 +497,7 @@ class RuntimeHost(
         """Apply configured host output moderation for an active run."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            self._store.active_graph(run, tool_path=())
+            self._publications.active_graph(run, tool_path=())
             if self._moderate_output is None:
                 return rt.ModerateResponse(blocked=False)
             result = self._moderate_output(run, request.text)
@@ -485,8 +517,8 @@ class RuntimeHost(
             path = tuple(request.workflow_tool_path)
             if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
                 raise ValueError("Invalid Workflow Tool path")
-            spec, bound_parameters = self._store.active_tool(run, path, request.node_id)
-            run_env = self._store.active_run_env(run)
+            spec, bound_parameters = self._publications.active_tool(run, path, request.node_id)
+            run_env = self._runs.active_run_env(run)
             handle_to_plain, plain_to_handle, _ = self._secret_maps(run, run_env)
             if (request.node_id, request.provider_type, request.provider, request.tool_name) != (
                 spec.node_id,
@@ -552,7 +584,7 @@ class RuntimeHost(
                 raise ValueError("Expected ToolFileHeader as first chunk")
             header = first.header
             run = self._run(context, header.run_id, header.identity)
-            self._store.active_graph(run, tool_path=())
+            self._publications.active_graph(run, tool_path=())
             if not header.name or len(header.name) > 255 or len(header.mime_type) > 255:
                 raise ValueError("Invalid tool file header")
             buf = bytearray()
@@ -599,7 +631,7 @@ class RuntimeHost(
             path = tuple(request.workflow_tool_path)
             if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
                 raise ValueError("Invalid Workflow Tool path")
-            graph = self._store.active_graph(run, tool_path=path)
+            graph = self._publications.active_graph(run, tool_path=path)
             nodes = _object.validate_json(graph).get("nodes")
             node_cfg: dict[str, JsonValue] | None = None
             if isinstance(nodes, list):
@@ -615,7 +647,7 @@ class RuntimeHost(
                 raise MissingPublicationError("Agent node unavailable")
             if not is_supported_agent_node(node_cfg):
                 raise UnsupportedWorkflowError("Unsupported Agent configuration")
-            run_env = self._store.active_run_env(run)
+            run_env = self._runs.active_run_env(run)
             handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
             raw_vars_doc = _object.validate_json(request.resolved_variables_json or b"{}")
             raw_entries = raw_vars_doc.get("entries")
@@ -680,8 +712,8 @@ class RuntimeHost(
                 raise UnsupportedWorkflowError("Sandbox code execution disabled")
             if not request.node_id or len(request.node_id) > 255 or len(request.inputs_json) > 1 << 20:
                 raise ValueError("Invalid code execution request")
-            graph = self._store.active_graph(run, tool_path=())
-            run_env = self._store.active_run_env(run)
+            graph = self._publications.active_graph(run, tool_path=())
+            run_env = self._runs.active_run_env(run)
             handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
             spec = code_node_spec(graph, request.node_id)
             if request.language != spec.language or request.code != spec.code:
@@ -719,8 +751,8 @@ class RuntimeHost(
                 raise UnsupportedWorkflowError("Sandbox template rendering disabled")
             if not request.node_id or len(request.node_id) > 255 or len(request.inputs_json) > 1 << 20:
                 raise ValueError("Invalid template request")
-            graph = self._store.active_graph(run, tool_path=())
-            run_env = self._store.active_run_env(run)
+            graph = self._publications.active_graph(run, tool_path=())
+            run_env = self._runs.active_run_env(run)
             handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
             spec = template_node_spec(graph, request.node_id)
             if request.template != spec.template:
@@ -763,8 +795,8 @@ class RuntimeHost(
             parsed = urlsplit(request.url)
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
                 raise ValueError("Invalid HTTP URL")
-            graph = self._store.active_graph(run, tool_path=())
-            run_env = self._store.active_run_env(run)
+            graph = self._publications.active_graph(run, tool_path=())
+            run_env = self._runs.active_run_env(run)
             handle_to_plain, _, plaintexts = self._secret_maps(run, run_env)
             spec = http_node_spec(graph, request.node_id)
             method = request.method.lower()
@@ -882,7 +914,7 @@ class RuntimeHost(
             if not request.node_id or len(request.node_id) > 255:
                 raise ValueError("Invalid knowledge node_id")
             try:
-                spec, expected_query = self._store.active_search(run, request.node_id)
+                spec, expected_query = self._publications.active_search(run, request.node_id)
             except UnsupportedWorkflowError:
                 raise UnsupportedWorkflowError("Knowledge query mismatch") from None
             if request.node_id != spec.node_id:
@@ -931,7 +963,7 @@ class RuntimeHost(
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
             dataset_id = str(UUID(request.dataset_id))
-            self._store.verify_dataset_binding(run, dataset_id)
+            self._publications.verify_dataset_binding(run, dataset_id)
             if self._list_metadata_fields is None:
                 return rt.MetadataFieldsResponse()
             fields = self._list_metadata_fields(run, dataset_id)
@@ -946,7 +978,7 @@ class RuntimeHost(
         """Return authorized attachment descriptors for retrieved segment IDs."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            self._store.active_graph(run, tool_path=())
+            self._publications.active_graph(run, tool_path=())
             if self._load_attachments is None or not request.segment_ids:
                 return rt.AttachmentList()
             if len(request.segment_ids) > 64:
@@ -988,7 +1020,7 @@ class RuntimeHost(
             path = tuple(request.workflow_tool_path)
             if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
                 raise ValueError("Invalid Workflow Tool path")
-            graph = self._store.active_graph(run, tool_path=path)
+            graph = self._publications.active_graph(run, tool_path=path)
             nodes = _object.validate_json(graph).get("nodes")
             matched = False
             if isinstance(nodes, list):
@@ -1002,7 +1034,7 @@ class RuntimeHost(
                         break
             if not matched:
                 raise MissingPublicationError("Knowledge Retrieval V2 node unavailable")
-            run_env = self._store.active_run_env(run)
+            run_env = self._runs.active_run_env(run)
             handle_to_plain, plain_to_handle, plaintexts = self._secret_maps(run, run_env)
             query = expand_secret_handles(request.query, handle_to_plain)
             query_files = (
@@ -1146,21 +1178,25 @@ class RuntimeHost(
                     )
                 ):
                     raise ValueError("Invalid internal revision scope")
-                data = _bundle(revision, self._store.publication(revision, internal_source=request.internal_source))
+                data = _bundle(
+                    revision, self._publications.publication(revision, internal_source=request.internal_source)
+                )
             elif request.evaluation_account_id:
                 if user:
                     raise ValueError("Conflicting revision actors")
                 data = _bundle(
                     revision,
-                    self._store.publication(revision, evaluation_account_id=str(UUID(request.evaluation_account_id))),
+                    self._publications.publication(
+                        revision, evaluation_account_id=str(UUID(request.evaluation_account_id))
+                    ),
                 )
             elif user:
-                graph = self._store.graph(revision, user)
+                graph = self._publications.graph(revision, user)
                 bundle = rt.RevisionBundle(revision_id=revision.revision_id)
                 bundle.graph_sha256 = hashlib.sha256(graph.encode()).digest()
                 data = bundle.SerializeToString()
             else:
-                data = _bundle(revision, self._store.publication(revision))
+                data = _bundle(revision, self._publications.publication(revision))
             if len(data) > 4 << 20:
                 raise UnsupportedWorkflowError("Bundle exceeds runner limit")
             for offset in range(0, len(data), 65536):
@@ -1190,7 +1226,7 @@ class RuntimeHost(
                 raise UnsupportedWorkflowError("Unsupported pause")
             trigger_delivery_id = str(UUID(request.trigger_delivery_id)) if request.trigger_delivery_id else ""
             primary_nid = request.node_id or (paused_nids[0] if paused_nids else "")
-            pause_id, form_ids = self._store.pause(
+            pause_id, form_ids = self._pauses.pause(
                 run,
                 request.checkpoint,
                 request.last_seq,
@@ -1208,7 +1244,7 @@ class RuntimeHost(
         """Cancel one standalone pause by exact owner and ID; stale requests cannot stop a successor."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
-            self._store.cancel_pause(run, str(UUID(request.pause_id)))
+            self._pauses.cancel_pause(run, str(UUID(request.pause_id)))
             return rt.Empty()
 
     @override
@@ -1220,7 +1256,7 @@ class RuntimeHost(
                 raise UnsupportedWorkflowError("Local resume is retired")
             pause_id = str(UUID(request.pause_id))
             owner = _runner_owner(request.runner if request.HasField("runner") else None)
-            resume = self._store.claim_pause(
+            resume = self._pauses.claim_pause(
                 run,
                 pause_id,
                 request.pause_type or PauseType.SCHEDULED_PAUSE,
@@ -1380,7 +1416,7 @@ class RuntimeHost(
             owner = _runner_owner(request.runner if request.HasField("runner") else None)
             conv_id = str(UUID(request.conversation_id)) if request.conversation_id else ""
             parent_msg_id = str(UUID(request.parent_message_id)) if request.parent_message_id else ""
-            started = self._store.start(
+            started = self._runs.start(
                 run,
                 _json_object(request.inputs_json),
                 owner=owner,
@@ -1401,10 +1437,10 @@ class RuntimeHost(
                 try:
                     cancelled = self._evaluation_cancelled(run.task_id)
                 except Exception:
-                    self._store.finish(run, Result(Terminal.FAILED, "{}", "Evaluation cancellation check failed"))
+                    self._runs.finish(run, Result(Terminal.FAILED, "{}", "Evaluation cancellation check failed"))
                     raise
                 if cancelled:
-                    self._store.finish(run, Result(Terminal.STOPPED, "{}", "Evaluation cancelled"))
+                    self._runs.finish(run, Result(Terminal.STOPPED, "{}", "Evaluation cancelled"))
                     raise RunConflictError("Evaluation cancelled")
             if len(self._run_extras) >= 4096:
                 self._run_extras.pop(next(iter(self._run_extras)), None)
@@ -1480,7 +1516,7 @@ class RuntimeHost(
             if not request.variable_id or len(request.variable_id) > 255 or len(request.value_json) > 1 << 20:
                 raise ValueError("Invalid conversation variable update")
             value = TypeAdapter(JsonValue).validate_json(request.value_json or b"null")
-            self._store.update_conversation_variable(run, conv_id, request.variable_id, value)
+            self._variables.update_conversation_variable(run, conv_id, request.variable_id, value)
             return rt.Empty()
 
     @override
@@ -1493,7 +1529,7 @@ class RuntimeHost(
             if len(request.message.answer.encode()) > 2 << 20:
                 raise UnsupportedWorkflowError("Chat answer too large")
             metadata = _json_object(request.message.metadata_json)
-            self._store.save_chat_message(run, conv_id, msg_id, request.message.answer, metadata)
+            self._messages.save_chat_message(run, conv_id, msg_id, request.message.answer, metadata)
             return rt.Empty()
 
     @override
@@ -1505,7 +1541,7 @@ class RuntimeHost(
             run = self._run(context, request.run_id, request.identity)
             conv_id = str(UUID(request.conversation_id))
             before = str(UUID(request.before_message_id)) if request.before_message_id else ""
-            turns = self._store.load_conversation_history(run, conv_id, before, request.limit)
+            turns = self._messages.load_conversation_history(run, conv_id, before, request.limit)
             return rt.ConversationHistory(
                 messages=[
                     rt.ChatMessage(
@@ -1525,7 +1561,7 @@ class RuntimeHost(
             run = self._run(context, request.run_id, request.identity)
             if len(request.node_ids) > 128 or any(not nid or len(nid) > 255 for nid in request.node_ids):
                 raise ValueError("Invalid draft variable node_ids")
-            loaded = self._store.load_draft_variables(
+            loaded = self._drafts.load_draft_variables(
                 run, list(request.node_ids), issue_handle=lambda name: secret_handle(self._key, run.run_id, name)
             )
             return rt.DraftVariables(
@@ -1554,8 +1590,8 @@ class RuntimeHost(
                 parsed[node_id] = _object.validate_json(raw_bytes or b"{}")
             secrets: dict[str, str] = {}
             if any(b"__DIFY_SECRET_HANDLE__:" in value for value in raw_map.values()):
-                secrets, _, _ = self._secret_maps(run, self._store.active_run_env(run))
-            self._store.save_draft_variables(run, parsed, secrets=secrets)
+                secrets, _, _ = self._secret_maps(run, self._runs.active_run_env(run))
+            self._drafts.save_draft_variables(run, parsed, secrets=secrets)
             return rt.Empty()
 
     @override
@@ -1578,7 +1614,7 @@ class RuntimeHost(
                     currency=str(raw_usage.get("currency") or "USD")[:16],
                     latency=max(0.0, float(raw_usage.get("latency") or 0.0)),  # type: ignore[arg-type]
                 )
-            self._store.finish(
+            self._runs.finish(
                 run,
                 Result(
                     terminal,

@@ -20,36 +20,9 @@ class Application(Protocol):
     def get_run_status(self, request: app.GetRunStatusRequest) -> app.RunStatusResponse: ...
 
 
-class Starter(Protocol):
-    def start(self, request: app.InvokeRequest) -> app.StartResponse: ...
-
-
-class Stopper(Protocol):
-    def stop(self, request: app.StopRequest) -> app.StopResponse: ...
-
-
-class Resumer(Protocol):
-    def resume_run(self, request: app.ResumeRunRequest) -> Generator[app.ApplicationEvent]: ...
-
-
-class Replay(Protocol):
-    def attach_event_stream(self, request: app.AttachStreamRequest) -> Generator[app.ApplicationEvent]: ...
-
-
-class HealthProbe(Protocol):
+class WarmupProbe(Protocol):
     def health_check(self) -> app.HealthCheckResponse: ...
-
-
-class WarmupProbe(HealthProbe, Protocol):
     def warmup(self, request: app.WarmupRequest) -> app.WarmupResponse: ...
-
-
-def require_serving_epoch(runner: HealthProbe) -> int:
-    """Probe the selected instance once and return its stop fence, failing closed on unavailable or absent epochs."""
-    health = runner.health_check()
-    if not health.serving or not health.runner_epoch:
-        raise RuntimeError("Runner unavailable")
-    return health.runner_epoch
 
 
 class Router(Protocol):
@@ -58,13 +31,6 @@ class Router(Protocol):
     def resolve_endpoint(self, request: routing.ResolveEndpointRequest) -> routing.RunnerEndpoint: ...
     def resolve_run(self, request: routing.ResolveRunRequest) -> routing.ResolveRunResponse: ...
     def resolve_resume(self, request: routing.ResolveResumeRequest) -> routing.ResolveResumeResponse: ...
-
-
-class RouteSink(Protocol):
-    """Publish and reconcile persisted run ownership transitions."""
-
-    def upsert_run_route(self, request: routing.UpsertRunRouteRequest) -> routing.UpsertRunRouteResponse: ...
-    def delete_run_route(self, request: routing.DeleteRunRouteRequest) -> routing.DeleteRunRouteResponse: ...
 
 
 class StaleRunnerEpochError(RuntimeError):

@@ -20,13 +20,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from extensions.ext_storage import storage
-from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
+from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.model import UploadFile
 from models.workflow import (
     ExecutionOffLoadType,
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionOffload,
     WorkflowNodeExecutionTriggeredFrom,
+    WorkflowRun,
 )
 from repositories.api_workflow_node_execution_repository import (
     DifyAPIWorkflowNodeExecutionRepository,
@@ -34,6 +35,8 @@ from repositories.api_workflow_node_execution_repository import (
     WorkflowNodeExecutionSnapshot,
     WorkflowNodeExecutionSnapshotRow,
 )
+from repositories.app_runtime.scope import run_owner
+from services.app_runtime import MissingPublicationError, NodeResult, Run, RuntimePolicy
 
 _VISIBILITY_LOOKUP_BATCH_SIZE = 1000
 _MIN_VISIBILITY_WALK_DEPTH = 32
@@ -126,6 +129,51 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
             session_maker: SQLAlchemy sessionmaker for creating database sessions
         """
         self._session_maker = session_maker
+
+    def save_nodes(self, run: Run, nodes: list[NodeResult], *, policy: RuntimePolicy) -> None:
+        """Serialize batches against FinishRun. Repeated identical results are safe; conflicts roll back the batch."""
+        from repositories.app_runtime.nodes import _NodeBatch
+        from services.workflow.inspector_events import publish_node_changed
+
+        changed = []
+        with self._session_maker.begin() as session:
+            record = session.scalar(select(WorkflowRun).where(*run_owner(run)).with_for_update())
+            if not record or record.status != WorkflowExecutionStatus.RUNNING:
+                raise MissingPublicationError("Active run unavailable")
+            batch = _NodeBatch(session, record, nodes, policy)
+            for item in sorted(nodes, key=lambda n: n.index):
+                if batch.stage(session, item):
+                    changed.append(item)
+
+        for item in changed:
+            publish_node_changed(workflow_run_id=run.run_id, node_id=item.node_id, status=item.status.value)
+
+    def load_nodes(self, run: Run, after: int, limit: int) -> list[NodeResult]:
+        """Read one page of standalone execution metadata after an exclusive start index."""
+        from repositories.app_runtime.nodes import _node_result
+
+        with self._session_maker() as session:
+            if not session.scalar(select(WorkflowRun.id).where(*run_owner(run))):
+                raise MissingPublicationError("Run unavailable")
+            rows = session.scalars(
+                select(WorkflowNodeExecutionModel)
+                .where(
+                    WorkflowNodeExecutionModel.workflow_run_id == run.run_id,
+                    WorkflowNodeExecutionModel.tenant_id == run.revision.tenant_id,
+                    WorkflowNodeExecutionModel.status != WorkflowNodeExecutionStatus.PAUSED,
+                    or_(
+                        (WorkflowNodeExecutionModel.app_id == run.revision.app_id)
+                        & (WorkflowNodeExecutionModel.workflow_id == run.revision.revision_id),
+                        WorkflowNodeExecutionModel.workflow_tool_owned_by_app(
+                            tenant_id=run.revision.tenant_id, app_id=run.revision.app_id
+                        ),
+                    ),
+                    WorkflowNodeExecutionModel.index > after,
+                )
+                .order_by(WorkflowNodeExecutionModel.index)
+                .limit(limit)
+            )
+            return [_node_result(row) for row in rows]
 
     @override
     def load_full_inputs(self, execution: WorkflowNodeExecutionModel) -> Mapping[str, Any] | None:

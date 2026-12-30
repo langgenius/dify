@@ -1,4 +1,4 @@
-"""CE Router and RouteSink adapter backed by SQLAlchemyWorkflowRunRouteRepository."""
+"""CE routing backed by SQLAlchemyWorkflowRunRouteRepository."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from repositories.workflow_run_route_repository import SQLAlchemyWorkflowRunRout
 from services.app_runtime import is_standalone_pause_key
 from services.app_runtime.ports import (
     Router,
-    RouteSink,
     WorkflowRunRouteStore,
     owns_initial_run_ids,
 )
@@ -56,7 +55,7 @@ def _backend_name(kind: routing.BackendKind.ValueType) -> str:
     raise ValueError("Unsupported route backend")
 
 
-class LocalRouter(Router, RouteSink):
+class LocalRouter(Router):
     """Resolve only Runner routes and verified generation-zero Runner task IDs."""
 
     def __init__(
