@@ -53,6 +53,14 @@ from graphon.runtime.init_params import InitParams
 
 from .capabilities import HostCapabilities, ModelStream
 from .constants import EXTERNAL_TOOL_PROVIDER_TYPES, ToolProviderKind
+from .file_runtime import (
+    HostFileReferenceFactory,
+    HostRetrieverAttachmentLoader,
+    HostToolFileManager,
+    HostWorkflowFileRuntime,
+    hydrate_runtime_value,
+    normalize_file_grant,
+)
 from .host_chat import HostChat, HostMemory
 from .host_compute import (
     ExecuteCodeCallback,
@@ -211,6 +219,34 @@ class RunnerNodeFactory(SlimDslNodeFactory):
             self.render_template = caps.render_template
         if self.http_proxy is None:
             self.http_proxy = caps.http_proxy
+        self._file_runtime = HostWorkflowFileRuntime.from_capabilities(caps)
+        self._file_ref_factory = HostFileReferenceFactory(self._file_runtime)
+        self._tool_file_manager = HostToolFileManager(
+            self._file_runtime, caps.write_tool_file
+        )
+        self._attachment_loader = (
+            HostRetrieverAttachmentLoader(
+                self._file_runtime, self._file_ref_factory, caps.load_attachments
+            )
+            if caps.load_attachments is not None
+            else None
+        )
+
+    def _llm_file_saver(self):
+        if self.capabilities.write_tool_file is None:
+            return _TextOnlyFileSaver()
+        from graphon.nodes.llm.file_saver import FileSaverImpl
+
+        http_client = (
+            HostHttpClient("__llm_file_saver__", self.http_proxy)
+            if self.http_proxy is not None
+            else None
+        )
+        return FileSaverImpl(
+            tool_file_manager=self._tool_file_manager,
+            file_reference_factory=self._file_ref_factory,
+            http_client=http_client,
+        )
 
     def _text_tool(self, payload):
         data = ToolNodeData.model_validate(payload)
@@ -356,6 +392,10 @@ class RunnerNodeFactory(SlimDslNodeFactory):
         if req.node_type == BuiltinNodeTypes.HTTP_REQUEST:
             if self.http_proxy is None:
                 raise ValueError("Missing host HTTP proxy")
+            from graphon.file.file_manager import file_manager as graphon_file_manager
+
+            tool_file_mgr = self._tool_file_manager
+            has_writer = self.capabilities.write_tool_file is not None
             return create_node(
                 node_class=HttpRequestNode,
                 node_id=req.node_id,
@@ -374,9 +414,13 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                     ),
                     "dependencies": HttpRequestNodeDependencies(
                         http_client=HostHttpClient(req.node_id, self.http_proxy),
-                        tool_file_manager_factory=_TextOnlyHttpResponseFileManager,
-                        file_manager=_UnsupportedHttpRequestFileManager(),
-                        file_reference_factory=_UnsupportedHttpFileReferenceFactory(),
+                        tool_file_manager_factory=(
+                            (lambda: tool_file_mgr)
+                            if has_writer
+                            else _TextOnlyHttpResponseFileManager
+                        ),
+                        file_manager=graphon_file_manager,
+                        file_reference_factory=self._file_ref_factory,
                     ),
                 },
             )
@@ -421,7 +465,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                     runtime_state=self.runtime_state,
                     dependencies={
                         "runtime": ToolRuntime(source),
-                        "tool_file_manager": None,
+                        "tool_file_manager": self._tool_file_manager,
                     },
                 )
             if self.tool_stream is None:
@@ -434,8 +478,15 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 init_params=self.init_params,
                 runtime_state=self.runtime_state,
                 dependencies={
-                    "runtime": HostTool(req.node_id, data, self.tool_stream, self.path),
-                    "tool_file_manager": None,
+                    "runtime": HostTool(
+                        req.node_id,
+                        data,
+                        self.tool_stream,
+                        self.path,
+                        file_runtime=self._file_runtime,
+                        file_reference_factory=self._file_ref_factory,
+                    ),
+                    "tool_file_manager": self._tool_file_manager,
                 },
             )
         if req.node_type == BuiltinNodeTypes.QUESTION_CLASSIFIER:
@@ -466,7 +517,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 dependencies=QuestionClassifierNodeDependencies(
                     model_instance=host_chat,
                     template_renderer=_DefaultJinja2TemplateRenderer(),
-                    llm_file_saver=_TextOnlyFileSaver(),
+                    llm_file_saver=self._llm_file_saver(),
                     prompt_message_serializer=_PassthroughPromptMessageSerializer(),
                     memory=memory,
                 ),
@@ -506,7 +557,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 data=WebhookData.model_validate(req.data_payload),
                 init_params=self.init_params,
                 runtime_state=self.runtime_state,
-                file_reference_factory=_UnsupportedHttpFileReferenceFactory(),
+                file_reference_factory=self._file_ref_factory,
             )
         if req.node_type == TRIGGER_SCHEDULE_NODE_TYPE:
             return TriggerScheduleNode(
@@ -551,8 +602,9 @@ class RunnerNodeFactory(SlimDslNodeFactory):
             model_instance=host_chat,
             memory=memory,
             polling_finalizer=lambda: None,
-            llm_file_saver=_TextOnlyFileSaver(),
+            llm_file_saver=self._llm_file_saver(),
             prompt_message_serializer=_PassthroughPromptMessageSerializer(),
+            retriever_attachment_loader=self._attachment_loader,
         )
 
 
@@ -696,58 +748,23 @@ def chat_engine(
     )
     pool = VariablePool()
 
+    file_runtime = HostWorkflowFileRuntime.from_capabilities(capabilities)
+    file_ref_factory = HostFileReferenceFactory(file_runtime)
+
     if draft_vars:
         for node_id, node_outputs in draft_vars.items():
             for var_name, var_value in node_outputs.items():
-                pool.add((node_id, var_name), var_value)
-
-    def _hydrate_file(raw: object) -> object:
-        if not isinstance(raw, dict) or raw.get("transfer_method") != "local_file":
-            return raw
-        fid = raw.get("upload_file_id") or raw.get("related_id")
-        if not isinstance(fid, str) or fid not in capabilities.file_grants:
-            return raw
-        from graphon.file import File, FileTransferMethod, FileType
-
-        size, filename, mime_type, extension = capabilities.file_grants[fid]
-        raw_type = str(raw.get("type", "document"))
-        try:
-            file_type = FileType(raw_type)
-        except ValueError:
-            file_type = FileType.DOCUMENT
-        return File(
-            file_type=file_type,
-            transfer_method=FileTransferMethod.LOCAL_FILE,
-            related_id=fid,
-            filename=filename or raw.get("filename"),
-            extension=f".{extension.lstrip('.')}"
-            if extension
-            else raw.get("extension"),
-            mime_type=mime_type or raw.get("mime_type"),
-            size=size,
-        )
-
-    def _hydrate_value(raw: object) -> object:
-        if isinstance(raw, dict) and raw.get("transfer_method") in {"local_file", "remote_url", "tool_file"}:
-            return _hydrate_file(raw)
-        if (
-            isinstance(raw, list)
-            and raw
-            and all(
-                isinstance(item, dict)
-                and item.get("transfer_method") in {"local_file", "remote_url", "tool_file"}
-                for item in raw
-            )
-        ):
-            return [_hydrate_file(item) for item in raw]
-        return raw
+                pool.add(
+                    (node_id, var_name),
+                    hydrate_runtime_value(var_value, file_ref_factory),
+                )
 
     if prepopulated_entries:
         for selector, val in prepopulated_entries:
-            pool.add(selector, _hydrate_value(val))
+            pool.add(selector, hydrate_runtime_value(val, file_ref_factory))
 
     for key, value in inputs.items():
-        pool.add((input_owner_id, key), _hydrate_value(value))
+        pool.add((input_owner_id, key), hydrate_runtime_value(value, file_ref_factory))
     state = RuntimeState(
         variable_pool=pool, start_at=time.time(), workflow_id=workflow_id
     )
@@ -774,7 +791,10 @@ def chat_engine(
                 limit=workflow_tool_limit,
                 run_id=run_id,
                 listener=child_listener,
-                grants={fid: g[0] for fid, g in capabilities.file_grants.items()},
+                grants={
+                    fid: normalize_file_grant(fid, g).size_bytes
+                    for fid, g in capabilities.file_grants.items()
+                },
             ),
         )
     return Engine(

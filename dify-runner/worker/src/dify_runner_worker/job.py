@@ -26,6 +26,7 @@ from dify_runner_core.constants import (
     RuntimeExecutionMode,
     WorkflowEventName,
 )
+from dify_runner_core.file_runtime import FileGrantInfo
 
 from .execution import execute
 
@@ -565,6 +566,86 @@ def handle(
                             raw, _, _, _ = read_bytes(path, node_id, file_id)
                             return raw.decode("utf-8")
 
+                        def read_runtime_file(transfer_method, file_id, remote_url):
+                            """Stream bytes for authorized local_file, tool_file, or remote_url via RuntimeHost."""
+                            max_bytes = 32 << 20
+                            expected_size = -1
+                            if transfer_method == "local_file" and file_id:
+                                matched = [
+                                    g for g in context.files.grants if g.file_id == file_id
+                                ]
+                                if matched and matched[0].size_bytes > 0:
+                                    expected_size = int(matched[0].size_bytes)
+                                    if expected_size > max_bytes:
+                                        raise ValueError("Oversized file")
+                            stream = client.compute.ReadFileStream(
+                                rt.ReadFileRequest(
+                                    run_id=request.run_id,
+                                    identity=identity,
+                                    file_id=file_id,
+                                    transfer_method=transfer_method,
+                                    remote_url=remote_url,
+                                ),
+                                timeout=60,
+                            )
+                            content = bytearray()
+                            try:
+                                for chunk in stream:
+                                    if len(content) + len(chunk.data) > max_bytes:
+                                        raise ValueError("Oversized file stream")
+                                    if (
+                                        expected_size >= 0
+                                        and len(content) + len(chunk.data) > expected_size
+                                    ):
+                                        raise ValueError("Invalid file size")
+                                    content.extend(chunk.data)
+                                if expected_size >= 0 and len(content) != expected_size:
+                                    raise ValueError("Incomplete file")
+                                return bytes(content)
+                            finally:
+                                stream.cancel()
+
+                        def write_tool_file(name, mime_type, data):
+                            """Stream worker-generated binary file bytes to RuntimeHost.WriteToolFileStream."""
+                            if len(data) > 15 << 20:
+                                raise ValueError("Oversized tool file")
+
+                            def _chunks():
+                                yield rt.WriteToolFileChunk(
+                                    header=rt.ToolFileHeader(
+                                        name=name,
+                                        mime_type=mime_type,
+                                        run_id=request.run_id,
+                                        identity=identity,
+                                    )
+                                )
+                                for offset in range(0, len(data), 65536):
+                                    yield rt.WriteToolFileChunk(
+                                        data=data[offset : offset + 65536]
+                                    )
+
+                            try:
+                                return client.compute.WriteToolFileStream(
+                                    _chunks(), timeout=60
+                                )
+                            except grpc_mod.RpcError:
+                                raise ValueError("Hosted tool file write failed") from None
+
+                        def load_attachments(segment_ids):
+                            """Fetch retriever segment image attachments via KnowledgeService."""
+                            try:
+                                resp = client.knowledge.LoadRetrieverAttachments(
+                                    rt.LoadAttachmentsRequest(
+                                        run_id=request.run_id,
+                                        identity=identity,
+                                        segment_ids=list(segment_ids),
+                                    ),
+                                    timeout=30,
+                                )
+                                return list(resp.files)
+                            except grpc_mod.RpcError:
+                                return []
+
                         def save_nodes(entries):
                             client.state.BatchSaveNodeExecutions(
                                 rt.BatchSaveNodeExecutionsRequest(
@@ -643,12 +724,20 @@ def handle(
                             http_proxy=http_proxy if client else None,
                             read_text=read_text if client else None,
                             read_bytes=read_bytes if client else None,
+                            read_runtime_file=read_runtime_file if client else None,
+                            write_tool_file=write_tool_file if client else None,
+                            load_attachments=load_attachments if client else None,
                             file_grants={
-                                g.file_id: (
-                                    g.size_bytes,
-                                    g.filename,
-                                    g.mime_type,
-                                    g.extension,
+                                g.file_id: FileGrantInfo(
+                                    file_id=g.file_id,
+                                    size_bytes=int(g.size_bytes),
+                                    filename=g.filename,
+                                    mime_type=g.mime_type,
+                                    extension=g.extension,
+                                    signed_url=g.signed_url,
+                                    transfer_method=g.transfer_method or "local_file",
+                                    file_type=g.file_type,
+                                    remote_url=g.remote_url,
                                 )
                                 for g in context.files.grants
                             },

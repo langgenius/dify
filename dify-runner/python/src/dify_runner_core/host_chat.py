@@ -136,6 +136,9 @@ class HostChat:
         count_tokens: Callable[[rt.CountTokensRequest], rt.CountTokensResponse] | None = None,
         features: Sequence[ModelFeature] = (
             ModelFeature.VISION,
+            ModelFeature.DOCUMENT,
+            ModelFeature.AUDIO,
+            ModelFeature.VIDEO,
             ModelFeature.STRUCTURED_OUTPUT,
             ModelFeature.TOOL_CALL,
             ModelFeature.MULTI_TOOL_CALL,

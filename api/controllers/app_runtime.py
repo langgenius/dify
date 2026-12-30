@@ -41,6 +41,7 @@ from services.app_runtime import (
     OnNewConversationFn,
     OnRunFinishedFn,
     Publication,
+    ReadRemoteUrlFn,
     ReadStorage,
     RenderTemplate,
     Result,
@@ -172,6 +173,7 @@ class RuntimeHost(
         list_metadata_fields: ListMetadataFieldsFn | None = None,
         load_attachments: LoadAttachmentsFn | None = None,
         write_tool_file: WriteToolFileFn | None = None,
+        read_remote_url: ReadRemoteUrlFn | None = None,
         on_new_conversation: OnNewConversationFn | None = None,
         on_run_finished: OnRunFinishedFn | None = None,
     ) -> None:
@@ -193,6 +195,7 @@ class RuntimeHost(
         self._list_metadata_fields = list_metadata_fields
         self._load_attachments = load_attachments
         self._write_tool_file = write_tool_file
+        self._read_remote_url = read_remote_url
         self._on_new_conversation = on_new_conversation
         self._on_run_finished = on_run_finished
         self._read_storage = read_storage
@@ -241,6 +244,55 @@ class RuntimeHost(
         """Recheck ownership per read and bound bytes to the admitted size. Abort incomplete reads."""
         with _boundary(context):
             run = self._run(context, request.run_id, request.identity)
+            if (
+                request.transfer_method
+                and not request.local_task_id
+                and not request.node_id
+                and not request.workflow_tool_path
+            ):
+                max_bytes = 32 << 20
+                if request.transfer_method == "remote_url":
+                    if not request.remote_url or len(request.remote_url) > 8192:
+                        raise ValueError("Invalid remote_url")
+                    self._store.runtime_file(
+                        run,
+                        "",
+                        transfer_method="remote_url",
+                        remote_url=request.remote_url,
+                    )
+                    if self._read_remote_url is None:
+                        raise UnsupportedWorkflowError("Remote URL file reads disabled")
+                    sent = 0
+                    for block in self._read_remote_url(run, request.remote_url):
+                        sent += len(block)
+                        if sent > max_bytes:
+                            raise UnsupportedWorkflowError("Remote file too large")
+                        for offset in range(0, len(block), 65536):
+                            if not context.is_active():
+                                return
+                            yield rt.FileChunk(data=block[offset : offset + 65536])
+                    return
+                if request.transfer_method not in ("local_file", "tool_file"):
+                    raise ValueError("Unsupported file transfer_method")
+                upload = self._store.runtime_file(
+                    run,
+                    str(UUID(request.file_id)),
+                    transfer_method=request.transfer_method,
+                )
+                expected = upload.size
+                sent = 0
+                for block in self._read_storage(upload.key):
+                    sent += len(block)
+                    if sent > max_bytes or (expected >= 0 and sent > expected):
+                        raise ValueError("Unexpected file size")
+                    for offset in range(0, len(block), 65536):
+                        if not context.is_active():
+                            return
+                        yield rt.FileChunk(data=block[offset : offset + 65536])
+                if expected >= 0 and sent != expected:
+                    raise ValueError("Incomplete file")
+                return
+
             (upload,) = self._uploads(
                 run, request.local_task_id, [request.file_id], tuple(request.workflow_tool_path), request.node_id
             )
@@ -510,6 +562,10 @@ class RuntimeHost(
                 name=stored.name,
                 mime_type=stored.mime_type,
                 size_bytes=stored.size_bytes,
+                extension=stored.extension,
+                url=stored.url,
+                transfer_method=stored.transfer_method,
+                file_type=stored.file_type,
             )
 
     @override
@@ -777,6 +833,10 @@ class RuntimeHost(
                         name=f.name,
                         mime_type=f.mime_type,
                         size_bytes=f.size_bytes,
+                        extension=f.extension,
+                        url=f.url,
+                        transfer_method=f.transfer_method,
+                        file_type=f.file_type,
                     )
                     for f in files
                 ]
@@ -1047,10 +1107,14 @@ class RuntimeHost(
                     grants=[
                         rt.FileGrant(
                             file_id=f.file_id,
+                            signed_url=f.signed_url,
                             size_bytes=f.size,
                             filename=f.filename,
                             mime_type=f.mime_type,
                             extension=f.extension,
+                            transfer_method=f.transfer_method,
+                            file_type=f.file_type,
+                            remote_url=f.remote_url,
                         )
                         for f in started.uploads
                     ]

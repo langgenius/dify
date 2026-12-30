@@ -998,13 +998,45 @@ def test_select_backend_admits_web_app_and_explore_with_passport_guard(monkeypat
         == routing.BACKEND_KIND_EMBEDDED
     )
 
-    # Top-level files payloads fall back to embedded.
+    # Top-level files payloads are admitted when file_upload feature + uploads policy are enabled.
+    files_wf = cast(
+        Workflow,
+        type(
+            "FilesWorkflowStub",
+            (_WorkflowFacts,),
+            {
+                "id": workflow_id,
+                "tenant_id": tenant_id,
+                "app_id": app_id,
+                "version": "2026-12-29 10:00:00",
+                "graph": graph,
+                "graph_dict": graph_dict,
+                "features_dict": {"file_upload": {"enabled": True, "allowed_file_types": ["image"]}},
+                "_environment_variables": "{}",
+                "user_input_form": lambda *_a, **_k: [],
+            },
+        )(),
+    )
+    valid_file_payload = [{"type": "image", "transfer_method": "remote_url", "url": "https://a.test/1.png"}]
     assert (
         select_backend(
             app=app_record,
-            workflow=pub_wf,
+            workflow=files_wf,
             user=browser_user,
-            args={"inputs": {}, "files": [{"type": "image"}]},
+            args={"inputs": {}, "files": valid_file_payload},
+            invoke_from=InvokeFrom.WEB_APP,
+        )
+        == routing.BACKEND_KIND_STANDALONE
+    )
+    from services.app_runtime import RuntimePolicy
+
+    monkeypatch.setattr("adapters.app_runner.selector.runtime_policy_from_config", lambda: RuntimePolicy(allow_uploads=False))
+    assert (
+        select_backend(
+            app=app_record,
+            workflow=files_wf,
+            user=browser_user,
+            args={"inputs": {}, "files": valid_file_payload},
             invoke_from=InvokeFrom.WEB_APP,
         )
         == routing.BACKEND_KIND_EMBEDDED
@@ -1142,7 +1174,8 @@ def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
     assert req_sched is not None
     assert req_sched.root_node_id == "trig_sched"
 
-    # Non-trigger root_node_id or top-level files fall back to embedded.
+    # Non-trigger root_node_id falls back to embedded; top-level files are serialized on trigger requests
+    # unless APP_RUNTIME_UPLOADS_ENABLED is disabled.
     assert (
         selected_trigger_request(
             app=app_record,
@@ -1155,12 +1188,24 @@ def test_selected_trigger_request_admits_trigger_nodes_and_sanitizes_webhook_id(
         )
         is None
     )
+    req_with_files = selected_trigger_request(
+        app=app_record,
+        workflow=pub_wf,
+        user=trig_user,
+        args={"inputs": {}, "files": [{"type": "image", "transfer_method": "remote_url", "url": "https://a.test/1.png"}]},
+        run_id=str(uuid4()),
+        root_node_id="trig_wh",
+        trigger_delivery_id=delivery_id,
+    )
+    assert req_with_files is not None
+    assert b"https://a.test/1.png" in req_with_files.files_json
+    monkeypatch.setattr("adapters.app_runner.selector.runtime_policy_from_config", lambda: RuntimePolicy(allow_uploads=False))
     assert (
         selected_trigger_request(
             app=app_record,
             workflow=pub_wf,
             user=trig_user,
-            args={"inputs": {}, "files": [{"type": "image"}]},
+            args={"inputs": {}, "files": [{"type": "image", "transfer_method": "remote_url", "url": "https://a.test/1.png"}]},
             run_id=str(uuid4()),
             root_node_id="trig_wh",
             trigger_delivery_id=delivery_id,

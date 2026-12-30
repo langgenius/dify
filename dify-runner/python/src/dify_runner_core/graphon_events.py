@@ -24,6 +24,7 @@ from graphon.engine_events import (
 )
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
 from graphon.file import File
+from graphon.file.runtime import peek_workflow_file_runtime
 from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 
@@ -34,6 +35,7 @@ _CONVERTER = WorkflowRuntimeTypeConverter()
 
 def _safe_json_value(value: object) -> object:
     if isinstance(value, File):
+        url = value.generate_url() if peek_workflow_file_runtime() is not None else value.remote_url
         return {
             "dify_model_identity": "__dify__file__",
             "type": value.type.value
@@ -43,6 +45,8 @@ def _safe_json_value(value: object) -> object:
             if hasattr(value.transfer_method, "value")
             else str(value.transfer_method),
             "related_id": value.related_id,
+            "remote_url": value.remote_url,
+            "url": url,
             "filename": value.filename,
             "extension": value.extension,
             "mime_type": value.mime_type,

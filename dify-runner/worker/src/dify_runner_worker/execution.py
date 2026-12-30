@@ -8,6 +8,7 @@ from dify_app_proto.application.v1.application_pb2 import (
     ApplicationEvent,
     InvokeRequest,
     MessageEvent,
+    MessageFile,
 )
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_app_proto.runtime.v1.runtime_pb2 import StartRunContext
@@ -17,9 +18,16 @@ from dify_runner_core.constants import (
     RuntimeExecutionMode,
     WorkflowEventName,
 )
+from dify_runner_core.file_runtime import (
+    HostFileReferenceFactory,
+    HostWorkflowFileRuntime,
+    hydrate_runtime_value,
+)
 from dify_runner_core.graphon_events import graphon_event_to_application_event
 from dify_runner_core.triggers import TRIGGER_NODE_TYPES
 from graphon import dsl
+from graphon.file import File
+from graphon.file.runtime import use_workflow_file_runtime
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.filter.chain import filter_engine_events
 from graphon.engine.filter.protocol import EngineEventFilterContext
@@ -156,7 +164,36 @@ def execute(
     previous_answer: str = "",
     response_stream_filter_state: str = "",
 ) -> None:
-    caps = capabilities if capabilities is not None else HostCapabilities()
+    from dataclasses import replace as dc_replace
+
+    base_caps = capabilities if capabilities is not None else HostCapabilities()
+    host_file_runtime = HostWorkflowFileRuntime.from_capabilities(base_caps)
+    caps = dc_replace(base_caps, file_runtime=host_file_runtime)
+    with use_workflow_file_runtime(host_file_runtime):
+        _execute_with_file_runtime(
+            request=request,
+            context=context,
+            emit=emit,
+            caps=caps,
+            host_file_runtime=host_file_runtime,
+            bundle=bundle,
+            checkpoint=checkpoint,
+            previous_answer=previous_answer,
+            response_stream_filter_state=response_stream_filter_state,
+        )
+
+
+def _execute_with_file_runtime(
+    request: InvokeRequest,
+    context: StartRunContext,
+    emit: Callable[..., None],
+    caps: HostCapabilities,
+    host_file_runtime: HostWorkflowFileRuntime,
+    bundle=None,
+    checkpoint: bytes = b"",
+    previous_answer: str = "",
+    response_stream_filter_state: str = "",
+) -> None:
     if context.short_circuit_response_json:
         short = json.loads(context.short_circuit_response_json)
         if isinstance(short, dict) and short.get("kind") == "annotation_reply":
@@ -349,9 +386,11 @@ def execute(
             (kinds & hosted)
             or has_trigger
             or bool(caps.file_grants)
+            or bool(request.files_json)
             or bool(request.root_node_id)
             or bool(prepopulated_entries)
             or (is_draft and bool(draft_vars))
+            or any(isinstance(v, (dict, list)) for v in inputs.values())
         ):
             from dify_runner_core.node_factory import chat_engine
 
@@ -405,6 +444,11 @@ def execute(
         pool.add(("sys", "user_id"), request.actor.user_id)
     if pool.get(("sys", "timestamp")) is None:
         pool.add(("sys", "timestamp"), int(time.time()))
+    file_ref_factory = HostFileReferenceFactory(host_file_runtime)
+    if request.files_json:
+        raw_req_files = json.loads(request.files_json)
+        if isinstance(raw_req_files, list) and raw_req_files:
+            pool.add(("sys", "files"), hydrate_runtime_value(raw_req_files, file_ref_factory))
     if pool.get(("sys", "files")) is None:
         pool.add(("sys", "files"), [])
     if context.conversation_id:
@@ -413,7 +457,10 @@ def execute(
     if not isinstance(sys_overrides, dict):
         raise TypeError("expected system variable object")
     for name, value in sys_overrides.items():
-        pool.add(("sys", name), value)
+        pool.add(
+            ("sys", name),
+            hydrate_runtime_value(value, file_ref_factory) if name == "files" else value,
+        )
     if request.pause_before_start:
         from graphon.entities.pause_reason import SchedulingPause
         from graphon.runtime.ready_queue import StartTask
@@ -513,6 +560,7 @@ def execute(
 
     retriever_resources: list[dict[str, object]] = []
     seen_retrieval_nodes: set[str] = set()
+    assistant_files: list[dict[str, object]] = []
 
     def _usage_payload() -> dict[str, object] | None:
         u = engine.runtime_state.llm_usage
@@ -632,8 +680,11 @@ def execute(
             and context.conversation_id
             and context.message_id
         ):
+            save_meta = _chat_metadata()
+            if assistant_files:
+                save_meta["__assistant_files__"] = list(assistant_files)
             meta_bytes = json.dumps(
-                _chat_metadata(), ensure_ascii=False, allow_nan=False
+                save_meta, ensure_ascii=False, allow_nan=False
             ).encode()
             caps.save_chat_message(
                 rt.SaveChatMessageRequest(
@@ -813,6 +864,56 @@ def execute(
                                 encoded_kr.get("result"), len(retriever_resources)
                             )
                         )
+                if (
+                    is_chatflow
+                    and isinstance(event, NodeRunSucceededEvent)
+                    and event.node_type == BuiltinNodeTypes.ANSWER
+                    and event.node_run_result.outputs
+                ):
+                    raw_ans_files = event.node_run_result.outputs.get("files")
+                    ans_files = (
+                        raw_ans_files.value
+                        if hasattr(raw_ans_files, "value")
+                        else raw_ans_files
+                    )
+                    if isinstance(ans_files, (list, tuple)):
+                        for f in ans_files:
+                            if not isinstance(f, File):
+                                continue
+                            f_url = f.generate_url() or f.remote_url or ""
+                            f_type = (
+                                f.type.value
+                                if hasattr(f.type, "value")
+                                else str(f.type)
+                            )
+                            f_tm = (
+                                f.transfer_method.value
+                                if hasattr(f.transfer_method, "value")
+                                else str(f.transfer_method)
+                            )
+                            msg_fid = f.id or f.related_id or f"file-{len(assistant_files) + 1}"
+                            assistant_files.append(
+                                {
+                                    "id": msg_fid,
+                                    "type": f_type,
+                                    "transfer_method": f_tm,
+                                    "related_id": f.related_id,
+                                    "remote_url": f.remote_url,
+                                    "url": f_url,
+                                }
+                            )
+                            emit(
+                                "app_event",
+                                event_pb=ApplicationEvent(
+                                    event_type=WorkflowEventName.MESSAGE_FILE,
+                                    message_file=MessageFile(
+                                        id=msg_fid,
+                                        type=f_type,
+                                        belongs_to="assistant",
+                                        url=f_url,
+                                    ),
+                                ),
+                            )
                 if (
                     is_draft_run
                     and isinstance(event, NodeRunSucceededEvent)

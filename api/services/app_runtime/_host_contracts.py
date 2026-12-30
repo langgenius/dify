@@ -508,6 +508,10 @@ class StoredFileData:
     name: str
     mime_type: str
     size_bytes: int
+    extension: str = ""
+    url: str = ""
+    transfer_method: str = ""
+    file_type: str = ""
 
 
 @dataclass(frozen=True)
@@ -522,6 +526,7 @@ class ToolOutputEvent:
 type ListMetadataFieldsFn = Callable[[Run, str], list[MetadataFieldData]]
 type LoadAttachmentsFn = Callable[[Run, list[str]], list[StoredFileData]]
 type WriteToolFileFn = Callable[[Run, str, str, bytes], StoredFileData]
+type ReadRemoteUrlFn = Callable[[Run, str], Iterator[bytes]]
 
 
 @dataclass(frozen=True)
@@ -843,6 +848,10 @@ class Upload:
     filename: str = ""
     mime_type: str = ""
     extension: str = ""
+    signed_url: str = ""
+    transfer_method: str = ""
+    file_type: str = ""
+    remote_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -968,6 +977,16 @@ class RuntimeStore(Protocol):
 
     def extractor_file(self, run: Run, path: tuple[str, ...], node_id: str, file_id: str) -> Upload:
         """Return a named upload only for a live, authorized extractor or run file binding."""
+        ...
+
+    def runtime_file(
+        self,
+        run: Run,
+        file_id: str,
+        transfer_method: str = "local_file",
+        remote_url: str = "",
+    ) -> Upload:
+        """Authorize a local_file, tool_file, or admitted remote_url for an active run's file runtime."""
         ...
 
     def verify_dataset_binding(self, run: Run, dataset_id: str) -> None:

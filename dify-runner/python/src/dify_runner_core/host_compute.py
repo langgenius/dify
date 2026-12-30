@@ -91,18 +91,52 @@ class HostTemplateRenderer(Jinja2TemplateRenderer):
             raise TemplateRenderError(str(exc)) from exc
 
 
-def _encode_multipart_form_data(data: object) -> tuple[bytes, str]:
-    """Encode text-only form-data fields as RFC 7578 multipart/form-data."""
+def _encode_multipart_form_data(
+    data: object = None,
+    files: object = None,
+) -> tuple[bytes, str]:
+    """Encode text fields and binary file parts as RFC 7578 multipart/form-data."""
     boundary = f"dify-runner-{secrets.token_hex(16)}"
-    items = list(data.items()) if isinstance(data, Mapping) else list(data)  # type: ignore[arg-type]
     parts: list[bytes] = []
-    for key, value in items:
-        safe_name = str(key).replace('"', "%22").replace("\r", "").replace("\n", "")
-        parts.append(
-            f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="{safe_name}"\r\n\r\n'
-            f"{value}\r\n".encode()
-        )
+    if data:
+        items = list(data.items()) if isinstance(data, Mapping) else list(data)  # type: ignore[arg-type]
+        for key, value in items:
+            safe_name = str(key).replace('"', "%22").replace("\r", "").replace("\n", "")
+            parts.append(
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{safe_name}"\r\n\r\n'
+                f"{value}\r\n".encode()
+            )
+    if files:
+        file_items = list(files.items()) if isinstance(files, Mapping) else list(files)  # type: ignore[arg-type]
+        for field_name, spec in file_items:
+            safe_field = str(field_name).replace('"', "%22").replace("\r", "").replace("\n", "")
+            filename = safe_field
+            raw_bytes = b""
+            mime = "application/octet-stream"
+            if isinstance(spec, (tuple, list)):
+                if len(spec) >= 1 and spec[0] is not None:
+                    filename = str(spec[0]).replace('"', "%22").replace("\r", "").replace("\n", "")
+                if len(spec) >= 2:
+                    payload = spec[1]
+                    if hasattr(payload, "read"):
+                        payload = payload.read()
+                    raw_bytes = (
+                        bytes(payload)
+                        if isinstance(payload, (bytes, bytearray))
+                        else str(payload).encode("utf-8")
+                    )
+                if len(spec) >= 3 and spec[2]:
+                    mime = str(spec[2]).replace("\r", "").replace("\n", "")
+            elif isinstance(spec, (bytes, bytearray)):
+                raw_bytes = bytes(spec)
+            parts.append(
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{safe_field}"; filename="{filename}"\r\n'
+                f"Content-Type: {mime}\r\n\r\n".encode()
+                + raw_bytes
+                + b"\r\n"
+            )
     parts.append(f"--{boundary}--\r\n".encode())
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
@@ -135,15 +169,22 @@ class HostHttpClient:
     def _send(
         self, method: str, url: str, max_retries: int = 0, **kwargs: Any
     ) -> HttpResponse:
-        if kwargs.get("files"):
-            raise HostHttpRequestError(
-                "File uploads are unsupported in hosted HTTP proxy"
-            )
         target_url = _merge_query_params(url, kwargs.get("params"))
         raw_headers = dict(kwargs.get("headers") or {})
         lower_names = {str(k).lower() for k in raw_headers}
         body = b""
-        if kwargs.get("json") is not None:
+        if kwargs.get("files"):
+            ct_key = next(
+                (k for k in raw_headers if str(k).lower() == "content-type"), None
+            )
+            body, multipart_ct = _encode_multipart_form_data(
+                data=kwargs.get("data"),
+                files=kwargs.get("files"),
+            )
+            if ct_key is not None:
+                del raw_headers[ct_key]
+            raw_headers["Content-Type"] = multipart_ct
+        elif kwargs.get("json") is not None:
             body = json.dumps(
                 kwargs["json"], ensure_ascii=False, allow_nan=False
             ).encode()
@@ -206,9 +247,17 @@ class HostHttpClient:
             response = self._http_proxy(request)
         except Exception as exc:
             raise HostHttpRequestError(str(exc)) from exc
+        normalized_headers: dict[str, str] = {}
+        for h in response.headers:
+            lk = h.name.lower()
+            if lk in normalized_headers:
+                sep = "; " if lk == "set-cookie" else ", "
+                normalized_headers[lk] = f"{normalized_headers[lk]}{sep}{h.value}"
+            else:
+                normalized_headers[lk] = h.value
         return HttpResponse(
             status_code=response.status_code,
-            headers={h.name: h.value for h in response.headers},
+            headers=normalized_headers,
             content=response.body,
             url=target_url,
         )

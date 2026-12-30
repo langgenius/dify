@@ -1,10 +1,11 @@
 """Opt-in local host. The HTTP and Celery entrypoints do not start this server."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import grpc
+import httpx
 from dify_app_proto.runtime.v1 import runtime_pb2_grpc as rpc
 from pydantic import JsonValue
 from sqlalchemy import select
@@ -12,13 +13,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from controllers.app_runtime import RuntimeHost
+from core.helper.ssrf_proxy import MaxRetriesExceededError, make_request
 from core.human_input_v2.shared.values import AccountId, TenantId
+from core.tools.errors import ToolSSRFError
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc
-from models.model import Message
+from models.dataset import SegmentAttachmentBinding
+from models.model import Message, UploadFile
 from models.workflow import WorkflowRun
 from repositories.app_runtime import SQLRuntimeStore
 from services.app_runtime import (
@@ -31,9 +35,12 @@ from services.app_runtime import (
     ModerateOutputFn,
     OnNewConversationFn,
     OnRunFinishedFn,
+    ReadRemoteUrlFn,
     RenderTemplate,
     RetrieveKnowledge,
     Run,
+    RuntimeExecutionError,
+    StoredFileData,
     StreamModel,
     StreamTool,
     UnsupportedWorkflowError,
@@ -65,6 +72,7 @@ def build_runtime_server(
     list_metadata_fields: ListMetadataFieldsFn | None = None,
     load_attachments: LoadAttachmentsFn | None = None,
     write_tool_file: WriteToolFileFn | None = None,
+    read_remote_url: ReadRemoteUrlFn | None = None,
     query_annotation_reply: Callable[[Session, str, Message, str, str, str], dict[str, JsonValue] | None]
     | None = None,
     on_new_conversation: OnNewConversationFn | None = None,
@@ -116,6 +124,68 @@ def build_runtime_server(
             raise UnsupportedWorkflowError("Human input form creation failed")
         return prepared.form.id
 
+    def default_read_remote_url(_run: Run, url: str) -> Iterator[bytes]:
+        try:
+            response = make_request(
+                method="GET",
+                url=url,
+                max_retries=2,
+                stream_response=True,
+                timeout=httpx.Timeout(timeout=30.0, connect=10.0, read=30.0, write=10.0),
+                follow_redirects=True,
+            )
+        except ToolSSRFError as exc:
+            raise RuntimeExecutionError("Remote file blocked by SSRF policy") from exc
+        except (MaxRetriesExceededError, httpx.RequestError) as exc:
+            raise RuntimeExecutionError("Remote file fetch failed") from exc
+        try:
+            if response.status_code >= 400:
+                raise RuntimeExecutionError(f"Remote file returned HTTP {response.status_code}")
+            yield from response.iter_bytes()
+        except httpx.RequestError as exc:
+            raise RuntimeExecutionError("Remote file stream failed") from exc
+        finally:
+            response.close()
+
+    def default_load_attachments(run: Run, segment_ids: list[str]) -> list[StoredFileData]:
+        if not segment_ids:
+            return []
+        with sessions() as session:
+            rows = session.execute(
+                select(SegmentAttachmentBinding, UploadFile)
+                .join(UploadFile, UploadFile.id == SegmentAttachmentBinding.attachment_id)
+                .where(
+                    SegmentAttachmentBinding.segment_id.in_(segment_ids),
+                    UploadFile.tenant_id == run.revision.tenant_id,
+                    UploadFile.size.between(0, 32 << 20),
+                )
+            ).all()
+            seen: set[str] = set()
+            items: list[StoredFileData] = []
+            for _, uf in rows:
+                if uf.id in seen:
+                    continue
+                seen.add(uf.id)
+                ext = f".{uf.extension.lstrip('.')}" if uf.extension else ""
+                items.append(
+                    StoredFileData(
+                        file_id=uf.id,
+                        name=uf.name or uf.id,
+                        mime_type=uf.mime_type or "image/png",
+                        size_bytes=uf.size,
+                        extension=ext,
+                        url=SQLRuntimeStore._sign_upload_file_url(uf.id),
+                        transfer_method="local_file",
+                        file_type="image",
+                    )
+                )
+            return items
+
+    effective_load_attachments = load_attachments if load_attachments is not None else default_load_attachments
+    effective_read_remote_url = (
+        read_remote_url if read_remote_url is not None else (default_read_remote_url if policy.allow_uploads else None)
+    )
+
     # grpcio supplies concrete UNIMPLEMENTED handlers for unused RPCs; mypy-protobuf marks them abstract.
     host = RuntimeHost(  # pyrefly: ignore[bad-instantiation]
         SQLRuntimeStore(
@@ -138,8 +208,9 @@ def build_runtime_server(
         moderate_input=moderate_input,
         moderate_output=moderate_output,
         list_metadata_fields=list_metadata_fields,
-        load_attachments=load_attachments,
+        load_attachments=effective_load_attachments,
         write_tool_file=write_tool_file,
+        read_remote_url=effective_read_remote_url,
         on_new_conversation=on_new_conversation,
         on_run_finished=on_run_finished,
     )

@@ -32,6 +32,9 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 	if p.Hosted() {
 		job.ExecutionMode, job.TriggerDeliveryId = req.ExecutionMode, req.TriggerDeliveryId
 		job.ConversationId, job.ParentMessageId, job.Query = req.ConversationId, req.ParentMessageId, req.Query
+		job.FilesJson = req.FilesJson
+		job.ConnectionContextJson = req.ConnectionContextJson
+		job.ExtrasJson = req.ExtrasJson
 		if req.RevisionId != "" {
 			job.Actor = &app.ActorContext{
 				TenantId:      req.Actor.GetTenantId(),

@@ -1,9 +1,14 @@
 """Owner-scoped database adapter for the local published workflow runtime."""
 
+import base64
 import hashlib
+import hmac
 import json
 import logging
-from collections.abc import Callable, Mapping, Sequence
+import os
+import time
+import urllib.parse
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from decimal import Decimal
 from typing import Any, cast
@@ -62,12 +67,13 @@ from graphon.runtime import RuntimeState
 from graphon.variables import SecretVariable, StringSegment, build_segment
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, TenantAccountJoin
-from models.dataset import AppDatasetJoin, Dataset
+from models.dataset import AppDatasetJoin, Dataset, SegmentAttachmentBinding
 from models.enums import (
     AppStatus,
     ConversationFromSource,
     ConversationStatus,
     EndUserType,
+    MessageFileBelongsTo,
     MessageStatus,
     WorkflowRunTriggeredFrom,
     WorkflowTriggerStatus,
@@ -75,7 +81,8 @@ from models.enums import (
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.execution_extra_content import HumanInputContent
 from models.human_input_v2 import HumanInputForm as HumanInputV2Form
-from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Message, UploadFile
+from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Message, MessageFile, UploadFile
+from models.tools import ToolFile
 from models.trigger import AppTrigger, WorkflowTriggerLog
 from models.workflow import (
     ConversationVariable,
@@ -1134,6 +1141,57 @@ class SQLRuntimeStore:
                     _extract_id(entry)
         return file_ids
 
+    @staticmethod
+    def _sign_upload_file_url(upload_file_id: str) -> str:
+        timestamp = str(int(time.time()))
+        nonce = os.urandom(16).hex()
+        payload = f"file-preview|{upload_file_id}|{timestamp}|{nonce}"
+        secret = (dify_config.SECRET_KEY or "").encode()
+        sign = base64.urlsafe_b64encode(hmac.new(secret, payload.encode(), hashlib.sha256).digest()).decode()
+        query = urllib.parse.urlencode({"timestamp": timestamp, "nonce": nonce, "sign": sign})
+        base = (dify_config.FILES_URL or "").rstrip("/")
+        return f"{base}/files/{upload_file_id}/file-preview?{query}"
+
+    @classmethod
+    def _walk_file_dicts(cls, raw: object) -> Iterator[dict[str, Any]]:
+        if isinstance(raw, dict):
+            if raw.get("transfer_method") in {"local_file", "remote_url", "tool_file"}:
+                yield raw
+                return
+            for val in raw.values():
+                yield from cls._walk_file_dicts(val)
+        elif isinstance(raw, list):
+            for item in raw:
+                yield from cls._walk_file_dicts(item)
+
+    @classmethod
+    def _collect_all_local_file_ids(cls, raw_json: str) -> set[str]:
+        try:
+            parsed = json.loads(raw_json or "{}")
+        except (TypeError, ValueError):
+            return set()
+        ids: set[str] = set()
+        for item in cls._walk_file_dicts(parsed):
+            if item.get("transfer_method") == "local_file":
+                fid = item.get("upload_file_id") or item.get("related_id") or resolve_local_file_record_id(item)
+                if isinstance(fid, str) and fid:
+                    ids.add(fid)
+        return ids
+
+    @classmethod
+    def _collect_all_remote_urls(cls, raw_json: str) -> set[str]:
+        try:
+            parsed = json.loads(raw_json or "{}")
+        except (TypeError, ValueError):
+            return set()
+        urls: set[str] = set()
+        for item in cls._walk_file_dicts(parsed):
+            if item.get("transfer_method") == "remote_url":
+                u = item.get("url") or item.get("remote_url")
+                if isinstance(u, str) and u.startswith(("http://", "https://")):
+                    urls.add(u)
+        return urls
+
     def _run_uploads(
         self,
         session: Session,
@@ -1141,22 +1199,58 @@ class SQLRuntimeStore:
         ids: set[str],
         *,
         created_by_role: CreatorUserRole = CreatorUserRole.END_USER,
+        sign_urls: bool = False,
     ) -> list[Upload]:
         """Return bounded, tenant- and actor-owned uploads of any allowed format."""
         if not ids:
             return []
         if not self._allow_uploads or len(ids) > 32:
             raise UnsupportedWorkflowError("Standalone uploads unavailable")
-        rows = session.scalars(
-            select(UploadFile).where(
-                UploadFile.tenant_id == run.revision.tenant_id,
-                UploadFile.created_by_role == created_by_role,
-                UploadFile.created_by == run.end_user_id,
-                UploadFile.id.in_(ids),
-                UploadFile.size.between(0, 32 << 20),
-            )
+        stmt = select(UploadFile).where(
+            UploadFile.tenant_id == run.revision.tenant_id,
+            UploadFile.id.in_(ids),
+            UploadFile.size.between(0, 32 << 20),
         )
-        uploads = [Upload(f.id, f.key, f.size, f.name or "", f.mime_type or "", f.extension or "") for f in rows]
+        if created_by_role == CreatorUserRole.END_USER:
+            owner_clauses = [
+                (UploadFile.created_by_role == CreatorUserRole.END_USER)
+                & (UploadFile.created_by == run.end_user_id)
+            ]
+            if dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED:
+                linked_acc = session.scalar(
+                    select(EndUser.account_id).where(
+                        EndUser.id == run.end_user_id,
+                        EndUser.tenant_id == run.revision.tenant_id,
+                    )
+                )
+                if linked_acc is not None:
+                    sibling_eu_ids = select(EndUser.id).where(
+                        EndUser.tenant_id == run.revision.tenant_id,
+                        EndUser.account_id == linked_acc,
+                    )
+                    owner_clauses.append(
+                        (UploadFile.created_by_role == CreatorUserRole.END_USER)
+                        & UploadFile.created_by.in_(sibling_eu_ids)
+                    )
+                    owner_clauses.append(
+                        (UploadFile.created_by_role == CreatorUserRole.ACCOUNT)
+                        & (UploadFile.created_by == linked_acc)
+                    )
+            stmt = stmt.where(or_(*owner_clauses))
+        rows = session.scalars(stmt)
+        uploads = [
+            Upload(
+                f.id,
+                f.key,
+                f.size,
+                f.name or "",
+                f.mime_type or "",
+                f.extension or "",
+                signed_url=self._sign_upload_file_url(f.id) if sign_urls else "",
+                transfer_method="local_file" if sign_urls else "",
+            )
+            for f in rows
+        ]
         if len(uploads) != len(ids):
             raise MissingPublicationError("Upload unavailable")
         return uploads
@@ -1225,12 +1319,123 @@ class SQLRuntimeStore:
                 BuiltinNodeTypes.DOCUMENT_EXTRACTOR,
                 BuiltinNodeTypes.HTTP_REQUEST,
                 BuiltinNodeTypes.LLM,
+                BuiltinNodeTypes.QUESTION_CLASSIFIER,
+                BuiltinNodeTypes.PARAMETER_EXTRACTOR,
             }:
                 raise MissingPublicationError("Upload node unavailable")
-            allowed_ids = self._collect_input_file_ids(record.graph, record.inputs)
+            allowed_ids = self._collect_input_file_ids(record.graph, record.inputs) | self._collect_all_local_file_ids(
+                record.inputs
+            )
             if file_id not in allowed_ids:
                 raise MissingPublicationError("Upload unavailable")
             return self._run_uploads(session, run, {file_id}, created_by_role=record.created_by_role)[0]
+
+    def runtime_file(
+        self,
+        run: Run,
+        file_id: str,
+        transfer_method: str = "local_file",
+        remote_url: str = "",
+    ) -> Upload:
+        """Authorize a local_file, tool_file, or admitted remote_url for an active run's file runtime."""
+        with self._sessions() as session:
+            record = session.scalar(
+                select(WorkflowRun).where(
+                    *self._owner(run),
+                    WorkflowRun.status == WorkflowExecutionStatus.RUNNING,
+                    WorkflowRun.stop_requested_at.is_(None),
+                )
+            )
+            if not record or not record.graph or not record.inputs or not self._allow_uploads:
+                raise MissingPublicationError("Upload unavailable")
+            _require_run_actor(
+                session,
+                run.revision,
+                run.end_user_id,
+                created_by_role=record.created_by_role,
+                version=record.version,
+                triggered_from=record.triggered_from,
+            )
+            if transfer_method == "remote_url":
+                if not remote_url.startswith(("http://", "https://")):
+                    raise MissingPublicationError("Remote file unavailable")
+                allowed_urls = self._collect_all_remote_urls(record.inputs)
+                if remote_url not in allowed_urls and record.version == Workflow.VERSION_DRAFT:
+                    for dv in session.scalars(
+                        select(WorkflowDraftVariable).where(
+                            WorkflowDraftVariable.app_id == record.app_id,
+                            WorkflowDraftVariable.user_id == run.end_user_id,
+                        )
+                    ).all():
+                        allowed_urls |= self._collect_all_remote_urls(
+                            json.dumps(dv.get_value(session=session).to_object())
+                        )
+                if remote_url not in allowed_urls:
+                    raise MissingPublicationError("Remote file unavailable")
+                return Upload(file_id="", key="", size=-1, transfer_method="remote_url", remote_url=remote_url)
+
+            if transfer_method == "tool_file":
+                tf_stmt = select(ToolFile).where(
+                    ToolFile.id == file_id,
+                    ToolFile.tenant_id == record.tenant_id,
+                    ToolFile.agent_run_id.is_(None),
+                )
+                if record.created_by_role == CreatorUserRole.END_USER:
+                    tf_stmt = tf_stmt.where(ToolFile.user_id == run.end_user_id)
+                tf = session.scalar(tf_stmt)
+                if tf is None:
+                    raise MissingPublicationError("Tool file unavailable")
+                tf_size = int(tf.size) if tf.size is not None and 0 <= tf.size <= 32 << 20 else -1
+                if tf.size is not None and tf.size > 32 << 20:
+                    raise UnsupportedWorkflowError("Tool file too large")
+                return Upload(
+                    tf.id,
+                    tf.file_key,
+                    tf_size,
+                    tf.name or "",
+                    tf.mimetype or "",
+                    "",
+                    transfer_method="tool_file",
+                )
+
+            if transfer_method != "local_file":
+                raise MissingPublicationError("Upload unavailable")
+            allowed_local = self._collect_input_file_ids(
+                record.graph, record.inputs
+            ) | self._collect_all_local_file_ids(record.inputs)
+            if file_id not in allowed_local and record.version == Workflow.VERSION_DRAFT:
+                for dv in session.scalars(
+                    select(WorkflowDraftVariable).where(
+                        WorkflowDraftVariable.app_id == record.app_id,
+                        WorkflowDraftVariable.user_id == run.end_user_id,
+                    )
+                ).all():
+                    allowed_local |= self._collect_all_local_file_ids(
+                        json.dumps(dv.get_value(session=session).to_object())
+                    )
+            if file_id in allowed_local:
+                return self._run_uploads(session, run, {file_id}, created_by_role=record.created_by_role)[0]
+            # Check authorized retriever segment image attachment in the run's tenant.
+            bound_uf = session.scalar(
+                select(UploadFile)
+                .join(SegmentAttachmentBinding, SegmentAttachmentBinding.attachment_id == UploadFile.id)
+                .where(
+                    UploadFile.id == file_id,
+                    UploadFile.tenant_id == record.tenant_id,
+                    UploadFile.size.between(0, 32 << 20),
+                )
+            )
+            if bound_uf is not None:
+                return Upload(
+                    bound_uf.id,
+                    bound_uf.key,
+                    bound_uf.size,
+                    bound_uf.name or "",
+                    bound_uf.mime_type or "",
+                    bound_uf.extension or "",
+                    transfer_method="local_file",
+                )
+            raise MissingPublicationError("Upload unavailable")
 
     def publication(self, revision: Revision) -> Publication:
         """Return a scoped cacheable graph (published, trigger-pinned, or Studio draft) with validated children."""
@@ -1831,6 +2036,16 @@ class SQLRuntimeStore:
                 if root_node_id not in node_ids:
                     raise MissingPublicationError("Root node unavailable")
             parsed_inputs = json.loads(inputs or "{}")
+            raw_top_files = json.loads(files_json or "[]")
+            if not isinstance(raw_top_files, list) or len(raw_top_files) > 32:
+                raise ValueError("Invalid workflow files_json")
+            top_files: list[dict[str, Any]] = [item for item in raw_top_files if isinstance(item, dict)]
+            top_local_file_ids: set[str] = set()
+            for item in top_files:
+                if item.get("transfer_method") == "local_file":
+                    fid = item.get("upload_file_id") or item.get("related_id") or resolve_local_file_record_id(item)
+                    if isinstance(fid, str) and fid:
+                        top_local_file_ids.add(fid)
             prepopulated_variables = b""
             extra_file_ids: set[str] = set()
             if is_single_container:
@@ -1850,9 +2065,20 @@ class SQLRuntimeStore:
                     session, run, set(named_uploads(workflow.graph, inputs).values()), created_by_role=created_by_role
                 )
             else:
-                input_file_ids = self._collect_input_file_ids(workflow.graph, inputs) | extra_file_ids
+                input_file_ids = (
+                    self._collect_input_file_ids(workflow.graph, inputs)
+                    | self._collect_all_local_file_ids(inputs)
+                    | top_local_file_ids
+                    | extra_file_ids
+                )
                 uploads = (
-                    self._run_uploads(session, run, input_file_ids, created_by_role=created_by_role)
+                    self._run_uploads(
+                        session,
+                        run,
+                        input_file_ids,
+                        created_by_role=created_by_role,
+                        sign_urls=True,
+                    )
                     if input_file_ids
                     else []
                 )
@@ -1873,6 +2099,8 @@ class SQLRuntimeStore:
                     env_payload[variable.name] = variable.value
             environment = json.dumps(env_payload, allow_nan=False).encode()
             sys_vars: dict[str, JsonValue] = {"user_id": actor_user_id}
+            if top_files:
+                sys_vars["files"] = cast(JsonValue, top_files)
             started_at = naive_utc_now()
             is_chat = workflow.type == WorkflowType.CHAT and not is_single_container
             conv_id = ""
@@ -2028,6 +2256,31 @@ class SQLRuntimeStore:
                 session.add(message)
                 session.flush()
                 msg_id = message.id
+                if top_files:
+                    user_msg_files: list[MessageFile] = []
+                    for tf_item in top_files:
+                        tf_tm = str(tf_item.get("transfer_method") or "local_file")
+                        tf_type = str(tf_item.get("type") or "document")
+                        tf_uid = (
+                            tf_item.get("upload_file_id")
+                            or tf_item.get("tool_file_id")
+                            or tf_item.get("related_id")
+                            or resolve_local_file_record_id(tf_item)
+                        )
+                        tf_url = tf_item.get("url") or tf_item.get("remote_url")
+                        user_msg_files.append(
+                            MessageFile(
+                                message_id=msg_id,
+                                type=tf_type,
+                                transfer_method=tf_tm,
+                                url=str(tf_url) if isinstance(tf_url, str) else None,
+                                belongs_to=MessageFileBelongsTo.USER,
+                                upload_file_id=str(tf_uid) if isinstance(tf_uid, str) and tf_uid else None,
+                                created_by_role=created_by_role,
+                                created_by=run.end_user_id,
+                            )
+                        )
+                    session.add_all(user_msg_files)
 
                 mod_cfg = workflow.features_dict.get("sensitive_word_avoidance")
                 if isinstance(mod_cfg, Mapping) and mod_cfg.get("enabled") and mod_cfg.get("type"):
@@ -2071,17 +2324,20 @@ class SQLRuntimeStore:
                         "conversation_id": conv_id,
                     }
                 )
+                chat_run_inputs: dict[str, Any] = {
+                    **parsed_inputs,
+                    "sys.query": clean_query,
+                    "sys.conversation_id": conv_id,
+                    "sys.user_id": actor_user_id,
+                    "sys.dialogue_count": dialogue_count,
+                    "sys.app_id": rev.app_id,
+                    "sys.workflow_id": rev.revision_id,
+                    "sys.workflow_run_id": run.run_id,
+                }
+                if top_files:
+                    chat_run_inputs["sys.files"] = top_files
                 run_inputs_json = json.dumps(
-                    {
-                        **parsed_inputs,
-                        "sys.query": clean_query,
-                        "sys.conversation_id": conv_id,
-                        "sys.user_id": actor_user_id,
-                        "sys.dialogue_count": dialogue_count,
-                        "sys.app_id": rev.app_id,
-                        "sys.workflow_id": rev.revision_id,
-                        "sys.workflow_run_id": run.run_id,
-                    },
+                    chat_run_inputs,
                     sort_keys=True,
                     allow_nan=False,
                 )
@@ -2091,6 +2347,12 @@ class SQLRuntimeStore:
                 if is_single_container:
                     run_inputs_json = json.dumps(
                         {**parsed_inputs, "__single_container_run__": True},
+                        sort_keys=True,
+                        allow_nan=False,
+                    )
+                elif top_files:
+                    run_inputs_json = json.dumps(
+                        {**parsed_inputs, "sys.files": top_files},
                         sort_keys=True,
                         allow_nan=False,
                     )
@@ -2258,9 +2520,50 @@ class SQLRuntimeStore:
             if msg is None:
                 raise MissingPublicationError("Chat message unavailable")
             now = naive_utc_now()
+            parsed_meta = json.loads(metadata or "{}")
+            assistant_files = parsed_meta.pop("__assistant_files__", None) if isinstance(parsed_meta, dict) else None
+            clean_metadata = json.dumps(parsed_meta, ensure_ascii=False, allow_nan=False)
             msg.answer = answer
-            msg.message_metadata = metadata
+            msg.message_metadata = clean_metadata
             msg.updated_at = now
+            if isinstance(assistant_files, list) and assistant_files:
+                existing_af = session.scalar(
+                    select(MessageFile.id)
+                    .where(
+                        MessageFile.message_id == msg.id,
+                        MessageFile.belongs_to == MessageFileBelongsTo.ASSISTANT,
+                    )
+                    .limit(1)
+                )
+                if existing_af is None:
+                    msg_role = (
+                        CreatorUserRole.ACCOUNT
+                        if msg.from_account_id is not None
+                        else CreatorUserRole.END_USER
+                    )
+                    msg_actor = msg.from_account_id or msg.from_end_user_id or run.end_user_id
+                    new_af_rows: list[MessageFile] = []
+                    for af in assistant_files:
+                        if not isinstance(af, dict):
+                            continue
+                        af_type = str(af.get("type") or "document")
+                        af_tm = str(af.get("transfer_method") or "tool_file")
+                        af_rel = af.get("related_id")
+                        af_remote = af.get("remote_url") or (af.get("url") if af_tm == "remote_url" else None)
+                        new_af_rows.append(
+                            MessageFile(
+                                message_id=msg.id,
+                                type=af_type,
+                                transfer_method=af_tm,
+                                url=str(af_remote) if isinstance(af_remote, str) else None,
+                                belongs_to=MessageFileBelongsTo.ASSISTANT,
+                                upload_file_id=str(af_rel) if isinstance(af_rel, str) and af_rel else None,
+                                created_by_role=msg_role,
+                                created_by=msg_actor,
+                            )
+                        )
+                    if new_af_rows:
+                        session.add_all(new_af_rows)
             conv = session.get(Conversation, conversation_id)
             if conv is not None:
                 conv.updated_at = now

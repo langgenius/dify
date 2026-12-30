@@ -6,7 +6,7 @@ import hashlib
 import json
 import time
 from collections import deque
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from threading import Condition, Lock
 from typing import TYPE_CHECKING, Any
 
@@ -70,9 +70,20 @@ def _serialize_input_value(value: Any) -> Any:
             "transfer_method": transfer,
         }
         if value.related_id:
-            encoded["upload_file_id"] = value.related_id
+            if transfer == "tool_file":
+                encoded["tool_file_id"] = value.related_id
+            else:
+                encoded["upload_file_id"] = value.related_id
         if value.remote_url and transfer == "remote_url":
             encoded["url"] = value.remote_url
+        if value.filename:
+            encoded["filename"] = value.filename
+        if value.extension:
+            encoded["extension"] = value.extension
+        if value.mime_type:
+            encoded["mime_type"] = value.mime_type
+        if isinstance(value.size, int) and value.size >= 0:
+            encoded["size"] = value.size
         return encoded
     if isinstance(value, Mapping):
         return {str(k): _serialize_input_value(v) for k, v in value.items()}
@@ -83,6 +94,12 @@ def _serialize_input_value(value: Any) -> Any:
 
 def _encode_inputs_json(inputs: Mapping[str, Any]) -> bytes:
     return json.dumps(_serialize_input_value(inputs), ensure_ascii=False, allow_nan=False).encode()
+
+
+def _encode_files_json(files: Sequence[Any] | None) -> bytes:
+    if not files:
+        return b""
+    return json.dumps(_serialize_input_value(list(files)), ensure_ascii=False, allow_nan=False).encode()
 
 
 def application_events(
@@ -208,12 +225,16 @@ def workflow_request(
 ) -> pb.InvokeRequest:
     """Snapshot an authorized published invocation before dispatch. Reject mismatched actor or revision."""
     _validate_published_actor(app=app, user=user, invoke_from=invoke_from)
+    raw_files = args.get("files")
+    if not files_json and raw_files:
+        if not isinstance(raw_files, Sequence) or isinstance(raw_files, (str, bytes)):
+            raise ValueError("Invalid workflow files")
+        files_json = _encode_files_json(raw_files)
     if (
         workflow.tenant_id != app.tenant_id
         or workflow.app_id != app.id
         or workflow.version == Workflow.VERSION_DRAFT
         or not run_id
-        or (args.get("files") and not files_json)
         or not isinstance(args.get("inputs"), Mapping)
     ):
         raise ValueError("Invalid published workflow scope")
@@ -256,6 +277,11 @@ def chatflow_request(
     """Snapshot an authorized published chatflow invocation before dispatch."""
     _validate_published_actor(app=app, user=user, invoke_from=invoke_from)
     query = args.get("query")
+    raw_files = args.get("files")
+    if not files_json and raw_files:
+        if not isinstance(raw_files, Sequence) or isinstance(raw_files, (str, bytes)):
+            raise ValueError("Invalid chatflow files")
+        files_json = _encode_files_json(raw_files)
     if (
         workflow.tenant_id != app.tenant_id
         or workflow.app_id != app.id
@@ -263,7 +289,6 @@ def chatflow_request(
         or not run_id
         or not isinstance(query, str)
         or not query
-        or (args.get("files") and not files_json)
         or not isinstance(args.get("inputs"), Mapping)
     ):
         raise ValueError("Invalid published chatflow scope")
@@ -312,12 +337,16 @@ def draft_workflow_request(
     extras_json: bytes = b"",
 ) -> pb.InvokeRequest:
     """Snapshot an authorized Studio draft debugging invocation (workflow or chatflow, full or single-node)."""
+    raw_files = args.get("files")
+    if not files_json and raw_files:
+        if not isinstance(raw_files, Sequence) or isinstance(raw_files, (str, bytes)):
+            raise ValueError("Invalid draft files")
+        files_json = _encode_files_json(raw_files)
     if (
         workflow.tenant_id != app.tenant_id
         or workflow.app_id != app.id
         or workflow.version != Workflow.VERSION_DRAFT
         or not run_id
-        or (args.get("files") and not files_json)
         or not isinstance(args.get("inputs"), Mapping)
     ):
         raise ValueError("Invalid Studio draft scope")
@@ -358,8 +387,14 @@ def trigger_workflow_request(
     run_id: str,
     root_node_id: str,
     trigger_delivery_id: str,
+    files_json: bytes = b"",
 ) -> pb.InvokeRequest:
     """Snapshot an authorized async trigger workflow invocation before dispatch."""
+    raw_files = args.get("files")
+    if not files_json and raw_files:
+        if not isinstance(raw_files, Sequence) or isinstance(raw_files, (str, bytes)):
+            raise ValueError("Invalid trigger files")
+        files_json = _encode_files_json(raw_files)
     if (
         workflow.tenant_id != app.tenant_id
         or workflow.app_id != app.id
@@ -367,7 +402,6 @@ def trigger_workflow_request(
         or not run_id
         or not root_node_id
         or not trigger_delivery_id
-        or args.get("files")
         or not isinstance(args.get("inputs"), Mapping)
     ):
         raise ValueError("Invalid trigger workflow scope")
@@ -392,6 +426,7 @@ def trigger_workflow_request(
             invoke_from=InvokeFrom.TRIGGER,
         ),
         inputs_json=_encode_inputs_json(args["inputs"]),
+        files_json=files_json,
     )
 
 
@@ -480,13 +515,16 @@ class EmbeddedApplication:
             raise ValueError("Invocation differs from authorized request")
         if not self._admitted.acquire(blocking=False):
             raise ValueError("Run already admitted")
+        gen_args: dict[str, Any] = {**self._args, "inputs": json.loads(request.inputs_json)}
+        if request.files_json:
+            gen_args["files"] = json.loads(request.files_json)
         return self._generator.generate(
             typed=True,
             app_model=self._app,
             workflow=self._workflow,
             user=self._user,
             execution_identity=WorkflowExecutionIdentity(user_id=self._user.id, user_from=UserFrom.END_USER),
-            args={**self._args, "inputs": json.loads(request.inputs_json)},
+            args=gen_args,
             invoke_from=InvokeFrom.SERVICE_API,
             streaming=streaming,
             call_depth=request.call_depth,

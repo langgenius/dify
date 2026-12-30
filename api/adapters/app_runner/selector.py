@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
 from dify_app_proto.application.v1 import application_pb2 as pb
@@ -24,17 +25,21 @@ from configs import dify_config
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
+from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import get_session_maker
+from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.helper.trace_id_helper import (
     extract_external_trace_id_from_args,
     extract_parent_trace_context_from_args,
     extract_trace_session_id_from_args,
 )
 from enums import WorkflowKind
+from factories import file_factory
 from graphon.enums import BuiltinNodeTypes
+from graphon.file import File
 from models.account import Account
 from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
@@ -42,7 +47,6 @@ from models.workflow import Workflow, WorkflowType
 from repositories.workflow_run_route_repository import has_pinned_workflow_tools
 from services.app_runtime.admission import (
     has_enabled_tracing_config,
-    has_remote_url_file_inputs,
     has_unsupported_env_vars,
     has_unsupported_features,
     is_admitted_graph,
@@ -50,6 +54,7 @@ from services.app_runtime.admission import (
 from services.app_runtime.policy import runtime_policy_from_config
 
 from .embedded_application import (
+    _encode_files_json,
     chatflow_request,
     draft_workflow_request,
     trigger_workflow_request,
@@ -109,6 +114,59 @@ def _valid_start_variables(workflow: Workflow, *, allow_uploads: bool) -> bool:
     return len(starts) == 1 and all(v.get("type") in allowed_var_types for v in starts[0].get("variables", []))
 
 
+def _file_scope(
+    generator: Any,
+    *,
+    tenant_id: str,
+    user: Account | EndUser,
+    invoke_from: InvokeFrom,
+) -> AbstractContextManager[None]:
+    binder = getattr(generator, "_bind_file_access_scope", None)
+    if callable(binder):
+        return binder(tenant_id=tenant_id, user=user, invoke_from=invoke_from)
+    return nullcontext()
+
+
+def _prepare_top_level_files(
+    *,
+    generator: BaseAppGenerator,
+    app: App,
+    workflow: Workflow,
+    raw_files: Any,
+    invoke_from: InvokeFrom,
+    is_chat: bool,
+) -> list[File]:
+    if not raw_files:
+        return []
+    if not isinstance(raw_files, Sequence) or isinstance(raw_files, (str, bytes)):
+        raise ValueError("files must be a list")
+    file_extra_config = FileUploadConfigManager.convert(workflow.features_dict, is_vision=False)
+    if is_chat and not file_extra_config:
+        return []
+    return list(
+        file_factory.build_from_mappings(
+            mappings=raw_files,
+            tenant_id=app.tenant_id,
+            config=file_extra_config,
+            strict_type_validation=invoke_from == InvokeFrom.SERVICE_API and not is_chat,
+            access_controller=generator._file_access_controller,
+        )
+    )
+
+
+def _valid_top_level_files_arg(raw_files: Any, workflow: Workflow, *, require_feature: bool) -> bool:
+    if not raw_files:
+        return True
+    if not isinstance(raw_files, Sequence) or isinstance(raw_files, (str, bytes)):
+        return False
+    if require_feature and FileUploadConfigManager.convert(workflow.features_dict, is_vision=False) is None:
+        return False
+    return all(
+        isinstance(item, Mapping) and item.get("transfer_method") in {"local_file", "remote_url", "tool_file"}
+        for item in raw_files
+    )
+
+
 def _eligible_for_runner(
     app: App,
     workflow: Workflow,
@@ -119,9 +177,9 @@ def _eligible_for_runner(
 ) -> bool:
     """Check shared feature and graph restrictions before preparing inputs or invoking any node."""
     policy = runtime_policy_from_config()
+    raw_files = args.get("files")
     if (
-        args.get("files")
-        or has_remote_url_file_inputs(args.get("inputs"))
+        (bool(raw_files) and (not policy.allow_uploads or not _valid_top_level_files_arg(raw_files, workflow, require_feature=validate_start)))
         or has_enabled_tracing_config(getattr(app, "tracing", None))
         or has_unsupported_features(workflow.features_dict)
         or has_unsupported_env_vars(workflow._environment_variables, workflow.graph_dict)
@@ -196,9 +254,17 @@ def selected_request(
     inputs = args.get("inputs")
     if not isinstance(inputs, Mapping):
         raise ValueError("Invalid workflow inputs")
-    prepared = generator_factory().prepare_runner_inputs(app, workflow, inputs)
-    if has_remote_url_file_inputs(prepared):
-        return None
+    generator = generator_factory()
+    with _file_scope(generator, tenant_id=app.tenant_id, user=user, invoke_from=invoke_from):
+        system_files = _prepare_top_level_files(
+            generator=generator,
+            app=app,
+            workflow=workflow,
+            raw_files=args.get("files"),
+            invoke_from=invoke_from,
+            is_chat=False,
+        )
+        prepared = generator.prepare_runner_inputs(app, workflow, inputs)
     return workflow_request(
         app=app,
         workflow=workflow,
@@ -208,6 +274,7 @@ def selected_request(
         root_node_id=None,
         call_depth=0,
         invoke_from=invoke_from,
+        files_json=_encode_files_json(system_files),
         connection_context_json=_encode_connection_context_json(connection_context),
         extras_json=_encode_extras_json(args, is_chat=False),
     )
@@ -247,22 +314,31 @@ def selected_chatflow_request(
     if not isinstance(inputs, Mapping):
         raise ValueError("Invalid workflow inputs")
     app_config = AdvancedChatAppConfigManager.get_app_config(app_model=app, workflow=workflow)
-    prepared = generator_factory()._prepare_user_inputs(
-        user_inputs=inputs, variables=app_config.variables, tenant_id=app.tenant_id
-    )
-    if has_remote_url_file_inputs(prepared):
-        return None
+    generator = generator_factory()
+    with _file_scope(generator, tenant_id=app.tenant_id, user=user, invoke_from=invoke_from):
+        system_files = _prepare_top_level_files(
+            generator=generator,
+            app=app,
+            workflow=workflow,
+            raw_files=args.get("files"),
+            invoke_from=invoke_from,
+            is_chat=True,
+        )
+        prepared = generator._prepare_user_inputs(
+            user_inputs=inputs, variables=app_config.variables, tenant_id=app.tenant_id
+        )
+    req_args = dict(args)
+    req_args.pop("files", None)
+    req_args["inputs"] = prepared
+    req_args["query"] = query
     return chatflow_request(
         app=app,
         workflow=workflow,
         user=user,
-        args={
-            **args,
-            "inputs": prepared,
-            "query": query,
-        },
+        args=req_args,
         run_id=run_id,
         invoke_from=invoke_from,
+        files_json=_encode_files_json(system_files),
         connection_context_json=_encode_connection_context_json(connection_context),
         extras_json=_encode_extras_json(args, is_chat=True),
     )
@@ -291,16 +367,27 @@ def selected_draft_request(
     if not isinstance(inputs, Mapping):
         raise ValueError("Invalid workflow inputs")
     prepared_args: dict[str, Any] = dict(args)
-    if root_node_id is None:
-        generator = generator_factory()
-        manager = AdvancedChatAppConfigManager if app.mode == AppMode.ADVANCED_CHAT else WorkflowAppConfigManager
-        config = manager.get_app_config(app_model=app, workflow=workflow)
-        prepared = generator._prepare_user_inputs(
-            user_inputs=inputs, variables=config.variables, tenant_id=app.tenant_id, strict_type_validation=True
-        )
-        if has_remote_url_file_inputs(prepared):
-            return None
-        prepared_args["inputs"] = prepared
+    raw_files = prepared_args.pop("files", None)
+    files_json = b""
+    generator = generator_factory()
+    with _file_scope(generator, tenant_id=app.tenant_id, user=account, invoke_from=InvokeFrom.DEBUGGER):
+        if raw_files:
+            system_files = _prepare_top_level_files(
+                generator=generator,
+                app=app,
+                workflow=workflow,
+                raw_files=raw_files,
+                invoke_from=InvokeFrom.DEBUGGER,
+                is_chat=app.mode == AppMode.ADVANCED_CHAT,
+            )
+            files_json = _encode_files_json(system_files)
+        if root_node_id is None:
+            manager = AdvancedChatAppConfigManager if app.mode == AppMode.ADVANCED_CHAT else WorkflowAppConfigManager
+            config = manager.get_app_config(app_model=app, workflow=workflow)
+            prepared = generator._prepare_user_inputs(
+                user_inputs=inputs, variables=config.variables, tenant_id=app.tenant_id, strict_type_validation=True
+            )
+            prepared_args["inputs"] = prepared
     return draft_workflow_request(
         app=app,
         workflow=workflow,
@@ -308,6 +395,7 @@ def selected_draft_request(
         args=prepared_args,
         run_id=run_id,
         root_node_id=root_node_id,
+        files_json=files_json,
         connection_context_json=_encode_connection_context_json(connection_context),
         extras_json=_encode_extras_json(args, is_chat=app.mode == AppMode.ADVANCED_CHAT),
     )
@@ -353,8 +441,7 @@ def selected_single_container_request(
         return None
     policy = runtime_policy_from_config()
     if (
-        has_remote_url_file_inputs(raw_inputs)
-        or has_unsupported_env_vars(workflow._environment_variables, pruned_graph)
+        has_unsupported_env_vars(workflow._environment_variables, pruned_graph)
         or not is_admitted_graph(
             app_id=app.id,
             app_mode=str(app.mode),
@@ -416,13 +503,11 @@ def selected_trigger_request(
     inputs = args.get("inputs")
     if not isinstance(inputs, Mapping):
         raise ValueError("Invalid workflow inputs")
-    if has_remote_url_file_inputs(inputs):
-        return None
     return trigger_workflow_request(
         app=app,
         workflow=workflow,
         user=user,
-        args={"inputs": inputs},
+        args={"inputs": inputs, "files": args.get("files")},
         run_id=run_id,
         root_node_id=root_node_id,
         trigger_delivery_id=trigger_delivery_id,

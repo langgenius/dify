@@ -372,8 +372,10 @@ def build_list_metadata_fields(sessions: sessionmaker[Session]) -> ListMetadataF
 
 
 def build_write_tool_file(app: Flask, sessions: sessionmaker[Session]) -> WriteToolFileFn:
-    """Persist a worker-produced tool file in host storage and return its ToolFile record."""
-    from core.tools.tool_file_manager import ToolFileManager
+    """Persist a worker-produced tool file in host storage and return its ToolFile record with signed URL."""
+    from core.tools.signature import bind_file_uri, sign_tool_file_uri
+    from core.tools.tool_file_manager import ToolFileManager, resolve_extension
+    from graphon.file import get_file_type_by_mime_type
 
     def write_file(run: Run, name: str, mime_type: str, data: bytes) -> StoredFileData:
         with app.app_context():
@@ -386,11 +388,19 @@ def build_write_tool_file(app: Flask, sessions: sessionmaker[Session]) -> WriteT
                 mimetype=mime_type,
                 filename=name,
             )
+            ext = resolve_extension(filename=tool_file.name, mimetype=tool_file.mimetype)
+            signed_uri = sign_tool_file_uri(tool_file_id=tool_file.id, extension=ext)
+            signed_url = bind_file_uri(signed_uri, dify_config.FILES_URL)
+            ftype = get_file_type_by_mime_type(tool_file.mimetype).value
             return StoredFileData(
                 file_id=tool_file.id,
                 name=tool_file.name,
                 mime_type=tool_file.mimetype,
                 size_bytes=len(data),
+                extension=ext,
+                url=signed_url,
+                transfer_method="tool_file",
+                file_type=ftype,
             )
 
     return write_file
@@ -723,8 +733,29 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                     or {p.name for p in schema} != parameters.keys()
                 ):
                     raise UnsupportedWorkflowError("Unsupported tool schema")
+            from core.app.file_access import DatabaseFileAccessController
+            from factories import file_factory
+
+            file_ctrl = DatabaseFileAccessController()
+
+            def _hydrate_tool_param(val: object) -> object:
+                if isinstance(val, dict) and (
+                    val.get("dify_model_identity") == "__dify__file__"
+                    or val.get("transfer_method") in {"local_file", "remote_url", "tool_file"}
+                ):
+                    return file_factory.build_from_mapping(
+                        mapping=val,
+                        tenant_id=run.revision.tenant_id,
+                        access_controller=file_ctrl,
+                    )
+                if isinstance(val, list):
+                    return [_hydrate_tool_param(item) for item in val]
+                if isinstance(val, dict):
+                    return {k: _hydrate_tool_param(v) for k, v in val.items()}
+                return val
+
             merged_params = dict(spec.tool_configurations)
-            merged_params.update(parameters)
+            merged_params.update({k: _hydrate_tool_param(v) for k, v in parameters.items()})
             with sessions.begin() as session:
                 raw_messages = ToolEngine.generic_invoke(
                     session=session,
@@ -742,12 +773,94 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                     tenant_id=run.revision.tenant_id,
                     conversation_id=conv_id,
                 )
-                yield from _tool_output_events(messages, text_only=not spec.allow_dynamic_params)
+                yield from _tool_output_events(
+                    messages,
+                    text_only=not spec.allow_dynamic_params,
+                    session=session,
+                )
 
     return stream_tool
 
 
-def _tool_output_events(messages: Iterator[ToolInvokeMessage], *, text_only: bool) -> Iterator[str | ToolOutputEvent]:
+def _extract_tool_file_payload(
+    meta: dict[str, object] | None,
+    session: Session | None,
+) -> dict[str, JsonValue] | None:
+    if not meta:
+        return None
+    from core.tools.signature import bind_file_uri, sign_tool_file_uri
+    from core.tools.tool_file_manager import resolve_extension
+    from graphon.file import File, get_file_type_by_mime_type
+    from models.tools import ToolFile
+
+    payload: dict[str, JsonValue] = {}
+    tfid = meta.get("tool_file_id")
+    if isinstance(tfid, str) and tfid:
+        payload["tool_file_id"] = tfid
+        tf = session.get(ToolFile, tfid) if session is not None else None
+        if tf is not None:
+            ext = resolve_extension(filename=tf.name, mimetype=tf.mimetype)
+            signed_uri = sign_tool_file_uri(tool_file_id=tf.id, extension=ext)
+            signed_url = bind_file_uri(signed_uri, dify_config.FILES_URL)
+            payload["file_info"] = {
+                "tool_file_id": tf.id,
+                "filename": tf.name or tf.id,
+                "mime_type": tf.mimetype or "application/octet-stream",
+                "extension": ext,
+                "size": int(tf.size) if tf.size is not None else -1,
+                "signed_url": signed_url,
+                "type": get_file_type_by_mime_type(tf.mimetype).value,
+            }
+        else:
+            raw_mime = str(meta.get("mime_type") or meta.get("mimetype") or "application/octet-stream")
+            raw_name = str(meta.get("filename") or tfid)
+            ext = resolve_extension(filename=raw_name, mimetype=raw_mime)
+            signed_uri = sign_tool_file_uri(tool_file_id=tfid, extension=ext)
+            signed_url = bind_file_uri(signed_uri, dify_config.FILES_URL)
+            payload["file_info"] = {
+                "tool_file_id": tfid,
+                "filename": raw_name,
+                "mime_type": raw_mime,
+                "extension": ext,
+                "size": -1,
+                "signed_url": signed_url,
+                "type": get_file_type_by_mime_type(raw_mime).value,
+            }
+    file_obj = meta.get("file")
+    if isinstance(file_obj, File):
+        tm = (
+            file_obj.transfer_method.value
+            if hasattr(file_obj.transfer_method, "value")
+            else str(file_obj.transfer_method)
+        )
+        ftype = file_obj.type.value if hasattr(file_obj.type, "value") else str(file_obj.type)
+        file_dict: dict[str, JsonValue] = {
+            "type": ftype,
+            "transfer_method": tm,
+            "filename": file_obj.filename,
+            "extension": file_obj.extension,
+            "mime_type": file_obj.mime_type,
+            "size": file_obj.size,
+        }
+        if file_obj.related_id:
+            if tm == "tool_file":
+                file_dict["tool_file_id"] = file_obj.related_id
+            else:
+                file_dict["upload_file_id"] = file_obj.related_id
+            file_dict["related_id"] = file_obj.related_id
+        if file_obj.remote_url:
+            file_dict["url"] = file_obj.remote_url
+            file_dict["remote_url"] = file_obj.remote_url
+        payload["file"] = file_dict
+    return payload or None
+
+
+def _tool_output_events(
+    messages: Iterator[ToolInvokeMessage],
+    *,
+    text_only: bool,
+    session: Session | None = None,
+) -> Iterator[str | ToolOutputEvent]:
     for message in messages:
         if message.type == ToolInvokeMessage.MessageType.TEXT and isinstance(
             message.message, ToolInvokeMessage.TextMessage
@@ -765,7 +878,11 @@ def _tool_output_events(messages: Iterator[ToolInvokeMessage], *, text_only: boo
         elif message.type == ToolInvokeMessage.MessageType.LINK and isinstance(
             message.message, ToolInvokeMessage.TextMessage
         ):
-            yield ToolOutputEvent(event_type="link", text=message.message.text)
+            yield ToolOutputEvent(
+                event_type="link",
+                text=message.message.text,
+                payload=_extract_tool_file_payload(message.meta, session),
+            )
         elif message.type == ToolInvokeMessage.MessageType.VARIABLE and isinstance(
             message.message, ToolInvokeMessage.VariableMessage
         ):
@@ -780,7 +897,28 @@ def _tool_output_events(messages: Iterator[ToolInvokeMessage], *, text_only: boo
         elif message.type == ToolInvokeMessage.MessageType.IMAGE_LINK and isinstance(
             message.message, ToolInvokeMessage.TextMessage
         ):
-            yield ToolOutputEvent(event_type="image_link", text=message.message.text)
+            yield ToolOutputEvent(
+                event_type="image_link",
+                text=message.message.text,
+                payload=_extract_tool_file_payload(message.meta, session),
+            )
+        elif message.type == ToolInvokeMessage.MessageType.BINARY_LINK and isinstance(
+            message.message, ToolInvokeMessage.TextMessage
+        ):
+            yield ToolOutputEvent(
+                event_type="binary_link",
+                text=message.message.text,
+                payload=_extract_tool_file_payload(message.meta, session),
+            )
+        elif message.type == ToolInvokeMessage.MessageType.FILE:
+            file_payload = _extract_tool_file_payload(message.meta, session) or {}
+            marker = (
+                message.message.file_marker
+                if isinstance(message.message, ToolInvokeMessage.FileMessage)
+                else "file"
+            )
+            file_payload["file_marker"] = marker
+            yield ToolOutputEvent(event_type="file", payload=file_payload)
 
 
 def build_code_executor() -> ExecuteCode:

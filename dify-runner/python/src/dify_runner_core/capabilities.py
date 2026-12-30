@@ -24,6 +24,9 @@ ModerateContent = Callable[[rt.ModerateRequest], rt.ModerateResponse]
 KnowledgeRetrieve = Callable[[rt.KnowledgeQuery], rt.KnowledgeResult]
 ReadTextFile = Callable[[tuple[str, ...], str, str], str]
 ReadBinaryFile = Callable[[tuple[str, ...], str, str], tuple[bytes, str, str, str]]
+ReadRuntimeFile = Callable[[str, str, str], bytes]
+WriteToolFile = Callable[[str, str, bytes], rt.StoredFile]
+LoadRetrieverAttachments = Callable[[list[str]], list[rt.StoredFile]]
 UpdateConvVar = Callable[[rt.UpdateConvVarRequest], rt.Empty]
 SaveChatMessage = Callable[[rt.SaveChatMessageRequest], rt.Empty]
 LoadHistory = Callable[[rt.LoadHistoryRequest], rt.ConversationHistory]
@@ -69,7 +72,11 @@ class HostCapabilities:
     http_proxy: HttpProxyCallback | None = None
     read_text: ReadTextFile | None = None
     read_bytes: ReadBinaryFile | None = None
-    file_grants: Mapping[str, tuple[int, str, str, str]] = field(default_factory=dict)
+    read_runtime_file: ReadRuntimeFile | None = None
+    write_tool_file: WriteToolFile | None = None
+    load_attachments: LoadRetrieverAttachments | None = None
+    file_grants: Mapping[str, Any] = field(default_factory=dict)
+    file_runtime: Any = None
     approval: rt.FormOutcome | None = None
     update_conv_var: UpdateConvVar | None = None
     save_chat_message: SaveChatMessage | None = None

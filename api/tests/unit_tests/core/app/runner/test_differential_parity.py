@@ -408,6 +408,7 @@ def _standalone_runner(
     list_metadata_fields: ListMetadataFieldsFn | None = None,
     load_attachments: LoadAttachmentsFn | None = None,
     write_tool_file: WriteToolFileFn | None = None,
+    read_remote_url: Any = None,
     query_annotation_reply: Any = None,
     on_new_conversation: Any = None,
     on_run_finished: Any = None,
@@ -430,6 +431,7 @@ def _standalone_runner(
         list_metadata_fields=list_metadata_fields,
         load_attachments=load_attachments,
         write_tool_file=write_tool_file,
+        read_remote_url=read_remote_url,
         query_annotation_reply=query_annotation_reply,
         on_new_conversation=on_new_conversation,
         on_run_finished=on_run_finished,
@@ -3397,3 +3399,304 @@ def test_phase1_app_features_surfaces_pinned_version_and_single_container_runner
             assert all(r.triggered_from == WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP for r in node_rows)
             iter_row = next(r for r in node_rows if r.node_id == "iter1")
             assert json.loads(iter_row.outputs or "{}") == {"output": ["item=a", "item=b"]}
+
+
+@pytest.mark.skipif("DIFY_RUNNER_TEST_BINARY" not in os.environ, reason="requires local Go runner and Graphon worker")
+def test_phase2_sys_files_remote_url_multimodal_vision_http_upload_and_tool_files(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify sys.files (local_file + remote_url), LLM Vision base64 prompts, HTTP binary file output, and tool files."""
+    import base64
+
+    from adapters.app_runner.embedded_application import chatflow_request
+    from extensions.ext_storage import storage
+    from libs.datetime_utils import naive_utc_now
+    from models.enums import CreatorUserRole, MessageFileBelongsTo
+    from models.model import MessageFile, UploadFile
+    from services.app_runtime import (
+        HttpProxyRequestData,
+        HttpProxyResponseData,
+        StoredFileData,
+        TextTool,
+        ToolOutputEvent,
+    )
+
+    monkeypatch.setattr(dify_config, "FILES_URL", "https://files.example.test")
+
+    local_png = b"\x89PNG\r\n\x1a\nLOCAL_VISION_BYTES"
+    remote_png = b"\x89PNG\r\n\x1a\nREMOTE_VISION_BYTES"
+    http_out_png = b"\x89PNG\r\n\x1a\nHTTP_GENERATED_PNG"
+    mem_storage: dict[str, bytes] = {"uploads/local-vision.png": local_png}
+
+    def fake_load_stream(key: str) -> Iterator[bytes]:
+        yield mem_storage[key]
+
+    monkeypatch.setattr(storage, "load_stream", fake_load_stream)
+
+    def fake_read_remote_url(_run: Run, url: str) -> Iterator[bytes]:
+        assert url == "https://cdn.example.test/chart.png"
+        yield remote_png
+
+    written_tool_files: list[tuple[str, str, bytes]] = []
+
+    def fake_write_tool_file(_run: Run, name: str, mime_type: str, data: bytes) -> StoredFileData:
+        written_tool_files.append((name, mime_type, data))
+        tf_id = str(uuid4())
+        return StoredFileData(
+            file_id=tf_id,
+            name=name,
+            mime_type=mime_type,
+            size_bytes=len(data),
+            extension=".png",
+            url=f"https://files.example.test/files/tools/{tf_id}.png?sign=http-ok",
+            transfer_method="tool_file",
+            file_type="image",
+        )
+
+    def fake_http_proxy(_run: Run, req: HttpProxyRequestData) -> HttpProxyResponseData:
+        # HTTP node uploads the local_file as binary body and receives a binary PNG back!
+        assert req.body == local_png
+        return HttpProxyResponseData(
+            status_code=200,
+            headers=(("Content-Type", "image/png"),),
+            body=http_out_png,
+        )
+
+    tool_file_id = str(uuid4())
+
+    def fake_tool_stream(_run: Run, spec: TextTool, params: dict[str, JsonValue]) -> Iterator[str | ToolOutputEvent]:
+        assert spec.node_id == "img_tool"
+        # Tool parameter receives serialized file dict!
+        assert isinstance(params.get("src"), dict)
+        yield ToolOutputEvent(
+            event_type="image_link",
+            text=f"/files/tools/{tool_file_id}.png",
+            payload={
+                "tool_file_id": tool_file_id,
+                "file_info": {
+                    "tool_file_id": tool_file_id,
+                    "filename": "rendered.png",
+                    "mime_type": "image/png",
+                    "extension": ".png",
+                    "size": 42,
+                    "signed_url": f"https://files.example.test/files/tools/{tool_file_id}.png?sign=tool-ok",
+                    "type": "image",
+                },
+            },
+        )
+
+    captured_vision_b64: list[str] = []
+
+    def vision_llm(_run: Run, _model: ChatModel, messages: list[Message]) -> Iterator[str]:
+        for msg in messages:
+            if isinstance(msg.content, list):
+                for part in msg.content:
+                    if part.get("type") == "image" and isinstance(part.get("base64_data"), str):
+                        captured_vision_b64.append(part["base64_data"])
+        yield f"Saw {len(captured_vision_b64)} images"
+
+    ids = _Ids.fresh()
+    upload_id = str(uuid4())
+    chat_graph: dict[str, object] = {
+        "nodes": [
+            {
+                "id": "s",
+                "data": {
+                    "type": "start",
+                    "title": "Start",
+                    "variables": [
+                        {
+                            "type": "file",
+                            "variable": "doc_img",
+                            "label": "Image",
+                            "required": True,
+                            "allowed_file_types": ["image"],
+                            "allowed_file_upload_methods": ["local_file", "remote_url"],
+                        }
+                    ],
+                },
+            },
+            {
+                "id": "m",
+                "data": {
+                    "type": "llm",
+                    "title": "VisionLLM",
+                    "model": {"provider": "test", "name": "vision-model", "mode": "chat", "completion_params": {}},
+                    "prompt_template": [{"role": "user", "text": "Inspect {{#sys.query#}}"}],
+                    "context": {"enabled": False},
+                    "vision": {
+                        "enabled": True,
+                        "configs": {"variable_selector": ["sys", "files"], "detail": "high"},
+                    },
+                },
+            },
+            {
+                "id": "http_dl",
+                "data": {
+                    "type": "http-request",
+                    "title": "UploadAndRender",
+                    "method": "post",
+                    "url": "https://api.example.test/render.png",
+                    "authorization": {"type": "no-auth", "config": None},
+                    "headers": "",
+                    "params": "",
+                    "body": {
+                        "type": "binary",
+                        "data": [{"key": "", "type": "file", "value": "", "file": ["s", "doc_img"]}],
+                    },
+                },
+            },
+            {
+                "id": "img_tool",
+                "data": {
+                    "type": "tool",
+                    "title": "BadgeTool",
+                    "provider_type": "builtin",
+                    "provider_id": "painter",
+                    "provider_name": "painter",
+                    "tool_name": "make_badge",
+                    "tool_label": "Badge",
+                    "tool_configurations": {},
+                    "tool_parameters": {"src": {"type": "variable", "value": ["s", "doc_img"]}},
+                },
+            },
+            {
+                "id": "ans",
+                "data": {
+                    "type": "answer",
+                    "title": "Answer",
+                    "answer": "{{#m.text#}} | {{#http_dl.files#}} | {{#img_tool.files#}}",
+                },
+            },
+        ],
+        "edges": [
+            {"source": "s", "target": "m"},
+            {"source": "m", "target": "http_dl"},
+            {"source": "http_dl", "target": "img_tool"},
+            {"source": "img_tool", "target": "ans"},
+        ],
+    }
+
+    with sqlite_session_factory.begin() as db:
+        app_row = App(
+            tenant_id=ids.tenant,
+            name="VisionChat",
+            mode=AppMode.ADVANCED_CHAT,
+            enable_site=True,
+            enable_api=True,
+            workflow_id=ids.rev,
+        )
+        app_row.id = ids.app
+        wf = Workflow.new(
+            tenant_id=ids.tenant,
+            app_id=ids.app,
+            type=WorkflowType.CHAT,
+            version="2026-12-30 11:00:00",
+            graph=json.dumps(chat_graph),
+            features=json.dumps({"file_upload": {"enabled": True, "allowed_file_types": ["image"]}}),
+            created_by=str(uuid4()),
+            environment_variables=[],
+            conversation_variables=[],
+            rag_pipeline_variables=[],
+        )
+        wf.id = ids.rev
+        eu = EndUser(tenant_id=ids.tenant, app_id=ids.app, type=EndUserType.SERVICE_API, session_id="vision-eu")
+        eu.id = ids.user
+        uf = UploadFile(
+            tenant_id=ids.tenant,
+            storage_type="local",
+            key="uploads/local-vision.png",
+            name="local-vision.png",
+            size=len(local_png),
+            extension="png",
+            mime_type="image/png",
+            created_by_role=CreatorUserRole.END_USER,
+            created_by=ids.user,
+            created_at=naive_utc_now(),
+            used=False,
+        )
+        uf.id = upload_id
+        db.add_all([app_row, wf, eu, uf])
+
+    with _standalone_runner(
+        sqlite_session_factory,
+        stream_model=vision_llm,
+        stream_tool=fake_tool_stream,
+        http_proxy=fake_http_proxy,
+        write_tool_file=fake_write_tool_file,
+        read_remote_url=fake_read_remote_url,
+        monkeypatch=monkeypatch,
+    ) as (remote, _, _):
+        with sqlite_session_factory() as db:
+            app_row = db.get_one(App, ids.app)
+            wf = db.get_one(Workflow, ids.rev)
+            eu = db.get_one(EndUser, ids.user)
+
+        run_id = str(uuid4())
+        top_files = [
+            {
+                "type": "image",
+                "transfer_method": "local_file",
+                "upload_file_id": upload_id,
+                "filename": "local-vision.png",
+                "extension": ".png",
+                "mime_type": "image/png",
+                "size": len(local_png),
+            },
+            {
+                "type": "image",
+                "transfer_method": "remote_url",
+                "url": "https://cdn.example.test/chart.png",
+                "filename": "chart.png",
+                "extension": ".png",
+                "mime_type": "image/png",
+            },
+        ]
+        req = chatflow_request(
+            app=app_row,
+            workflow=wf,
+            user=eu,
+            args={
+                "inputs": {
+                    "doc_img": {
+                        "type": "image",
+                        "transfer_method": "local_file",
+                        "upload_file_id": upload_id,
+                    }
+                },
+                "query": "analyze charts",
+                "files": top_files,
+            },
+            run_id=run_id,
+        )
+        evs = list(remote.invoke_stream(req))
+        assert evs[-1].WhichOneof("event") == "message_end"
+        wf_evs = [e for e in evs if e.WhichOneof("event") == "workflow_finished"]
+        assert len(wf_evs) == 1
+        assert wf_evs[0].workflow_finished.status == "succeeded", wf_evs[0].workflow_finished.error
+
+        # 1. Both sys.files images (local_file + remote_url) reached Vision LLM as base64 content!
+        assert captured_vision_b64 == [
+            base64.b64encode(local_png).decode("ascii"),
+            base64.b64encode(remote_png).decode("ascii"),
+        ]
+
+        # 2. HTTP binary response was saved via WriteToolFileStream
+        assert len(written_tool_files) == 1
+        assert written_tool_files[0][2] == http_out_png
+
+        # 3. Two MESSAGE_FILE SSE events emitted for assistant files (HTTP output + Tool output) with signed URLs
+        mf_events = [e.message_file for e in evs if e.WhichOneof("event") == "message_file"]
+        assert len(mf_events) == 2
+        assert mf_events[0].belongs_to == "assistant"
+        assert "sign=http-ok" in mf_events[0].url
+        assert "sign=tool-ok" in mf_events[1].url
+
+        # 4. Both USER (2 sys.files) and ASSISTANT (2 generated tool files) MessageFile rows persisted in DB!
+        with sqlite_session_factory() as db:
+            persisted_mfs = list(db.scalars(select(MessageFile)).all())
+            user_mfs = [m for m in persisted_mfs if m.belongs_to == MessageFileBelongsTo.USER]
+            asst_mfs = [m for m in persisted_mfs if m.belongs_to == MessageFileBelongsTo.ASSISTANT]
+            assert len(user_mfs) == 2
+            assert len(asst_mfs) == 2
