@@ -44,6 +44,7 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
     _triggered_from: WorkflowRunTriggeredFrom | None
     _creator_user_id: str
     _creator_user_role: CreatorUserRole
+    _sql_repository: SQLAlchemyWorkflowExecutionRepository
 
     def __init__(
         self,
@@ -87,13 +88,12 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
 
         # Determine user role based on user type
         self._creator_user_role = CreatorUserRole.ACCOUNT if isinstance(user, Account) else CreatorUserRole.END_USER
-
         self._sql_repository = SQLAlchemyWorkflowExecutionRepository(
-            session_factory=session_factory,
-            tenant_id=tenant_id,
+            session_factory=self._session_factory,
+            tenant_id=self._tenant_id,
             user=user,
-            app_id=app_id,
-            triggered_from=triggered_from,
+            app_id=self._app_id,
+            triggered_from=self._triggered_from,
         )
 
         logger.info(
@@ -105,7 +105,8 @@ class CeleryWorkflowExecutionRepository(WorkflowExecutionRepository):
 
     @override
     def save_synchronously(self, execution: WorkflowExecution) -> None:
-        self._sql_repository.save(execution)
+        """Persist an execution before dependent synchronous state is written."""
+        self._sql_repository.save_synchronously(execution)
 
     @override
     def save(self, execution: WorkflowExecution):

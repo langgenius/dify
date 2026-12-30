@@ -802,6 +802,7 @@ class TestPersistenceLayerCases:
                     graph_data: object,
                 ) -> None:
                     assert workflow_repo.synchronously_saved
+                    assert workflow_repo.saved == []
                     assert graph_data == {"nodes": [], "edges": []}
                     saved_execution = workflow_repo.synchronously_saved[-1]
                     assert isinstance(saved_execution, WorkflowExecution)

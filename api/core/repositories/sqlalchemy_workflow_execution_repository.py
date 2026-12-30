@@ -199,8 +199,12 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
 
     @override
     def save(self, execution: WorkflowExecution):
+        self.save_synchronously(execution)
+
+    @override
+    def save_synchronously(self, execution: WorkflowExecution) -> None:
         """
-        Save or update a WorkflowExecution domain entity to the database.
+        Save or update a WorkflowExecution domain entity to the database synchronously.
 
         This method serves as a domain-to-database adapter that:
         1. Converts the domain entity to its database representation
@@ -295,7 +299,3 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
             # Update the in-memory cache for faster subsequent lookups
             self._execution_cache[persisted_model.id] = persisted_model
             return result
-
-    @override
-    def save_synchronously(self, execution: WorkflowExecution) -> None:
-        self.save(execution)

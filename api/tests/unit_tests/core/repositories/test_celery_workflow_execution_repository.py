@@ -155,3 +155,22 @@ def test_save_handles_celery_failure(mock_task: MagicMock, sqlite_session_factor
 
     with pytest.raises(Exception, match="Celery is down"):
         repository.save(_execution("run-1", inputs={"input1": "value1"}, started_at=datetime(2026, 1, 1)))
+
+
+@patch("core.repositories.celery_workflow_execution_repository.SQLAlchemyWorkflowExecutionRepository")
+def test_save_synchronously_delegates_to_sqlalchemy_repository(
+    mock_repository: MagicMock,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    repository = CeleryWorkflowExecutionRepository(
+        session_factory=sqlite_session_factory,
+        tenant_id="tenant-a",
+        user=make_account(),
+        app_id="test-app",
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+    )
+    execution = _execution("run-1", inputs={"input1": "value1"}, started_at=datetime(2026, 1, 1))
+
+    repository.save_synchronously(execution)
+
+    mock_repository.return_value.save_synchronously.assert_called_once_with(execution)
