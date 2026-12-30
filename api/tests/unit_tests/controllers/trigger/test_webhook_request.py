@@ -7,7 +7,7 @@ import pytest
 from flask import Flask, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from controllers.trigger.webhook_request import WebhookRequestParser
+from controllers.trigger.webhook_request import WebhookRequestParser, WebhookRequestValidationError
 from core.app.file_access import DatabaseFileAccessController
 from core.tools.tool_file_manager import ToolFileManager
 from core.workflow.nodes.trigger_webhook.entities import (
@@ -345,6 +345,40 @@ class TestWebhookRequestParserUnit:
             node_config = _node({"method": "post", "content_type": "application/json"})
             with pytest.raises(ValueError, match="Invalid JSON body"):
                 parser.extract_and_validate_webhook_data(webhook_trigger, node_config)
+
+    @pytest.mark.parametrize("payload", [[{"event": "delivered"}, {"event": "open"}], "ping"])
+    def test_extract_and_validate_webhook_data_non_object_json(
+        self, parser: WebhookRequestParser, payload: object
+    ) -> None:
+        """A JSON array or scalar is passed through when no body parameters are configured."""
+        app = Flask(__name__)
+        with app.test_request_context(
+            "/webhook", method="POST", headers={"Content-Type": "application/json"}, json=payload
+        ):
+            node_config = _node({"method": "post", "content_type": "application/json"})
+            result = parser.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+        assert result["body"] == payload
+
+    def test_extract_and_validate_webhook_data_non_object_json_with_body_params(
+        self, parser: WebhookRequestParser
+    ) -> None:
+        """Body parameters can't be read from a JSON array, so the request is rejected."""
+        app = Flask(__name__)
+        with app.test_request_context(
+            "/webhook",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            json=[{"event": "delivered"}],
+        ):
+            node_config = _node(
+                {
+                    "method": "post",
+                    "content_type": "application/json",
+                    "body": [{"name": "event", "type": "string", "required": False}],
+                }
+            )
+            with pytest.raises(WebhookRequestValidationError, match="JSON body to be an object"):
+                parser.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
 
     def test_extract_and_validate_webhook_data_validation_error(self, parser: WebhookRequestParser) -> None:
         """Test unified data extraction with validation error."""
