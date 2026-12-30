@@ -52,9 +52,9 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
   }
 
   override createDOM(): HTMLElement {
-    const div = document.createElement('div')
-    div.classList.add('inline-flex', 'items-center', 'align-middle')
-    return div
+    const span = document.createElement('span')
+    span.classList.add('inline-flex', 'items-center', 'align-middle')
+    return span
   }
 
   override updateDOM(): false {
@@ -67,7 +67,7 @@ export class WorkflowVariableBlockNode extends DecoratorNode<React.JSX.Element> 
         nodeKey={this.getKey()}
         variables={this.__variables}
         workflowNodesMap={this.__workflowNodesMap}
-        getVarType={this.__getVarType!}
+        getVarType={this.__getVarType}
         availableVariables={this.__availableVariables}
       />
     )

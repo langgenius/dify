@@ -10,9 +10,10 @@ import {
   createProviderResponseFixture,
   createProviderSummaryFixture,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { ConfigurationMethodEnum, ModelStatusEnum, ModelTypeEnum } from '../../declarations'
-import { modelProviderDetailsQueryOptions } from '../../utils'
+import { modelProviderDetailsQueryOptions } from '../../query-options'
 import ModelList from '../model-list'
 
 export const providerResponse = createProviderResponseFixture({
@@ -20,7 +21,7 @@ export const providerResponse = createProviderResponseFixture({
   configurate_methods: ['customizable-model'],
   custom_configuration: { custom_models: [] },
 })
-export const provider = modelProviderDetailsQueryOptions().select!({ data: [providerResponse] })
+export const provider = modelProviderDetailsQueryOptions().select({ data: [providerResponse] })
   .data[0]!
 export const summaryProvider = createProviderSummaryFixture({
   provider: provider.provider,

@@ -1,7 +1,9 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { VariableLabelInEditor, VariableLabelInSelect, VariableLabelInText } from '../index'
+import VariableLabelInEditor from '../variable-label-in-editor'
+import VariableLabelInSelect from '../variable-label-in-select'
+import VariableLabelInText from '../variable-label-in-text'
 
 describe('variable-label index', () => {
   describe('Rendering', () => {
@@ -75,6 +77,30 @@ describe('variable-label index', () => {
       await user.hover(screen.getByText('files'))
       expect(await screen.findByText('Invalid variable')).toBeVisible()
       expect(screen.queryByText('This agent does not support files')).not.toBeInTheDocument()
+    })
+
+    it('should bubble a click to a parent trigger on keyboard Enter and Space activation', async () => {
+      const user = userEvent.setup()
+      const handleParentClick = vi.fn()
+      const handleLabelClick = vi.fn()
+      render(
+        <div role="presentation" onClick={handleParentClick}>
+          <VariableLabelInText
+            nodeType={BlockEnum.Code}
+            nodeTitle="Source Node"
+            variables={['source-node', 'answer']}
+            onClick={handleLabelClick}
+          />
+        </div>,
+      )
+
+      const badge = screen.getByRole('button')
+      badge.focus()
+      await user.keyboard('{Enter}')
+      await user.keyboard(' ')
+
+      expect(handleLabelClick).toHaveBeenCalledTimes(2)
+      expect(handleParentClick).toHaveBeenCalledTimes(2)
     })
   })
 })

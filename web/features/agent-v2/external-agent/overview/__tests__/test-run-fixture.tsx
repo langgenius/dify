@@ -57,7 +57,7 @@ export async function renderTestPanel(overview = testOverview()) {
     interpolation: { escapeValue: false },
   })
   const { queryClient, wrapper: QueryProvider } = createConsoleQueryWrapper({
-    currentWorkspace: { role: 'owner' },
+    currentWorkspace: { role: 'owner', plan: 'sandbox' },
   })
   const ui = (value: ExternalAgentOverview) => (
     <QueryProvider>

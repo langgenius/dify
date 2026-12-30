@@ -1,22 +1,21 @@
-'use client'
-
 import type {
   AppDetailWithSite,
   WorkflowTriggerResponse,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { TriggerWithProvider } from '@/app/components/workflow/block-selector/types'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { Switch } from '@langgenius/dify-ui/switch'
+import { Switch, SwitchSkeleton } from '@langgenius/dify-ui/switch'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AccessPointCard, AccessPointEmptyContent } from '@/app/components/base/access-point/card'
+import { TextLink } from '@/app/components/base/text-link'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { useTriggerStatusStore } from '@/app/components/workflow/store/trigger-status'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { canFindTool } from '@/utils'
@@ -40,16 +39,20 @@ function TriggerIcon({
     trigger.trigger_type === 'trigger-plugin' && trigger.provider_name
       ? triggerPlugins.find(
           (candidate) =>
-            canFindTool(candidate.id, trigger.provider_name!) ||
-            candidate.id.includes(trigger.provider_name!) ||
+            canFindTool(candidate.id, trigger.provider_name) ||
+            candidate.id.includes(trigger.provider_name) ||
             candidate.name === trigger.provider_name,
         )
       : undefined
-  const toolIcon = typeof pluginTrigger?.icon === 'string' ? pluginTrigger.icon : undefined
 
   return (
     <span>
-      <BlockIcon type={blockType} size="md" toolIcon={toolIcon} />
+      <BlockIcon
+        type={blockType}
+        size="md"
+        toolIcon={pluginTrigger?.icon}
+        toolIconDark={pluginTrigger?.icon_dark}
+      />
     </span>
   )
 }
@@ -121,7 +124,7 @@ function TriggerAccessPointItem({
           enabled ? 'text-text-secondary' : 'text-text-tertiary'
         }`}
       >
-        <StatusDot size="small" status={enabled ? 'success' : 'disabled'} />
+        <StatusDot size="sm" status={enabled ? 'success' : 'disabled'} />
         {statusLabel}
       </span>
       <Switch
@@ -191,10 +194,25 @@ export function TriggerAccessPointCard({
       showStatus={!active}
     >
       {loading && (
-        <div className="flex h-full min-h-40 flex-col gap-4 px-4 py-5">
-          <span className="h-2 w-24 animate-pulse rounded-full bg-text-quaternary opacity-20 motion-reduce:animate-none" />
-          <span className="h-10 w-full animate-pulse rounded-lg bg-text-quaternary opacity-10 motion-reduce:animate-none" />
-          <span className="h-10 w-full animate-pulse rounded-lg bg-text-quaternary opacity-10 motion-reduce:animate-none" />
+        <div className="flex flex-col px-4 py-3">
+          <div className="flex h-6 items-center">
+            <SkeletonText className="w-24 system-xs-medium-uppercase" />
+          </div>
+          <div className="mt-1 flex flex-col gap-1">
+            {Array.from({ length: 2 }, (_, index) => (
+              <div key={index} className="flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5">
+                <Skeleton className="size-6 rounded-lg" />
+                <div className="w-28 shrink-0">
+                  <SkeletonText className="w-20 system-sm-medium" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <SkeletonText className="w-16 system-xs-regular" />
+                </div>
+                <SkeletonText className="w-16 shrink-0 system-xs-semibold-uppercase" />
+                <SwitchSkeleton />
+              </div>
+            ))}
+          </div>
         </div>
       )}
       {!loading && (!active || triggers.length === 0) && (
@@ -203,16 +221,11 @@ export function TriggerAccessPointCard({
             {t(($) => $['overview.triggerInfo.triggerStatusDescription'], {
               ns: 'appOverview',
             })}{' '}
-            <Link
-              href={docLink('/use-dify/nodes/trigger/overview')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-text-accent underline"
-            >
+            <TextLink href={docLink('/use-dify/nodes/trigger/overview')} target="_blank">
               {t(($) => $['overview.triggerInfo.learnAboutTriggers'], {
                 ns: 'appOverview',
               })}
-            </Link>
+            </TextLink>
           </span>
         </AccessPointEmptyContent>
       )}

@@ -9,7 +9,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { ChunkingMode } from '@/models/datasets'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { DocumentContext } from '../../../context'
 import SegmentCard from '../index'
 
@@ -80,14 +80,14 @@ function renderCard(props: Partial<CardProps> = {}, context: DocumentContextValu
     ...context,
   }
   return renderWithConsoleQuery(
-    <DocumentContext.Provider value={document}>
+    <DocumentContext value={document}>
       <SegmentCard
         loading={false}
         detail={createMockSegmentDetail()}
         focused={defaultFocused}
         {...props}
       />
-    </DocumentContext.Provider>,
+    </DocumentContext>,
   )
 }
 
@@ -166,10 +166,12 @@ describe('SegmentCard', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('cancels deletion without submitting, then confirms the exact chunk', async () => {
+  it('cancels or confirms deletion without opening the chunk editor', async () => {
     const user = userEvent.setup()
+    const onClick = vi.fn()
     const onDelete = vi.fn().mockResolvedValue(undefined)
     renderCard({
+      onClick,
       onDelete,
       embeddingAvailable: true,
       detail: createMockSegmentDetail({ id: 'delete-me' }),
@@ -184,6 +186,7 @@ describe('SegmentCard', () => {
     dialog = await screen.findByRole('alertdialog')
     await user.click(within(dialog).getByRole('button', { name: 'common.operation.sure' }))
     expect(onDelete).toHaveBeenCalledExactlyOnceWith('delete-me')
+    expect(onClick).not.toHaveBeenCalled()
   })
 
   it('opens details with the keyboard and keeps edit and switch actions separate', async () => {
@@ -194,7 +197,7 @@ describe('SegmentCard', () => {
     function Caller() {
       const [detail, setDetail] = useState(createMockSegmentDetail())
       return (
-        <DocumentContext.Provider value={{ docForm: ChunkingMode.text, canEdit: true }}>
+        <DocumentContext value={{ docForm: ChunkingMode.text, canEdit: true }}>
           <SegmentCard
             loading={false}
             detail={detail}
@@ -207,7 +210,7 @@ describe('SegmentCard', () => {
               setDetail({ ...detail, enabled })
             }}
           />
-        </DocumentContext.Provider>
+        </DocumentContext>
       )
     }
     renderWithConsoleQuery(<Caller />)
@@ -342,5 +345,20 @@ describe('SegmentCard', () => {
     renderCard({ loading: true })
     expect(screen.queryByText('Test signed content')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /segment.chunkDetail/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps clicks on a disabled switch isolated from opening segment details', async () => {
+    const user = userEvent.setup()
+    const onClick = vi.fn()
+    renderCard({
+      archived: true,
+      embeddingAvailable: true,
+      onClick,
+    })
+
+    const toggle = screen.getByRole('switch')
+    expect(toggle).toHaveAttribute('aria-disabled', 'true')
+    await user.click(toggle)
+    expect(onClick).not.toHaveBeenCalled()
   })
 })

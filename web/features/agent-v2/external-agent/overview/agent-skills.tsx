@@ -1,10 +1,13 @@
 import type { ExternalAgentOverview, ExternalAgentSkill } from '../model'
+import { Badge } from '@langgenius/dify-ui/badge'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 function AgentSkill({ skill }: { skill: ExternalAgentSkill }) {
   const { t } = useTranslation(['agentRoster'])
+  const inputFormats = skill.inputFormats?.join(', ')
+  const outputFormats = skill.outputFormats?.join(', ')
   const startRef = useRef<HTMLSpanElement>(null)
   const [isStuck, setIsStuck] = useState(false)
 
@@ -36,7 +39,7 @@ function AgentSkill({ skill }: { skill: ExternalAgentSkill }) {
           <span className="min-w-0 wrap-break-word">{skill.name}</span>
           <span
             aria-hidden
-            className="i-ri-arrow-down-s-line size-4 shrink-0 text-text-tertiary group-data-panel-open:rotate-180"
+            className="i-ri-arrow-right-s-line size-4 shrink-0 text-text-tertiary transition-transform duration-150 ease-out group-data-panel-open:rotate-90 motion-reduce:transition-none [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:group-data-panel-open:-rotate-90"
           />
         </CollapsibleTrigger>
       </h3>
@@ -46,53 +49,54 @@ function AgentSkill({ skill }: { skill: ExternalAgentSkill }) {
             <p className="system-sm-regular wrap-break-word text-text-tertiary">
               {skill.description}
             </p>
-            <ul className="flex flex-wrap gap-1">
-              {[...new Set(skill.tags)].map((tag) => (
-                <li
-                  key={tag}
-                  className="rounded-[5px] border border-divider-deep px-1.25 py-0.75 system-2xs-medium text-text-tertiary"
-                >
-                  {tag}
-                </li>
-              ))}
-            </ul>
+            {skill.tags.length > 0 && (
+              <ul className="flex flex-wrap gap-1">
+                {[...new Set(skill.tags)].map((tag) => (
+                  <Badge key={tag} render={<li />}>
+                    {tag}
+                  </Badge>
+                ))}
+              </ul>
+            )}
           </div>
-          {(skill.inputFormats || skill.outputFormats) && (
+          {(inputFormats || outputFormats) && (
             <dl className="flex flex-wrap gap-x-6 gap-y-2 system-xs-regular">
-              {skill.inputFormats && (
-                <div className="flex gap-2">
+              {inputFormats && (
+                <div className="flex flex-wrap gap-2">
                   <dt className="text-text-tertiary">
                     {t(($) => $['external.overview.inputFormats'])}
                   </dt>
-                  <dd className="text-text-secondary">{skill.inputFormats.join(', ')}</dd>
+                  <dd className="text-text-secondary">{inputFormats}</dd>
                 </div>
               )}
-              {skill.outputFormats && (
-                <div className="flex gap-2">
+              {outputFormats && (
+                <div className="flex flex-wrap gap-2">
                   <dt className="text-text-tertiary">
                     {t(($) => $['external.overview.outputFormats'])}
                   </dt>
-                  <dd className="text-text-secondary">{skill.outputFormats.join(', ')}</dd>
+                  <dd className="text-text-secondary">{outputFormats}</dd>
                 </div>
               )}
             </dl>
           )}
-          <Collapsible>
-            <CollapsibleTrigger className="group flex w-fit items-center gap-1 rounded-sm system-xs-regular text-text-tertiary">
-              {t(($) => $['external.overview.examples'])}
-              <span
-                aria-hidden
-                className="i-ri-arrow-right-s-fill size-4 text-text-quaternary group-data-panel-open:rotate-90 rtl:-scale-x-100"
-              />
-            </CollapsibleTrigger>
-            <CollapsiblePanel>
-              <ul className="mt-2 space-y-1 rounded-lg bg-background-section p-3 system-sm-regular text-text-secondary">
-                {[...new Set(skill.examples)].map((example) => (
-                  <li key={example}>{example}</li>
-                ))}
-              </ul>
-            </CollapsiblePanel>
-          </Collapsible>
+          {skill.examples.length > 0 && (
+            <Collapsible>
+              <CollapsibleTrigger className="group flex w-fit items-center gap-1 rounded-sm system-xs-regular text-text-tertiary">
+                {t(($) => $['external.overview.examples'])}
+                <span
+                  aria-hidden
+                  className="i-ri-arrow-right-s-fill size-4 shrink-0 text-text-quaternary transition-transform duration-150 ease-out group-data-panel-open:rotate-90 motion-reduce:transition-none [&:dir(rtl)]:-scale-x-100 [&:dir(rtl)]:group-data-panel-open:-rotate-90"
+                />
+              </CollapsibleTrigger>
+              <CollapsiblePanel>
+                <ul className="mt-2 space-y-1 rounded-lg bg-background-section p-3 system-sm-regular text-text-secondary">
+                  {[...new Set(skill.examples)].map((example) => (
+                    <li key={example}>{example}</li>
+                  ))}
+                </ul>
+              </CollapsiblePanel>
+            </Collapsible>
+          )}
         </div>
       </CollapsiblePanel>
     </Collapsible>

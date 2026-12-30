@@ -5,7 +5,7 @@ import {
   hasExternalWaitReason,
   hasHumanInputWaitReason,
 } from '@/app/components/workflow/nodes/agent-v2/execution'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 
 export const useWorkflowPaused = () => {

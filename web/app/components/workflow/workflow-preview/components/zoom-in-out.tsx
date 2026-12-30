@@ -1,4 +1,3 @@
-import type { FC } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
   Menu,
@@ -9,7 +8,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { Fragment, memo } from 'react'
+import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow, useViewport } from 'reactflow'
 import TipPopup from '@/app/components/workflow/operator/tip-popup'
@@ -26,7 +25,7 @@ const ZoomType = {
 
 type ZoomType = (typeof ZoomType)[keyof typeof ZoomType]
 
-const ZoomInOut: FC = () => {
+const ZoomInOut = () => {
   const { t } = useTranslation(['workflow'])
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow()
   const { zoom } = useViewport()
@@ -174,4 +173,4 @@ const ZoomInOut: FC = () => {
   )
 }
 
-export default memo(ZoomInOut)
+export default ZoomInOut

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { DocumentProcessingTask, LogicalDocument } from '../models'
 import {
   documentDisplayStatus,
@@ -58,6 +60,7 @@ describe('new Knowledge document model', () => {
     expect(taskVersionIsAfter('2026-07-20T10:00:00Z', '2026-07-20T10:00:00.000001Z')).toBe(false)
   })
 
+  // spec: knowledge-documents/rebuild-fails-or-is-interrupted
   it.each([
     ['dispatch_pending', 'queued'],
     ['queued', 'queued'],
@@ -68,6 +71,9 @@ describe('new Knowledge document model', () => {
     expect(documentDisplayStatus(document(), task({ state }))).toBe(expected)
   })
 
+  // spec: knowledge-documents/interrupt-an-active-task
+  // spec: knowledge-documents/later-re-index-is-interrupted
+  // spec: knowledge-documents/rebuild-fails-or-is-interrupted
   it('keeps a last ready revision available after a canceled re-index', () => {
     expect(documentDisplayStatus(document(), task({ state: 'canceled' }))).toBe('ready')
     expect(
@@ -78,17 +84,20 @@ describe('new Knowledge document model', () => {
     ).toBe('failed')
   })
 
+  // spec: knowledge-documents/how-the-status-is-determined
   it('does not let an older failed task override the active revision', () => {
     expect(documentDisplayStatus(document(), task({ documentRevision: 1, state: 'failed' }))).toBe(
       'ready',
     )
   })
 
+  // spec: knowledge-documents/how-the-status-is-determined
   it('maps only document availability and deletion to the disabled state', () => {
     expect(documentDisplayStatus(document({ enabled: false }))).toBe('disabled')
     expect(documentDisplayStatus(document({ status: 'deleting' }))).toBe('disabled')
   })
 
+  // spec: knowledge-documents/panel-description-and-task-states
   it('keeps task badge and actions aligned with the contract states', () => {
     expect(taskIsActive(task({ state: 'running' }))).toBe(true)
     expect(taskCanCancel(task({ canCancel: false, state: 'running' }))).toBe(false)

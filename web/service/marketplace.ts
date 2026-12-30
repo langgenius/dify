@@ -46,6 +46,7 @@ const marketplaceLink = new OpenAPILink(marketplaceRouterContract, {
     'X-Dify-Version': !IS_MARKETPLACE ? APP_VERSION : '999.0.0',
   }),
   fetch: (request, init) => {
+    // oxlint-disable-next-line no-restricted-properties -- Marketplace OpenAPILink transport executes the underlying fetch with request deadline and cache policy.
     return globalThis.fetch(request, {
       ...init,
       cache: 'no-store',

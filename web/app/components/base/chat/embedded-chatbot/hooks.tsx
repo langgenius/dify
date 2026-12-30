@@ -1,12 +1,12 @@
 import type { ChatConfig, ChatItem, OnFeedback } from '../types'
 import type { InputValueTypes } from '@/app/components/share/text-generation/types'
-import type { Locale } from '@/i18n'
 import type { AppData } from '@/models/share'
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useConversationSelection } from '@/app/components/base/chat/storage'
+import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
 import { InputVarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
@@ -25,14 +25,16 @@ import {
 import { tryAppParamsQueryOptions } from '@/service/try-app-queries'
 import { getWebAppConversationScopeId, resolveWebAppAddress } from '@/service/webapp-address'
 import { TransferMethod } from '@/types/app'
-import { getProcessedFilesFromResponse } from '../../file-uploader/utils'
 import {
   buildChatItemTree,
+  getHistoryAnswerError,
   getProcessedInputsFromUrlParams,
   getProcessedSystemVariablesFromUrlParams,
   getProcessedUserVariablesFromUrlParams,
   writeGeneratedConversation,
 } from '../utils'
+
+const EMPTY_CHAT_CONFIG = {} as ChatConfig
 
 function getFormattedChatList(messages: any[]) {
   const newChatList: ChatItem[] = []
@@ -66,6 +68,7 @@ function getFormattedChatList(messages: any[]) {
         answerFiles.map((item: any) => ({ ...item, related_id: item.id })),
       ),
       parentMessageId: `question-${item.id}`,
+      ...getHistoryAnswerError(item),
     })
   })
   return newChatList
@@ -89,21 +92,33 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   }, [appInfo, isTryApp, tryAppId])
   const embeddedConversationId = useWebAppStore((s) => s.embeddedConversationId)
   const embeddedUserId = useWebAppStore((s) => s.embeddedUserId)
-  const [userId, setUserId] = useState<string>()
-  const [conversationId, setConversationId] = useState<string>()
+  const [userId, setUserId] = useState<string | undefined>(() => embeddedUserId || undefined)
+  const [prevEmbeddedUserId, setPrevEmbeddedUserId] = useState(embeddedUserId)
+  if (prevEmbeddedUserId !== embeddedUserId) {
+    setPrevEmbeddedUserId(embeddedUserId)
+    setUserId(embeddedUserId || undefined)
+  }
+  const [conversationId, setConversationId] = useState<string | undefined>(
+    () => embeddedConversationId || undefined,
+  )
+  const [prevEmbeddedConversationId, setPrevEmbeddedConversationId] =
+    useState(embeddedConversationId)
+  if (prevEmbeddedConversationId !== embeddedConversationId) {
+    setPrevEmbeddedConversationId(embeddedConversationId)
+    setConversationId(embeddedConversationId || undefined)
+  }
   useEffect(() => {
     if (isTryApp) return
+    let cancelled = false
     getProcessedSystemVariablesFromUrlParams().then(({ user_id, conversation_id }) => {
+      if (cancelled) return
       setUserId(user_id)
       setConversationId(conversation_id)
     })
+    return () => {
+      cancelled = true
+    }
   }, [isTryApp])
-  useEffect(() => {
-    setUserId(embeddedUserId || undefined)
-  }, [embeddedUserId])
-  useEffect(() => {
-    setConversationId(embeddedConversationId || undefined)
-  }, [embeddedConversationId])
   useEffect(() => {
     if (isTryApp) return
     const setLanguageFromParams = async () => {
@@ -115,7 +130,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       const localeFromSysVar = systemVariables.locale
       if (localeParam) {
         // If locale parameter exists in URL, use it instead of default
-        await changeLanguage(localeParam as Locale)
+        await changeLanguage(localeParam)
       } else if (localeFromSysVar) {
         // If locale is set as a system variable, use that
         await changeLanguage(localeFromSysVar)
@@ -141,14 +156,13 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
     if (currentConversationId === newConversationId) return ''
     return currentConversationId
   }, [currentConversationId, newConversationId])
-  const { data: appPinnedConversationData } = useQuery(
-    shareConversationsQueryOptions({
-      appSourceType,
-      appId,
-      pinned: true,
-      limit: 100,
-    }),
-  )
+  const pinnedConversationListQueryOptions = shareConversationsQueryOptions({
+    appSourceType,
+    appId,
+    pinned: true,
+    limit: 100,
+  })
+  const { data: appPinnedConversationData } = useQuery(pinnedConversationListQueryOptions)
   const conversationListQueryOptions = shareConversationsQueryOptions({
     appSourceType,
     appId,
@@ -171,103 +185,115 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   }, [queryClient])
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
-  const appPrevChatList = useMemo(
-    () =>
-      currentConversationId && appChatListData?.data.length
-        ? buildChatItemTree(getFormattedChatList(appChatListData.data))
-        : [],
-    [appChatListData, currentConversationId],
-  )
+  const appPrevChatList =
+    currentConversationId && appChatListData?.data.length
+      ? buildChatItemTree(getFormattedChatList(appChatListData.data))
+      : []
   const [showNewConversationItemInList, setShowNewConversationItemInList] = useState(false)
   const pinnedConversationList = useMemo(() => {
     return appPinnedConversationData?.data || []
   }, [appPinnedConversationData])
   const { t } = useTranslation(['appDebug', 'common', 'share'])
-  const newConversationInputsRef = useRef<Record<string, any>>({})
-  const [newConversationInputs, setNewConversationInputs] = useState<Record<string, any>>({})
   const [initInputs, setInitInputs] = useState<Record<string, any>>({})
   const [initUserVariables, setInitUserVariables] = useState<Record<string, any>>({})
-  const handleNewConversationInputsChange = useCallback((newInputs: Record<string, any>) => {
+  const inputsForms = (appParams?.user_input_form || [])
+    .filter((item: any) => !item.external_data_tool)
+    .map((item: any) => {
+      if (item.paragraph) {
+        let value = initInputs[item.paragraph.variable]
+        if (value && item.paragraph.max_length && value.length > item.paragraph.max_length)
+          value = value.slice(0, item.paragraph.max_length)
+        return {
+          ...item.paragraph,
+          default: value || item.default || item.paragraph.default,
+          type: 'paragraph',
+        }
+      }
+      if (item.number) {
+        const rawNumber = initInputs[item.number.variable]
+        const convertedNumber =
+          rawNumber === undefined || rawNumber === null || rawNumber === ''
+            ? Number.NaN
+            : Number(rawNumber)
+        return {
+          ...item.number,
+          default: Number.isNaN(convertedNumber)
+            ? (item.default ?? item.number.default)
+            : convertedNumber,
+          type: 'number',
+        }
+      }
+      if (item.checkbox) {
+        const preset = initInputs[item.checkbox.variable] === true
+        return {
+          ...item.checkbox,
+          default: preset || item.default || item.checkbox.default,
+          type: 'checkbox',
+        }
+      }
+      if (item.select) {
+        const isInputInOptions = item.select.options.includes(initInputs[item.select.variable])
+        return {
+          ...item.select,
+          default:
+            (isInputInOptions ? initInputs[item.select.variable] : undefined) ||
+            item.select.default,
+          type: 'select',
+        }
+      }
+      if (item['file-list']) {
+        return {
+          ...item['file-list'],
+          type: 'file-list',
+        }
+      }
+      if (item.file) {
+        return {
+          ...item.file,
+          type: 'file',
+        }
+      }
+      if (item.json_object) {
+        return {
+          ...item.json_object,
+          type: 'json_object',
+        }
+      }
+      let value = initInputs[item['text-input'].variable]
+      if (value && item['text-input'].max_length && value.length > item['text-input'].max_length)
+        value = value.slice(0, item['text-input'].max_length)
+      return {
+        ...item['text-input'],
+        default: value || item.default || item['text-input'].default,
+        type: 'text-input',
+      }
+    })
+  const defaultNewConversationInputs = useMemo(() => {
+    const conversationInputs: Record<string, InputValueTypes> = {}
+    inputsForms.forEach((item) => {
+      conversationInputs[item.variable] = item.default === '' ? null : (item.default ?? null)
+    })
+    return conversationInputs
+  }, [inputsForms])
+  const [newConversationInputs, setNewConversationInputs] = useState<Record<string, any>>(
+    defaultNewConversationInputs,
+  )
+  const [prevDefaultNewConversationInputs, setPrevDefaultNewConversationInputs] = useState(
+    defaultNewConversationInputs,
+  )
+  if (prevDefaultNewConversationInputs !== defaultNewConversationInputs) {
+    setPrevDefaultNewConversationInputs(defaultNewConversationInputs)
+    setNewConversationInputs(defaultNewConversationInputs)
+  }
+  const newConversationInputsRef = useRef<Record<string, any>>(newConversationInputs)
+  useEffect(() => {
+    newConversationInputsRef.current = newConversationInputs
+  }, [newConversationInputs])
+  const handleNewConversationInputsChange = (newInputs: Record<string, any>) => {
     newConversationInputsRef.current = newInputs
     setNewConversationInputs(newInputs)
-  }, [])
-  const inputsForms = useMemo(() => {
-    return (appParams?.user_input_form || [])
-      .filter((item: any) => !item.external_data_tool)
-      .map((item: any) => {
-        if (item.paragraph) {
-          let value = initInputs[item.paragraph.variable]
-          if (value && item.paragraph.max_length && value.length > item.paragraph.max_length)
-            value = value.slice(0, item.paragraph.max_length)
-          return {
-            ...item.paragraph,
-            default: value || item.default || item.paragraph.default,
-            type: 'paragraph',
-          }
-        }
-        if (item.number) {
-          const rawNumber = initInputs[item.number.variable]
-          const convertedNumber =
-            rawNumber === undefined || rawNumber === null || rawNumber === ''
-              ? Number.NaN
-              : Number(rawNumber)
-          return {
-            ...item.number,
-            default: Number.isNaN(convertedNumber)
-              ? (item.default ?? item.number.default)
-              : convertedNumber,
-            type: 'number',
-          }
-        }
-        if (item.checkbox) {
-          const preset = initInputs[item.checkbox.variable] === true
-          return {
-            ...item.checkbox,
-            default: preset || item.default || item.checkbox.default,
-            type: 'checkbox',
-          }
-        }
-        if (item.select) {
-          const isInputInOptions = item.select.options.includes(initInputs[item.select.variable])
-          return {
-            ...item.select,
-            default:
-              (isInputInOptions ? initInputs[item.select.variable] : undefined) ||
-              item.select.default,
-            type: 'select',
-          }
-        }
-        if (item['file-list']) {
-          return {
-            ...item['file-list'],
-            type: 'file-list',
-          }
-        }
-        if (item.file) {
-          return {
-            ...item.file,
-            type: 'file',
-          }
-        }
-        if (item.json_object) {
-          return {
-            ...item.json_object,
-            type: 'json_object',
-          }
-        }
-        let value = initInputs[item['text-input'].variable]
-        if (value && item['text-input'].max_length && value.length > item['text-input'].max_length)
-          value = value.slice(0, item['text-input'].max_length)
-        return {
-          ...item['text-input'],
-          default: value || item.default || item['text-input'].default,
-          type: 'text-input',
-        }
-      })
-  }, [initInputs, appParams])
-  const allInputsHidden = useMemo(() => {
-    return inputsForms.length > 0 && inputsForms.every((item) => item.hide === true)
-  }, [inputsForms])
+  }
+  const allInputsHidden = inputsForms.length > 0 && inputsForms.every((item) => item.hide === true)
   useEffect(() => {
     // init inputs from url params
     ;(async () => {
@@ -278,14 +304,6 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       setInitUserVariables(userVariables)
     })()
   }, [isTryApp])
-  useEffect(() => {
-    const conversationInputs: Record<string, InputValueTypes> = {}
-    inputsForms.forEach((item) => {
-      conversationInputs[item.variable] = item.default === '' ? null : (item.default ?? null)
-    })
-    // oxlint-disable-next-line eslint-react/set-state-in-effect -- New input definitions reset the editable conversation defaults.
-    handleNewConversationInputsChange(conversationInputs)
-  }, [handleNewConversationInputsChange, inputsForms])
   const conversationList = useMemo(() => {
     const data = (appConversationData?.data ?? []).slice()
     if (showNewConversationItemInList && data[0]?.id !== '') {
@@ -304,19 +322,50 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       conversationItem = pinnedConversationList.find((item) => item.id === currentConversationId)
     return conversationItem
   }, [conversationList, currentConversationId, pinnedConversationList])
+  // A conversation without messages starts from the new-conversation inputs as they were when it
+  // was selected or its messages changed; later edits to those inputs must not overwrite it.
+  const [newInputsSnapshot, setNewInputsSnapshot] = useState({
+    appChatListData,
+    currentConversationId,
+    inputs: newConversationInputs,
+  })
+  let startingInputs = newInputsSnapshot.inputs
+  if (
+    newInputsSnapshot.appChatListData !== appChatListData ||
+    newInputsSnapshot.currentConversationId !== currentConversationId
+  ) {
+    startingInputs = newConversationInputs
+    setNewInputsSnapshot({
+      appChatListData,
+      currentConversationId,
+      inputs: newConversationInputs,
+    })
+  }
   const currentConversationLatestInputs = useMemo(() => {
-    if (!currentConversationId || !appChatListData?.data.length)
-      return newConversationInputsRef.current || {}
+    if (!currentConversationId || !appChatListData?.data.length) return startingInputs
     return appChatListData.data.slice().pop().inputs || {}
-  }, [appChatListData, currentConversationId])
+  }, [appChatListData, currentConversationId, startingInputs])
   const [currentConversationInputs, setCurrentConversationInputs] = useState<Record<string, any>>(
     currentConversationLatestInputs || {},
   )
-  useEffect(() => {
+  const [prevCurrentConversationSync, setPrevCurrentConversationSync] = useState({
+    item: currentConversationItem,
+    latestInputs: currentConversationLatestInputs,
+    isTryApp,
+  })
+  if (
+    prevCurrentConversationSync.item !== currentConversationItem ||
+    prevCurrentConversationSync.latestInputs !== currentConversationLatestInputs ||
+    prevCurrentConversationSync.isTryApp !== isTryApp
+  ) {
+    setPrevCurrentConversationSync({
+      item: currentConversationItem,
+      latestInputs: currentConversationLatestInputs,
+      isTryApp,
+    })
     if (currentConversationItem && !isTryApp)
-      // oxlint-disable-next-line eslint-react/set-state-in-effect
       setCurrentConversationInputs(currentConversationLatestInputs || {})
-  }, [currentConversationItem, currentConversationLatestInputs, isTryApp])
+  }
   const checkInputsRequired = useCallback(
     (silent?: boolean) => {
       if (allInputsHidden) return true
@@ -368,15 +417,12 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
     },
     [inputsForms, t, allInputsHidden],
   )
-  const handleStartChat = useCallback(
-    (callback?: () => void) => {
-      if (checkInputsRequired()) {
-        setShowNewConversationItemInList(true)
-        callback?.()
-      }
-    },
-    [setShowNewConversationItemInList, checkInputsRequired],
-  )
+  const handleStartChat = (callback?: () => void) => {
+    if (checkInputsRequired()) {
+      setShowNewConversationItemInList(true)
+      callback?.()
+    }
+  }
   const currentChatInstanceRef = useRef<{
     handleStop: () => void
   }>({ handleStop: noop })
@@ -390,18 +436,15 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
     },
     [],
   )
-  const handleChangeConversation = useCallback(
-    (conversationId: string) => {
-      currentChatInstanceRef.current.handleStop()
-      if (conversationId !== pendingNameConversationIdRef.current)
-        pendingNameConversationIdRef.current = ''
-      setNewConversationId('')
-      handleConversationIdInfoChange(conversationId)
-      if (conversationId) setClearChatList(false)
-    },
-    [handleConversationIdInfoChange, setClearChatList],
-  )
-  const handleNewConversation = useCallback(() => {
+  const handleChangeConversation = (conversationId: string) => {
+    currentChatInstanceRef.current.handleStop()
+    if (conversationId !== pendingNameConversationIdRef.current)
+      pendingNameConversationIdRef.current = ''
+    setNewConversationId('')
+    handleConversationIdInfoChange(conversationId)
+    if (conversationId) setClearChatList(false)
+  }
+  const handleNewConversation = () => {
     if (isTryApp) {
       setClearChatList(true)
       return
@@ -416,14 +459,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
     setShowNewConversationItemInList(true)
     handleChangeConversation('')
     setClearChatList(true)
-  }, [
-    isTryApp,
-    setShowNewConversationItemInList,
-    handleChangeConversation,
-    handleNewConversationInputsChange,
-    setClearChatList,
-    inputsForms,
-  ])
+  }
   const handleNewConversationCompleted = useCallback(
     (newConversationId: string) => {
       setNewConversationId(newConversationId)
@@ -450,6 +486,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
             queryClient,
             conversationListQueryOptions.queryKey,
             conversation,
+            pinnedConversationListQueryOptions.queryKey,
           )
         })
         .catch(noop)
@@ -462,26 +499,24 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
       appSourceType,
       appId,
       conversationListQueryOptions.queryKey,
+      pinnedConversationListQueryOptions.queryKey,
     ],
   )
-  const handleFeedback: OnFeedback = useCallback(
-    async (messageId, feedback) => {
-      try {
-        await updateFeedback(
-          {
-            messageId,
-            body: { rating: feedback.rating, content: feedback.content },
-          },
-          appSourceType,
-          appId,
-        )
-      } catch (error) {
-        reportRequestError(error)
-        throw error
-      }
-    },
-    [appSourceType, appId],
-  )
+  const handleFeedback: OnFeedback = async (messageId, feedback) => {
+    try {
+      await updateFeedback(
+        {
+          messageId,
+          body: { rating: feedback.rating, content: feedback.content },
+        },
+        appSourceType,
+        appId,
+      )
+    } catch (error) {
+      reportRequestError(error)
+      throw error
+    }
+  }
   return {
     appSourceType,
     isInstalledApp,
@@ -492,7 +527,7 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
     removeConversationIdInfo,
     handleConversationIdInfoChange,
     appData: appInfo,
-    appParams: appParams || ({} as ChatConfig),
+    appParams: appParams || EMPTY_CHAT_CONFIG,
     appMeta,
     appPinnedConversationData,
     appConversationData,

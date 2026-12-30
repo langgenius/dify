@@ -1,5 +1,3 @@
-'use client'
-
 import type { ExternalTracingConfigurationResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { ConfigurableTracingProvider } from './providers'
 import { Button } from '@langgenius/dify-ui/button'
@@ -11,6 +9,7 @@ import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/reac
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { TracingConfigPanel, TracingProviderGroups } from './config-panel'
 import { TracingConfigTrigger } from './config-trigger'
 import { ProviderConfigurationDialog } from './external-agent-provider-dialog'
@@ -108,11 +107,9 @@ function ExternalAgentTracingConfigurationSession({
   const popupError = update.error ?? (!readEditor.variables?.refresh ? readEditor.error : null)
   const editorError = (readEditor.variables?.refresh ? readEditor.error : null) ?? save.error
   const errorMessage = (error: unknown) =>
-    error instanceof Error
-      ? error.message
-      : error
-        ? t(($) => $['external.api.saveFailed'], { ns: 'agentRoster' })
-        : undefined
+    error
+      ? (getErrorMessage(error) ?? t(($) => $['external.api.saveFailed'], { ns: 'agentRoster' }))
+      : undefined
 
   function readProviderConfig(provider: ConfigurableTracingProvider) {
     return queryClient.query(
@@ -206,7 +203,7 @@ function ExternalAgentTracingConfigurationSession({
         <p role="alert" className="system-xs-regular text-text-destructive">
           {t(($) => $['tracing.inherited.loadFailed'], { ns: 'app' })}
         </p>
-        <Button size="small" loading={overview.isFetching} onClick={() => void overview.refetch()}>
+        <Button size="sm" loading={overview.isFetching} onClick={() => void overview.refetch()}>
           {t(($) => $['operation.retry'], { ns: 'common' })}
         </Button>
       </div>
@@ -232,7 +229,7 @@ function ExternalAgentTracingConfigurationSession({
           switchDescription={
             cannotEnable ? t(($) => $['tracing.disabledTip'], { ns: 'app' }) : undefined
           }
-          onEnabledChange={(enabled) => void updateConfiguration({ enabled })}
+          onEnabledChange={(enabled) => updateConfiguration({ enabled })}
         >
           {popupError && (
             <p role="alert" className="mt-2 system-xs-regular text-text-destructive">
@@ -247,7 +244,7 @@ function ExternalAgentTracingConfigurationSession({
             disabled={isWriting}
             onValueChange={(provider) => {
               if (provider && configs.has(provider))
-                void updateConfiguration({ enabled: true, provider })
+                updateConfiguration({ enabled: true, provider })
             }}
           >
             <TracingProviderGroups
@@ -261,9 +258,9 @@ function ExternalAgentTracingConfigurationSession({
                   actions={
                     <Button
                       className="relative"
-                      size="small"
+                      size="sm"
                       disabled={isWriting}
-                      onClick={() => void openEditor(provider)}
+                      onClick={() => openEditor(provider)}
                     >
                       <span aria-hidden className="i-ri-equalizer-2-line size-3.5" />
                       {t(($) => $['tracing.config'], { ns: 'app' })}
@@ -308,7 +305,7 @@ function ExternalAgentTracingConfigurationSession({
                 removing={remove.isPending}
                 error={errorMessage(editorError ?? remove.error)}
                 removeError={errorMessage(remove.error)}
-                onRefresh={() => void refreshEditor(payload)}
+                onRefresh={() => refreshEditor(payload)}
               />
             </DialogContent>
           )

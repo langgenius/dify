@@ -1,6 +1,6 @@
 import type { AnyFormApi, FieldValidators } from '@tanstack/react-form'
 import type { ForwardedRef, ReactNode } from 'react'
-import type { Locale } from '@/i18n'
+import type { Locale } from '@/i18n/locale'
 
 export type TypeWithI18N<T = string> = {
   en_US: T
@@ -82,7 +82,6 @@ export type FormSchema = {
 }
 
 export type GetValuesOptions = {
-  needTransformWhenSecretFieldIsPristine?: boolean
   needCheckValidatedValues?: boolean
 }
 

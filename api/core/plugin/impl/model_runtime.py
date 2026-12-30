@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from typing import IO, Any, Literal, cast, overload, override
 
@@ -13,6 +12,7 @@ from configs import dify_config
 from core.llm_generator.output_parser.structured_output import (
     invoke_llm_with_structured_output as invoke_llm_with_structured_output_helper,
 )
+from core.logging import security_audit
 from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration
 from core.plugin.impl.asset import PluginAssetManager
 from core.plugin.impl.model import PluginModelClient
@@ -35,8 +35,6 @@ from graphon.model_runtime.protocols.runtime import ModelRuntime
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk, TTSModelVoice
 from models.provider_ids import ModelProviderID
 from services.plugin.dispatch_identity import PluginDispatchIdentity
-
-logger = logging.getLogger(__name__)
 
 # `TS` means tenant scope
 TENANT_SCOPE_SCHEMA_CACHE_USER_ID = "__DIFY_TS__"
@@ -247,27 +245,17 @@ class PluginModelRuntime(ModelRuntime):
         try:
             cached_schema_json = redis_client.get(cache_key)
         except (RedisError, RuntimeError) as exc:
-            logger.warning(
-                "Failed to read plugin model schema cache for model %s: %s",
-                model,
-                str(exc),
-                exc_info=True,
-            )
+            security_audit.emit("model.schema_cache_read_failed", model=model, error_class=type(exc).__name__)
 
         if cached_schema_json:
             try:
                 return AIModelEntity.model_validate_json(cached_schema_json)
-            except ValidationError:
-                logger.warning("Failed to validate cached plugin model schema for model %s", model, exc_info=True)
+            except ValidationError as exc:
+                security_audit.emit("model.schema_cache_invalid", model=model, error_class=type(exc).__name__)
                 try:
                     redis_client.delete(cache_key)
                 except (RedisError, RuntimeError) as exc:
-                    logger.warning(
-                        "Failed to delete invalid plugin model schema cache for model %s: %s",
-                        model,
-                        str(exc),
-                        exc_info=True,
-                    )
+                    security_audit.emit("model.schema_cache_delete_failed", model=model, error_class=type(exc).__name__)
 
         plugin_id, provider_name = self._split_provider(provider)
         schema = self.client.get_model_schema(
@@ -285,12 +273,7 @@ class PluginModelRuntime(ModelRuntime):
             try:
                 redis_client.setex(cache_key, dify_config.PLUGIN_MODEL_SCHEMA_CACHE_TTL, schema.model_dump_json())
             except (RedisError, RuntimeError) as exc:
-                logger.warning(
-                    "Failed to write plugin model schema cache for model %s: %s",
-                    model,
-                    str(exc),
-                    exc_info=True,
-                )
+                security_audit.emit("model.schema_cache_write_failed", model=model, error_class=type(exc).__name__)
 
         return schema
 
@@ -539,9 +522,10 @@ class PluginModelRuntime(ModelRuntime):
         input_type: EmbeddingInputType,
         request_metadata: Mapping[str, object] | None = None,
     ) -> EmbeddingResult:
-        del request_metadata
+        """Pass only internal correlation IDs to the client, leaving the billing mapping unchanged."""
         plugin_id, provider_name = self._split_provider(provider)
         return self.client.invoke_text_embedding(
+            request_metadata=security_audit.embedding_metadata(request_metadata),
             tenant_id=self.tenant_id,
             user_id=self.user_id,
             plugin_id=plugin_id,
@@ -564,9 +548,10 @@ class PluginModelRuntime(ModelRuntime):
         input_type: EmbeddingInputType,
         request_metadata: Mapping[str, object] | None = None,
     ) -> EmbeddingResult:
-        del request_metadata
+        """Pass only internal correlation IDs to the client, leaving the billing mapping unchanged."""
         plugin_id, provider_name = self._split_provider(provider)
         return self.client.invoke_multimodal_embedding(
+            request_metadata=security_audit.embedding_metadata(request_metadata),
             tenant_id=self.tenant_id,
             user_id=self.user_id,
             plugin_id=plugin_id,

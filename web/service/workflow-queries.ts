@@ -2,8 +2,8 @@ import type { WorkflowResponse } from '@dify/contracts/api/console/apps/types.ge
 import type { SnippetWorkflowResponse } from '@dify/contracts/api/console/snippets/types.gen'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
 import { mutationOptions, skipToken } from '@tanstack/react-query'
-import { consoleClient, consoleQuery } from '@/service/console'
-import { isNotFoundError } from '@/service/http-error'
+import { consoleClient, consoleQuery } from './console'
+import { isNotFoundError } from './http-error'
 
 const WORKFLOW_VERSIONS_PAGE_SIZE = 10
 
@@ -156,15 +156,26 @@ function withMissingLastRunAsNull<TContext, TData, TOptions extends object>(
   }
 }
 
-export function lastRunQueryOptions(resource: EditorResource, nodeId: string) {
+export function lastRunQueryOptions(
+  resource: EditorResource,
+  nodeId: string,
+  externalBindingEpoch?: string | null,
+) {
   switch (resource.kind) {
-    case 'app':
+    case 'app': {
+      const operation = consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get
+      const input = { params: { app_id: resource.appId, node_id: nodeId } }
+      const queryKey = operation.queryKey({ input })
       return withMissingLastRunAsNull(
-        consoleQuery.apps.byAppId.workflows.draft.nodes.byNodeId.lastRun.get.queryOptions({
-          input: { params: { app_id: resource.appId, node_id: nodeId } },
+        operation.queryOptions({
+          input,
+          // A read started before rebinding can finish after the new binding is visible.
+          queryKey:
+            externalBindingEpoch === undefined ? queryKey : [...queryKey, { externalBindingEpoch }],
           retry: 0,
         }),
       )
+    }
     case 'knowledge-pipeline':
       return withMissingLastRunAsNull(
         consoleQuery.rag.pipelines.byPipelineId.workflows.draft.nodes.byNodeId.lastRun.get.queryOptions(

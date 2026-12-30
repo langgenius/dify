@@ -1,19 +1,16 @@
 import type { DatasetCardItem } from '../types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import * as React from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { KnowledgeCardActions } from '@/app/components/base/knowledge-card'
+import { ResourceCardActions } from '@/app/components/base/resource-card'
 import {
   getStepByStepTourMenuContentProps,
   useStepByStepTourControlledMenu,
 } from '@/app/components/step-by-step-tour/menu'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { useKnowledgeUpgrade } from '@/features/new-rag/upgrade/knowledge-upgrade-context-value'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { getDatasetACLCapabilities } from '@/utils/permission'
 
 type OperationsMenuProps = {
@@ -41,34 +38,11 @@ const OperationsMenu = ({
   })
   const open = operationsMenu.open
   const setOpen = operationsMenu.onOpenChange
-  const triggerRef = React.useRef<HTMLButtonElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const { t } = useTranslation(['common', 'datasetPipeline', 'navigation', 'knowledgeUpgrade'])
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
+  const permissionContext = useAtomValue(permissionContextAtom)
   const knowledgeUpgrade = useKnowledgeUpgrade()
-  const { data: isRbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: ({ rbac_enabled }) => rbac_enabled,
-  })
-  const datasetACLCapabilities = React.useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset.maintainer ?? undefined,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      }),
-    [
-      dataset.maintainer,
-      dataset.permission_keys,
-      currentUserId,
-      isRbacEnabled,
-      workspacePermissionKeys,
-    ],
-  )
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
   const canUpgrade =
     knowledgeUpgrade.enabled &&
     datasetACLCapabilities.canEdit &&
@@ -82,7 +56,7 @@ const OperationsMenu = ({
   if (!canShowOperations) return null
 
   return (
-    <KnowledgeCardActions open={open}>
+    <ResourceCardActions open={open}>
       <Menu modal={false} open={open} onOpenChange={setOpen}>
         <MenuTrigger
           ref={triggerRef}
@@ -145,8 +119,8 @@ const OperationsMenu = ({
           )}
         </MenuContent>
       </Menu>
-    </KnowledgeCardActions>
+    </ResourceCardActions>
   )
 }
 
-export default React.memo(OperationsMenu)
+export default OperationsMenu

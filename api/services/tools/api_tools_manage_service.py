@@ -2,7 +2,6 @@ import json
 import logging
 from typing import Any, Literal, TypedDict, cast
 
-from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -19,7 +18,7 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.errors import ApiToolProviderNotFoundError
 from core.tools.tool_label_manager import ToolLabelManager
-from core.tools.tool_manager import ToolManager
+from core.tools.tool_manager import ApiToolProviderDetail, ToolManager
 from core.tools.utils.encryption import create_tool_provider_encrypter
 from core.tools.utils.parser import ApiBasedToolSchemaParser
 from extensions.ext_database import db
@@ -50,11 +49,11 @@ class SimpleSuccessResult(TypedDict):
 
 
 def _dump_api_tool_bundles(tool_bundles: list[ApiToolBundle]) -> list[dict[str, Any]]:
-    return cast(list[dict[str, Any]], TypeAdapter(list[ApiToolBundle]).dump_python(tool_bundles, mode="json"))
+    return [bundle.model_dump(mode="json") for bundle in tool_bundles]
 
 
 def _dump_provider_configs(configs: list[ProviderConfig]) -> list[dict[str, Any]]:
-    return cast(list[dict[str, Any]], TypeAdapter(list[ProviderConfig]).dump_python(configs, mode="json"))
+    return [config.model_dump(mode="json") for config in configs]
 
 
 class ApiToolManageService:
@@ -441,16 +440,19 @@ class ApiToolManageService:
         return {"result": "success"}
 
     @staticmethod
-    def get_api_tool_provider(user_id: str, tenant_id: str, provider: str) -> dict[str, Any]:
+    def get_api_tool_provider(
+        user_id: str, tenant_id: str, provider: str, *, session: Session
+    ) -> ApiToolProviderDetail:
         """
         Get API tool provider details.
 
         :param user_id: The ID of the user requesting the provider.
         :param tenant_id: The ID of the workspace/tenant.
         :param provider: The name of the API tool provider.
+        :param session: An open session owned by the caller; it is only read from.
         :return: A dictionary containing the provider details.
         """
-        return ToolManager.user_get_api_provider(provider=provider, tenant_id=tenant_id)
+        return ToolManager.user_get_api_provider(provider=provider, tenant_id=tenant_id, session=session)
 
     @staticmethod
     def test_api_tool_preview(

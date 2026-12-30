@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   AppPartial,
   ConvertToWorkflowPayload,
@@ -36,12 +34,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { consoleQuery } from '@/service/console'
@@ -151,17 +144,15 @@ function SwitchAppSession({
         </DialogHeader>
         <DialogBody>
           <Fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
-            <FieldsetLegend className="col-span-2 mb-0 block py-2 text-sm leading-5 font-medium text-text-primary">
+            <FieldsetLegend className="col-span-2 block py-2 text-sm leading-5 font-medium text-text-primary">
               {t(($) => $.switchLabel, { ns: 'app' })}
             </FieldsetLegend>
             <IconPicker value={appIcon} onValueChange={setAppIcon}>
               <IconPickerTrigger
+                size="xl"
                 disabled={isPending}
                 aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                className="shrink-0 rounded-[10px]"
-              >
-                <IconPickerIcon size="large" />
-              </IconPickerTrigger>
+              />
               <IconPickerContent />
             </IconPicker>
             <Field
@@ -174,13 +165,14 @@ function SwitchAppSession({
               }
             >
               <Input
+                size="lg"
                 aria-label={t(($) => $['newApp.name'], { ns: 'app' })}
                 ref={nameInputRef}
                 required
                 readOnly={isPending}
                 defaultValue={`${sourceApp.name}(copy)`}
                 placeholder={t(($) => $['newApp.appNamePlaceholder'], { ns: 'app' })}
-                className="h-10 grow"
+                className="grow"
               />
               <FieldError className="col-span-2" />
             </Field>

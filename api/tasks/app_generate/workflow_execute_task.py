@@ -1,5 +1,7 @@
 import contextlib
+import errno
 import logging
+import sys
 import uuid
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -9,10 +11,14 @@ from typing import Annotated, Any
 
 from celery import Task, shared_task
 from flask import current_app, json
+from opentelemetry import trace
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import BaseModel, Discriminator, Field, Tag
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
@@ -28,8 +34,17 @@ from core.app.entities.app_invoke_entities import (
 from core.app.entities.task_entities import WorkflowFinishStreamResponse, WorkflowStartStreamResponse
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
 from core.app.layers.trigger_post_layer import TriggerPostLayer
+from core.logging.context import (
+    get_logging_context,
+    get_request_id,
+    is_trace_correlation_suppressed,
+    validate_request_id,
+    workflow_logging_context,
+)
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
+from extensions.otel.instrumentation import bind_authenticated_context, set_correlation_span_attributes
+from extensions.otel.runtime import is_instrument_flag_enabled
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
 from graphon.entities import WorkflowStartReason
@@ -60,10 +75,10 @@ from services.workflow.tool_credentials import requires_end_user_connections
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_test_execution import require_workflow_test_credentials
+from tasks.workflow_execution_contract import RESUME_APP_EXECUTION_TASK, WORKFLOW_BASED_APP_EXECUTION_QUEUE
 
 logger = logging.getLogger(__name__)
-
-WORKFLOW_BASED_APP_EXECUTION_QUEUE = "workflow_based_app_execution"
+_TRACE_CONTEXT = TraceContextTextMapPropagator()
 
 
 class _UserType(StrEnum):
@@ -120,6 +135,14 @@ class AppExecutionParams(BaseModel):
     call_depth: int = 0
     root_node_id: str | None = None
     workflow_run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    # The subscription callback or fallback timer can publish after HTTP teardown.
+    request_id: str | None = None
+    traceparent: str = ""
+    tracestate: str = ""
+    caller_workflow_id: str = ""
+    caller_node_execution_id: str = ""
+    invocation_id: str = ""
+    parent_invocation_id: str = ""
 
     @classmethod
     def new(
@@ -135,6 +158,7 @@ class AppExecutionParams(BaseModel):
         workflow_run_id: str | None = None,
         connection_context: ConnectionExecutionContext | None = None,
     ):
+        """Capture only admitted workflow and trace identifiers before a delayed publication."""
         user_params: _Account | _EndUser
         match user:
             case Account():
@@ -143,6 +167,10 @@ class AppExecutionParams(BaseModel):
                 user_params = _EndUser(end_user_id=user.id)
             case _:
                 raise AssertionError("this statement should be unreachable.")
+        context = get_logging_context().for_tenant(app_model.tenant_id)
+        carrier: dict[str, str] = {}
+        if (dify_config.ENABLE_OTEL or is_instrument_flag_enabled()) and not is_trace_correlation_suppressed():
+            _TRACE_CONTEXT.inject(carrier)
         return cls(
             app_id=app_model.id,
             workflow_id=workflow.id,
@@ -156,7 +184,33 @@ class AppExecutionParams(BaseModel):
             call_depth=call_depth,
             root_node_id=root_node_id,
             workflow_run_id=workflow_run_id or str(uuid.uuid4()),
+            request_id=get_request_id() or None,
+            traceparent=carrier.get("traceparent", ""),
+            tracestate=carrier.get("tracestate", ""),
+            caller_workflow_id=context.workflow_id if context.node_execution_id else context.caller_workflow_id,
+            caller_node_execution_id=context.node_execution_id or context.caller_node_execution_id,
+            invocation_id=context.invocation_id,
+            parent_invocation_id=context.parent_invocation_id,
         )
+
+    @contextlib.contextmanager
+    def restore_trace(self) -> Generator[None]:
+        """Keep a linked Celery span, or restore the original W3C parent when publication lost it."""
+        if (
+            self.traceparent
+            and not is_trace_correlation_suppressed()
+            and (dify_config.ENABLE_OTEL or is_instrument_flag_enabled())
+        ):
+            carrier = {"traceparent": self.traceparent}
+            if self.tracestate:
+                carrier["tracestate"] = self.tracestate
+            parent = trace.get_current_span(_TRACE_CONTEXT.extract(carrier))
+            remote = parent.get_span_context()
+            if remote.is_valid and remote.trace_id != trace.get_current_span().get_span_context().trace_id:
+                with trace.use_span(parent, record_exception=False, set_status_on_exception=False):
+                    yield
+                return
+        yield
 
 
 class _AppRunner:
@@ -433,6 +487,34 @@ def _get_error_message(event: str | Mapping[str, Any] | BaseModel) -> str | None
     return message if isinstance(message, str) and message else None
 
 
+def _discard_publish_broken_pipe(exc: OSError | RedisConnectionError, previous: BaseException | None) -> bool:
+    """Release tracebacks for a direct EPIPE or one wrapped by plain Redis connection errors.
+
+    Redis can reconnect while handling an old pipe error. A more specific Redis error or
+    a different socket error explains that new failure and must propagate unchanged.
+    A fallback publish runs inside the original failure's handler. Its implicit context
+    must not turn that original failure into evidence of a broken Redis connection.
+    """
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    chain: list[BaseException] = []
+    while current is not None and current is not previous and id(current) not in seen:
+        seen.add(id(current))
+        chain.append(current)
+        if isinstance(current, BrokenPipeError) or (isinstance(current, OSError) and current.errno == errno.EPIPE):
+            for error in chain:
+                error.__traceback__ = None
+            return True
+        if type(current) is not RedisConnectionError:
+            return False
+        current = (
+            current.__cause__
+            if current.__cause__ is not None
+            else (None if current.__suppress_context__ else current.__context__)
+        )
+    return False
+
+
 def _publish_streaming_response(
     response_stream: Iterable[str | Mapping[str, Any] | BaseModel],
     workflow_run_id: str | uuid.UUID,
@@ -447,11 +529,25 @@ def _publish_streaming_response(
     stream with a published message end, no workflow start, and no errors completes through an
     internal transport signal after all output is published. It must not invent a workflow run.
     Other streams require a workflow terminal event; missing terminals produce a failed fallback.
-    Iteration and publish errors also produce a fallback when possible, then propagate.
+    A broken pipe drops only that publication so the generator can still save the message.
+    Iteration and other publish errors produce a fallback when possible, then propagate.
     """
     normalized_workflow_run_id = str(workflow_run_id)
 
+    def _publish(payload: bytes) -> bool:
+        """Publish once, returning False only for a broken pipe. Propagate all other errors."""
+        previous = sys.exception()
+        try:
+            topic.publish(payload)
+        except (OSError, RedisConnectionError) as exc:
+            if not _discard_publish_broken_pipe(exc, previous):
+                raise
+            logger.warning("Broken pipe publishing stream event for workflow run %s", normalized_workflow_run_id)
+            return False
+        return True
+
     def _publish_failed_terminal_event(error_message: str, task_id: str, publish_started: bool) -> None:
+        """Attempt each missing lifecycle event once, even if the fallback start hits a broken pipe."""
         timestamp = to_timestamp(naive_utc_now())
         assert timestamp is not None
 
@@ -467,7 +563,7 @@ def _publish_streaming_response(
                     reason=started_reason,
                 ),
             )
-            topic.publish(
+            _publish(
                 json.dumps(
                     started_payload.model_dump(mode="json", fallback=str),
                     ensure_ascii=False,
@@ -493,7 +589,7 @@ def _publish_streaming_response(
                 files=[],
             ),
         )
-        topic.publish(json.dumps(finished_payload.model_dump(mode="json"), ensure_ascii=False).encode())
+        _publish(json.dumps(finished_payload.model_dump(mode="json"), ensure_ascii=False).encode())
 
     terminal_events = {"workflow_finished", "workflow_paused"}
     unexpected_stream_end_message = "Workflow stream ended without a terminal event"
@@ -501,7 +597,7 @@ def _publish_streaming_response(
     started_published = False
     terminal_published = False
     message_end_published = False
-    stream_failed = False
+    can_complete_direct_reply = app_mode == AppMode.ADVANCED_CHAT
     last_task_id = normalized_workflow_run_id
     stream_error_message: str | None = None
 
@@ -518,30 +614,26 @@ def _publish_streaming_response(
                 else:
                     payload = json.dumps(event, ensure_ascii=False, default=str)
             except (TypeError, ValueError):
-                stream_failed = True
+                can_complete_direct_reply = False
                 logger.exception("error while encoding event")
                 continue
 
-            topic.publish(payload.encode())
+            published = _publish(payload.encode())
 
+            # Even an undelivered workflow event rules out a direct reply.
             if event_name == "workflow_started":
-                started_published = True
+                can_complete_direct_reply = False
+                started_published = started_published or published
             elif event_name in terminal_events:
-                terminal_published = True
+                can_complete_direct_reply = False
+                terminal_published = terminal_published or published
             elif event_name == "message_end":
-                message_end_published = True
+                message_end_published = message_end_published or published
             elif event_name == "error":
-                stream_failed = True
+                can_complete_direct_reply = False
                 stream_error_message = _get_error_message(event) or stream_error_message
 
-        if (
-            app_mode == AppMode.ADVANCED_CHAT
-            and message_end_published
-            and not started_published
-            and not terminal_published
-            and not stream_failed
-        ):
-            topic.publish(STREAM_COMPLETE_SIGNAL)
+        if can_complete_direct_reply and message_end_published and _publish(STREAM_COMPLETE_SIGNAL):
             return
     except Exception as exc:
         if not terminal_published:
@@ -572,18 +664,35 @@ def _publish_streaming_response(
 def workflow_based_app_execution_task(
     payload: str,
 ) -> Mapping[str, Any] | None:
+    """Correlate the validated execution without logging inputs, credentials or the serialized payload."""
     from extensions.ext_application_services import application_services
 
     exec_params = AppExecutionParams.model_validate_json(payload)
-
-    logger.info("workflow_based_app_execution_task run with params: %s", exec_params)
-
-    runner = _AppRunner(
-        db.engine,
-        exec_params=exec_params,
-        knowledge_retrieval=application_services().knowledge.retrieval,
-    )
-    return runner.run()
+    user = exec_params.user
+    with (
+        exec_params.restore_trace(),
+        workflow_logging_context(
+            request_id=exec_params.request_id,
+            tenant_id=exec_params.tenant_id,
+            app_id=exec_params.app_id,
+            workflow_id=exec_params.workflow_id,
+            workflow_run_id=exec_params.workflow_run_id,
+            caller_workflow_id=validate_request_id(exec_params.caller_workflow_id),
+            caller_node_execution_id=validate_request_id(exec_params.caller_node_execution_id),
+            invocation_id=validate_request_id(exec_params.invocation_id),
+            parent_invocation_id=validate_request_id(exec_params.parent_invocation_id),
+            user_id=user.user_id if isinstance(user, _Account) else user.end_user_id,
+            user_type="account" if isinstance(user, _Account) else "enduser",
+        ),
+    ):
+        set_correlation_span_attributes()
+        logger.info("Starting workflow execution for run %s", exec_params.workflow_run_id)
+        runner = _AppRunner(
+            db.engine,
+            exec_params=exec_params,
+            knowledge_retrieval=application_services().knowledge.retrieval,
+        )
+        return runner.run()
 
 
 class WorkflowTriggerPublicationError(RuntimeError):
@@ -617,7 +726,15 @@ def _resume_app_execution(
     knowledge_retrieval: KnowledgeRetriever,
     reconcile_only: bool = False,
 ) -> None:
+    """Correlate resume and reconciliation attempts, restoring the caller even after a failed claim."""
     workflow_run_id = payload["workflow_run_id"]
+    with workflow_logging_context(workflow_run_id=workflow_run_id):
+        set_correlation_span_attributes()
+        _resume_saved_run(workflow_run_id, knowledge_retrieval=knowledge_retrieval, reconcile_only=reconcile_only)
+
+
+def _resume_saved_run(workflow_run_id: str, *, knowledge_retrieval: KnowledgeRetriever, reconcile_only: bool) -> None:
+    """Restore the saved run and its original workflow entry before claiming the pause."""
 
     session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
     if _reconcile_trigger_result(
@@ -635,14 +752,13 @@ def _resume_app_execution(
 
     try:
         resumption_context = WorkflowResumptionContext.loads(pause_entity.get_state().decode())
+        graph_runtime_state = RuntimeState.from_snapshot(resumption_context.serialized_graph_runtime_state)
+        response_stream_filter = resumption_context.get_response_stream_filter()
     except Exception:
         logger.exception("Failed to load resumption context for workflow run %s", workflow_run_id)
         raise
 
     generate_entity = resumption_context.get_generate_entity()
-
-    graph_runtime_state = RuntimeState.from_snapshot(resumption_context.serialized_graph_runtime_state)
-    response_stream_filter = resumption_context.get_response_stream_filter()
 
     conversation = None
     message = None
@@ -652,6 +768,16 @@ def _resume_app_execution(
             logger.warning("Workflow run %s not found during resume", workflow_run_id)
             return
 
+        bind_authenticated_context(
+            tenant_id=workflow_run.tenant_id,
+            app_id=workflow_run.app_id,
+            user_id=workflow_run.created_by,
+            user_type={
+                CreatorUserRole.ACCOUNT: "account",
+                CreatorUserRole.END_USER: "enduser",
+                CreatorUserRole.DATASET_API_KEY: "service",
+            }[workflow_run.created_by_role],
+        )
         workflow = session.get(Workflow, workflow_run.workflow_id)
         if workflow is None:
             logger.warning("Workflow %s not found during resume", workflow_run.workflow_id)
@@ -783,6 +909,9 @@ def _resume_app_execution(
             return
         workflow_run.task_id = task_id
     generate_entity.task_id = task_id
+
+    if isinstance(generate_entity, WorkflowAppGenerateEntity) and generate_entity.root_node_id is None:
+        generate_entity.root_node_id = resumption_context.legacy_workflow_root_node_id(workflow_run.graph_dict)
 
     # The resumed attempt reuses the paused run's task ID, so cancellation
     # signals armed against that ID before or during the pause would abort it
@@ -1035,7 +1164,7 @@ def _resume_workflow(
 @shared_task(
     bind=True,
     queue=WORKFLOW_BASED_APP_EXECUTION_QUEUE,
-    name="resume_app_execution",
+    name=RESUME_APP_EXECUTION_TASK,
     autoretry_for=(WorkflowTriggerPublicationError,),
     retry_backoff=True,
     max_retries=None,

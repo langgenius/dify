@@ -101,15 +101,18 @@ it('shares normalized resource requests between image and paragraph consumers an
 it.each([
   { src: 'https://example.com/logo.png', info: pluginInfo },
   { src: '_assets/logo.png', info: { ...pluginInfo, pluginUniqueIdentifier: '' } },
-  { src: '', info: pluginInfo },
 ])('keeps non-requestable resources on their existing fallback ($src)', ({ src, info }) => {
   renderImage(src, info)
-  if (src)
-    expect(screen.getByTestId('gallery-image')).toHaveAttribute(
-      'src',
-      getMarkdownImageURL(src, info.pluginId),
-    )
-  else expect(screen.queryByTestId('gallery-image')).not.toBeInTheDocument()
+  expect(screen.getByTestId('gallery-image')).toHaveAttribute(
+    'src',
+    getMarkdownImageURL(src, info.pluginId),
+  )
+  expect(request).not.toHaveBeenCalled()
+})
+
+it('does not render gallery image or request for empty src', () => {
+  renderImage('', pluginInfo)
+  expect(screen.queryByTestId('gallery-image')).not.toBeInTheDocument()
   expect(request).not.toHaveBeenCalled()
 })
 
@@ -183,13 +186,13 @@ it('inherits asset retries from the client and does not toast when the first HTT
 })
 
 it.each([
-  { kind: 'image', status: 'pending' },
-  { kind: 'image', status: 'failed' },
-  { kind: 'paragraph', status: 'pending' },
-  { kind: 'paragraph', status: 'failed' },
-])(
+  { kind: 'image', status: 'pending', expectedQueryStatus: 'pending' },
+  { kind: 'image', status: 'failed', expectedQueryStatus: 'error' },
+  { kind: 'paragraph', status: 'pending', expectedQueryStatus: 'pending' },
+  { kind: 'paragraph', status: 'failed', expectedQueryStatus: 'error' },
+] as const)(
   'closes a $status $kind fallback preview when only the plugin version changes',
-  async ({ kind, status }) => {
+  async ({ kind, status, expectedQueryStatus }) => {
     const user = userEvent.setup()
     request.mockImplementation(() =>
       status === 'pending'
@@ -217,10 +220,9 @@ it.each([
       ),
     })
     await waitFor(() => expect(request).toHaveBeenCalledOnce())
-    if (status === 'failed')
-      await waitFor(() =>
-        expect(queryClient.getQueryCache().getAll()[0]?.state.status).toBe('error'),
-      )
+    await waitFor(() =>
+      expect(queryClient.getQueryCache().getAll()[0]?.state.status).toBe(expectedQueryStatus),
+    )
     await user.click(screen.getByRole('button', { name: /^common\.imageGallery\.previewImage/ }))
     expect(screen.getByRole('dialog')).toBeInTheDocument()
 

@@ -1,0 +1,193 @@
+{
+  "email_code_login": {
+    "subject": "Mã đăng nhập {application_title}",
+    "logo_alt": "Biểu trưng Dify",
+    "title": "Mã đăng nhập của bạn vào {application_title}",
+    "description": "Hãy sao chép và dán mã này. Mã chỉ có hiệu lực trong 5 phút tới.",
+    "tips": "Nếu bạn không yêu cầu đăng nhập, bạn có thể bỏ qua email này."
+  },
+  "invite_member": {
+    "subject": "Tham gia không gian làm việc trên {application_title}",
+    "logo_alt": "Biểu trưng Dify",
+    "greeting": "Xin chào {to},",
+    "invitation": "{inviter_name} mời bạn tham gia không gian làm việc trên {application_title}, nền tảng chuyên phát triển ứng dụng sử dụng mô hình ngôn ngữ lớn (LLM). Trên {application_title}, bạn có thể khám phá, xây dựng và vận hành các ứng dụng AI cùng nhóm.",
+    "instructions": "Nhấn nút bên dưới để đăng nhập vào {application_title} và tham gia không gian làm việc.",
+    "button": "Đăng nhập tại đây",
+    "fallback": "Nếu nút không hoạt động, hãy sao chép và dán liên kết dưới đây vào trình duyệt:",
+    "signoff": "Trân trọng,",
+    "team": "Nhóm {application_title}"
+  },
+  "reset_password": {
+    "subject": "Đặt mật khẩu {application_title} của bạn",
+    "logo_alt": "Biểu trưng Dify",
+    "title": "Đặt mật khẩu cho {application_title}",
+    "description": "Hãy sao chép và dán mã này. Mã chỉ có hiệu lực trong 5 phút tới.",
+    "tips": "Nếu bạn không gửi yêu cầu, bạn có thể bỏ qua email này."
+  },
+  "reset_password_when_account_not_exist": {
+    "subject": "Đặt lại mật khẩu {application_title} của bạn",
+    "logo_alt": "Biểu trưng Dify",
+    "title": "Bạn đã yêu cầu đặt lại mật khẩu bằng email chưa đăng ký",
+    "greeting": "Xin chào,",
+    "description": "Chúng tôi nhận được yêu cầu đặt lại mật khẩu, nhưng địa chỉ email này không liên kết với tài khoản nào.",
+    "sign_up_prompt": "Vui lòng đăng ký tại đây:",
+    "sign_up_button": "Đăng ký",
+    "tips": "Nếu bạn không yêu cầu thao tác này, bạn có thể bỏ qua email.",
+    "footer": "Email này được hệ thống gửi tự động. Vui lòng không trả lời trực tiếp."
+  },
+  "reset_password_when_account_not_exist_no_register": {
+    "subject": "Đặt lại mật khẩu {application_title} của bạn",
+    "logo_alt": "Biểu trưng Dify",
+    "title": "Bạn đã yêu cầu đặt lại mật khẩu bằng email chưa đăng ký",
+    "greeting": "Xin chào,",
+    "description": "Chúng tôi nhận được yêu cầu đặt lại mật khẩu, nhưng địa chỉ email này không liên kết với tài khoản nào.",
+    "tips": "Nếu bạn không yêu cầu thao tác này, bạn có thể bỏ qua email.",
+    "footer": "Email này được hệ thống gửi tự động. Vui lòng không trả lời trực tiếp."
+  },
+  "email_register": {
+    "subject": "Đăng ký tài khoản {application_title}",
+    "logo_alt": "Biểu trưng Dify",
+    "title": "Mã đăng ký {application_title}",
+    "description": "Mã đăng ký tài khoản {application_title}",
+    "branded_description": "Mã đăng ký của bạn",
+    "validity": "Hãy sao chép và dán mã này. Mã chỉ có hiệu lực trong 5 phút tới.",
+    "tips": "Nếu bạn không yêu cầu mã này, bạn có thể bỏ qua email.",
+    "branded_tips": "Nếu bạn không yêu cầu mã này, bạn có thể bỏ qua email."
+  },
+  "email_register_when_account_exist": {
+    "subject": "Đăng ký tài khoản {application_title}",
+    "logo_alt": "Biểu trưng Dify",
+    "title": "Địa chỉ email này đã được đăng ký",
+    "greeting": "Xin chào {account_name},",
+    "description": "Chúng tôi nhận được yêu cầu đăng ký, nhưng địa chỉ email này đã liên kết với một tài khoản. Vui lòng đăng nhập tại đây:",
+    "button": "Đăng nhập",
+    "fallback": "Nếu nút không hoạt động, hãy sao chép và dán liên kết dưới đây vào trình duyệt:",
+    "reset_prompt": "Nếu quên mật khẩu, bạn có thể đặt lại tại đây:",
+    "reset_button": "Đặt lại mật khẩu",
+    "tips": "Nếu bạn không yêu cầu thao tác này, bạn có thể bỏ qua email.",
+    "footer": "Email này được hệ thống gửi tự động. Vui lòng không trả lời trực tiếp."
+  },
+  "change_email_old": {
+    "subject": "Xác minh địa chỉ email hiện tại của bạn",
+    "logo_alt": "Biểu trưng Dify",
+    "title": "Xác minh yêu cầu đổi địa chỉ email",
+    "details": "Chúng tôi nhận được yêu cầu đổi địa chỉ email liên kết với tài khoản {application_title} của bạn.\nĐể xác nhận, vui lòng sử dụng mã xác minh bên dưới.",
+    "branded_details": "Chúng tôi nhận được yêu cầu đổi địa chỉ email liên kết với tài khoản của bạn.\nĐể xác nhận, vui lòng sử dụng mã xác minh bên dưới.",
+    "validity": "Mã này chỉ có hiệu lực trong 5 phút tới:",
+    "tips": "Nếu bạn không gửi yêu cầu này, hãy bỏ qua email hoặc liên hệ ngay với bộ phận hỗ trợ."
+  },
+  "change_email_new": {
+    "subject": "Xác nhận địa chỉ email mới của bạn",
+    "logo_alt": "Biểu trưng Dify",
+    "title": "Xác nhận địa chỉ email mới",
+    "details": "Bạn đang đổi địa chỉ email liên kết với tài khoản {application_title}.\nĐể xác nhận, vui lòng sử dụng mã xác minh bên dưới.",
+    "branded_details": "Bạn đang đổi địa chỉ email liên kết với tài khoản của mình.\nĐể xác nhận, vui lòng sử dụng mã xác minh bên dưới.",
+    "validity": "Mã này chỉ có hiệu lực trong 5 phút tới:",
+    "tips": "Nếu bạn không gửi yêu cầu này, hãy bỏ qua email hoặc liên hệ ngay với bộ phận hỗ trợ."
+  },
+  "change_email_completed": {
+    "subject": "Địa chỉ email đăng nhập của bạn đã thay đổi",
+    "logo_alt": "Biểu trưng Dify",
+    "title": "Địa chỉ email đăng nhập của bạn đã thay đổi",
+    "description": "Giờ đây bạn có thể đăng nhập vào {application_title} bằng địa chỉ email mới sau đây:",
+    "support_prefix": "Nếu bạn không thực hiện thay đổi này, hãy gửi email đến ",
+    "support_suffix": ".",
+    "branded_tips": "Nếu bạn không thực hiện thay đổi này, hãy bỏ qua email hoặc liên hệ ngay với bộ phận hỗ trợ."
+  },
+  "owner_transfer_confirm": {
+    "subject": "Xác minh yêu cầu chuyển quyền sở hữu không gian làm việc",
+    "title": "Xác minh yêu cầu chuyển quyền sở hữu không gian làm việc",
+    "logo_alt": "Biểu trưng Dify",
+    "request": "Chúng tôi nhận được yêu cầu chuyển quyền sở hữu không gian làm việc “{WorkspaceName}” của bạn.",
+    "instructions": "Để xác nhận, vui lòng sử dụng mã xác minh bên dưới.",
+    "expiration": "Mã này chỉ có hiệu lực trong 5 phút tới:",
+    "warning": "Lưu ý:",
+    "immediate": "Việc chuyển quyền sở hữu có hiệu lực ngay sau khi xác nhận và không thể hoàn tác.",
+    "permissions": "Sau khi chuyển quyền sở hữu, bạn sẽ không còn quyền của chủ sở hữu đối với không gian làm việc này. Người nhận sẽ trở thành chủ sở hữu mới.",
+    "unexpected_request": "Nếu bạn không gửi yêu cầu này, hãy bỏ qua email hoặc liên hệ ngay với bộ phận hỗ trợ."
+  },
+  "owner_transfer_old_notify": {
+    "subject": "Quyền sở hữu không gian làm việc đã được chuyển",
+    "logo_alt": "Biểu trưng Dify",
+    "ownership": "Bạn đã chuyển thành công quyền sở hữu không gian làm việc “{WorkspaceName}” cho {NewOwnerEmail}.",
+    "permissions": "Bạn không còn quyền của chủ sở hữu đối với không gian làm việc này.",
+    "support": "Nếu bạn không thực hiện việc chuyển quyền hoặc có lo ngại về thay đổi này, hãy liên hệ ngay với support@dify.ai.",
+    "branded_support": "Nếu bạn không thực hiện việc chuyển quyền hoặc có lo ngại về thay đổi này, hãy liên hệ ngay với bộ phận hỗ trợ."
+  },
+  "owner_transfer_new_notify": {
+    "subject": "Bạn hiện là chủ sở hữu của {WorkspaceName}",
+    "logo_alt": "Biểu trưng Dify",
+    "ownership": "Bạn đã được chỉ định làm chủ sở hữu mới của không gian làm việc “{WorkspaceName}”.",
+    "permissions": "Với vai trò chủ sở hữu mới, bạn có toàn quyền quản trị không gian làm việc này.",
+    "support": "Nếu có câu hỏi, vui lòng liên hệ support@dify.ai.",
+    "branded_support": "Nếu có câu hỏi, vui lòng liên hệ bộ phận hỗ trợ."
+  },
+  "account_deletion_success": {
+    "subject": "Tài khoản Dify.AI của bạn đã được xóa",
+    "logo_alt": "Biểu trưng Dify",
+    "confirmation": "Chúng tôi xác nhận đã xóa tài khoản Dify.AI theo yêu cầu của bạn. Bạn không còn truy cập được tài khoản và không thể sử dụng thông tin đăng nhập cũ. Nếu muốn sử dụng lại dịch vụ Dify.AI, bạn cần đợi 30 ngày rồi tạo một tài khoản mới. Cảm ơn bạn đã đồng hành cùng Dify.AI. Chúng tôi rất tiếc khi phải chia tay bạn. Nếu có câu hỏi về quy trình xóa tài khoản, xin vui lòng liên hệ với nhóm hỗ trợ.",
+    "thanks": "Cảm ơn bạn đã là thành viên của cộng đồng Dify.AI.",
+    "signoff": "Trân trọng,",
+    "team": "Nhóm Dify.AI"
+  },
+  "account_deletion_verification": {
+    "subject": "Xác minh yêu cầu xóa tài khoản Dify.AI",
+    "logo_alt": "Biểu trưng Dify",
+    "instructions": "Chúng tôi nhận được yêu cầu xóa tài khoản Dify của bạn. Để bảo vệ tài khoản và xác nhận thao tác này, hãy dùng mã xác minh bên dưới:",
+    "steps_title": "Để hoàn tất việc xóa tài khoản:",
+    "step_return": "Quay lại trang xóa tài khoản trên trang web của chúng tôi",
+    "step_enter": "Nhập mã xác minh ở trên",
+    "step_confirm": "Nhấn “Xác nhận xóa”",
+    "warning": "Lưu ý:",
+    "expiration": "Mã này có hiệu lực trong 5 phút",
+    "workspaces": "Tất cả không gian làm việc do bạn sở hữu sẽ được đưa vào hàng đợi để xóa vĩnh viễn.",
+    "user_data": "Toàn bộ dữ liệu người dùng của bạn sẽ được đưa vào hàng đợi để xóa vĩnh viễn."
+  },
+  "workflow_comment_mention": {
+    "subject": "Bạn được nhắc đến trong một bình luận về quy trình làm việc",
+    "logo_alt": "Biểu trưng Dify",
+    "greeting": "Xin chào {mentioned_name},",
+    "mention": "{commenter_name} đã nhắc đến bạn trong {app_name}.",
+    "reply": "[link]Mở {application_title}[/link] để trả lời bình luận."
+  },
+  "log_export_ready": {
+    "subject": "Đã xuất nhật ký",
+    "logo_alt": "Biểu trưng Dify",
+    "ready": "Tệp CSV chứa nhật ký đã sẵn sàng để tải xuống.",
+    "app_ready": "Tệp CSV chứa nhật ký của ứng dụng “{app_name}” đã sẵn sàng để tải xuống.",
+    "button": "Tải xuống CSV",
+    "expiration": "Có thể tải xuống đến {expires_at}."
+  },
+  "document_clean_notify": {
+    "subject": "Thông báo tự động vô hiệu hóa tài liệu trong cơ sở tri thức Dify",
+    "logo_alt": "Biểu trưng Dify",
+    "document_title": "Thông báo tài liệu bị vô hiệu hóa",
+    "heading": "Một số tài liệu trong cơ sở tri thức của bạn đã bị vô hiệu hóa",
+    "greeting": "Xin chào {userName},",
+    "reason": "Chúng tôi xin lỗi vì sự bất tiện này. Để duy trì hiệu năng, hệ thống đã vô hiệu hóa các tài liệu trong cơ sở tri thức của bạn chưa được cập nhật hoặc truy cập trong 30 ngày qua:",
+    "knowledge_detail": "Cơ sở tri thức {{dataset_name}}: {{document_count}} tài liệu",
+    "reenable_hint": "Bạn có thể bật lại các tài liệu này bất cứ lúc nào.",
+    "button": "Bật lại trong Dify",
+    "signoff": "Trân trọng,",
+    "team": "Nhóm Dify"
+  },
+  "queue_monitor_alert": {
+    "subject": "Cảnh báo: Số tác vụ chờ trong hàng đợi tập dữ liệu đã vượt giới hạn",
+    "logo_alt": "Biểu trưng Dify",
+    "title": "Cảnh báo giám sát hàng đợi",
+    "summary": "Hệ thống phát hiện trạng thái hàng đợi bất thường cần bạn kiểm tra:",
+    "alert_title": "Cảnh báo tác vụ trong hàng đợi",
+    "alert_detail": "Hàng đợi “{queue_name}” có {queue_length} tác vụ đang chờ (ngưỡng: {threshold}).",
+    "steps_title": "Các việc nên làm:",
+    "step_check": "Kiểm tra trạng thái xử lý hàng đợi trên bảng điều khiển hệ thống",
+    "step_verify": "Kiểm tra xem quá trình xử lý có bị nghẽn không",
+    "step_scale": "Cân nhắc tăng số tiến trình xử lý nếu cần",
+    "additional": "Thông tin bổ sung:",
+    "timestamp": "Thời điểm phát cảnh báo: {alert_time}"
+  },
+  "human_input_approval_code": {
+    "subject": "Xác minh việc gửi biểu mẫu phê duyệt",
+    "instructions": "Sử dụng mã xác minh này để gửi biểu mẫu phê duyệt:",
+    "expiration": "Mã này sẽ hết hạn sau 10 phút."
+  }
+}
