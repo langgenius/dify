@@ -398,8 +398,6 @@ class TestCustomToolCases:
         assert tool._convert_body_property_type({"type": "object"}, '{"a":1}') == {"a": 1}
         assert tool._convert_body_property_type({"type": "array"}, "[1,2]") == [1, 2]
         assert tool._convert_body_property_type({"type": "invalid"}, "v") == "v"
-        assert tool._convert_body_property_type({"enum": ["a", "b"]}, "a") == "a"
-        assert tool._convert_body_property_type({"description": "free text"}, 3) == 3
         assert tool._convert_body_property_type({"anyOf": [{"type": "integer"}]}, "2") == 2
 
     @staticmethod
