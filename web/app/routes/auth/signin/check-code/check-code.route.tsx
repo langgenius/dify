@@ -20,6 +20,7 @@ import { consoleQuery } from '@/service/console'
 import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { encryptVerificationCode } from '@/utils/encryption'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
+import { safeDecodeURIComponent } from '@/utils/safe-decode'
 import { basePath } from '@/utils/var'
 import Turnstile from '../components/turnstile'
 import { isEndUserSignIn } from '../utils/end-user-login'
@@ -35,11 +36,11 @@ export function Component() {
   const queryClient = useQueryClient()
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const [searchParams] = useSearchParams()
-  const email = decodeURIComponent(searchParams.get('email') as string)
-  const token = decodeURIComponent(searchParams.get('token') as string)
+  const email = safeDecodeURIComponent(searchParams.get('email'))
+  const token = safeDecodeURIComponent(searchParams.get('token'))
   const invite_token = isEndUserSignIn(searchParams)
     ? ''
-    : decodeURIComponent(searchParams.get('invite_token') || '')
+    : safeDecodeURIComponent(searchParams.get('invite_token'))
   const language = i18n.language
   const [loading, setLoading] = useState(false)
   const { mutateAsync: verifyLoginCode } = useMutation(

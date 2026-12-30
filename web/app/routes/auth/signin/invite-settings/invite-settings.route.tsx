@@ -34,6 +34,7 @@ import { isUnauthorizedError } from '@/service/http-error'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
+import { safeDecodeURIComponent } from '@/utils/safe-decode'
 import { basePath } from '@/utils/var'
 import { resolvePostLoginRedirect } from '../utils/post-login-redirect'
 
@@ -53,7 +54,7 @@ export function Component() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
-  const token = decodeURIComponent(searchParams.get('invite_token') as string)
+  const token = safeDecodeURIComponent(searchParams.get('invite_token'))
   const locale = useLocale()
   const [name, setName] = useState('')
   const [isActivating, setIsActivating] = useState(false)

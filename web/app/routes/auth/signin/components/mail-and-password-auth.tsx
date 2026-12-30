@@ -20,6 +20,7 @@ import { emailRegex } from '@/config'
 import { consoleQuery } from '@/service/console'
 import { encryptPassword } from '@/utils/encryption'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
+import { safeDecodeURIComponent } from '@/utils/safe-decode'
 import { basePath } from '@/utils/var'
 import { isEndUserSignIn } from '../utils/end-user-login'
 import { resolvePostLoginRedirect } from '../utils/post-login-redirect'
@@ -60,7 +61,7 @@ export default function MailAndPasswordAuth({
         ...(isEndUserSignIn(searchParams) ? { mode: 'end_user' as const } : {}),
       }
       if (isInvite)
-        loginData.invite_token = decodeURIComponent(searchParams.get('invite_token') as string)
+        loginData.invite_token = safeDecodeURIComponent(searchParams.get('invite_token'))
       const res = await login({ body: loginData })
       if (res.result === 'success') {
         trackEvent('user_login_success', {

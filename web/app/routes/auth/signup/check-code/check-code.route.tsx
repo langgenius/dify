@@ -12,6 +12,7 @@ import Countdown from '@/app/components/signin/countdown'
 import { toast } from '@/app/notifications'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { consoleQuery } from '@/service/console'
+import { safeDecodeURIComponent } from '@/utils/safe-decode'
 
 type CheckCodeFormValues = {
   code: string
@@ -21,8 +22,8 @@ export function Component() {
   const { t } = useTranslation(['login'])
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const email = decodeURIComponent(searchParams.get('email') as string)
-  const [token, setToken] = useState(() => decodeURIComponent(searchParams.get('token') as string))
+  const email = safeDecodeURIComponent(searchParams.get('email'))
+  const [token, setToken] = useState(() => safeDecodeURIComponent(searchParams.get('token')))
   const [loading, setLoading] = useState(false)
   const locale = useLocale()
   const { mutateAsync: submitMail } = useMutation(

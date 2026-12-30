@@ -8,6 +8,7 @@ import { useSearchParams } from 'react-router'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { consoleClient } from '@/service/console'
+import { safeDecodeURIComponent } from '@/utils/safe-decode'
 
 type SSOAuthProps = {
   protocol: SsoProtocol
@@ -23,7 +24,7 @@ const hasServerErrorMessage = (error: unknown) =>
 const SSOAuth = ({ protocol }: SSOAuthProps) => {
   const { t } = useTranslation(['login'])
   const [searchParams] = useSearchParams()
-  const invite_token = decodeURIComponent(searchParams.get('invite_token') || '')
+  const invite_token = safeDecodeURIComponent(searchParams.get('invite_token'))
 
   const [isLoading, setIsLoading] = useState(false)
 

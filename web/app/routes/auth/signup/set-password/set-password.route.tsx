@@ -28,6 +28,7 @@ import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { rememberCreateAppExternalAttribution } from '@/utils/create-app-tracking'
 import { sendGAEvent } from '@/utils/gtag'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
+import { safeDecodeURIComponent } from '@/utils/safe-decode'
 import { basePath } from '@/utils/var'
 import { resolvePostLoginRedirect } from '../../signin/utils/post-login-redirect'
 
@@ -51,7 +52,7 @@ export function Component() {
   const { t } = useTranslation(['common', 'login', 'accountSettings'])
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const token = decodeURIComponent(searchParams.get('token') || '')
+  const token = safeDecodeURIComponent(searchParams.get('token'))
   const locale = useLocale()
 
   const formActionsRef = useRef<FormActions>(null)

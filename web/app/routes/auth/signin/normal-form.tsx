@@ -15,6 +15,7 @@ import { consoleQuery } from '@/service/console'
 import { isUnauthorizedError } from '@/service/http-error'
 import { startWebAppAccountSession } from '@/service/webapp-auth'
 import { replaceLoginRedirect } from '@/utils/login-redirect.client'
+import { safeDecodeURIComponent } from '@/utils/safe-decode'
 import { basePath } from '@/utils/var'
 import MailAndCodeAuth from './components/mail-and-code-auth'
 import MailAndPasswordAuth from './components/mail-and-password-auth'
@@ -55,8 +56,8 @@ function NormalForm() {
   )
   const queryString = searchParams.toString()
   const signupHref = queryString ? `/signup?${queryString}` : '/signup'
-  const message = decodeURIComponent(searchParams.get('message') || '')
-  const inviteToken = decodeURIComponent(searchParams.get('invite_token') || '')
+  const message = safeDecodeURIComponent(searchParams.get('message'))
+  const inviteToken = safeDecodeURIComponent(searchParams.get('invite_token'))
   const isInviteLink = !isEndUser && Boolean(inviteToken && inviteToken !== 'null')
   // Login probe: 401 stays as `error` (legitimate "not logged in" state on /signin),
   // other errors throw to error.tsx. jumpTo same-pathname guard in service/base.ts
@@ -79,7 +80,7 @@ function NormalForm() {
     systemFeatures.deployment_edition === 'COMMUNITY' ||
     systemFeatures.deployment_edition === 'ENTERPRISE'
   const [selectedAuthType, setSelectedAuthType] = useState<AuthType | null>(null)
-  const [email, setEmail] = useState(() => decodeURIComponent(searchParams.get('email') || ''))
+  const [email, setEmail] = useState(() => safeDecodeURIComponent(searchParams.get('email')))
 
   const {
     data: invitationCheckResp,

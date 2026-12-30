@@ -17,6 +17,7 @@ import { validPassword } from '@/config'
 import { useCountdown } from '@/hooks/use-countdown'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { webAppClient } from '@/service/webapp'
+import { safeDecodeURIComponent } from '@/utils/safe-decode'
 
 const AUTO_REDIRECT_TIME = 5000
 
@@ -57,7 +58,7 @@ const PasswordChangedSuccess = ({ redirectHref }: PasswordChangedSuccessProps) =
 export function Component() {
   const { t } = useTranslation(['common', 'login', 'accountSettings'])
   const [searchParams] = useSearchParams()
-  const token = decodeURIComponent(searchParams.get('token') || '')
+  const token = safeDecodeURIComponent(searchParams.get('token'))
 
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { safeDecodeURIComponent } from '@/utils/safe-decode'
 import MailAndCodeAuth from './components/mail-and-code-auth'
 import MailAndPasswordAuth from './components/mail-and-password-auth'
 import SSOAuth from './components/sso-auth'
@@ -11,7 +12,7 @@ import SSOAuth from './components/sso-auth'
 const NormalForm = () => {
   const { t } = useTranslation(['login'])
   const [searchParams] = useSearchParams()
-  const [email, setEmail] = useState(() => decodeURIComponent(searchParams.get('email') || ''))
+  const [email, setEmail] = useState(() => safeDecodeURIComponent(searchParams.get('email')))
 
   const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
   const isNonCloudEdition =

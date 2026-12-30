@@ -10,13 +10,14 @@ import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import useDocumentTitle from '@/hooks/use-document-title'
 import { webAppClient } from '@/service/webapp'
+import { safeDecodeURIComponent } from '@/utils/safe-decode'
 
 export function Component() {
   const { t } = useTranslation(['login'])
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const email = decodeURIComponent(searchParams.get('email') as string)
-  const token = decodeURIComponent(searchParams.get('token') as string)
+  const email = safeDecodeURIComponent(searchParams.get('email'))
+  const token = safeDecodeURIComponent(searchParams.get('token'))
   const [code, setVerifyCode] = useState('')
   const [loading, setIsLoading] = useState(false)
   const locale = useLocale()
