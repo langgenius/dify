@@ -10,6 +10,7 @@ from services.workflow_generation.editor import (
     DraftNode,
     DraftVariable,
     EditError,
+    selector_type,
 )
 from services.workflow_generation.fragment import FragmentField, FragmentInput
 from services.workflow_generation.fragment import FragmentOperation as Op
@@ -583,6 +584,7 @@ def _editor_with_source(data: dict[str, object], outputs: list[str] | None = Non
             ["data", "items"],
             "array[string]",
         ),
+        ({"type": "document-extractor", "is_array_file": True}, ["text"], "array[string]"),
     ],
 )
 # spec: workflow-point-and-talk/map-results-inside-an-iteration
@@ -602,6 +604,8 @@ def test_iteration_accepts_declared_arrays(data: dict[str, object], selector: li
             ["structured_output", "name"],
         ),
         ({"type": "tool", "output_schema": _ARRAY_SCHEMA}, ["name"]),
+        ({"type": "document-extractor", "is_array_file": False}, ["text"]),
+        ({"type": "document-extractor"}, ["text"]),
     ],
 )
 # spec: workflow-point-and-talk/map-results-inside-an-iteration
@@ -609,6 +613,42 @@ def test_iteration_still_rejects_declared_scalars(data: dict[str, object], selec
     editor = _editor_with_source(data)
     editor.apply(_iterate(["source", *selector]))
     assert "iterator input must be an array" in str(editor.issues())
+
+
+@pytest.mark.parametrize(
+    ("source", "selector", "is_array_file", "output_type"),
+    [
+        (
+            {"type": "start", "variables": [{"variable": "docs", "type": "file-list"}]},
+            ["source", "docs"],
+            True,
+            "array[string]",
+        ),
+        ({"type": "start", "variables": [{"variable": "doc", "type": "file"}]}, ["source", "doc"], False, "string"),
+        ({"type": "list-operator"}, ["source", "result"], True, "array[string]"),
+        ({"type": "start"}, ["sys", "files"], True, "array[string]"),
+    ],
+)
+# spec: workflow-point-and-talk/map-results-inside-an-iteration
+def test_document_extractor_follows_its_input_type(
+    source: dict[str, object], selector: list[str], is_array_file: bool, output_type: str
+) -> None:
+    """A new extractor returns one text per file for file lists, as the canvas panel does."""
+    editor = _editor_with_source(source)
+    editor.apply(
+        [
+            Op(
+                kind="node",
+                id="extract",
+                node_type="document-extractor",
+                config={"variable_selector": selector},
+            ),
+            Op(kind="link", id="source", target="extract"),
+        ]
+    )
+    node = editor.nodes[editor.resolve("extract")]
+    assert node.data["is_array_file"] is is_array_file
+    assert selector_type(node, [node.id, "text"]) == output_type
 
 
 @pytest.mark.parametrize(

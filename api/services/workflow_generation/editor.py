@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from core.entities.parameter_entities import CommonParameterType
 from core.workflow.nodes.human_input.constants import TIMEOUT_HANDLE
+from core.workflow.system_variables import SystemVariableKey
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy
 from graphon.variables.input_entities import VariableEntityType
 from graphon.variables.types import SegmentType
@@ -402,7 +403,7 @@ def _declared_outputs(node: DraftNode) -> dict[str, str]:
             "files": SegmentType.ARRAY_FILE,
         }
     if node.kind == BuiltinNodeTypes.DOCUMENT_EXTRACTOR:
-        return {DEFAULT_LLM_OUTPUT: SegmentType.STRING}
+        return {DEFAULT_LLM_OUTPUT: SegmentType.ARRAY_STRING if data.get("is_array_file") else SegmentType.STRING}
     if node.kind == BuiltinNodeTypes.LIST_OPERATOR:
         return {"result": "array[any]", "first_record": "any", "last_record": "any"}
     if node.kind in HUMAN_INPUT_TYPES:
@@ -1283,7 +1284,7 @@ class DraftEditor:
                 self._replace(consumer, [node.id, DEFAULT_LLM_OUTPUT], dest.copy())
 
     def _normalize(self) -> None:
-        """Resolve newly defined aliases, deduplicate links and infer iteration types on tentative data."""
+        """Resolve new aliases, deduplicate links and infer extractor and iteration types on tentative data."""
         self.links = list(
             dict.fromkeys(
                 DraftLink(source=self.resolve(e.source), target=self.resolve(e.target), handle=e.handle)
@@ -1315,6 +1316,16 @@ class DraftEditor:
             if key in self.nodes:
                 node = self.nodes[key]
                 node.data = _selectors(node.data, _normalize_selector)
+        # Iterations may read an extractor, so settle its output type first.
+        for node in self.nodes.values():
+            if node.kind == BuiltinNodeTypes.DOCUMENT_EXTRACTOR and node.id in self.created | self.edited:
+                path = node.data.get("variable_selector")
+                if path == [SYS, SystemVariableKey.FILES]:
+                    node.data["is_array_file"] = True
+                elif path and len(path) >= 2 and path[0] in self.nodes:
+                    kind = selector_type(self.nodes[path[0]], path)
+                    if kind == SegmentType.FILE or kind.startswith("array"):
+                        node.data["is_array_file"] = kind != SegmentType.FILE
         for node in self.nodes.values():
             if node.kind == BuiltinNodeTypes.ITERATION and node.id in self.created | self.edited:
                 for name, field in [("iterator_selector", "iterator_input_type"), ("output_selector", "output_type")]:
