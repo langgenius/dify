@@ -15,11 +15,12 @@ from flask import Flask, request
 from flask_restx import marshal
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, UnprocessableEntity
 
 from controllers.common.errors import NotFoundError
 from controllers.common.rbac import locators as rbac_locators
 from controllers.console.app import workflow_run as workflow_run_module
+from controllers.console.wraps import validate_request
 from core.rbac import RBACPermission, RBACResourceScope
 from core.tools.signature import verify_tool_file_signature
 from core.workflow.file_reference import build_file_reference
@@ -363,6 +364,15 @@ class TestWorkflowRunApiCases:
             args={"limit": 1},
             triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
         )
+
+    @staticmethod
+    @pytest.mark.parametrize("time_range", ["1000000000d", "1000000d"])
+    def test_workflow_run_count_rejects_unrepresentable_time_range(app: Flask, time_range: str) -> None:
+        with app.test_request_context("/apps/app-1/workflow-runs/count", query_string={"time_range": time_range}):
+            with pytest.raises(UnprocessableEntity, match="Time duration is out of supported range") as exc_info:
+                validate_request(workflow_run_module.WorkflowRunCountQuery)
+
+        assert exc_info.value.code == 422
 
     @staticmethod
     def test_workflow_run_count_passes_filters_to_application_service(
