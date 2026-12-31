@@ -47,16 +47,22 @@ const Panel = ({ id, data }: NodePanelProps<KnowledgeRetrievalNodeType>) => {
     showImageQueryVarSelector,
   } = useConfig(id, data)
 
-  const metadataList = intersectionBy(
-    ...selectedDatasets
-      .filter((dataset) => {
-        return !!dataset.doc_metadata
-      })
-      .map((dataset) => {
-        return dataset.doc_metadata
-      }),
-    'name',
+  const lists = selectedDatasets.flatMap((dataset) =>
+    dataset.doc_metadata ? [dataset.doc_metadata] : [],
   )
+  const fields = lists.flat()
+  const metadataList = intersectionBy(...lists, 'name').map((field) => {
+    // Shared fields have a different ID in each dataset, and the API can return them in any order.
+    const savedId = inputs.metadata_filtering_conditions?.conditions.find(
+      (condition) => condition.name === field.name,
+    )?.metadata_id
+    if (!savedId || savedId === field.id) return field
+    return (
+      fields.find(
+        (item) => item.id === savedId && item.name === field.name && item.type === field.type,
+      ) ?? field
+    )
+  })
 
   return (
     <div className="pt-2">
