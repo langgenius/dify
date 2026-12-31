@@ -10,7 +10,7 @@ from queue import Queue
 from threading import Event, Lock
 from types import SimpleNamespace
 from typing import override
-from unittest.mock import Mock, create_autospec
+from unittest.mock import create_autospec
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
@@ -20,11 +20,6 @@ from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.external_agents.workflow_node import (
-    ExternalAgentNode,
-    ExternalAgentNodeData,
-    ExternalAgentNodeDependencies,
-)
 from core.app.entities.app_invoke_entities import (
     DIFY_RUN_CONTEXT_KEY,
     AdvancedChatAppGenerateEntity,
@@ -101,7 +96,9 @@ from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersi
 from services.workflow_run_index import WorkflowRunIndex
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
+from tests.unit_tests.adapters.external_agents import test_workflow_node_branches as external_nodes
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+from tests.unit_tests.repositories.external_agents.test_runtime_repository import WorkflowDomain
 from tests.workflow_test_utils import build_test_graph_init_params
 
 
@@ -1336,25 +1333,13 @@ def _make_caller_agent(
     return node
 
 
-def test_external_agent_start_leaves_caller_persistence_to_external_runtime() -> None:
-    layer, _, repo, state = _make_layer()
-    node = ExternalAgentNode(
-        "external",
-        ExternalAgentNodeData.model_validate({"type": "agent", "title": "External", "agent_node_kind": "external_a2a"}),
-        init_params=build_test_graph_init_params(workflow_id="workflow-id"),
-        runtime_state=state,
-        dependencies=ExternalAgentNodeDependencies(
-            service=Mock(),
-            store=Mock(),
-            bindings=Mock(),
-            usage=Mock(),
-            now=_naive_utc_now,
-            enqueue=Mock(),
-            enabled=True,
-            root_app_id="app",
-        ),
-    )
-    node.bind_execution_id("external-exec")
+domain = external_nodes.domain
+workflow_domain = external_nodes.workflow_domain
+
+
+def test_external_agent_start_leaves_caller_persistence_to_external_runtime(workflow_domain: WorkflowDomain) -> None:
+    layer, _, repo, _ = _make_layer()
+    node, _, _ = external_nodes.node_case(workflow_domain)
     layer.on_node_run_start(node)
     assert repo.synchronously_saved == []
     assert repo.saved == []
