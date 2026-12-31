@@ -90,6 +90,13 @@ def oauth_visibility(value: object) -> PermissionEnum:
     return PermissionEnum.ALL_TEAM if value == PermissionEnum.ALL_TEAM else PermissionEnum.ONLY_ME
 
 
+def api_key_visibility(value: object) -> PermissionEnum:
+    """Keep omitted API key visibility workspace-wide; explicit choices share only all_team_members."""
+    if value is None:
+        return PermissionEnum.ALL_TEAM
+    return PermissionEnum.ALL_TEAM if value == PermissionEnum.ALL_TEAM else PermissionEnum.ONLY_ME
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DatasourceOAuthState:
     """The initiating actor, provider and installed package bound to a single OAuth attempt."""

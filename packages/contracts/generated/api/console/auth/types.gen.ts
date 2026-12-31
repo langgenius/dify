@@ -27,6 +27,7 @@ export type DatasourceCredentialPayload = {
     [key: string]: unknown
   }
   name?: string | null
+  visibility?: string | null
 }
 
 export type SimpleResultResponse = {

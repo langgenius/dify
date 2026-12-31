@@ -202,6 +202,25 @@ def test_api_key_lifecycle_uses_actor_and_owner_scoped_defaults(auth: Auth) -> N
     assert visible["credential"] == {"key": encrypter.obfuscated_token("workspace.value"), "region": "uk"}
 
 
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [
+        ("only_me", (PermissionEnum.ONLY_ME, "actor")),
+        ("all_team_members", (PermissionEnum.ALL_TEAM, None)),
+        ("unexpected", (PermissionEnum.ONLY_ME, "actor")),
+    ],
+)
+def test_api_key_visibility_controls_owner_and_other_member_visibility(
+    auth: Auth, requested: str, expected: tuple[PermissionEnum, str | None]
+) -> None:
+    auth.service.create_api_key(CONTEXT, PROVIDER, {"key": "value"}, "Key", visibility=requested)
+    [row] = auth.credentials()
+    assert (row.visibility, row.user_id) == expected
+    assert len(auth.service.list_credentials(CONTEXT, PROVIDER)) == 1
+    other = auth.service.list_credentials(CONTEXT._replace(account_id="other"), PROVIDER)
+    assert len(other) == (1 if expected[1] is None else 0)
+
+
 def test_custom_client_keeps_disabled_secrets_available_for_edit_but_not_dispatch(
     auth: Auth, monkeypatch: pytest.MonkeyPatch
 ) -> None:

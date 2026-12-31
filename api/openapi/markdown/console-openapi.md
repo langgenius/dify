@@ -29517,6 +29517,7 @@ Dataset query source
 | ---- | ---- | ----------- | -------- |
 | credentials | object | Plugin-defined credential parameters. The schema is declared by the datasource provider. | Yes |
 | name | string |  | No |
+| visibility | string | Visibility for the credential to be created. Accepts 'only_me' or 'all_team_members'; when omitted, credentials are shared with the workspace. Any other value falls back to 'only_me'. | No |
 
 #### DatasourceCredentialRejectionDetails
 

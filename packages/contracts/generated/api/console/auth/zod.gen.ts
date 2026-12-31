@@ -24,6 +24,7 @@ export const zErrorResponse = z.object({
 export const zDatasourceCredentialPayload = z.object({
   credentials: z.record(z.string(), z.unknown()),
   name: z.string().max(100).nullish(),
+  visibility: z.string().nullish(),
 })
 
 /**
