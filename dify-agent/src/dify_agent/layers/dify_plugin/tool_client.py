@@ -227,19 +227,8 @@ class DifyPluginDaemonToolClient:
         async with self.http_client.stream("POST", url, headers=self._headers(), json=payload) as response:
             if response.is_error:
                 body = (await response.aread()).decode("utf-8", errors="replace")
-                error = decode_plugin_daemon_error_payload(body)
-                if error is not None:
-                    resolved_error = unwrap_plugin_daemon_error(
-                        error_type=error["error_type"],
-                        message=error["message"],
-                    )
-                    _raise_tool_daemon_error(
-                        error_type=resolved_error["error_type"],
-                        message=resolved_error["message"],
-                        status_code=response.status_code,
-                    )
-                raise DifyPluginToolClientError(
-                    body or "Plugin daemon stream request failed.", status_code=response.status_code
+                raise _tool_daemon_error(
+                    body, fallback="Plugin daemon stream request failed.", status_code=response.status_code
                 )
 
             async for raw_line in response.aiter_lines():
@@ -251,17 +240,7 @@ class DifyPluginDaemonToolClient:
 
                 wrapped = PluginDaemonBasicResponse.model_validate_json(line)
                 if wrapped.code != 0:
-                    error = decode_plugin_daemon_error_payload(wrapped.message)
-                    if error is not None:
-                        resolved_error = unwrap_plugin_daemon_error(
-                            error_type=error["error_type"],
-                            message=error["message"],
-                        )
-                        _raise_tool_daemon_error(
-                            error_type=resolved_error["error_type"],
-                            message=resolved_error["message"],
-                        )
-                    raise DifyPluginToolClientError(wrapped.message or "Plugin daemon returned an error stream item.")
+                    raise _tool_daemon_error(wrapped.message, fallback="Plugin daemon returned an error stream item.")
                 if wrapped.data is None:
                     raise DifyPluginToolClientError("Plugin daemon returned an empty stream item.")
                 yield response_model.model_validate(wrapped.data)
@@ -338,13 +317,14 @@ def merge_blob_chunks(
     return merged_messages
 
 
-def _raise_tool_daemon_error(
-    *,
-    error_type: str,
-    message: str,
-    status_code: int | None = None,
-) -> None:
-    raise DifyPluginToolClientError(message, error_type=error_type, status_code=status_code)
+def _tool_daemon_error(raw_message: str, *, fallback: str, status_code: int | None = None) -> DifyPluginToolClientError:
+    """Resolve the same daemon error envelope in HTTP bodies and stream items."""
+    error = decode_plugin_daemon_error_payload(raw_message)
+    if error is None:
+        return DifyPluginToolClientError(raw_message or fallback, status_code=status_code)
+
+    resolved = unwrap_plugin_daemon_error(**error)
+    return DifyPluginToolClientError(status_code=status_code, **resolved)
 
 
 __all__ = [

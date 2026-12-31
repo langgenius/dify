@@ -16,12 +16,60 @@ Blob chunk merging validates the plugin-declared size before allocating.
 
 from __future__ import annotations
 
+import json
+
+import httpx
 import pytest
 
 from dify_agent.layers.dify_plugin.tool_client import (
+    DifyPluginDaemonToolClient,
+    DifyPluginToolClientError,
     DifyPluginToolInvokeMessage,
     merge_blob_chunks,
 )
+
+_NESTED_ERROR = json.dumps(
+    {"error_type": "PluginInvokeError", "message": json.dumps({"error_type": "ToolError", "message": "bad input"})}
+)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("status", "message", "expected_type", "expected_message"),
+    [
+        (502, _NESTED_ERROR, "ToolError", "bad input"),
+        (200, _NESTED_ERROR, "ToolError", "bad input"),
+        (502, "bad gateway", None, "bad gateway"),
+        (200, "tool failed", None, "tool failed"),
+        (502, "", None, "Plugin daemon stream request failed."),
+        (200, "", None, "Plugin daemon returned an error stream item."),
+    ],
+)
+async def test_invoke_preserves_daemon_error_details(
+    status: int, message: str, expected_type: str | None, expected_message: str
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        if status == 200:
+            return httpx.Response(200, text="data: " + json.dumps({"code": -1, "message": message}) + "\n")
+        return httpx.Response(status, text=message)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler), trust_env=False) as http_client:
+        client = DifyPluginDaemonToolClient(
+            plugin_daemon_url="http://plugin-daemon",
+            plugin_daemon_api_key="test-key",
+            tenant_id="tenant",
+            plugin_id="plugin",
+            user_id=None,
+            http_client=http_client,
+        )
+        with pytest.raises(DifyPluginToolClientError) as exc:
+            await client.invoke(
+                provider="test", tool_name="search", credential_type="unauthorized", credentials={}, tool_parameters={}
+            )
+
+    assert str(exc.value) == expected_message
+    assert exc.value.error_type == expected_type
+    assert exc.value.status_code == (None if status == 200 else status)
 
 
 def test_log_message_with_null_metadata_normalizes_to_empty_dict() -> None:
