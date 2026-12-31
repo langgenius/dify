@@ -10,6 +10,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from core.mcp.types import Tool as MCPTool
+from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
@@ -476,25 +477,6 @@ class TestGetToolProviderIconUrl:
 
 
 class TestRepackProvider:
-    def test_repacks_dict_provider_icon(self, config_overrides: Callable[..., None]) -> None:
-        config_overrides(CONSOLE_API_URL="https://app.dify.ai")
-        builtin: dict[str, JsonValue] = {"type": "builtin", "name": "google", "icon": "old"}
-        api: dict[str, JsonValue] = {
-            "type": "api",
-            "name": "weather",
-            "icon": '{"background": "#fff", "content": "A"}',
-        }
-
-        ToolTransformService.repack_provider("t1", builtin)
-        ToolTransformService.repack_provider("t1", api)
-
-        assert builtin == {
-            "type": "builtin",
-            "name": "google",
-            "icon": "https://app.dify.ai/console/api/workspaces/current/tool-provider/builtin/google/icon",
-        }
-        assert api == {"type": "api", "name": "weather", "icon": {"background": "#fff", "content": "A"}}
-
     @pytest.mark.parametrize(
         ("provider_type", "icon", "icon_dark", "expected", "expected_dark"),
         [
@@ -541,6 +523,76 @@ class TestRepackProvider:
 
         assert entity.icon == expected
         assert entity.icon_dark == expected_dark
+
+    def test_repacks_plugin_provider_icon_through_explicit_callback(self) -> None:
+        entity = ToolProviderApiEntity(
+            id="plugin",
+            author="test_author",
+            name="plugin",
+            description=I18nObject(en_US="Plugin"),
+            label=I18nObject(en_US="Plugin"),
+            type=ToolProviderType.BUILT_IN,
+            plugin_id="org/plugin",
+            icon="icon.svg",
+            icon_dark="dark.svg",
+        )
+        calls: list[tuple[str, str]] = []
+
+        def get_plugin_icon_url(tenant_id: str, filename: str) -> str:
+            calls.append((tenant_id, filename))
+            return f"/icons/{tenant_id}/{filename}"
+
+        ToolTransformService.repack_provider("t1", entity, get_plugin_icon_url=get_plugin_icon_url)
+
+        assert calls == [("t1", "icon.svg"), ("t1", "dark.svg")]
+        assert entity.icon == "/icons/t1/icon.svg"
+        assert entity.icon_dark == "/icons/t1/dark.svg"
+
+    def test_default_icon_callback_resolves_plugin_service_per_call(
+        self, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config_overrides(CONSOLE_API_URL="https://console.example")
+        entity = ToolProviderApiEntity(
+            id="plugin",
+            author="test_author",
+            name="plugin",
+            description=I18nObject(en_US="Plugin"),
+            label=I18nObject(en_US="Plugin"),
+            type=ToolProviderType.BUILT_IN,
+            plugin_id="org/plugin",
+            icon="icon.svg",
+            icon_dark="",
+        )
+
+        ToolTransformService.repack_provider("t1", entity)
+
+        assert entity.icon == (
+            "https://console.example/console/api/workspaces/current/plugin/icon?tenant_id=t1&filename=icon.svg"
+        )
+
+        calls: list[tuple[str, str]] = []
+
+        def replacement_icon_url(tenant_id: str, filename: str) -> str:
+            calls.append((tenant_id, filename))
+            return f"https://replacement.example/{tenant_id}/{filename}"
+
+        monkeypatch.setattr(PluginService, "get_plugin_icon_url", replacement_icon_url)
+        later_entity = ToolProviderApiEntity(
+            id="plugin",
+            author="test_author",
+            name="plugin",
+            description=I18nObject(en_US="Plugin"),
+            label=I18nObject(en_US="Plugin"),
+            type=ToolProviderType.BUILT_IN,
+            plugin_id="org/plugin",
+            icon="icon.svg",
+            icon_dark="",
+        )
+
+        ToolTransformService.repack_provider("t1", later_entity)
+
+        assert calls == [("t1", "icon.svg")]
+        assert later_entity.icon == "https://replacement.example/t1/icon.svg"
 
 
 @pytest.mark.parametrize(
