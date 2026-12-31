@@ -9,7 +9,9 @@ WORKDIR /app/api
 # Install uv
 ENV UV_VERSION=0.13.4
 
-RUN pip install --no-cache-dir uv==${UV_VERSION}
+# pip vendors urllib3 and msgpack; the version in the base image bundles outdated copies.
+ARG PIP_VERSION=26.3.1
+RUN pip install --no-cache-dir --upgrade pip==${PIP_VERSION} uv==${UV_VERSION}
 
 
 FROM base AS packages
@@ -96,6 +98,8 @@ RUN NODE_MAJOR="${NODE_PACKAGE_VERSION%%.*}" \
         # Bounded PDF metadata/rasterization invoked by the local KnowledgeFS worker engine.
         poppler-utils \
     && apt-get autoremove -y \
+    # Only node is used at runtime; npm bundles its own dependency tree
+    && rm -rf /usr/lib/node_modules/npm /usr/bin/npm /usr/bin/npx \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy Python environment and packages
