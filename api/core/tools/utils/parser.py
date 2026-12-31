@@ -1,5 +1,6 @@
 import re
 from collections.abc import Mapping
+from copy import deepcopy
 from json import dumps as json_dumps
 from json import loads as json_loads
 from json.decoder import JSONDecodeError
@@ -34,6 +35,12 @@ class ApiBasedToolSchemaParser:
     def parse_openapi_to_tool_bundle(
         openapi: Mapping[str, Any], extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
     ) -> list[ApiToolBundle]:
+        """Build tool bundles from parsed OpenAPI operations and record descriptions and warnings.
+
+        Resolve local request body components for both parameter extraction and runtime use.
+        Leave missing or external body references untouched. An empty server list raises
+        ToolProviderNotFoundError.
+        """
         warning = warning if warning is not None else {}
         extra_info = extra_info if extra_info is not None else {}
 
@@ -109,6 +116,16 @@ class ApiBasedToolSchemaParser:
             # check if there is a request body
             if "requestBody" in interface["operation"]:
                 request_body = interface["operation"]["requestBody"]
+                body_ref = request_body.get("$ref") if isinstance(request_body, Mapping) else None
+                prefix = "#/components/requestBodies/"
+                if isinstance(body_ref, str) and body_ref.startswith(prefix):
+                    components = openapi.get("components")
+                    bodies = components.get("requestBodies") if isinstance(components, Mapping) else None
+                    target = bodies.get(body_ref.removeprefix(prefix)) if isinstance(bodies, Mapping) else None
+                    if isinstance(target, Mapping) and isinstance(target.get("content"), Mapping):
+                        # Schema expansion below must not overwrite the reusable request body.
+                        request_body = deepcopy(target)
+                        interface["operation"] = {**interface["operation"], "requestBody": request_body}
                 if "content" in request_body:
                     for content_type, content in request_body["content"].items():
                         # if there is a reference, get the reference and overwrite the content
@@ -121,6 +138,8 @@ class ApiBasedToolSchemaParser:
                             reference = content["schema"]["$ref"].split("/")[1:]
                             for ref in reference:
                                 root = root[ref]
+                            # Property allOf expansion mutates the schema in place.
+                            root = deepcopy(root)
                             # overwrite the content
                             interface["operation"]["requestBody"]["content"][content_type]["schema"] = root
 

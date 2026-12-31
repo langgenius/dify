@@ -276,6 +276,55 @@ def test_parse_openapi_to_tool_bundle_server_env_and_refs(app: Flask) -> None:
     assert extra_info["description"] == "API description"
 
 
+@pytest.mark.parametrize("use_ref", [False, True], ids=["inline", "reference"])
+def test_openapi_request_body_parameters_and_operation(use_ref: bool) -> None:
+    """A local request body reference should produce the same runtime schema as an inline body."""
+    schema = {
+        "type": "object",
+        "required": ["name"],
+        "properties": {"name": {"type": "string"}, "age": {"type": "integer"}},
+    }
+    body: dict[str, Any] = {
+        "required": True,
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Pet"}}},
+    }
+    request_body = {"$ref": "#/components/requestBodies/Pet"} if use_ref else body
+    openapi = {
+        "openapi": "3.0.0",
+        "info": {"title": "Pets", "version": "1"},
+        "servers": [{"url": "https://example.com"}],
+        "paths": {"/pets": {"post": {"operationId": "createPet", "requestBody": request_body}}},
+        "components": {"requestBodies": {"Pet": body} if use_ref else {}, "schemas": {"Pet": schema}},
+    }
+
+    (bundle,) = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+
+    assert bundle.parameters is not None
+    assert [(p.name, p.type, p.required) for p in bundle.parameters] == [
+        ("name", ToolParameter.ToolParameterType.STRING, True),
+        ("age", ToolParameter.ToolParameterType.NUMBER, False),
+    ]
+    assert bundle.openapi["requestBody"] == {"required": True, "content": {"application/json": {"schema": schema}}}
+    if use_ref:
+        assert body["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/Pet"}
+
+
+@pytest.mark.parametrize("ref", ["#/components/requestBodies/Missing", "https://example.invalid/bodies.yaml#/Pet"])
+def test_openapi_request_body_leaves_unresolved_references_untouched(ref: str) -> None:
+    """Missing or external references should not be fetched or turned into body parameters."""
+    openapi = {
+        "openapi": "3.0.0",
+        "info": {"title": "Pets", "version": "1"},
+        "servers": [{"url": "https://example.com"}],
+        "paths": {"/pets": {"post": {"requestBody": {"$ref": ref}}}},
+    }
+
+    (bundle,) = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+
+    assert bundle.parameters == []
+    assert bundle.openapi["requestBody"] == {"$ref": ref}
+
+
 def test_parse_openapi_to_tool_bundle_no_server_raises(app: Flask) -> None:
     openapi: dict[str, Any] = {"info": {"title": "x"}, "servers": [], "paths": {}}
     with app.test_request_context():
