@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
@@ -514,3 +515,68 @@ def test_webhook_node_binary_upload_without_parsable_file_keeps_raw() -> None:
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.outputs["upload"] == {"nested": {"id": "x"}}
+
+
+def test_generate_file_var_returns_none_for_unknown_transfer_method(caplog: pytest.LogCaptureFixture) -> None:
+    data = WebhookData(
+        title="Test Webhook",
+        method=Method.POST,
+        content_type=ContentType.FORM_DATA,
+        body=[WebhookBodyParameter(name="upload", type="file", required=True)],
+    )
+    node = _create_webhook_node(data, _build_variable_pool({"webhook_data": {}}))
+    file = create_test_file_dict(transfer_method="unsupported_method")
+
+    with caplog.at_level(logging.ERROR):
+        result = node.generate_file_var("upload", file)
+
+    assert result is None
+    assert "upload_file_id" not in file
+    assert "tool_file_id" not in file
+    assert "datasource_file_id" not in file
+    assert any(
+        "Failed to build FileVariable for webhook file parameter upload" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_webhook_node_binary_upload_with_unknown_transfer_method_keeps_raw() -> None:
+    data = WebhookData(
+        title="Test Webhook Binary",
+        method=Method.POST,
+        content_type=ContentType.BINARY,
+        body=[WebhookBodyParameter(name="upload", type="file", required=True)],
+    )
+    raw_payload = {"id": "file-123", "transfer_method": "unsupported_method"}
+    variable_pool = _build_variable_pool(
+        {"webhook_data": {"headers": {}, "query_params": {}, "body": {"raw": raw_payload}}}
+    )
+    node = _create_webhook_node(data, variable_pool)
+
+    result = node._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert result.outputs["upload"] == raw_payload
+
+
+def test_webhook_node_file_param_with_unknown_transfer_method_succeeds_without_file_var() -> None:
+    data = WebhookData(
+        title="Test Webhook",
+        method=Method.POST,
+        content_type=ContentType.FORM_DATA,
+        body=[WebhookBodyParameter(name="upload", type="file", required=True)],
+    )
+    webhook_data: RawWebhookDataDict = {
+        "method": "POST",
+        "headers": {},
+        "query_params": {},
+        "body": {},
+        "files": {"upload": {"id": "file-123", "transfer_method": "unsupported_method"}},
+    }
+    node = _create_webhook_node(data, _build_variable_pool({"webhook_data": webhook_data}))
+
+    result = node._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert not isinstance(result.outputs["upload"], FileVariable)
+    assert result.outputs["_webhook_raw"] == webhook_data
