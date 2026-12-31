@@ -98,6 +98,23 @@ export const coerceReasoningScalarDefault = (schema: ToolFormSchema): unknown =>
   return raw ?? null
 }
 
+export const resetReasoningConfigEntry = (
+  schema: ToolFormSchema,
+  previousEntry?: ReasoningConfigValue[string],
+): ReasoningConfigValue[string] => {
+  const auto = previousEntry?.auto ?? 0
+  return {
+    auto,
+    value:
+      auto === 1
+        ? null
+        : {
+            type: getVarKindType(schema.type),
+            value: coerceReasoningScalarDefault(schema),
+          },
+  }
+}
+
 export const getVisibleSelectOptions = (
   options: NonNullable<ToolFormSchema['options']>,
   value: ReasoningConfigValue,

@@ -4,9 +4,9 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { CollectionPluginsResponse } from '@dify/contracts/marketplace'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { mutationOptions, skipToken } from '@tanstack/react-query'
+import { skipToken } from '@tanstack/react-query'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
-import { consoleClient, consoleQuery } from './console'
+import { consoleQuery } from './console'
 import { marketplaceQuery } from './marketplace'
 import { normalizeInstalledPluginDetail } from './use-plugins'
 
@@ -76,21 +76,28 @@ const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOpt
 export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
   options.map(toDynamicOption)
 
-type PluginDynamicOptionsInput = {
-  plugin_id: string
-  provider: string
-  action: string
-  parameter: string
-  provider_type: 'tool' | 'trigger'
-  extra?: Record<string, unknown>
-}
-
-export function pluginDynamicOptionsMutationOptions() {
-  return mutationOptions({
-    mutationFn: ({ extra, ...query }: PluginDynamicOptionsInput) =>
-      consoleClient.workspaces.current.plugin.parameters.dynamicOptions
-        .get({ query: { ...query, ...extra } })
-        .then(({ options }) => ({ options: options.map(toDynamicOption) })),
+export function toolDynamicOptionsQueryOptions(
+  query:
+    | {
+        plugin_id: string
+        provider: string
+        action: string
+        parameter: string
+        provider_type: 'tool'
+      }
+    | undefined,
+  watchedValues?: Record<string, unknown>,
+) {
+  const operation = consoleQuery.workspaces.current.plugin.parameters.dynamicOptions.get
+  const input = query ? { query } : skipToken
+  const key = operation.queryKey({ input })
+  return operation.queryOptions({
+    input,
+    // Watched values invalidate the options locally, without sending them to the plugin.
+    queryKey: watchedValues ? [...key, watchedValues] : key,
+    select: selectDynamicOptions,
+    meta: { errorToast: false },
+    retry: false,
   })
 }
 

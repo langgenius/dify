@@ -47,6 +47,7 @@ type Props = {
   nodeId: string
   schema: FormInputSchema
   value: ResourceVarInputs
+  siblingValues?: Record<string, unknown>
   onChange: (value: ResourceVarInputs) => void
   currentTool?: Tool
   currentProvider?: ToolWithProvider
@@ -62,6 +63,7 @@ export function ToolFormItem({
   nodeId,
   schema,
   value,
+  siblingValues,
   onChange,
   currentTool,
   currentProvider,
@@ -121,6 +123,7 @@ export function ToolFormItem({
         nodeId={nodeId}
         schema={schema}
         value={value}
+        siblingValues={siblingValues}
         onChange={onChange}
         currentTool={currentTool}
         currentProvider={currentProvider}

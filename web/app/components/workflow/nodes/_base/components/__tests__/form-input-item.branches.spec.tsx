@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import type { Tool } from '@/app/components/tools/types'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -15,6 +15,7 @@ import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
+import { createDeferred } from '@/test/deferred'
 import { VarKindType } from '../../types'
 import FormInputItem from '../form-input-item'
 
@@ -22,15 +23,9 @@ const { mockDynamicOptions } = vi.hoisted(() => ({ mockDynamicOptions: vi.fn() }
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
-  const { withConsoleClientResponses, withConsoleResponses } =
-    await import('@/test/console/service-responses')
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
   return {
     ...actual,
-    // Tool options load through the client, trigger options through the query contract.
-    consoleClient: withConsoleClientResponses(actual.consoleClient, {
-      'workspaces.current.plugin.parameters.dynamicOptions.get': (input) =>
-        mockDynamicOptions(input),
-    }),
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
       'workspaces.current.plugin.parameters.dynamicOptions.get': (input) =>
         mockDynamicOptions(input),
@@ -115,6 +110,7 @@ const renderForm = (props: Partial<Props> = {}, { reportErrors = false } = {}) =
   return {
     ...renderWorkflowFlowComponent(<Form />, { queryClient, nodes: [], edges: [] }),
     onChange,
+    queryClient,
   }
 }
 
@@ -196,20 +192,56 @@ describe('FormInputItem selections', () => {
     expect(screen.getByRole('combobox')).toHaveTextContent('remote')
   })
 
-  it('finishes loading without changing the saved value when options fail to load', async () => {
+  it('keeps the loaded select focused while its options refresh', async () => {
+    const refresh = createDeferred<{ options: FormOption[] }>()
+    mockDynamicOptions
+      .mockResolvedValueOnce({ options: [createOption('saved')] })
+      .mockReturnValueOnce(refresh.promise)
+    const { queryClient } = renderForm({
+      schema: createSchema({ type: FormTypeEnum.dynamicSelect }),
+      currentProvider: provider,
+      currentTool: tool,
+      providerType: PluginCategoryEnum.tool,
+      value: { field: { type: VarKindType.constant, value: 'saved' } },
+    })
+    const select = screen.getByRole('combobox')
+    await waitFor(() => expect(select).toHaveTextContent('saved'))
+    select.focus()
+    act(() => {
+      void queryClient.invalidateQueries({
+        queryKey: consoleQuery.workspaces.current.plugin.parameters.dynamicOptions.get.key(),
+      })
+    })
+    await waitFor(() => expect(mockDynamicOptions).toHaveBeenCalledTimes(2))
+    expect(select).toBeEnabled()
+    expect(select).toHaveFocus()
+    await act(async () =>
+      refresh.resolve({
+        options: [{ ...createOption('saved'), label: { en_US: 'Refreshed', zh_Hans: '已刷新' } }],
+      }),
+    )
+    await waitFor(() => expect(select).toHaveTextContent('Refreshed'))
+    expect(select).toHaveFocus()
+  })
+
+  it('shows a failed tool options load and retries without editing the saved value', async () => {
     const user = userEvent.setup()
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    mockDynamicOptions.mockRejectedValue(new Error('network'))
+    mockDynamicOptions
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ options: [createOption('saved')] })
     const { onChange } = renderForm({
       schema: createSchema({ type: FormTypeEnum.dynamicSelect }),
       currentProvider: provider,
       currentTool: tool,
       providerType: PluginCategoryEnum.tool,
+      value: { field: { type: VarKindType.constant, value: 'saved' } },
     })
 
-    await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
-    await user.click(screen.getByRole('combobox'))
-    expect(screen.queryByRole('option')).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent('saved'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(mockDynamicOptions).toHaveBeenCalledTimes(2)
     expect(onChange).not.toHaveBeenCalled()
   })
 
@@ -279,3 +311,58 @@ describe('FormInputItem selections', () => {
     })
   })
 })
+
+it.each(['same', 'other'])(
+  'refreshes options only for watched changes in the %s section and ignores older responses',
+  async (section) => {
+    const first = createDeferred<{ options: FormOption[] }>()
+    const second = createDeferred<{ options: FormOption[] }>()
+    mockDynamicOptions.mockReturnValueOnce(first.promise).mockReturnValue(second.promise)
+    const { queryClient } = createConsoleQueryWrapper()
+    seedToolProviders(queryClient, {
+      builtInTools: [],
+      customTools: [],
+      workflowTools: [],
+      mcpTools: [],
+    })
+    queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+    const common: Omit<Props, 'value'> = {
+      readOnly: false,
+      nodeId: 'node-1',
+      schema: createSchema({ type: FormTypeEnum.dynamicSelect, reset_on_change: ['source'] }),
+      currentTool: tool,
+      currentProvider: provider,
+      providerType: PluginCategoryEnum.tool,
+      onChange: vi.fn(),
+    }
+    const field = { type: VarKindType.constant, value: '' }
+    const renderField = (source: Props['value'][string], ignored: string) => {
+      const siblings = { source, ignored: { type: VarKindType.constant, value: ignored } }
+      return (
+        <FormInputItem
+          {...common}
+          value={section === 'same' ? { field, ...siblings } : { field }}
+          siblingValues={section === 'other' ? siblings : undefined}
+        />
+      )
+    }
+    const { rerender } = renderWorkflowFlowComponent(
+      renderField({ type: VarKindType.constant, value: 'first' }, 'a'),
+      { queryClient, nodes: [], edges: [] },
+    )
+    await waitFor(() => expect(mockDynamicOptions).toHaveBeenCalledTimes(1))
+    rerender(renderField({ value: 'first', type: VarKindType.constant }, 'b'))
+    expect(mockDynamicOptions).toHaveBeenCalledTimes(1)
+    rerender(renderField({ type: VarKindType.constant, value: 'second' }, 'b'))
+    await waitFor(() => expect(mockDynamicOptions).toHaveBeenCalledTimes(2))
+    expect(mockDynamicOptions.mock.calls[1]).toEqual(mockDynamicOptions.mock.calls[0])
+    await act(async () => second.resolve({ options: [createOption('new-option')] }))
+    await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox'))
+    expect(await screen.findByRole('option', { name: 'new-option' })).toBeInTheDocument()
+    await act(async () => first.resolve({ options: [createOption('old-option')] }))
+    expect(screen.queryByRole('option', { name: 'old-option' })).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'new-option' })).toBeInTheDocument()
+  },
+)

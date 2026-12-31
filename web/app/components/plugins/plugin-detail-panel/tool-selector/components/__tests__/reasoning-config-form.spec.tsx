@@ -103,6 +103,7 @@ const createSchema = (overrides: Partial<ToolFormSchema> = {}): ToolFormSchema =
   _type: 'string',
   form: 'llm',
   show_on: [],
+  reset_on_change: [],
   variable: 'field',
   type: FormTypeEnum.textInput,
   default: '',

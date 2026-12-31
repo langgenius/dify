@@ -61,6 +61,7 @@ const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
                 nodeId={id}
                 schema={toolInputVarSchema as any}
                 value={inputs.tool_parameters}
+                siblingValues={toolSettingValue}
                 onChange={setInputVar}
                 currentProvider={currCollection}
                 currentTool={currTool}
@@ -86,6 +87,7 @@ const Panel = ({ id, data }: NodePanelProps<ToolNodeType>) => {
                   nodeId={id}
                   schema={toolSettingSchema as any}
                   value={toolSettingValue}
+                  siblingValues={inputs.tool_parameters}
                   onChange={setToolSettingValue}
                   currentProvider={currCollection}
                   currentTool={currTool}

@@ -26,7 +26,7 @@ function reasoningSchema(overrides: Partial<ToolFormSchema>): ToolFormSchema {
 }
 
 describe('ReasoningConfigForm show_on visibility', () => {
-  it('should clear hidden manual values while preserving automatic values', () => {
+  it('hides manual and automatic rows without writing back to the configuration', () => {
     const schemas = [
       reasoningSchema({
         variable: 'mode',
@@ -70,11 +70,7 @@ describe('ReasoningConfigForm show_on visibility', () => {
 
     expect(screen.queryByText('PROMPT_ROW')).toBeNull()
     expect(screen.queryByText('AUTO_ROW')).toBeNull()
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({
-      mode: { auto: 0, value: { type: VarKindType.constant, value: false } },
-      prompt: { auto: 0, value: { type: VarKindType.constant, value: false } },
-      automatic: { auto: 1, value: null },
-    })
+    expect(onChange).not.toHaveBeenCalled()
   })
 
   it('should omit dependent parameter rows until sibling conditions match', () => {

@@ -15,6 +15,7 @@ import { ReasoningConfigForm } from './reasoning-config-form'
 type ToolSettingsPanelProps = {
   value?: ToolValue
   currentProvider?: ToolWithProvider
+  currentTool?: ToolWithProvider['tools'][number]
   nodeId: string
   currType: TabType
   settingsFormSchemas: ToolFormSchema[]
@@ -50,6 +51,7 @@ function ParamsTips() {
 export function ToolSettingsPanel({
   value,
   currentProvider,
+  currentTool,
   nodeId,
   currType,
   settingsFormSchemas,
@@ -80,6 +82,10 @@ export function ToolSettingsPanel({
         nodeId={nodeId}
         schema={settingsFormSchemas as CredentialFormSchema[]}
         value={settingsValue}
+        siblingValues={value?.parameters}
+        currentProvider={currentProvider}
+        currentTool={currentTool}
+        extraParams={value?.credential_id ? { credential_id: value.credential_id } : undefined}
         onChange={onSettingsFormChange}
       />
     </div>

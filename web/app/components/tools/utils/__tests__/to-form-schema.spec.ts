@@ -10,6 +10,7 @@ import {
   getConfiguredValue,
   getPlainValue,
   getStructureValue,
+  resetToolSettingFieldValue,
   toolParametersToFormSchemas,
   toType,
   triggerEventParametersToFormSchemas,
@@ -79,6 +80,7 @@ describe('to-form-schema utilities', () => {
       const result = toolParametersToFormSchemas(params)
       expect(result).toHaveLength(1)
       expect(result[0]!.variable).toBe('input_text')
+      expect(result[0]!.options).toBeUndefined()
       expect(result[0]!.type).toBe('text-input')
       expect(result[0]!._type).toBe('string')
       expect(result[0]!.show_on).toEqual([])
@@ -107,6 +109,48 @@ describe('to-form-schema utilities', () => {
       expect(result[0]!.options).toHaveLength(2)
       expect(result[0]!.options![0]!.show_on).toEqual([])
       expect(result[0]!.options![1]!.show_on).toEqual([])
+    })
+
+    it('preserves reset dependencies and defaults missing metadata to an empty list', () => {
+      const params = [
+        {
+          name: 'source',
+          label: { en_US: 'Source' },
+          human_description: { en_US: 'Source' },
+          type: 'string',
+          form: 'form',
+          llm_description: '',
+          required: false,
+          multiple: false,
+          default: '',
+        },
+        {
+          name: 'dependent',
+          label: { en_US: 'Dependent' },
+          human_description: { en_US: 'Dependent' },
+          type: 'select',
+          form: 'form',
+          llm_description: '',
+          required: false,
+          multiple: false,
+          default: 'default-option',
+          reset_on_change: ['source'],
+        },
+      ] as ToolParameter[]
+
+      const result = toolParametersToFormSchemas(params)
+
+      expect(result[0]!.reset_on_change).toEqual([])
+      expect(result[1]!.reset_on_change).toEqual(['source'])
+    })
+  })
+
+  describe('resetToolSettingFieldValue', () => {
+    it('should clear a field when the schema has no default', () => {
+      expect(resetToolSettingFieldValue({ type: 'select' })).toEqual({
+        type: 'constant',
+        value: undefined,
+      })
     })
   })
 

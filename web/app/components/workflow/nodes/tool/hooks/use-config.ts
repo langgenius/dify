@@ -5,9 +5,12 @@ import { capitalize } from 'es-toolkit/string'
 import { produce } from 'immer'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLanguage } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import { isToolSettingShowOnSatisfied } from '@/app/components/plugins/plugin-detail-panel/tool-selector/utils/show-on'
 import { CollectionType } from '@/app/components/tools/types'
+import { applyToolConfigChange } from '@/app/components/tools/utils/reset-on-change'
 import {
   getConfiguredValue,
+  resetToolSettingFieldValue,
   toolParametersToFormSchemas,
 } from '@/app/components/tools/utils/to-form-schema'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
@@ -84,13 +87,26 @@ const useConfig = (id: string, payload: ToolNodeType) => {
     if (notSetDefaultValue) return tool_configurations
     return getConfiguredValue(tool_configurations, toolSettingSchema)
   }, [notSetDefaultValue, toolSettingSchema, tool_configurations])
-  const setToolSettingValue = (value: Record<string, any>) => {
-    setNotSetDefaultValue(true)
+  const updateToolConfig = (change: {
+    settings?: ResourceVarInputs
+    parameters?: ResourceVarInputs
+  }) => {
+    const next = applyToolConfigChange(
+      formSchemas,
+      { settings: toolSettingValue as ResourceVarInputs, parameters: tool_parameters },
+      change,
+      { isVisible: isToolSettingShowOnSatisfied, reset: resetToolSettingFieldValue },
+    )
+    const settingsChanged = next.settings !== toolSettingValue
+    if (settingsChanged) setNotSetDefaultValue(true)
     setInputs({
       ...inputs,
-      tool_configurations: value,
+      tool_configurations: settingsChanged ? next.settings : tool_configurations,
+      tool_parameters: next.parameters,
     })
   }
+  const setToolSettingValue = (settings: ResourceVarInputs) => updateToolConfig({ settings })
+  const setInputVar = (parameters: ResourceVarInputs) => updateToolConfig({ parameters })
 
   const formattingParameters = useCallback(() => {
     const inputsWithDefaultValue = produce(inputs, (draft) => {
@@ -128,14 +144,6 @@ const useConfig = (id: string, payload: ToolNodeType) => {
     }
   }, [currTool, formattingParameters, inputs, setInputs, workflowStore])
 
-  // setting when call
-  const setInputVar = (value: ResourceVarInputs) => {
-    setInputs({
-      ...inputs,
-      tool_parameters: value,
-    })
-  }
-
   const isLoading = currTool && (isBuiltIn ? !currCollection : false)
 
   const getMoreDataForCheckValid = () => {
@@ -148,6 +156,7 @@ const useConfig = (id: string, payload: ToolNodeType) => {
             variable: item.variable,
             type: item.type,
             required: item.required,
+            reset_on_change: item.reset_on_change,
           })
         })
         return formInputs
