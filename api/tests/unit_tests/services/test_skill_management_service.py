@@ -1743,6 +1743,16 @@ def test_import_skill_package_accepts_crlf_skill_md(service: SkillManagementServ
     assert content.startswith("---\nname: expense-sop\n")
 
 
+def test_import_skill_package_accepts_utf8_bom_skill_md(service: SkillManagementService) -> None:
+    """A byte order mark saved by Windows editors must not hide the frontmatter on import."""
+    skill_md = _builder_skill_md("expense-sop", "Expense SOP")
+
+    skill_id = _import_package(service, _zip_payload({"SKILL.md": skill_md.encode("utf-8-sig")}))
+
+    assert service.get_skill(tenant_id=TENANT, skill_id=skill_id)["name"] == "expense-sop"
+    assert _draft_skill_md(service, skill_id).startswith("---\nname: expense-sop\n")
+
+
 def test_import_skill_package_rejects_excessive_expansion_before_reading_members(
     service: SkillManagementService,
     monkeypatch: pytest.MonkeyPatch,

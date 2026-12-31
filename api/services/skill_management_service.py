@@ -3763,7 +3763,8 @@ class SkillManagementService:
                     if path == _SKILL_MD:
                         if text is None:
                             raise SkillManagementServiceError("invalid_skill_md", "SKILL.md must be UTF-8 text")
-                        text = cls._normalize_newlines(text)
+                        # A UTF-8 byte order mark would hide the opening frontmatter delimiter.
+                        text = cls._normalize_newlines(text.removeprefix("\ufeff"))
                         metadata = cls._parse_frontmatter(text)
                         skill_md_content = text
                     if text is None:
