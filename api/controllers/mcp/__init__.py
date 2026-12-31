@@ -18,19 +18,21 @@ api = ExternalApi(
 )
 
 mcp_ns = Namespace("mcp", description="MCP operations", path="/")
+workspace_mcp_ns = Namespace("workspace-mcp", description="Workspace-level MCP operations", path="/")
 
 
 def _register_controllers() -> tuple[ModuleType, ...]:
     """Load route modules after their namespaces and schema models exist."""
 
-    from . import knowledge_agent, mcp, oauth
+    from . import knowledge_agent, mcp, oauth, workspace_mcp
 
-    return (knowledge_agent, mcp, oauth)
+    return (knowledge_agent, mcp, oauth, workspace_mcp)
 
 
-(knowledge_agent, mcp, oauth) = _register_controllers()
+(knowledge_agent, mcp, oauth, workspace_mcp) = _register_controllers()
 
 api.add_namespace(mcp_ns)
+api.add_namespace(workspace_mcp_ns)
 
 __all__ = [
     "api",
@@ -40,4 +42,6 @@ __all__ = [
     "mcp_ns",
     "oauth",
     "shared_bp",
+    "workspace_mcp",
+    "workspace_mcp_ns",
 ]
