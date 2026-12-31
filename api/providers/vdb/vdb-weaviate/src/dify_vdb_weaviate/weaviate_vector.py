@@ -13,7 +13,7 @@ import json
 import logging
 import threading
 import uuid as _uuid
-from typing import Any, override
+from typing import Any, Protocol, override
 from urllib.parse import urlparse
 
 import weaviate
@@ -134,6 +134,31 @@ class WeaviateConfig(BaseModel):
         return values
 
 
+class _WeaviateCollections(Protocol):
+    """The collection operations WeaviateVector uses on a client."""
+
+    def exists(self, name: str) -> bool: ...
+
+    def create(self, *, name: str, properties: list[wc.Property], vector_config: wc.Configure.Vectors) -> None: ...
+
+    def use(self, name: str) -> Any: ...
+
+    def delete(self, name: str) -> None: ...
+
+
+class WeaviateClientLike(Protocol):
+    """The part of the Weaviate client WeaviateVector depends on."""
+
+    @property
+    def collections(self) -> _WeaviateCollections: ...
+
+
+class WeaviateClientFactory(Protocol):
+    """Creates the Weaviate client for a config; injectable for tests."""
+
+    def __call__(self, config: WeaviateConfig) -> WeaviateClientLike: ...
+
+
 class WeaviateVector(BaseVector):
     """
     Weaviate vector database implementation for document storage and retrieval.
@@ -144,7 +169,14 @@ class WeaviateVector(BaseVector):
 
     _DOCUMENT_ID_PROPERTY = "document_id"
 
-    def __init__(self, collection_name: str, config: WeaviateConfig, attributes: list):
+    def __init__(
+        self,
+        collection_name: str,
+        config: WeaviateConfig,
+        attributes: list,
+        *,
+        client_factory: WeaviateClientFactory | None = None,
+    ):
         """
         Initializes the Weaviate vector store.
 
@@ -154,7 +186,8 @@ class WeaviateVector(BaseVector):
             attributes: List of metadata attributes to store
         """
         super().__init__(collection_name)
-        self._client = self._init_client(config)
+        create_client: WeaviateClientFactory = self._init_client if client_factory is None else client_factory
+        self._client = create_client(config)
         self._attributes = attributes
 
     def _init_client(self, config: WeaviateConfig) -> weaviate.WeaviateClient:
