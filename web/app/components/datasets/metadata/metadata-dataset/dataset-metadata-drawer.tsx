@@ -36,7 +36,6 @@ import {
 import { Switch } from '@langgenius/dify-ui/switch'
 import { useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
 import { getIconClassName } from '../utils/get-icon'
 import { CreateMetadataModal } from './create-metadata-modal'
 import Field from './field'
@@ -275,7 +274,6 @@ function DatasetMetadataDrawerContent({
   const handleDelete = (payload: MetadataItemWithValueLength) => {
     return async () => {
       await onRemove(payload.id)
-      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
     }
   }
 
