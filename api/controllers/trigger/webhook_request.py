@@ -390,6 +390,11 @@ class WebhookRequestParser:
         Returns:
             dict[str, Any]: Processed body parameters with validated types
 
+        Contract:
+            Required body parameters must be present. Optional JSON parameters with
+            an explicit null value are accepted and preserved as None without type
+            validation. Non-null values must match their configured types.
+
         Raises:
             ValueError: If required body parameters are missing or validation fails
         """
@@ -421,7 +426,12 @@ class WebhookRequestParser:
                 if name in raw_body:
                     raw_value = raw_body[name]
                     is_form_data = content_type in [ContentType.FORM_URLENCODED, ContentType.FORM_DATA]
-                    processed[name] = self._validate_and_convert_value(name, raw_value, param_type, is_form_data)
+                    is_optional_json_null = not required and content_type == ContentType.JSON and raw_value is None
+                    processed[name] = (
+                        None
+                        if is_optional_json_null
+                        else self._validate_and_convert_value(name, raw_value, param_type, is_form_data)
+                    )
 
         # Include unconfigured parameters
         for name, value in raw_body.items():
