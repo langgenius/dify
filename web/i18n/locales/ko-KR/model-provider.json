@@ -67,6 +67,7 @@
   "modelProvider.emptyProviderTip": "먼저 모델 공급자를 설치하십시오.",
   "modelProvider.emptyProviderTipWithMarketplace": "먼저 모델 공급자를 설치하세요. <marketplace>Marketplace</marketplace>에서 모델을 설치할 수 있습니다.",
   "modelProvider.emptyProviderTitle": "모델 공급자가 설정되지 않음",
+  "modelProvider.enableAllModels": "모두 사용",
   "modelProvider.encrypted.back": " 기술.",
   "modelProvider.encrypted.front": "API 키는 다음 기술을 사용하여 암호화되어 저장됩니다",
   "modelProvider.featureSupported": "{{feature}} 지원됨",

@@ -67,6 +67,7 @@
   "modelProvider.emptyProviderTip": "Silakan instal penyedia model terlebih dahulu.",
   "modelProvider.emptyProviderTipWithMarketplace": "Silakan instal penyedia model terlebih dahulu. Anda dapat menginstal model dari <marketplace>Marketplace</marketplace>.",
   "modelProvider.emptyProviderTitle": "Penyedia model tidak disiapkan",
+  "modelProvider.enableAllModels": "Aktifkan semua",
   "modelProvider.encrypted.back": "Teknologi.",
   "modelProvider.encrypted.front": "API KEY Anda akan dienkripsi dan disimpan menggunakan",
   "modelProvider.featureSupported": "{{feature}} didukung",

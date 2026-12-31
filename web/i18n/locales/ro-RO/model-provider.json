@@ -67,6 +67,7 @@
   "modelProvider.emptyProviderTip": "Vă rugăm să instalați mai întâi un furnizor de modele.",
   "modelProvider.emptyProviderTipWithMarketplace": "Vă rugăm să instalați mai întâi un furnizor de modele. Puteți instala modele din <marketplace>Marketplace</marketplace>.",
   "modelProvider.emptyProviderTitle": "Furnizorul de modele nu este configurat",
+  "modelProvider.enableAllModels": "Activează toate",
   "modelProvider.encrypted.back": " tehnologie.",
   "modelProvider.encrypted.front": "Cheia dvs. API va fi criptată și stocată folosind",
   "modelProvider.featureSupported": "{{feature}} acceptat",

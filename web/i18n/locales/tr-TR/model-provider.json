@@ -67,6 +67,7 @@
   "modelProvider.emptyProviderTip": "Lütfen önce bir model sağlayıcı yükleyin.",
   "modelProvider.emptyProviderTipWithMarketplace": "Lütfen önce bir model sağlayıcı yükleyin. Modelleri <marketplace>Pazar Yeri</marketplace> üzerinden yükleyebilirsiniz.",
   "modelProvider.emptyProviderTitle": "Model sağlayıcı ayarlanmadı",
+  "modelProvider.enableAllModels": "Tümünü etkinleştir",
   "modelProvider.encrypted.back": " teknolojisi.",
   "modelProvider.encrypted.front": "API ANAHTARINIZ şu kullanılarak şifrelenip saklanacak:",
   "modelProvider.featureSupported": "{{feature}} desteklenir",

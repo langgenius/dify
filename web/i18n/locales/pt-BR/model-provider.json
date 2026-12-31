@@ -67,6 +67,7 @@
   "modelProvider.emptyProviderTip": "Instale um provedor de modelo primeiro.",
   "modelProvider.emptyProviderTipWithMarketplace": "Instale um provedor de modelo primeiro. Você pode instalar modelos pelo <marketplace>Marketplace</marketplace>.",
   "modelProvider.emptyProviderTitle": "Provedor de modelo não configurado",
+  "modelProvider.enableAllModels": "Ativar todos",
   "modelProvider.encrypted.back": " tecnologia.",
   "modelProvider.encrypted.front": "Sua CHAVE DA API será criptografada e armazenada usando",
   "modelProvider.featureSupported": "{{feature}} suportado",

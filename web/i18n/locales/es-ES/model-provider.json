@@ -67,6 +67,7 @@
   "modelProvider.emptyProviderTip": "Instale primero un proveedor de modelos.",
   "modelProvider.emptyProviderTipWithMarketplace": "Instala primero un proveedor de modelos. Puedes instalar modelos desde el <marketplace>Marketplace</marketplace>.",
   "modelProvider.emptyProviderTitle": "Proveedor de modelos no configurado",
+  "modelProvider.enableAllModels": "Activar todos",
   "modelProvider.encrypted.back": " tecnología.",
   "modelProvider.encrypted.front": "Tu CLAVE API será encriptada y almacenada usando",
   "modelProvider.featureSupported": "{{feature}} soportado",

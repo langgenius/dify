@@ -67,6 +67,7 @@
   "modelProvider.emptyProviderTip": "Installeer eerst een modelprovider.",
   "modelProvider.emptyProviderTipWithMarketplace": "Installeer eerst een modelprovider. Je kunt modellen installeren via de <marketplace>Marketplace</marketplace>.",
   "modelProvider.emptyProviderTitle": "Modelprovider niet ingesteld",
+  "modelProvider.enableAllModels": "Alles inschakelen",
   "modelProvider.encrypted.back": " als versleutelingstechniek.",
   "modelProvider.encrypted.front": "Je API-sleutel wordt versleuteld en opgeslagen met",
   "modelProvider.featureSupported": "{{feature}} ondersteund",
