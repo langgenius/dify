@@ -366,10 +366,20 @@ class TestUtilityFunctions:
 
         assert extract_answer_from_response(App(mode=AppMode.WORKFLOW), response) == expected
 
+    def _extract_streaming_answer(self, monkeypatch: pytest.MonkeyPatch, events: list[str]) -> str:
+        app = App()
+        monkeypatch.setattr(RateLimit, "_instance_dict", {})
+        rate_limit = RateLimit(client_id="mcp-stream-fixture", max_active_requests=0)
+        response = RateLimitGenerator(
+            rate_limit=rate_limit, generator=(item for item in events), request_id=rate_limit.enter()
+        )
+        try:
+            return extract_answer_from_response(app, response)
+        finally:
+            response.close()
+
     def test_extract_answer_from_streaming_response(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Test extracting answer from streaming response"""
-        app = App()
-
         events = [
             'data: {"event": "agent_message", "answer": "thinking..."}',
             'data: {"event": "agent_message", "answer": "more thinking"}',
@@ -377,17 +387,35 @@ class TestUtilityFunctions:
             "not data format",
         ]
 
-        monkeypatch.setattr(RateLimit, "_instance_dict", {})
-        rate_limit = RateLimit(client_id="mcp-stream-fixture", max_active_requests=0)
-        response = RateLimitGenerator(
-            rate_limit=rate_limit, generator=(item for item in events), request_id=rate_limit.enter()
-        )
-        try:
-            result = extract_answer_from_response(app, response)
-        finally:
-            response.close()
+        assert self._extract_streaming_answer(monkeypatch, events) == "thinking...more thinking"
 
-        assert result == "thinking...more thinking"
+    def test_extract_answer_prefers_agent_message_over_thought(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Test that agent_message and message events take priority over agent_thought fallback"""
+        events = [
+            'data: {"event": "agent_thought", "thought": "internal thinking"}',
+            'data: {"event": "agent_message", "answer": "Hello "}',
+            'data: {"event": "agent_message", "answer": "world"}',
+        ]
+
+        assert self._extract_streaming_answer(monkeypatch, events) == "Hello world"
+
+    def test_extract_answer_uses_message_event(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Test that message events are collected into the answer"""
+        events = [
+            'data: {"event": "message", "answer": "part1 "}',
+            'data: {"event": "message", "answer": "part2"}',
+        ]
+
+        assert self._extract_streaming_answer(monkeypatch, events) == "part1 part2"
+
+    def test_extract_answer_falls_back_to_last_thought_when_no_answer(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Test fallback to last agent_thought when no answer events are present"""
+        events = [
+            'data: {"event": "agent_thought", "thought": "first thought"}',
+            'data: {"event": "agent_thought", "thought": "final thought"}',
+        ]
+
+        assert self._extract_streaming_answer(monkeypatch, events) == "final thought"
 
     def test_extract_structured_output_workflow(self) -> None:
         """Workflow mode exposes the raw outputs mapping as structured content."""
