@@ -98,6 +98,9 @@ def test_execute_code_returns_stdout_on_success(
             " ( Error: timeout )",
         ),
         (httpx.Response(200, content=b"bad json"), "Failed to parse response"),
+        (httpx.Response(200, json=None), "Failed to parse response"),
+        (httpx.Response(200, json=[]), "Failed to parse response"),
+        (httpx.Response(200, json="error"), "Failed to parse response"),
         (
             httpx.Response(200, json={"code": 1, "message": "boom", "data": {"stdout": "", "error": None}}),
             "Got error code: 1. Got error msg: boom",
@@ -107,7 +110,17 @@ def test_execute_code_returns_stdout_on_success(
             "runtime failed",
         ),
     ],
-    ids=["unavailable", "server-error", "timeout", "invalid-json", "sandbox-error-code", "runtime-error"],
+    ids=[
+        "unavailable",
+        "server-error",
+        "timeout",
+        "invalid-json",
+        "null-json",
+        "list-json",
+        "string-json",
+        "sandbox-error-code",
+        "runtime-error",
+    ],
 )
 def test_execute_code_reports_sandbox_failures(
     sandbox_client: Callable[[httpx.Response | Exception], list[httpx.Request]],
