@@ -11,7 +11,8 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from core.agent.cot_agent_runner import CotAgentRequestMetadata, CotAgentRunner
+from core.agent.cot_agent_runner import CotAgentRequestMetadata, CotAgentRunner, _stoppable_chunks
+from core.app.apps.exc import GenerateTaskStoppedError
 from core.agent.entities import AgentEntity, AgentScratchpadUnit
 from core.agent.errors import AgentMaxIterationError
 from core.app.app_config.easy_ui_based_app.model_config.converter import CompletionParameters
@@ -641,3 +642,27 @@ class TestInitReactState:
         assert runner._query == "new-query"
         assert runner._agent_scratchpad == []
         assert runner._historic_prompt_messages == ["historic"]
+
+
+class TestStoppableChunks:
+    def test_stop_interrupts_raw_chunks_mid_json(self) -> None:
+        # The parser buffers partial JSON without yielding, so cancellation
+        # must be checked on the raw provider chunks themselves.
+        consumed: list[str] = []
+
+        def raw_chunks() -> Generator[LLMResultChunk]:
+            for piece in ('{"action": "search", "action_input": {"query": "dif', 'y"}}', "extra"):
+                consumed.append(piece)
+                yield LLMResultChunk(
+                    model="test",
+                    prompt_messages=[],
+                    system_fingerprint="",
+                    delta=LLMResultChunkDelta(
+                        index=0, message=AssistantPromptMessage(content=piece), usage=None
+                    ),
+                )
+
+        checks = iter([False, True])
+        with pytest.raises(GenerateTaskStoppedError):
+            list(_stoppable_chunks(raw_chunks(), lambda: next(checks)))
+        assert len(consumed) == 2
