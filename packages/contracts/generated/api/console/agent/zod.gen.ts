@@ -1046,10 +1046,10 @@ export const zIconType = z.enum(['emoji', 'image', 'link'])
  */
 export const zAgentAppCreatePayload = z.object({
   description: z.string().max(400).nullish(),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
+  icon: z.string().max(255).nullish(),
+  icon_background: z.string().max(255).nullish(),
   icon_type: zIconType.nullish(),
-  name: z.string().min(1),
+  name: z.string().min(1).max(255),
   role: z.string().max(255).nullish(),
 })
 
@@ -1058,11 +1058,11 @@ export const zAgentAppCreatePayload = z.object({
  */
 export const zAgentAppUpdatePayload = z.object({
   description: z.string().max(400).nullish(),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
+  icon: z.string().max(255).nullish(),
+  icon_background: z.string().max(255).nullish(),
   icon_type: zIconType.nullish(),
   max_active_requests: z.int().nullish(),
-  name: z.string().min(1),
+  name: z.string().min(1).max(255),
   role: z.string().max(255).nullish(),
   use_icon_as_answer_icon: z.boolean().nullish(),
 })
@@ -1072,10 +1072,10 @@ export const zAgentAppUpdatePayload = z.object({
  */
 export const zAgentAppCopyPayload = z.object({
   description: z.string().max(400).nullish(),
-  icon: z.string().nullish(),
-  icon_background: z.string().nullish(),
+  icon: z.string().max(255).nullish(),
+  icon_background: z.string().max(255).nullish(),
   icon_type: zIconType.nullish(),
-  name: z.string().nullish(),
+  name: z.string().max(255).nullish(),
   role: z.string().max(255).nullish(),
 })
 

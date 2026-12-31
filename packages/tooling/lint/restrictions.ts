@@ -106,6 +106,12 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       message:
         'foxact writes its default value to storage on mount. Use createLocalStorageItem or createSessionStorageItem from @/utils/storage.',
     })),
+    ...['jotai/utils', 'jotai/vanilla/utils'].map((name) => ({
+      name,
+      importNames: ['atomWithStorage', 'createJSONStorage', 'unstable_withStorageValidator'],
+      message:
+        'Use createLocalStorageItem or createSessionStorageItem from @/utils/storage instead of jotai storage helpers. Bridge into Jotai with atomWithLazy and onMount when derived atoms need it.',
+    })),
     {
       name: 'next',
       message: 'web is a Vite SPA. Use react-router and React APIs instead of Next.js.',
@@ -271,6 +277,11 @@ const storageRestrictedGlobals: RestrictedGlobal[] = [
     message:
       'Do not use localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
   },
+  {
+    name: 'sessionStorage',
+    message:
+      'Do not use sessionStorage directly. Declare the key with createSessionStorageItem from @/utils/storage in a feature-owned module.',
+  },
 ]
 
 /** Compose `no-restricted-globals` rule config on top of default browser/Node global guards. */
@@ -307,10 +318,22 @@ const storageRestrictedProperties: RestrictedProperty[] = [
       'Do not use window.localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
   },
   {
+    object: 'window',
+    property: 'sessionStorage',
+    message:
+      'Do not use window.sessionStorage directly. Declare the key with createSessionStorageItem from @/utils/storage in a feature-owned module.',
+  },
+  {
     object: 'globalThis',
     property: 'localStorage',
     message:
       'Do not use globalThis.localStorage directly. Declare the key with createLocalStorageItem from @/utils/storage in a feature-owned module.',
+  },
+  {
+    object: 'globalThis',
+    property: 'sessionStorage',
+    message:
+      'Do not use globalThis.sessionStorage directly. Declare the key with createSessionStorageItem from @/utils/storage in a feature-owned module.',
   },
 ]
 
@@ -344,7 +367,7 @@ export const nodePackageBoundaryOverrides = [
   },
 ] satisfies OxlintOverride[]
 
-/** Restrictions for `web/service` relative imports and direct `localStorage` access in `web/`. */
+/** Restrictions for `web/service` relative imports and direct `localStorage` and `sessionStorage` access in `web/`. */
 export const webServiceAndStorageOverrides = [
   {
     files: ['web/service/**/*.{ts,cts,mts,tsx}'],
@@ -365,6 +388,7 @@ export const webServiceAndStorageOverrides = [
       'web/**/*.bench.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       'web/**/*.benchmark.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       'web/vitest.setup.ts',
+      'web/vitest.browser.setup.ts',
       'web/instrumentation-client.ts',
     ],
     rules: {

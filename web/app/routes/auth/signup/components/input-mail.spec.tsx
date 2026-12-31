@@ -2,6 +2,10 @@ import type { MockedFunction } from 'vite-plus/test'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useLocale } from '#i18n'
+import {
+  COUNT_DOWN_TIME_MS,
+  verificationCodeResendAtStorage,
+} from '@/app/components/signin/storage'
 import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import SignupEmailForm from './input-mail'
@@ -36,8 +40,13 @@ const renderForm = ({
 describe('InputMail Form', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    verificationCodeResendAtStorage.reset()
     navigation.navigate('?')
     mockSubmitMail.mockResolvedValue({ result: 'success', data: 'token' })
+  })
+
+  afterEach(() => {
+    verificationCodeResendAtStorage.reset()
   })
 
   // Rendering baseline UI elements.
@@ -61,8 +70,9 @@ describe('InputMail Form', () => {
 
   // Submission flow and mutation integration.
   describe('User Interactions', () => {
-    it('should submit email and call onSuccess when mutation succeeds', async () => {
+    it('should submit email, start the resend countdown, and call onSuccess when mutation succeeds', async () => {
       const user = userEvent.setup()
+      const before = Date.now()
       renderForm()
       const input = screen.getByRole('textbox', { name: 'login.email' })
 
@@ -79,6 +89,11 @@ describe('InputMail Form', () => {
       await waitFor(() => {
         expect(mockOnSuccess).toHaveBeenCalledWith('test@example.com', 'token')
       })
+      const after = Date.now()
+      const resendAt = verificationCodeResendAtStorage.get()
+      expect(resendAt).not.toBeNull()
+      expect(resendAt!).toBeGreaterThanOrEqual(before + COUNT_DOWN_TIME_MS)
+      expect(resendAt!).toBeLessThanOrEqual(after + COUNT_DOWN_TIME_MS)
     })
   })
 
@@ -127,6 +142,7 @@ describe('InputMail Form', () => {
         expect(mockSubmitMail).toHaveBeenCalled()
       })
       expect(mockOnSuccess).not.toHaveBeenCalled()
+      expect(verificationCodeResendAtStorage.get()).toBeNull()
     })
   })
 })

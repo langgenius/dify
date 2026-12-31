@@ -73,7 +73,7 @@ const WorkflowPanelOnRight = ({ appId }: { appId: string }) => {
   const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
   const showChatVariablePanel = useStore((s) => s.showChatVariablePanel)
   const showGlobalVariablePanel = useStore((s) => s.showGlobalVariablePanel)
-  const controlMode = useStore((s) => s.controlMode)
+  const isCommentMode = useStore((s) => s.isCommentMode)
 
   return (
     <>
@@ -107,7 +107,7 @@ const WorkflowPanelOnRight = ({ appId }: { appId: string }) => {
           <GlobalVariablePanel />
         </Suspense>
       )}
-      {controlMode === 'comment' && <CommentsPanel />}
+      {isCommentMode && <CommentsPanel />}
     </>
   )
 }

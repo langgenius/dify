@@ -21,6 +21,7 @@ const gap = {
 
 it.each([
   { icon_type: 'emoji', icon: '🚚', icon_background: '#D8E9FC' },
+  { icon_type: 'emoji', icon: 'face:f000:teal', icon_background: '#ECF2F9' },
   { icon_type: 'image', icon: null, icon_url: '/files/icon?signature=example' },
   { icon_type: 'link', icon: 'https://example.com/icon.png', icon_url: null },
 ])('retains the recorded $icon_type icon and name without unrelated fields', (icon) => {
@@ -81,6 +82,7 @@ it('skips invalid calls and discards malformed optional fields without losing th
 it.each([
   { icon_type: 'image', icon_url: 'javascript:alert(1)' },
   { icon_type: 'emoji', icon: '📦', icon_url: 'javascript:alert(1)' },
+  { icon_type: 'emoji', icon: '📦', icon_background: '#F37200/#ECF2F9' },
   { icon_type: 'link', icon: 'https://example.com/[redacted]' },
   { icon_type: 'link', icon: 'https://user@example.com/icon.png' },
   { icon_type: 'link', icon: 'https://example.com/icon.png?token=private' },
@@ -90,4 +92,28 @@ it.each([
   })
   expect(restored?.target_name).toBe('Courier')
   expect(restored).not.toHaveProperty('target_icon')
+})
+
+it('keeps the task, output and recorded identity when optional message fields are malformed', () => {
+  const [restored] = readHistoryAgentCalls({
+    agent_calls: [
+      {
+        ...call,
+        task_title: 42,
+        messages: [{ sequence: 'invalid' }],
+        last_sequence: 'old',
+        target_name: 'Shipping assistant',
+        input: { task: 'Check stock' },
+        output: 'In stock',
+      },
+    ],
+  })
+  expect(restored).toMatchObject({
+    ...call,
+    target_name: 'Shipping assistant',
+    input: { task: 'Check stock' },
+    output: 'In stock',
+  })
+  expect(restored?.messages).toBeUndefined()
+  expect(restored?.task_title).toBeUndefined()
 })

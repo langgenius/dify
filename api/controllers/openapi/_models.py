@@ -1003,6 +1003,9 @@ class ChatAppInfoPatch(AppInfoPatch):
 
 
 class AgentAppInfoPatch(ChatAppInfoPatch):
+    name: str | None = Field(default=None, min_length=1, max_length=255, description="App name")
+    icon: str | None = Field(default=None, max_length=255, description="Emoji, file id or URL, per icon_type")
+    icon_background: str | None = Field(default=None, max_length=255, description="Background colour for an emoji icon")
     role: str | None = Field(default=None, max_length=255, description="The agent's role; empty string clears it")
 
 

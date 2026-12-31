@@ -120,6 +120,22 @@ describe('EditAgentDialog', () => {
     })
   })
 
+  // spec: agent-v2-lifecycle/save-a-roster-agent-at-the-identity-limits
+  it('allows editing a role up to 255 characters and stops further typing', async () => {
+    const user = userEvent.setup()
+    renderDialog(createAgent({ role: 'a'.repeat(254) }))
+    const role = screen.getByRole('textbox', { name: /agentRoster\.roster\.createForm\.roleLabel/ })
+    await user.type(role, 'bc')
+    const expected = `${'a'.repeat(254)}b`
+    expect(role).toHaveValue(expected)
+    await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+    expect(mutateRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({ role: expected }),
+      }),
+    )
+  })
+
   it('keeps the original form snapshot when the agent source changes while open', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()

@@ -81,6 +81,15 @@ def test_dify_config_keeps_secret_key_empty_when_missing(tmp_path: Path) -> None
     assert not (tmp_path / ".dify_secret_key").exists()
 
 
+def test_request_id_secret_stays_out_of_config_exports() -> None:
+    config = _make_config(REQUEST_ID_TRUSTED_PROXY_SECRET="private-request-id-key")
+
+    assert config.REQUEST_ID_TRUSTED_PROXY_SECRET == "private-request-id-key"
+    assert "private-request-id-key" not in repr(config)
+    assert "REQUEST_ID_TRUSTED_PROXY_SECRET" not in config.model_dump()
+    assert "private-request-id-key" not in config.model_dump_json()
+
+
 def test_dify_config_preserves_explicit_secret_key(tmp_path: Path) -> None:
     config = _make_config(SECRET_KEY="explicit", OPENDAL_FS_ROOT=str(tmp_path))
 

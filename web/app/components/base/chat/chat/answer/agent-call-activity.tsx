@@ -1,19 +1,20 @@
 import type {
   CallLogMessage,
   ConsoleCallLogDetail,
-  GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsData,
 } from '@dify/contracts/api/console/agent/types.gen'
 import type { ReactElement, ReactNode } from 'react'
+import type { AgentMessageSource } from './agent-call-attachments'
 import type { AppIconProps } from '@/app/components/base/app-icon'
-import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import { useQuery } from '@tanstack/react-query'
 import { isEqual } from 'es-toolkit/predicate'
+import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
-import { AgentCallFiles } from '@/app/components/base/file-uploader/agent-call-files'
-import { consoleQuery } from '@/service/console'
+import {
+  CallAgentAvatar,
+  ExternalCallAgentBadge,
+} from '@/app/components/base/chat/call-agent-identity'
+import { isActiveCall, isRunningCall } from '@/app/components/base/chat/call-status'
 import styles from './agent-activity.module.css'
 import { AgentCallAuthorization } from './agent-call-authorization'
 import { renderExchangeMarkdown } from './agent-call-exchange-markdown'
@@ -22,8 +23,7 @@ import { AgentCallNotice } from './agent-call-notice'
 import { callIcon, readTextField } from './agent-call-presentation'
 import { useAgentCallStatusMessage } from './use-agent-call-status-message'
 
-type AgentMessageSource =
-  GetAgentByAgentIdLogsByConversationIdMessagesByMessageIdAgentCallsData['path']
+const AgentCallAttachments = lazy(() => import('./agent-call-attachments'))
 
 type AgentCallActivityProps = {
   messageSource?: AgentMessageSource
@@ -147,30 +147,6 @@ function AgentCallMessage({
   )
 }
 
-// The Agent App stream carries file metadata only. Resolve the viewer's access
-// from the recorded message when the user expands the call.
-function AgentMessageFiles({
-  source,
-  call,
-}: {
-  source: AgentMessageSource
-  call: ConsoleCallLogDetail
-}) {
-  const { data: files } = useQuery(
-    consoleQuery.agent.byAgentId.logs.byConversationId.messages.byMessageId.agentCalls.get.queryOptions(
-      {
-        input: { params: source, query: { call_id: call.call_id } },
-        select: ({ detail }) => detail?.files,
-        retry: false,
-        staleTime: 0,
-        gcTime: 0,
-        meta: { errorToast: false },
-      },
-    ),
-  )
-  return <AgentCallFiles files={files ?? call.files ?? []} compact />
-}
-
 export function AgentCallExchange({
   call,
   isFollowUp,
@@ -186,10 +162,7 @@ export function AgentCallExchange({
 }) {
   const { t } = useTranslation(['agentV2', 'agentRoster'])
   const statusMessage = useAgentCallStatusMessage(call, visibleName)
-  const gap =
-    'input_gap' in call && call.input_gap && typeof call.input_gap === 'object'
-      ? call.input_gap
-      : undefined
+  const gap = call.input_gap ?? undefined
   const input = fieldOrText(call.input, 'task')
   const outputText = recorded ? fieldOrText(call.output, 'text') : exchangeText(call.output)
 
@@ -218,12 +191,11 @@ export function AgentCallExchange({
       ))}
       <AgentCallAuthorization call={call} />
       {!gap && <ExchangeText text={output} />}
-      {!!call.files?.length &&
-        (messageSource ? (
-          <AgentMessageFiles source={messageSource} call={call} />
-        ) : (
-          <AgentCallFiles files={call.files} compact />
-        ))}
+      {!!call.files?.length && (
+        <Suspense fallback={null}>
+          <AgentCallAttachments source={messageSource} call={call} />
+        </Suspense>
+      )}
       {gap && <AgentCallInputGap gap={gap} />}
       {!!statusMessage?.trim() && <AgentCallNotice>{statusMessage}</AgentCallNotice>}
     </div>
@@ -252,7 +224,7 @@ export function AgentCallActivity({
   const visibleName = forbidden ? undefined : name?.trim()
   // A denied follow-up cannot supply a directory fallback or revoke the first call's snapshot.
   const hasSnapshot = !unstarted && firstCall.target_kind === 'dify'
-  const targetName = hasSnapshot && readTextField(firstCall, 'target_name')?.trim()
+  const targetName = hasSnapshot && firstCall.target_name?.trim()
   const targetIcon = hasSnapshot ? callIcon(firstCall) : undefined
   const displayName = isTemporary
     ? firstCall.task_name?.trim() ||
@@ -260,8 +232,8 @@ export function AgentCallActivity({
       t(($) => $['agentDetail.configure.answer.call.temporaryAgent'])
     : targetName || visibleName || t(($) => $['agentDetail.configure.callAgents.unknownAgent'])
   const status = latestCall.status
-  const isRunning = status === 'dispatching' || status === 'running'
-  const isPending = status === 'queued' || isRunning
+  const isRunning = isRunningCall(status)
+  const isPending = isActiveCall(status)
   const runningLabel = () => t(($) => $['common.running'], { ns: 'workflow' })
   const statusLabels = {
     authorization_required: () =>
@@ -287,29 +259,17 @@ export function AgentCallActivity({
             {isTemporary ? (
               <span aria-hidden className="i-ri-robot-2-line size-4 shrink-0" />
             ) : (
-              <AppIcon
+              <CallAgentAvatar
+                kind={firstCall.target_kind}
                 icon={targetIcon ?? (forbidden ? undefined : icon)}
-                shape="circle"
                 size="xs"
-                className="shrink-0"
-                fallback={
-                  isExternal
-                    ? { content: '🔗', background: 'var(--color-components-icon-bg-midnight-soft)' }
-                    : { content: '🤖', background: 'var(--color-components-icon-bg-violet-soft)' }
-                }
               />
             )}
             <span className="min-w-0 wrap-break-word">{displayName}</span>
             {!unstarted && !forbidden && !targetName && !visibleName && !isTemporary && (
               <span className="sr-only">{firstCall.target_id}</span>
             )}
-            {isExternal && (
-              <Badge>
-                <span className="uppercase">
-                  {t(($) => $['roster.nodeSelector.source.external'], { ns: 'agentRoster' })}
-                </span>
-              </Badge>
-            )}
+            {isExternal && <ExternalCallAgentBadge />}
           </span>
           {statusLabel && (
             <span

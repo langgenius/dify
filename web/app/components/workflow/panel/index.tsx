@@ -1,11 +1,10 @@
 import type { VersionHistoryPanelProps } from './version-history-panel'
-import { lazy, memo, Suspense, useCallback, useEffect } from 'react'
+import { lazy, memo, Suspense, useCallback } from 'react'
 import { useStore as useReactflow } from 'reactflow'
 import { useShallow } from 'zustand/react/shallow'
 import NodePanel from '../nodes/panel'
 import { useStore } from '../store/workflow'
 import EnvPanel from './env-panel'
-import { getPreviewPanelMaxWidth } from './panel-width'
 
 const VersionHistoryPanel = lazy(() => import('./version-history-panel'))
 
@@ -81,19 +80,6 @@ const Panel = ({ components, versionHistoryPanelProps }: PanelProps) => {
   const showEnvPanel = useStore((s) => s.showEnvPanel)
   const isRestoring = useStore((s) => s.isRestoring)
   const showWorkflowVersionHistoryPanel = useStore((s) => s.showWorkflowVersionHistoryPanel)
-
-  // widths used for adaptive layout
-  const workflowCanvasWidth = useStore((s) => s.workflowCanvasWidth)
-  const previewPanelWidth = useStore((s) => s.previewPanelWidth)
-  const setPreviewPanelWidth = useStore((s) => s.setPreviewPanelWidth)
-
-  useEffect(() => {
-    if (!workflowCanvasWidth) return
-
-    const maxAllowed = getPreviewPanelMaxWidth(workflowCanvasWidth, !!selectedNode)
-
-    if (previewPanelWidth > maxAllowed) setPreviewPanelWidth(maxAllowed)
-  }, [selectedNode, workflowCanvasWidth, previewPanelWidth, setPreviewPanelWidth])
 
   const setRightPanelWidth = useStore((s) => s.setRightPanelWidth)
   const setOtherPanelWidth = useStore((s) => s.setOtherPanelWidth)

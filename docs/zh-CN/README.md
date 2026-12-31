@@ -166,4 +166,4 @@ docker compose ps --all
 
 ## 许可证
 
-[Dify 开源许可证](../../LICENSE) 在 Apache 2.0 的基础上增加了附加条款。
+[Apache License, Version 2.0](../../LICENSE)
