@@ -1210,50 +1210,54 @@ class PublishedWorkflowApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()))
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     @with_current_user
     @edit_permission_required
+    @rbac_permission_required(RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()))
+    @with_session
+    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
     @model_validate(PublishWorkflowPayload)
-    def post(self, args: PublishWorkflowPayload, current_user: Account, app_model: App):
+    def post(self, args: PublishWorkflowPayload, session: Session, current_user: Account, app_model: App):
         """
         Publish workflow
         """
 
-        workflow_service = WorkflowService()
+        workflow_service = WorkflowService(session_maker=sessionmaker_for(session))
+        tenant_id = app_model.tenant_id
+        app_id = app_model.id
+        account_id = current_user.id
         try:
-            with session_factory.get_session_maker().begin() as session:
-                try:
-                    workflow = workflow_service.publish_workflow(
-                        session=session,
-                        app_model=app_model,
-                        account=current_user,
-                        marked_name=args.marked_name or "",
-                        marked_comment=args.marked_comment or "",
-                    )
-                except WorkflowToolEndUserAuthError as exc:
-                    raise BadRequest(str(exc)) from exc
-                except EvaluationDisabledError as exc:
-                    raise NotFound() from exc
-                except EvaluationPlanRequiredError as exc:
-                    raise PaidPlanRequiredError() from exc
-                except EvaluationEntitlementUnavailableError as exc:
-                    raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
-                except TriggerNodeLimitExceededServiceError as exc:
-                    raise TriggerNodeLimitExceededError(count=exc.count, limit=exc.limit) from exc
+            try:
+                workflow = workflow_service.publish_workflow(
+                    session=session,
+                    app_model=app_model,
+                    account=current_user,
+                    marked_name=args.marked_name or "",
+                    marked_comment=args.marked_comment or "",
+                )
+            except WorkflowToolEndUserAuthError as exc:
+                raise BadRequest(str(exc)) from exc
+            except EvaluationDisabledError as exc:
+                raise NotFound() from exc
+            except EvaluationPlanRequiredError as exc:
+                raise PaidPlanRequiredError() from exc
+            except EvaluationEntitlementUnavailableError as exc:
+                raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
+            except TriggerNodeLimitExceededServiceError as exc:
+                raise TriggerNodeLimitExceededError(count=exc.count, limit=exc.limit) from exc
 
-                # Update app_model within the same session to ensure atomicity
-                app_model_in_session = session.get(App, app_model.id)
-                if app_model_in_session:
-                    app_model_in_session.workflow_id = workflow.id
-                    app_model_in_session.updated_by = current_user.id
-                    app_model_in_session.updated_at = naive_utc_now()
+            # Update app_model within the same session to ensure atomicity
+            app_model_in_session = session.get(App, app_id)
+            if app_model_in_session:
+                app_model_in_session.workflow_id = workflow.id
+                app_model_in_session.updated_by = account_id
+                app_model_in_session.updated_at = naive_utc_now()
 
-                workflow_created_at = TimestampField().format(workflow.created_at)
-                graph_text = workflow.graph
+            workflow_created_at = TimestampField().format(workflow.created_at)
+            graph_text = workflow.graph
         except CallAgentPublicationError as exc:
-            context = publication_request_context(tenant_id=app_model.tenant_id, account_id=current_user.id)
-            raise workflow_call_agent_publication_http_error(exc, context, app_id=app_model.id) from exc
+            session.rollback()  # guard-ignore: no-new-controller-sqlalchemy -- release failed transaction
+            context = publication_request_context(tenant_id=tenant_id, account_id=account_id)
+            raise workflow_call_agent_publication_http_error(exc, context, app_id=app_id) from exc
 
         warning = advisory_variable_reference_warning(graph_text)
         payload: dict[str, object] = {

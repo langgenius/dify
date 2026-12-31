@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import HTTPException, NotFound, ServiceUnavailable
 
 from controllers.common.errors import InvalidArgumentError
+from controllers.common.session import with_session
 from controllers.console.app import workflow as workflow_module
 from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync, TriggerNodeLimitExceededError
 from controllers.console.app.workflow import EvaluationPublishedWorkflowApi, WorkflowKindConvertApi
@@ -160,6 +161,18 @@ def _make_workflow(**overrides) -> Workflow:
     return workflow
 
 
+def _invoke_published_post(
+    payload: workflow_module.PublishWorkflowPayload, current_user: object, app_model: App
+) -> dict[str, object]:
+    api = workflow_module.PublishedWorkflowApi()
+    handler = inspect.unwrap(api.post)
+
+    def view(_api: workflow_module.PublishedWorkflowApi, session: Session) -> dict[str, object]:
+        return handler(api, payload, session, current_user, app_model)
+
+    return with_session(view)(api)
+
+
 @pytest.mark.parametrize(
     "advisory", ["clean", "warning", "checker-error", "formatter-error", "empty", "non-object", "invalid-json"]
 )
@@ -208,11 +221,8 @@ def test_publish_workflow_returns_success(
         Mock(return_value=SimpleNamespace(publish_workflow=Mock(return_value=workflow))),
     )
     with app.test_request_context("/apps/app-1/workflows/publish", method="POST", json={}):
-        response = inspect.unwrap(workflow_module.PublishedWorkflowApi.post)(
-            workflow_module.PublishedWorkflowApi(),
-            workflow_module.PublishWorkflowPayload.model_validate({}),
-            current_user,
-            app_model,
+        response = _invoke_published_post(
+            workflow_module.PublishWorkflowPayload.model_validate({}), current_user, app_model
         )
 
     assert response["result"] == "success"
@@ -246,17 +256,12 @@ def test_publish_workflow_rolls_back_on_service_failure(
 
     service = workflow_module.WorkflowService(session_maker=sessionmaker(bind=sqlite_engine))
     monkeypatch.setattr(service, "publish_workflow", fail_after_update)
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
+    monkeypatch.setattr(workflow_module, "WorkflowService", lambda **_kwargs: service)
     current_user = Account(name="Test", email="test@example.com")
     current_user.id = "account-1"
     with app.test_request_context("/apps/app-1/workflows/publish", method="POST", json={}):
         with pytest.raises(RuntimeError, match="publish failed"):
-            inspect.unwrap(workflow_module.PublishedWorkflowApi.post)(
-                workflow_module.PublishedWorkflowApi(),
-                workflow_module.PublishWorkflowPayload.model_validate({}),
-                current_user,
-                app_model,
-            )
+            _invoke_published_post(workflow_module.PublishWorkflowPayload.model_validate({}), current_user, app_model)
 
     sqlite_session.expire_all()
     persisted_app = sqlite_session.get(App, app_model.id)
@@ -1346,6 +1351,9 @@ def test_publish_workflow_reports_the_trigger_node_limit(
     sqlite_session.commit()
 
     class OverLimitWorkflowService:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
         def publish_workflow(self, **_kwargs: object) -> NoReturn:
             raise TriggerNodeLimitExceededServiceError(count=3, limit=2)
 
@@ -1354,12 +1362,7 @@ def test_publish_workflow_reports_the_trigger_node_limit(
     current_user.id = "account-1"
     with app.test_request_context("/apps/app-1/workflows/publish", method="POST", json={}):
         with pytest.raises(TriggerNodeLimitExceededError) as exc_info:
-            inspect.unwrap(workflow_module.PublishedWorkflowApi.post)(
-                workflow_module.PublishedWorkflowApi(),
-                workflow_module.PublishWorkflowPayload.model_validate({}),
-                current_user,
-                app_model,
-            )
+            _invoke_published_post(workflow_module.PublishWorkflowPayload.model_validate({}), current_user, app_model)
 
     assert exc_info.value.code == 403
     assert exc_info.value.data == {
