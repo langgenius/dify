@@ -91,11 +91,96 @@ class MarkdownExtractor(BaseExtractor):
         markdown_tups.append((current_header, current_text))
 
         markdown_tups = [
-            (re.sub(r"#", "", key).strip() if key else None, re.sub(r"<.*?>", "", value))
-            for key, value in markdown_tups
+            (self._clean_header(key) if key else None, self._strip_html_tags(value)) for key, value in markdown_tups
         ]
 
         return markdown_tups
+
+    @staticmethod
+    def _clean_header(header: str) -> str:
+        # Strip only the leading ATX markers (and an optional closing
+        # sequence), preserving '#' inside the heading text (e.g. "C#").
+        # Empty headings ("## ", "# #") clean to "" rather than keeping
+        # the markers: after stripping, the opening run may be all that
+        # remains, and a lone closing sequence is not heading text.
+        cleaned = re.sub(r"^#+(?:\s+|$)", "", header.strip())
+        return re.sub(r"(?:^|\s+)#+\s*$", "", cleaned).strip()
+
+    @classmethod
+    def _strip_html_tags(cls, value: str) -> str:
+        # Strip HTML tags from prose only. Fenced code blocks and inline
+        # code spans keep angle-bracket content (e.g. `vector<int>`,
+        # `a < b`), which is code, not markup.
+        lines = value.split("\n")
+        result: list[str] = []
+        fence_marker = None
+        fence_length = 0
+        for line in lines:
+            fence_match = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+            if fence_marker is not None:
+                if (
+                    fence_match
+                    and fence_match.group(1)[0] == fence_marker
+                    and len(fence_match.group(1)) >= fence_length
+                    and re.fullmatch(r"[ \t]*", fence_match.group(2))
+                ):
+                    fence_marker = None
+                    fence_length = 0
+                result.append(line)
+                continue
+            if fence_match:
+                marker = fence_match.group(1)
+                info = fence_match.group(2)
+                if marker[0] == "~" or "`" not in info:
+                    fence_marker = marker[0]
+                    fence_length = len(marker)
+                    result.append(line)
+                    continue
+            result.append(cls._strip_html_tags_outside_inline_code(line))
+        return "\n".join(result)
+
+    @staticmethod
+    def _strip_html_tags_outside_inline_code(line: str) -> str:
+        tag_pattern = re.compile(r"<!--.*?-->|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
+        result: list[str] = []
+        prose_start = 0
+        index = 0
+        while index < len(line):
+            if line[index] != "`":
+                index += 1
+            else:
+                opener_end = index
+                while opener_end < len(line) and line[opener_end] == "`":
+                    opener_end += 1
+                opener_length = opener_end - index
+                # CommonMark: a code span closes only with a backtick
+                # run of exactly the opener's length, so shorter or
+                # longer runs inside the span are literal content
+                # (e.g. ``a `vector<int>` b``).
+                closing_start = None
+                scan = opener_end
+                while scan < len(line) and closing_start is None:
+                    if line[scan] != "`":
+                        scan += 1
+                    else:
+                        run_end = scan
+                        while run_end < len(line) and line[run_end] == "`":
+                            run_end += 1
+                        if run_end - scan == opener_length:
+                            closing_start = scan
+                        scan = run_end
+                if closing_start is None:
+                    # Unmatched backticks are literal prose; keep
+                    # scanning so a later span can still be preserved.
+                    index = opener_end
+                else:
+                    closing_end = closing_start + opener_length
+                    result.append(tag_pattern.sub("", line[prose_start:index]))
+                    result.append(line[index:closing_end])
+                    index = closing_end
+                    prose_start = index
+        result.append(tag_pattern.sub("", line[prose_start:]))
+        return "".join(result)
 
     def remove_images(self, content: str) -> str:
         """Get a dictionary of a markdown file from its path."""
