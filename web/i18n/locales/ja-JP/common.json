@@ -89,6 +89,7 @@
   "datasetMenus.settings": "設定",
   "datasetMenus.viewDoc": "ドキュメントを表示",
   "dynamicSelect.error": "オプションの読み込みに失敗しました",
+  "dynamicSelect.loaded": "選択肢を読み込みました",
   "dynamicSelect.loading": "オプションを読み込み中...",
   "dynamicSelect.noData": "利用可能なオプションはありません",
   "dynamicSelect.selected": "{{count}}件が選択されました",

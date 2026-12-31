@@ -1,12 +1,13 @@
 import type {
   PluginInstallationsResponse,
   PluginParameterOption,
+  PluginToolDynamicOptionsPayload,
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { CollectionPluginsResponse } from '@dify/contracts/marketplace'
 import type { FormOption } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { mutationOptions, skipToken } from '@tanstack/react-query'
+import { skipToken } from '@tanstack/react-query'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
-import { consoleClient, consoleQuery } from './console'
+import { consoleQuery } from './console'
 import { marketplaceQuery } from './marketplace'
 import { normalizeInstalledPluginDetail } from './use-plugins'
 
@@ -59,9 +60,8 @@ export function marketplaceCollectionPluginsQueryOptions({
   })
 }
 
-// Untranslated labels fall back to en_US, matching renderI18nObject. Dynamic options have no
-// display conditions.
-const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOption => ({
+// Untranslated labels fall back to en_US, matching renderI18nObject.
+const toDynamicOption = ({ value, label, icon, show_on }: PluginParameterOption): FormOption => ({
   value,
   label: {
     en_US: label.en_US,
@@ -70,28 +70,54 @@ const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOpt
     ...(label.pt_BR != null && { pt_BR: label.pt_BR }),
   },
   icon: icon ?? undefined,
-  show_on: [],
+  show_on: show_on ?? [],
+})
+
+const dynamicOptionsBody = ({
+  credential_id,
+  parameter_values,
+  ...fields
+}: PluginToolDynamicOptionsPayload): PluginToolDynamicOptionsPayload => ({
+  ...fields,
+  ...(credential_id ? { credential_id } : {}),
+  ...(parameter_values && Object.keys(parameter_values).length ? { parameter_values } : {}),
 })
 
 export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
   options.map(toDynamicOption)
 
-type PluginDynamicOptionsInput = {
-  plugin_id: string
-  provider: string
-  action: string
-  parameter: string
-  provider_type: 'tool' | 'trigger'
-  extra?: Record<string, unknown>
-}
+const toTreeFormOption = (option: PluginParameterOption): FormOption => ({
+  ...toDynamicOption(option),
+  children: option.children?.map(toTreeFormOption),
+})
 
-export function pluginDynamicOptionsMutationOptions() {
-  return mutationOptions({
-    mutationFn: ({ extra, ...query }: PluginDynamicOptionsInput) =>
-      consoleClient.workspaces.current.plugin.parameters.dynamicOptions
-        .get({ query: { ...query, ...extra } })
-        .then(({ options }) => ({ options: options.map(toDynamicOption) })),
-  })
+const selectDynamicTreeOptions = ({ options }: { options: PluginParameterOption[] }) =>
+  options.map(toTreeFormOption)
+
+export function toolDynamicOptionsQueryOptions(
+  input: PluginToolDynamicOptionsPayload | undefined,
+  tree: boolean,
+  enabled: boolean,
+) {
+  const parameters = consoleQuery.workspaces.current.plugin.parameters
+  const config = {
+    input: input ? { body: dynamicOptionsBody(input) } : skipToken,
+    enabled: !!input && enabled,
+    retry: false,
+    staleTime: 0,
+  } as const
+  return tree
+    ? parameters.dynamicTreeOptions.post.queryOptions({
+        ...config,
+        select: selectDynamicTreeOptions,
+        meta: { errorToast: false },
+      })
+    : parameters.dynamicOptions.post.queryOptions({
+        ...config,
+        select: selectDynamicOptions,
+        meta: { errorToast: false },
+        networkMode: 'offlineFirst',
+      })
 }
 
 export function marketplacePluginsByIdsQueryOptions(uniqueIdentifiers: string[]) {

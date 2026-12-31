@@ -89,6 +89,7 @@
   "datasetMenus.settings": "设置",
   "datasetMenus.viewDoc": "查看文档",
   "dynamicSelect.error": "加载选项失败",
+  "dynamicSelect.loaded": "选项已加载",
   "dynamicSelect.loading": "加载选项...",
   "dynamicSelect.noData": "没有可用的选项",
   "dynamicSelect.selected": "已选择 {{count}} 项",

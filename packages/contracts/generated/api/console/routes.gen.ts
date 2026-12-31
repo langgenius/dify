@@ -2439,9 +2439,16 @@ export const consoleRoutes: ConsoleRoutes = {
         },
         marketplace: { pkg: { get: 'GET /workspaces/current/plugin/marketplace/pkg' } },
         parameters: {
-          dynamicOptions: { get: 'GET /workspaces/current/plugin/parameters/dynamic-options' },
+          dynamicOptions: {
+            get: 'GET /workspaces/current/plugin/parameters/dynamic-options',
+            post: 'POST /workspaces/current/plugin/parameters/dynamic-options',
+          },
           dynamicOptionsWithCredentials: {
             post: 'POST /workspaces/current/plugin/parameters/dynamic-options-with-credentials',
+          },
+          dynamicTreeOptions: {
+            get: 'GET /workspaces/current/plugin/parameters/dynamic-tree-options',
+            post: 'POST /workspaces/current/plugin/parameters/dynamic-tree-options',
           },
         },
         permission: {

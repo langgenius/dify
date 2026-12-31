@@ -1,3 +1,4 @@
+import type { SelectProps } from '@langgenius/dify-ui/select'
 import type { ReactElement } from 'react'
 import type { SelectItem } from './form-input-item.helpers'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -14,14 +15,42 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
+import { useTranslation } from 'react-i18next'
+import { RetryButton } from '@/app/components/base/retry-button'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
+import { useRequestErrorMessage } from '@/service/use-request-error-message'
 import CodeEditor from './editor/code-editor'
 
+type DynamicOptionsErrorProps = {
+  error: unknown
+  isRetrying: boolean
+  onRetry?: () => void
+}
+
+export function DynamicOptionsError({ error, isRetrying, onRetry }: DynamicOptionsErrorProps) {
+  const { t } = useTranslation(['common'])
+  const reason = useRequestErrorMessage(error)
+  return (
+    <div className="flex basis-full items-center gap-2">
+      <div
+        role="alert"
+        className="min-w-0 grow system-xs-regular wrap-anywhere text-text-destructive-secondary"
+      >
+        <div>{t(($) => $['dynamicSelect.error'])}</div>
+        <div>{reason}</div>
+      </div>
+      {onRetry && <RetryButton size="sm" isRetrying={isRetrying} onRetry={onRetry} />}
+    </div>
+  )
+}
+
 type MultiSelectFieldProps = {
+  actionsRef?: SelectProps<string, true>['actionsRef']
   disabled: boolean
   isLoading?: boolean
   items: SelectItem[]
   onChange: (value: string[]) => void
+  onOpenChange?: (open: boolean) => void
   placeholder?: string
   selectedLabel: string
   value: string[]
@@ -35,10 +64,12 @@ const LoadingIndicator = () => (
 )
 
 export const MultiSelectField = ({
+  actionsRef,
   disabled,
   isLoading = false,
   items,
   onChange,
+  onOpenChange,
   placeholder,
   selectedLabel,
   value,
@@ -56,7 +87,14 @@ export const MultiSelectField = ({
   }
 
   return (
-    <Select multiple value={value} onValueChange={onChange} disabled={disabled || isLoading}>
+    <Select
+      multiple
+      actionsRef={actionsRef}
+      value={value}
+      onValueChange={onChange}
+      onOpenChange={onOpenChange}
+      disabled={disabled}
+    >
       <div className="min-w-0 grow">
         <SelectTrigger aria-label={placeholder || selectedLabel || 'Options'}>
           <SelectValue className={cn('flex items-center', textClassName)}>

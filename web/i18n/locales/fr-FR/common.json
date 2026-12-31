@@ -89,6 +89,7 @@
   "datasetMenus.settings": "Paramètres",
   "datasetMenus.viewDoc": "Voir la documentation",
   "dynamicSelect.error": "Échec du chargement des options",
+  "dynamicSelect.loaded": "Options chargées",
   "dynamicSelect.loading": "Chargement des options...",
   "dynamicSelect.noData": "Aucune option disponible",
   "dynamicSelect.selected": "{{count}} sélectionné",

@@ -89,6 +89,7 @@
   "datasetMenus.settings": "الإعدادات",
   "datasetMenus.viewDoc": "عرض المستندات",
   "dynamicSelect.error": "فشل تحميل الخيارات",
+  "dynamicSelect.loaded": "تم تحميل الخيارات",
   "dynamicSelect.loading": "تحميل الخيارات...",
   "dynamicSelect.noData": "لا توجد خيارات متاحة",
   "dynamicSelect.selected": "{{count}} محدد",

@@ -1,6 +1,6 @@
 import type { ToolApiEntity } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ToolNodeType } from '../types'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CollectionType } from '@/app/components/tools/types'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
@@ -12,6 +12,20 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { renderNodePanel } from '../../__tests__/render-node-panel'
 import Panel from '../panel'
 import { ToolCredentialSource } from '../types'
+
+const mockTreeOptions = vi.hoisted(() => vi.fn())
+
+vi.mock('@/service/console', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/console')>()
+  const { withConsoleResponses } = await import('@/test/console/service-responses')
+  return {
+    ...actual,
+    consoleQuery: withConsoleResponses(actual.consoleQuery, {
+      'workspaces.current.plugin.parameters.dynamicTreeOptions.post': (input) =>
+        mockTreeOptions(input),
+    }),
+  }
+})
 
 const createNodeData = (overrides: Partial<ToolNodeType> = {}): ToolNodeType => ({
   title: 'Google Search',
@@ -75,6 +89,107 @@ const renderPanel = ({
 }
 
 describe('ToolPanel', () => {
+  it('loads lazy tree choices with the workspace credential selected on this node', async () => {
+    const user = userEvent.setup()
+    mockTreeOptions.mockResolvedValue({
+      options: [{ value: 'platform', label: { en_US: 'Platform' } }],
+    })
+    const { data } = renderPanel({
+      nodeData: { credential_id: 'node-credential' },
+      tool: {
+        ...createTool(),
+        parameters: [
+          {
+            name: 'category',
+            form: 'llm',
+            type: 'dynamic-tree-select',
+            label: { en_US: 'Categories' },
+            multiple: false,
+            dynamic_select_lazy_load: true,
+          },
+        ],
+      },
+    })
+    expect(mockTreeOptions).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: /^Categories / }))
+    await user.click(await screen.findByRole('button', { name: 'Platform' }))
+    expect(mockTreeOptions).toHaveBeenCalledExactlyOnceWith({
+      body: expect.objectContaining({ credential_id: 'node-credential', parameter: 'category' }),
+    })
+    expect(data().tool_parameters.category).toEqual({
+      type: VarKindType.constant,
+      value: 'platform',
+    })
+  })
+
+  it('refreshes category choices when a setting changes without mixing the saved sections', async () => {
+    const user = userEvent.setup()
+    mockTreeOptions.mockImplementation(({ body }) => {
+      const us = body.parameter_values?.region === 'us'
+      return {
+        options: us
+          ? [{ value: 'platform', label: { en_US: 'Platform' } }]
+          : [
+              { value: 'ops', label: { en_US: 'Operations' } },
+              { value: 'qa', label: { en_US: 'Quality' } },
+            ],
+      }
+    })
+    const { data } = renderPanel({
+      nodeData: {
+        tool_parameters: { category: { type: VarKindType.constant, value: ['platform'] } },
+        tool_configurations: { region: { type: VarKindType.constant, value: 'us' } },
+      },
+      tool: {
+        ...createTool(),
+        parameters: [
+          {
+            name: 'category',
+            form: 'llm',
+            type: 'dynamic-tree-select',
+            label: { en_US: 'Categories' },
+            multiple: true,
+          },
+          {
+            name: 'region',
+            form: 'form',
+            type: 'select',
+            label: { en_US: 'Region' },
+            options: [
+              { value: 'us', label: { en_US: 'US' } },
+              { value: 'eu', label: { en_US: 'EU' } },
+            ],
+          },
+        ],
+      },
+    })
+    const trigger = await screen.findByRole('button', { name: 'Categories Platform' })
+    await user.click(screen.getByRole('combobox'))
+    await user.click(await screen.findByRole('option', { name: 'EU' }))
+    await waitFor(() =>
+      expect(mockTreeOptions).toHaveBeenLastCalledWith({
+        body: expect.objectContaining({ parameter_values: { region: 'eu' } }),
+      }),
+    )
+    await user.click(trigger)
+    await user.click(await screen.findByRole('button', { name: 'Operations' }))
+    expect(trigger).toHaveAccessibleName('Categories platform, Operations')
+    expect(data().tool_parameters).toEqual({
+      category: { type: VarKindType.constant, value: ['platform', 'ops'] },
+    })
+    expect(data().tool_configurations).toEqual({
+      region: { type: VarKindType.constant, value: 'eu' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Quality' }))
+    expect(trigger).toHaveAccessibleName('Categories common.dynamicSelect.selected:{"count":3}')
+    await user.click(screen.getByRole('button', { name: 'common.operation.remove platform' }))
+    expect(trigger).toHaveAccessibleName('Categories Operations, Quality')
+    expect(data()).toMatchObject({
+      tool_parameters: { category: { type: VarKindType.constant, value: ['ops', 'qa'] } },
+      tool_configurations: { region: { type: VarKindType.constant, value: 'eu' } },
+    })
+  })
+
   it('saves input and settings independently and collapses the real settings form', async () => {
     const user = userEvent.setup()
     const { data } = renderPanel()

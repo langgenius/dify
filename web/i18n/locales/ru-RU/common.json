@@ -89,6 +89,7 @@
   "datasetMenus.settings": "Настройки",
   "datasetMenus.viewDoc": "Просмотреть документацию",
   "dynamicSelect.error": "Не удалось загрузить параметры",
+  "dynamicSelect.loaded": "Варианты загружены",
   "dynamicSelect.loading": "Загрузка параметров...",
   "dynamicSelect.noData": "Нет доступных вариантов",
   "dynamicSelect.selected": "{{count}} выбрано",

@@ -938,6 +938,17 @@ export type PluginDynamicOptionsResponse = {
   options: Array<PluginParameterOption>
 }
 
+export type PluginToolDynamicOptionsPayload = {
+  action: string
+  credential_id?: string | null
+  parameter: string
+  parameter_values?: {
+    [key: string]: unknown
+  }
+  plugin_id: string
+  provider: string
+}
+
 export type ParserDynamicOptionsWithCredentials = {
   action: string
   credential_id: string
@@ -945,6 +956,9 @@ export type ParserDynamicOptionsWithCredentials = {
     [key: string]: unknown
   }
   parameter: string
+  parameter_values?: {
+    [key: string]: unknown
+  } | null
   plugin_id: string
   provider: string
 }
@@ -2521,6 +2535,7 @@ export type LatestPluginCache = {
 }
 
 export type PluginParameterOption = {
+  children?: Array<PluginParameterOption>
   icon?: string | null
   label: I18nObject
   show_on?: Array<PluginParameterShowOnCondition>
@@ -3581,6 +3596,7 @@ export type ToolParameter = {
         [key: string]: unknown
       }
     | null
+  dynamic_select_lazy_load?: boolean
   form: ToolParameterForm
   human_description?: I18nObject | null
   input_schema?: {
@@ -3701,6 +3717,7 @@ export type AgentStrategyParameter = {
         [key: string]: unknown
       }
     | null
+  dynamic_select_lazy_load?: boolean
   help?: I18nObject | null
   label: I18nObject
   max?: number | number | null
@@ -4023,6 +4040,7 @@ export type ToolParameterType =
   | 'date'
   | 'date-range'
   | 'dynamic-select'
+  | 'dynamic-tree-select'
   | 'file'
   | 'files'
   | 'model-selector'
@@ -7546,6 +7564,28 @@ export type GetWorkspacesCurrentPluginParametersDynamicOptionsResponses = {
 export type GetWorkspacesCurrentPluginParametersDynamicOptionsResponse =
   GetWorkspacesCurrentPluginParametersDynamicOptionsResponses[keyof GetWorkspacesCurrentPluginParametersDynamicOptionsResponses]
 
+export type PostWorkspacesCurrentPluginParametersDynamicOptionsData = {
+  body: PluginToolDynamicOptionsPayload
+  path?: never
+  query?: never
+  url: '/workspaces/current/plugin/parameters/dynamic-options'
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicOptionsErrors = {
+  400: PluginError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicOptionsError =
+  PostWorkspacesCurrentPluginParametersDynamicOptionsErrors[keyof PostWorkspacesCurrentPluginParametersDynamicOptionsErrors]
+
+export type PostWorkspacesCurrentPluginParametersDynamicOptionsResponses = {
+  200: PluginDynamicOptionsResponse
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicOptionsResponse =
+  PostWorkspacesCurrentPluginParametersDynamicOptionsResponses[keyof PostWorkspacesCurrentPluginParametersDynamicOptionsResponses]
+
 export type PostWorkspacesCurrentPluginParametersDynamicOptionsWithCredentialsData = {
   body: ParserDynamicOptionsWithCredentials
   path?: never
@@ -7567,6 +7607,56 @@ export type PostWorkspacesCurrentPluginParametersDynamicOptionsWithCredentialsRe
 
 export type PostWorkspacesCurrentPluginParametersDynamicOptionsWithCredentialsResponse =
   PostWorkspacesCurrentPluginParametersDynamicOptionsWithCredentialsResponses[keyof PostWorkspacesCurrentPluginParametersDynamicOptionsWithCredentialsResponses]
+
+export type GetWorkspacesCurrentPluginParametersDynamicTreeOptionsData = {
+  body?: never
+  path?: never
+  query: {
+    action: string
+    credential_id?: string
+    parameter: string
+    plugin_id: string
+    provider: string
+  }
+  url: '/workspaces/current/plugin/parameters/dynamic-tree-options'
+}
+
+export type GetWorkspacesCurrentPluginParametersDynamicTreeOptionsErrors = {
+  400: PluginError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetWorkspacesCurrentPluginParametersDynamicTreeOptionsError =
+  GetWorkspacesCurrentPluginParametersDynamicTreeOptionsErrors[keyof GetWorkspacesCurrentPluginParametersDynamicTreeOptionsErrors]
+
+export type GetWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses = {
+  200: PluginDynamicOptionsResponse
+}
+
+export type GetWorkspacesCurrentPluginParametersDynamicTreeOptionsResponse =
+  GetWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses[keyof GetWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses]
+
+export type PostWorkspacesCurrentPluginParametersDynamicTreeOptionsData = {
+  body: PluginToolDynamicOptionsPayload
+  path?: never
+  query?: never
+  url: '/workspaces/current/plugin/parameters/dynamic-tree-options'
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicTreeOptionsErrors = {
+  400: PluginError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicTreeOptionsError =
+  PostWorkspacesCurrentPluginParametersDynamicTreeOptionsErrors[keyof PostWorkspacesCurrentPluginParametersDynamicTreeOptionsErrors]
+
+export type PostWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses = {
+  200: PluginDynamicOptionsResponse
+}
+
+export type PostWorkspacesCurrentPluginParametersDynamicTreeOptionsResponse =
+  PostWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses[keyof PostWorkspacesCurrentPluginParametersDynamicTreeOptionsResponses]
 
 export type PostWorkspacesCurrentPluginPermissionChangeData = {
   body: ParserPermissionChange
