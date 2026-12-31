@@ -555,13 +555,16 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     self._record_tool_call_limits(metadata, accumulated_tool_call_limits)
                     # A missing snapshot leaves the last available state untouched.
                     if terminal_event.session_snapshot is not None:
-                        current_session_snapshot = terminal_event.session_snapshot
                         persisted = self._save_session_snapshot(
                             session_scope=session_scope,
                             binding_id=stored_session.binding_id,
-                            snapshot=current_session_snapshot,
+                            snapshot=terminal_event.session_snapshot,
                             metadata=metadata,
                         )
+                        if persisted:
+                            # Output validation may retry this node. Only advance the in-memory
+                            # recovery point after the same snapshot is durably persisted.
+                            current_session_snapshot = terminal_event.session_snapshot
                 if runtime_request.delegation is not None and not isinstance(
                     terminal_event, AgentBackendRunSucceededInternalEvent
                 ):
@@ -1001,6 +1004,15 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         snapshot: SessionSnapshot | None,
         metadata: dict[str, Any],
     ) -> bool:
+        """Persist a session recovery point without failing the node.
+
+        ``snapshot`` may be ``None`` for terminal events without resumable
+        state. A ``True`` result means a non-None snapshot was persisted;
+        ``False`` means no snapshot was persisted (either ``snapshot`` is
+        ``None`` or the store failed), so the existing recovery point remains
+        authoritative. In both cases metadata records the persistence outcome
+        and store errors stay isolated.
+        """
         try:
             self._session_store.save_active_snapshot(
                 scope=session_scope,
