@@ -19,6 +19,7 @@ from graphon.enums import NodeState
 from graphon.graph.scoping import resolve_container_id
 from models.model import AppMode
 from repositories.entities.workflow_execution import WorkflowExecutionTiming
+from services.dify_response_stream_filter import DifyResponseStreamFilter
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 
 
@@ -174,8 +175,8 @@ class WorkflowResumptionContext(BaseModel):
 
     def get_response_stream_filter(self) -> ResponseStreamFilter:
         if self.serialized_response_stream_filter_state is None:
-            return ResponseStreamFilter.for_legacy_resume()
-        response_stream_filter = ResponseStreamFilter()
+            return DifyResponseStreamFilter.for_legacy_resume()
+        response_stream_filter = DifyResponseStreamFilter()
         response_stream_filter.loads(self.serialized_response_stream_filter_state)
         return response_stream_filter
 

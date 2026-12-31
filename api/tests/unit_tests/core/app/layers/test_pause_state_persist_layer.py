@@ -19,11 +19,17 @@ from core.app.layers.pause_state_persist_layer import (
     _AdvancedChatAppGenerateEntityWrapper,
     _WorkflowGenerateEntityWrapper,
 )
+from graphon.engine.filter import EngineEventFilterContext
 from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import NodeState
-from graphon.runtime import RuntimeState, VariablePool
+from graphon.graph import Graph
+from graphon.nodes.start.entities import StartNodeData
+from graphon.nodes.start.start_node import StartNode
+from graphon.runtime import ReadOnlyRuntimeStateWrapper, RuntimeState, VariablePool
 from models.model import AppMode
+from services.dify_response_stream_filter import DifyResponseStreamFilter
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
+from tests.workflow_test_utils import build_test_graph_init_params
 
 
 def _build_workflow_generate_entity_for_roundtrip() -> WorkflowResumptionContext:
@@ -317,3 +323,47 @@ def test_resumption_preserves_malformed_graph_for_runtime_validation(
     assert restored.serialized_graph_runtime_state == context.serialized_graph_runtime_state
     with pytest.raises(ValidationError):
         RuntimeState.from_snapshot(restored.serialized_graph_runtime_state)
+
+
+def _create_initialized_response_stream_filter() -> DifyResponseStreamFilter:
+    runtime_state = RuntimeState(workflow_id="workflow-roundtrip", variable_pool=VariablePool(), start_at=0)
+    params = build_test_graph_init_params(workflow_id="workflow-roundtrip")
+    graph = (
+        Graph.new()
+        .add_root(
+            StartNode(
+                "start",
+                StartNodeData(title="Start", variables=[]),
+                init_params=params,
+                runtime_state=runtime_state,
+            )
+        )
+        .build()
+    )
+    response_stream_filter = DifyResponseStreamFilter()
+    response_stream_filter.initialize(
+        EngineEventFilterContext(
+            graph=graph,
+            runtime_state=ReadOnlyRuntimeStateWrapper(runtime_state),
+        )
+    )
+    return response_stream_filter
+
+
+def test_get_response_stream_filter_restores_dumped_state() -> None:
+    original = _create_initialized_response_stream_filter()
+    context = _build_workflow_generate_entity_for_roundtrip()
+    context.serialized_response_stream_filter_state = original.dumps()
+
+    restored = context.get_response_stream_filter()
+
+    assert restored.dumps() == original.dumps()
+    assert isinstance(restored, DifyResponseStreamFilter)
+
+
+def test_get_response_stream_filter_defaults_when_state_missing() -> None:
+    context = _build_workflow_generate_entity_for_roundtrip()
+
+    restored = context.get_response_stream_filter()
+
+    assert isinstance(restored, DifyResponseStreamFilter)

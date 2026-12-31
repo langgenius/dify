@@ -78,6 +78,7 @@ from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_
 from libs.workflow_template_values import template_value_selectors
 from models.agent_config_entities import AgentSoulConfig
 from models.workflow import Workflow
+from services.dify_response_stream_filter import DifyResponseStreamFilter
 from services.workflow_node_variables import add_node_input_to_variable_pool, load_additional_node_variables
 
 if TYPE_CHECKING:
@@ -138,7 +139,7 @@ def iter_dify_graph_engine_events(
         context=EngineEventFilterContext.from_engine(engine),
         filters=[
             HumanInputFormEventFilter(form_repository=HumanInputFormSubmissionRepository()),
-            response_stream_filter or ResponseStreamFilter(),
+            response_stream_filter or DifyResponseStreamFilter(),
         ],
     )
 
@@ -246,7 +247,7 @@ class WorkflowEntry:
         self.graph_config = graph_config
         self.workflow_tool_sources: dict[str, WorkflowToolSource] = {}
         self.workflow_tool_event_listener_factory: WorkflowToolEventListenerFactory | None = None
-        self._response_stream_filter = response_stream_filter or ResponseStreamFilter()
+        self._response_stream_filter = response_stream_filter or DifyResponseStreamFilter()
         file_runtime = create_dify_workflow_file_runtime()
         execution_context_layer = ExecutionContextLayer()
         limits_layer = ExecutionLimitsLayer(

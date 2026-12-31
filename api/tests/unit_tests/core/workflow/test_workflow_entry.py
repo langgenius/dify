@@ -76,6 +76,7 @@ from models.agent import WorkflowAgentBindingType
 from models.agent_config_entities import AgentSoulConfig
 from models.human_input import HumanInputForm
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
+from services.dify_response_stream_filter import DifyResponseStreamFilter
 from services.workflow_draft_variable_service import DraftVarLoader
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 from tests.helpers.unit.model_factories import make_workflow
@@ -1257,6 +1258,12 @@ class TestWorkflowEntryHelpersCases:
             entry = _build_minimal_workflow_entry(response_stream_filter=supplied_filter)
 
             assert entry.response_stream_filter is supplied_filter
+
+        def test_workflow_entry_defaults_to_dify_response_stream_filter(self) -> None:
+            """Given no supplied filter, construction defaults to DifyResponseStreamFilter."""
+            entry = _build_minimal_workflow_entry()
+
+            assert isinstance(entry.response_stream_filter, DifyResponseStreamFilter)
 
     class TestWorkflowEntryRun:
         def test_run_swallows_generate_task_stopped_errors(self) -> None:
