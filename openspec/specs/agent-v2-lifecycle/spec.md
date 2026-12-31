@@ -98,7 +98,17 @@ The editor SHALL show a selected historical version read-only and SHALL require 
 
 ### Requirement: Manage Roster Agent Identity
 
-Authorized editors SHALL be able to create, copy, and delete Roster Agents. A copy SHALL have its own identity so editing it does not change the source Agent.
+Authorized editors SHALL be able to create, edit, copy, import, and delete Roster Agents. A copy SHALL have its own identity so editing it does not change the source Agent. The name, role, icon value, and icon background SHALL each allow up to 255 characters.
+
+#### Scenario: Save a Roster Agent at the identity limits
+
+- **WHEN** an authorized editor submits otherwise valid Agent details with a name or role of 255 characters
+- **THEN** the system saves the complete name and role
+
+#### Scenario: Reject oversized Roster Agent details
+
+- **WHEN** an authorized editor creates, edits, copies, or imports a Roster Agent with a name, role, icon value, or icon background longer than 255 characters
+- **THEN** the system reports invalid input without creating a new Agent or changing an existing Agent
 
 #### Scenario: Create a Roster Agent without edit access
 

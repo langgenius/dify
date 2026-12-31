@@ -8,41 +8,6 @@ import { DataSourceClassification } from '@/app/components/workflow/nodes/data-s
 import { BlockEnum } from '@/app/components/workflow/types'
 import { matchesProviderReference } from '@/utils/provider-reference'
 
-const MIN_NODE_PANEL_WIDTH = 400
-const DEFAULT_MAX_NODE_PANEL_WIDTH = 720
-
-export const getMaxNodePanelWidth = (
-  workflowCanvasWidth?: number,
-  otherPanelWidth?: number,
-  reservedCanvasWidth = MIN_NODE_PANEL_WIDTH,
-) => {
-  if (!workflowCanvasWidth) return DEFAULT_MAX_NODE_PANEL_WIDTH
-
-  const available = workflowCanvasWidth - (otherPanelWidth || 0) - reservedCanvasWidth
-  return Math.max(available, MIN_NODE_PANEL_WIDTH)
-}
-
-export const clampNodePanelWidth = (width: number, maxNodePanelWidth: number) => {
-  return Math.max(MIN_NODE_PANEL_WIDTH, Math.min(width, maxNodePanelWidth))
-}
-
-export const getCompressedNodePanelWidth = (
-  nodePanelWidth: number,
-  workflowCanvasWidth?: number,
-  otherPanelWidth?: number,
-  reservedCanvasWidth = MIN_NODE_PANEL_WIDTH,
-) => {
-  if (!workflowCanvasWidth) return undefined
-
-  const total = nodePanelWidth + (otherPanelWidth || 0) + reservedCanvasWidth
-  if (total <= workflowCanvasWidth) return undefined
-
-  return clampNodePanelWidth(
-    workflowCanvasWidth - (otherPanelWidth || 0) - reservedCanvasWidth,
-    getMaxNodePanelWidth(workflowCanvasWidth, otherPanelWidth, reservedCanvasWidth),
-  )
-}
-
 export const getCustomRunForm = (params: CustomRunFormProps): ReactNode => {
   const nodeType = params.payload.type
   switch (nodeType) {

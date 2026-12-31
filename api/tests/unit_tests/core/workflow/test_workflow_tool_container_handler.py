@@ -32,6 +32,7 @@ from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.file_runtime import init_app
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.helper.code_executor.code_executor import CodeExecutionError
+from core.logging.context import LoggingContext, get_logging_context
 from core.repositories.human_input_repository import (
     HumanInputFormRepositoryImpl,
     HumanInputFormSubmissionRepository,
@@ -53,7 +54,7 @@ from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
 from core.workflow.system_variables import SystemVariableKey, system_variable_selector
-from core.workflow.workflow_entry import WorkflowEntry
+from core.workflow.workflow_entry import WorkflowEntry, _NodeCorrelationLayer
 from core.workflow.workflow_tool_container_handler import (
     WorkflowToolContainerHandler,
     WorkflowToolNestedContainerHandler,
@@ -967,12 +968,11 @@ class TestWorkflowToolContainerCases:
         expected_output: str | None,
         retry_once: bool,
     ) -> None:
-        attempts = 0
+        attempts: list[LoggingContext] = []
 
         def execute(**_kwargs: object) -> dict[str, str]:
-            nonlocal attempts
-            attempts += 1
-            if attempts == 1:
+            attempts.append(get_logging_context())
+            if len(attempts) == 1:
                 raise CodeExecutionError("source code failed")
             return {"output": "retried output"}
 
@@ -1060,6 +1060,7 @@ class TestWorkflowToolContainerCases:
                 ),
             ),
         )
+        engine.add_layer(_NodeCorrelationLayer())
         events: list[EngineEvent] = []
         if terminal_type is GraphRunFailedEvent:
             with pytest.raises(RuntimeError, match="source code failed"):
@@ -1067,7 +1068,22 @@ class TestWorkflowToolContainerCases:
         else:
             events.extend(engine.run())
 
-        assert attempts == (2 if retry_once else 1)
+        assert len(attempts) == (2 if retry_once else 1)
+        caller = next(
+            event.id for event in events if isinstance(event, NodeRunStartedEvent) and event.node_id == "tool"
+        )
+        child = next(
+            event.id for event in persisted if isinstance(event, NodeRunStartedEvent) and event.node_id == "source-code"
+        )
+        assert {attempt.node_execution_id for attempt in attempts} == {child}
+        assert len({attempt.node_attempt_id for attempt in attempts}) == len(attempts)
+        for attempt in attempts:
+            assert attempt.app_id == "source-app"
+            assert attempt.workflow_id == "source-workflow"
+            assert attempt.caller_workflow_id == "outer-workflow"
+            assert attempt.caller_node_execution_id == caller
+            assert attempt.node_id == "source-code"
+            assert attempt.node_attempt_id
         assert isinstance(events[-1], terminal_type)
         assert node.runtime_state.graph_execution.exceptions_count == expected_count
         if isinstance(events[-1], GraphRunFailedEvent):
@@ -1092,6 +1108,7 @@ class TestWorkflowToolContainerCases:
                 isinstance(event, NodeRunSucceededEvent) and event.node_id == "source-code" for event in persisted
             )
 
+    # spec: workflow-tools/engine-managed-workflow-tools-resume-after-legacy-human-input
     @staticmethod
     @pytest.mark.parametrize("outcome", ["paused", "resumed", "abort-on-resume", "stopped"])
     def test_workflow_tool_human_input_pauses_and_resumes_without_duplicate_form(
@@ -1382,6 +1399,7 @@ class TestWorkflowToolObservabilityCases:
             )
             engine.add_layer(HandoffLayer())
             engine.add_layer(ObservabilityLayer())
+            engine.add_layer(_NodeCorrelationLayer())
 
             events = list(engine.run())
 
@@ -1400,6 +1418,13 @@ class TestWorkflowToolObservabilityCases:
         children = [span for span in spans if (span.attributes or {}).get("node.id") in {"source-start", "source-end"}]
         assert len(children) == 2
         assert all(span.parent == tool_span.context for span in children)
+        assert tool_span.attributes is not None
+        for span in children:
+            assert span.attributes is not None
+            assert span.attributes["dify.node_execution_id"] == span.attributes["node.execution_id"]
+            assert span.attributes["dify.caller_node_execution_id"] == tool_span.attributes["dify.node_execution_id"]
+            assert span.attributes["dify.caller_workflow_id"] == "outer-workflow"
+            assert span.attributes["dify.workflow_id"] == "source-workflow"
 
     @staticmethod
     def test_standalone_node_uses_worker_scoped_tracing_context(
@@ -1420,6 +1445,9 @@ class TestWorkflowToolObservabilityCases:
         node_spans = [span for span in memory_span_exporter.get_finished_spans() if span.name == node.title]
         assert len(node_spans) == 1
         assert node_spans[0].parent == parent.get_span_context()
+        assert node_spans[0].attributes is not None
+        assert node_spans[0].attributes["dify.node_execution_id"] == events[-1].id
+        assert "dify.workflow_run_id" not in node_spans[0].attributes
 
     @staticmethod
     def test_interleaved_snippets_restore_caller_flask_context(

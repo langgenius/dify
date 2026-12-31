@@ -1,6 +1,7 @@
 import { userEvent } from 'vite-plus/test/browser'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { ControlMode } from '../../types'
+import { currentMode } from './current-mode'
 import { initialNodes, mod, redo, setupWorkflowCanvas, undo } from './workflow-canvas-test-env'
 
 describe('Workflow canvas focus and shortcut ownership', () => {
@@ -27,18 +28,18 @@ describe('Workflow canvas focus and shortcut ownership', () => {
       ['c', ControlMode.Comment],
     ] as const) {
       await userEvent.keyboard(key)
-      expect(screen.store.getState().controlMode).toBe(mode)
+      expect(currentMode(screen.store)).toBe(mode)
     }
     await userEvent.keyboard('v')
     await userEvent.tab({ shift: true })
     await expect.element(before).toHaveFocus()
     await userEvent.keyboard('hc{Shift>}[Digit5]{/Shift}')
-    expect(screen.store.getState().controlMode).toBe(ControlMode.Pointer)
+    expect(currentMode(screen.store)).toBe(ControlMode.Pointer)
     expect(node.element().getBoundingClientRect().width).toBeCloseTo(width)
 
     await screen.getByRole('textbox', { name: 'workflow.nodes.note.editor.label' }).click()
     await userEvent.keyboard('hc')
-    expect(screen.store.getState().controlMode).toBe(ControlMode.Pointer)
+    expect(currentMode(screen.store)).toBe(ControlMode.Pointer)
   })
 
   it('acquires focus from canvas clicks while leaving editor undo and outside shortcuts alone', async () => {

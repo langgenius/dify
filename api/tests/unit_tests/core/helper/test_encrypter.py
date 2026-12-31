@@ -193,6 +193,7 @@ class TestEdgeCases:
             assert base64.b64decode(encrypted).startswith(b"HYBRID:")
             assert decrypt_token("tenant-123", encrypted) == token
 
+    # spec: tenant-key-management/batch-decryption-returns-secrets-in-order
     @patch("libs.rsa.get_decrypt_decoding")
     def test_batch_decrypt_loads_key_only_once(
         self, mock_get_decoding: MagicMock, sqlite_session: Session, rsa_key: RSA.RsaKey, mocker: MockerFixture

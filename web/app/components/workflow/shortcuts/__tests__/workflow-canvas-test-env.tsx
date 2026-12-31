@@ -7,6 +7,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createTestNavigation } from '@/test/navigation'
 import { createNode } from '../../__tests__/fixtures'
 import { renderWorkflowBrowserComponent as render } from '../../__tests__/workflow-browser-test-env'
+import { controlModeStorage } from '../../persistence/local-storage-options'
 import { ControlMode } from '../../types'
 import { WorkflowCanvasFixture } from './workflow-canvas-fixture'
 
@@ -58,6 +59,7 @@ export async function setupWorkflowCanvas(props: CanvasProps = {}, commentMode =
   const nodes = props.nodes ?? initialNodes
   const edges = props.edges ?? []
   const { NavigationProvider } = createTestNavigation({ url: '/app/app-1/workflow' })
+  controlModeStorage.set(ControlMode.Hand)
   const screen = await render(
     <NavigationProvider>
       <button type="button">Before canvas</button>
@@ -76,7 +78,6 @@ export async function setupWorkflowCanvas(props: CanvasProps = {}, commentMode =
         mode: 'workflow',
         collaborationEnabled: commentMode,
       },
-      initialStoreState: { controlMode: ControlMode.Hand },
       hooksStoreProps: { doSyncWorkflowDraft: save },
       historyStore: { nodes, edges },
     },

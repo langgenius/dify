@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import DatabaseFileAccessController
 from core.credit_usage import CreditUsageCreatedBy
+from core.logging import security_audit
 from core.model_context import with_credit_usage_created_by
 from core.model_manager import ModelInstance
 from core.rag.index_processor.constant.doc_type import DocType
@@ -65,7 +66,7 @@ class RerankModelRunner(BaseRerankRunner):
             return query_file_key, candidate_file_keys
 
     @override
-    @trace_span()
+    @trace_span(security_audit.MetadataSpanHandler)
     @with_credit_usage_created_by(CreditUsageCreatedBy.KNOWLEDGE_RETRIEVAL)
     def run(
         self,

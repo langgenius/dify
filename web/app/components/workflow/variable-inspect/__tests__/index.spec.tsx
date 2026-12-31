@@ -6,13 +6,12 @@ import VariableInspectPanel from '../index'
 vi.mock('../panel', () => ({ default: () => <div>Variables</div> }))
 
 describe('variable inspect index', () => {
-  beforeEach(() => localStorage.removeItem('workflow-variable-inpsect-panel-height'))
+  beforeEach(() => localStorage.setItem('workflow-variable-inpsect-panel-height', '200'))
   it('grows upward with the keyboard and persists its height', async () => {
     const user = userEvent.setup()
     renderWorkflowComponent(<VariableInspectPanel />, {
       initialStoreState: {
         showVariableInspectPanel: true,
-        variableInspectPanelHeight: 200,
         workflowCanvasHeight: 500,
       },
     })
@@ -37,7 +36,6 @@ describe('variable inspect index', () => {
     const { store } = renderWorkflowComponent(<VariableInspectPanel />, {
       initialStoreState: {
         showVariableInspectPanel: true,
-        variableInspectPanelHeight: 200,
         workflowCanvasHeight: 500,
       },
     })
@@ -58,6 +56,9 @@ describe('variable inspect index', () => {
     const panel = document.getElementById(handle.getAttribute('aria-controls')!)!
     expect(panel).toHaveStyle({ height: '240px' })
     expect(localStorage.getItem('workflow-variable-inpsect-panel-height')).toBe('440')
+    act(() => store.getState().setWorkflowCanvasHeight(500))
+    expect(handle).toHaveAttribute('aria-valuenow', '440')
+    act(() => store.getState().setWorkflowCanvasHeight(300))
     expect(handle).toHaveFocus()
     await user.keyboard('{ArrowUp}')
     expect(handle).toHaveAttribute('aria-valuenow', '240')

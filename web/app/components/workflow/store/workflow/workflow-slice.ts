@@ -45,8 +45,8 @@ export type WorkflowSliceShape = {
   setSelection: (selection: WorkflowSliceShape['selection']) => void
   bundleNodeSize: { width: number; height: number } | null
   setBundleNodeSize: (bundleNodeSize: WorkflowSliceShape['bundleNodeSize']) => void
-  controlMode: 'pointer' | 'hand' | 'comment'
-  setControlMode: (controlMode: WorkflowSliceShape['controlMode']) => void
+  isCommentMode: boolean
+  setCommentMode: (isCommentMode: boolean) => void
   /** A new comment's place on the canvas, in flow coordinates, while it is written. */
   pendingComment: { x: number; y: number } | null
   setPendingComment: (pendingComment: WorkflowSliceShape['pendingComment']) => void
@@ -97,12 +97,12 @@ export const createWorkflowSlice: StateCreator<WorkflowSliceShape> = (set) => ({
   setSelection: (selection) => set(() => ({ selection })),
   bundleNodeSize: null,
   setBundleNodeSize: (bundleNodeSize) => set(() => ({ bundleNodeSize })),
-  controlMode: 'pointer',
+  isCommentMode: false,
   // A draft comment belongs to comment mode, unless a quick add started it.
-  setControlMode: (controlMode) =>
+  setCommentMode: (isCommentMode) =>
     set((state) => ({
-      controlMode,
-      ...(controlMode !== 'comment' && !state.isCommentQuickAdd && { pendingComment: null }),
+      isCommentMode,
+      ...(!isCommentMode && !state.isCommentQuickAdd && { pendingComment: null }),
     })),
   pendingComment: null,
   // A quick add ends with its draft, unless it is still placing one.

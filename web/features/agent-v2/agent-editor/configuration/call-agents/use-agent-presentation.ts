@@ -4,12 +4,24 @@ import { toExternalAgentListItem } from '@/features/agent-v2/external-agent/mode
 import { consoleQuery } from '@/service/console'
 
 export function useCallAgentPresentation({ kind, id }: CallTargetIdentity, name?: string | null) {
-  // The candidate catalog owns eligibility. Roster reads only supply presentation details.
-  const native = useQuery(
+  // Rows and prompt mentions share the same roster page. A mention can retain an old name.
+  const roster = useQuery(
     consoleQuery.agent.inviteOptions.get.queryOptions({
-      input: kind === 'dify' && name ? { query: { keyword: name } } : skipToken,
-      select: (roster) => roster.data.find((agent) => agent.id === id),
+      input: kind === 'dify' && name ? { query: { limit: 100 } } : skipToken,
+      select: (page) => ({
+        agent: page.data.find((agent) => agent.id === id),
+        hasMore: page.has_more,
+      }),
       meta: { errorToast: false },
+    }),
+  ).data
+  // Look up only missing IDs in larger workspaces, without loading the entire directory.
+  const native = roster?.agent
+  const detail = useQuery(
+    consoleQuery.agent.byAgentId.get.queryOptions({
+      input: roster?.hasMore && !native ? { params: { agent_id: id } } : skipToken,
+      meta: { errorToast: false },
+      retry: false,
     }),
   ).data
   const external = useQuery(
@@ -21,7 +33,7 @@ export function useCallAgentPresentation({ kind, id }: CallTargetIdentity, name?
   ).data
 
   return {
-    role: native?.role || external?.role,
-    icon: native ? { ...native, icon_url: native.icon } : external?.icon,
+    role: native?.role || detail?.role || external?.role,
+    icon: native ? { ...native, icon_url: native.icon } : (detail ?? external?.icon),
   }
 }

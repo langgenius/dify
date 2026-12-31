@@ -14,6 +14,7 @@ from core.helper.model_provider_cache import (
     ProviderCredentialsCache,
     ProviderCredentialsCacheType,
 )
+from core.logging import security_audit
 from core.model_manager import LBModelManager
 from core.plugin.impl.model_runtime_factory import (
     PluginModelAssembly,
@@ -669,55 +670,63 @@ class ModelLoadBalancingService:
         :param config_id: load balancing config id
         :return:
         """
-        assembly = (
-            model_assembly
-            if model_assembly is not None
-            else (
-                self._model_assembly
-                if self._model_assembly is not None
-                else create_plugin_model_assembly(tenant_id=tenant_id)
-            )
-        )
-        cipher = token_cipher if token_cipher is not None else self._token_cipher
-        provider_configurations = assembly.provider_manager.get_configurations(tenant_id)
-
-        # Get provider configuration
-        provider_configuration = provider_configurations.get(provider)
-        if not provider_configuration:
-            raise ValueError(f"Provider {provider} does not exist.")
-
-        # Convert model type to ModelType
-        model_type_enum = ModelType(model_type)
-
-        load_balancing_model_config = None
-        if config_id:
-            # Get load balancing config
-            load_balancing_model_config = session.scalar(
-                select(LoadBalancingModelConfig)
-                .where(
-                    LoadBalancingModelConfig.tenant_id == tenant_id,
-                    LoadBalancingModelConfig.provider_name == provider,
-                    LoadBalancingModelConfig.model_type == model_type_enum,
-                    LoadBalancingModelConfig.model_name == model,
-                    LoadBalancingModelConfig.id == config_id,
+        with security_audit.validation(
+            "load_balancing", tenant_id=tenant_id, provider=provider, model_type=model_type, model=model
+        ) as audit:
+            assembly = (
+                model_assembly
+                if model_assembly is not None
+                else (
+                    self._model_assembly
+                    if self._model_assembly is not None
+                    else create_plugin_model_assembly(tenant_id=tenant_id)
                 )
-                .limit(1)
             )
+            cipher = token_cipher if token_cipher is not None else self._token_cipher
+            provider_configurations = assembly.provider_manager.get_configurations(tenant_id)
 
-            if not load_balancing_model_config:
-                raise ValueError(f"Load balancing config {config_id} does not exist.")
+            # Get provider configuration
+            provider_configuration = provider_configurations.get(provider)
+            if not provider_configuration:
+                raise ValueError(f"Provider {provider} does not exist.")
 
-        # Validate custom provider config
-        self._custom_credentials_validate(
-            tenant_id=tenant_id,
-            provider_configuration=provider_configuration,
-            model_type=model_type_enum,
-            model=model,
-            credentials=_parse_submitted_credentials(credentials),
-            load_balancing_model_config=load_balancing_model_config,
-            model_provider_factory=assembly.model_provider_factory,
-            token_cipher=cipher,
-        )
+            # Convert model type to ModelType
+            model_type_enum = ModelType(model_type)
+
+            load_balancing_model_config = None
+            if config_id:
+                # Get load balancing config
+                load_balancing_model_config = session.scalar(
+                    select(LoadBalancingModelConfig)
+                    .where(
+                        LoadBalancingModelConfig.tenant_id == tenant_id,
+                        LoadBalancingModelConfig.provider_name == provider,
+                        LoadBalancingModelConfig.model_type == model_type_enum,
+                        LoadBalancingModelConfig.model_name == model,
+                        LoadBalancingModelConfig.id == config_id,
+                    )
+                    .limit(1)
+                )
+
+                if not load_balancing_model_config:
+                    raise ValueError(f"Load balancing config {config_id} does not exist.")
+
+                audit.enrich(
+                    load_balancing_config_id=load_balancing_model_config.id,
+                    credential_id=load_balancing_model_config.credential_id,
+                )
+
+            # Validate custom provider config
+            self._custom_credentials_validate(
+                tenant_id=tenant_id,
+                provider_configuration=provider_configuration,
+                model_type=model_type_enum,
+                model=model,
+                credentials=_parse_submitted_credentials(credentials),
+                load_balancing_model_config=load_balancing_model_config,
+                model_provider_factory=assembly.model_provider_factory,
+                token_cipher=cipher,
+            )
 
     def _custom_credentials_validate(
         self,

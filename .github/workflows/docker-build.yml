@@ -13,6 +13,9 @@ on:
       - dify-agent/README.md
       - dify-agent/src/**
       - web/Dockerfile
+      - web/Dockerfile.dockerignore
+      - web/package.json
+      - pnpm-workspace.yaml
       - dify-agent-runtime/docker/Dockerfile
       - dify-agent-runtime/docker/Dockerfile.dockerignore
       - dify-agent-runtime/go.mod
@@ -61,6 +64,9 @@ jobs:
             web:
               - *workflow
               - 'web/Dockerfile'
+              - 'web/Dockerfile.dockerignore'
+              - 'web/package.json'
+              - 'pnpm-workspace.yaml'
             local-sandbox:
               - *workflow
               - 'dify-agent-runtime/docker/Dockerfile'

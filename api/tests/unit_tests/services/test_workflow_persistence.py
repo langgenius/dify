@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -8,7 +10,7 @@ from queue import Queue
 from threading import Event, Lock
 from types import SimpleNamespace
 from typing import override
-from unittest.mock import create_autospec
+from unittest.mock import Mock, create_autospec
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
@@ -18,11 +20,19 @@ from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.external_agents.workflow_node import (
+    ExternalAgentNode,
+    ExternalAgentNodeData,
+    ExternalAgentNodeDependencies,
+)
 from core.app.entities.app_invoke_entities import (
     DIFY_RUN_CONTEXT_KEY,
     AdvancedChatAppGenerateEntity,
     WorkflowAppGenerateEntity,
 )
+from core.logging.context import get_logging_context, task_logging_context
+from core.logging.filters import TraceContextFilter
+from core.logging.structured_formatter import StructuredJSONFormatter
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
@@ -89,6 +99,7 @@ from services.file_adapters import build_file_service
 from services.file_service import UploadFileCreator
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from services.workflow_run_index import WorkflowRunIndex
+from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
@@ -1017,36 +1028,6 @@ class TestPersistenceLayerCases:
             assert saved.status == WorkflowExecutionStatus.STOPPED
             assert saved.error_message
 
-        def test_handle_node_started_and_retry(self) -> None:
-            layer, _, node_repo, _ = _make_layer(node_run_indices={"exec": 1})
-            layer.on_event(GraphRunStartedEvent())
-
-            start_event = NodeRunStartedEvent(
-                id="exec",
-                node_id="node",
-                node_type=BuiltinNodeTypes.START,
-                node_title="Start",
-                start_at=_naive_utc_now(),
-                predecessor_node_id="prev",
-            )
-            layer.on_event(start_event)
-
-            assert node_repo.saved
-            assert "exec" in layer._node_execution_cache
-            assert node_repo.saved[-1].created_at == start_event.start_at
-
-            retry_event = NodeRunRetryEvent(
-                id="exec",
-                node_id="node",
-                node_type=BuiltinNodeTypes.START,
-                node_title="Start",
-                start_at=_naive_utc_now(),
-                error="retry",
-                retry_index=1,
-            )
-            layer.on_event(retry_event)
-            assert node_repo.saved_exec_data
-
         def test_agent_v2_caller_row_is_saved_synchronously_before_node_run(
             self, config_overrides: Callable[..., None]
         ) -> None:
@@ -1355,35 +1336,26 @@ def _make_caller_agent(
     return node
 
 
-@pytest.mark.parametrize(
-    ("kind", "node_version"),
-    [(BuiltinNodeTypes.START, "1"), (BuiltinNodeTypes.AGENT, "1"), (BuiltinNodeTypes.AGENT, "2")],
-)
-def test_node_start_requires_persistence_coordination_only_for_agent_v2(kind: str, node_version: str) -> None:
+def test_external_agent_start_leaves_caller_persistence_to_external_runtime() -> None:
     layer, _, repo, state = _make_layer()
-
-    class UncoordinatedNode(StartNode):
-        node_type = kind
-
-        @classmethod
-        @override
-        def version(cls) -> str:
-            return node_version
-
-    node = UncoordinatedNode(
-        node_id="node",
-        data=StartNodeData(title="Node", type=kind),
+    node = ExternalAgentNode(
+        "external",
+        ExternalAgentNodeData.model_validate({"type": "agent", "title": "External", "agent_node_kind": "external_a2a"}),
         init_params=build_test_graph_init_params(workflow_id="workflow-id"),
         runtime_state=state,
+        dependencies=ExternalAgentNodeDependencies(
+            service=Mock(),
+            store=Mock(),
+            bindings=Mock(),
+            usage=Mock(),
+            now=_naive_utc_now,
+            enqueue=Mock(),
+            enabled=True,
+            root_app_id="app",
+        ),
     )
-    node.bind_execution_id("exec")
-
-    if kind == BuiltinNodeTypes.AGENT and node_version == "2":
-        with pytest.raises(TypeError, match="Agent v2 node must support caller persistence coordination"):
-            layer.on_node_run_start(node)
-    else:
-        layer.on_node_run_start(node)
-
+    node.bind_execution_id("external-exec")
+    layer.on_node_run_start(node)
     assert repo.synchronously_saved == []
     assert repo.saved == []
     assert layer._node_execution_cache == {}
@@ -1545,3 +1517,82 @@ def test_caller_persistence_retries_failed_commit_and_reuses_restored_identity(
     assert resumed_repo.synchronously_saved == []
     assert resumed._node_execution_cache["agent-exec"].id == "durable-row-id"
     assert resumed._node_execution_cache["agent-exec"].process_data == previous.process_data
+
+
+@pytest.mark.parametrize("aborted", [False, True])
+def test_log_nested_retry_and_terminal_outcome_without_content(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    aborted: bool,
+) -> None:
+    apply_config_overrides(monkeypatch, LOG_OUTPUT_FORMAT="json", ENABLE_OTEL=False)
+    monkeypatch.setattr(caplog.handler, "filters", [TraceContextFilter()])
+    caplog.set_level(logging.INFO, logger=persistence_mod.__name__)
+    layer = _make_sql_layer(sqlite_session_factory, node_run_indices={"child-exec": 1})
+    listen = layer.create_workflow_tool_event_listener(_tool_source(), "outer-workflow", "caller-node")
+    start = _naive_utc_now()
+    result = NodeRunResult(inputs={"prompt": "secret-input"}, outputs={"text": "secret-reply"})
+    with task_logging_context("workflow-request"):
+        layer.on_event(GraphRunStartedEvent())
+        listen(
+            NodeRunStartedEvent(
+                id="child-exec",
+                node_id="child",
+                node_title="secret-title",
+                node_type=BuiltinNodeTypes.LLM,
+                start_at=start,
+            )
+        )
+        listen(
+            NodeRunRetryEvent(
+                id="child-exec",
+                node_id="child",
+                node_title="secret-title",
+                node_type=BuiltinNodeTypes.LLM,
+                start_at=start,
+                retry_index=1,
+                error="secret-error",
+                node_run_result=result,
+            )
+        )
+        if aborted:
+            layer.on_event(GraphRunAbortedEvent(reason="secret-abort"))
+        else:
+            listen(
+                NodeRunFailedEvent(
+                    id="child-exec",
+                    node_id="child",
+                    node_type=BuiltinNodeTypes.LLM,
+                    retry_index=1,
+                    start_at=start,
+                    error="secret-failure",
+                    node_run_result=result,
+                )
+            )
+            layer.on_event(GraphRunFailedEvent(error="secret-error"))
+        assert get_logging_context().execution_attributes() == {"request_id": "workflow-request"}
+
+    events = [
+        json.loads(StructuredJSONFormatter().format(record))
+        for record in caplog.records
+        if record.name == persistence_mod.__name__
+    ]
+    assert "secret-" not in json.dumps(events)
+    assert all(event["identity"]["tenant_id"] == "tenant" for event in events)
+    assert all(event["attributes"]["workflow_run_id"] == "run-id" for event in events)
+    started, running, retry, failed, finished = [event["attributes"] for event in events]
+    assert started["status"] == "running"
+    assert finished["status"] == ("stopped" if aborted else "failed")
+    assert finished["duration_ms"] >= 0
+    assert retry["status"] == "retry"
+    assert retry["retry_index"] == 1
+    assert failed["status"] == "failed"
+    assert failed["error_class"] == ("GraphRunAbortedEvent" if aborted else "NodeRunFailedEvent")
+    for item in (running, retry, failed):
+        assert item["app_id"] == "source-app"
+        assert item["workflow_id"] == "source-workflow"
+        assert item["node_id"] == "child"
+        assert item["node_execution_id"] == "child-exec"
+        assert item["caller_workflow_id"] == "outer-workflow"
+        assert item["caller_node_execution_id"] == "caller-node"
