@@ -141,6 +141,7 @@ type TriggerAccessPointCardProps = {
   appInfo: AppDetailWithSite
   availability: 'available' | 'loading' | 'unavailable'
   canManageAccessPoint: boolean
+  canReadTriggers: boolean
   highlighted?: boolean
 }
 
@@ -148,21 +149,22 @@ export function TriggerAccessPointCard({
   appInfo,
   availability,
   canManageAccessPoint,
+  canReadTriggers,
   highlighted,
 }: TriggerAccessPointCardProps) {
-  const { t } = useTranslation(['appOverview', 'deployments', 'navigation'])
+  const { t } = useTranslation(['app', 'appOverview', 'deployments', 'navigation'])
   const docLink = useDocLink()
   const { data: response, isLoading } = useQuery(
     consoleQuery.apps.byAppId.triggers.get.queryOptions({
       input: { params: { app_id: appInfo.id } },
-      enabled: !!appInfo.id,
+      enabled: !!appInfo.id && canReadTriggers,
     }),
   )
   const { data: triggerPlugins = [] } = useQuery(allTriggerPluginsQueryOptions())
   const setTriggerStatuses = useTriggerStatusStore((state) => state.setTriggerStatuses)
   const triggers = useMemo(() => response?.data ?? [], [response?.data])
-  const loading = availability === 'loading' || isLoading
-  const active = availability === 'available' && !loading
+  const loading = canReadTriggers && (availability === 'loading' || isLoading)
+  const active = canReadTriggers && availability === 'available' && !loading
   const status = loading ? 'loading' : active ? 'inService' : 'unavailable'
   const statusLabel = useAccessPointStatusLabel(status)
   const enabledCount = triggers.filter((trigger) => trigger.status === 'enabled').length
@@ -215,7 +217,12 @@ export function TriggerAccessPointCard({
           </div>
         </div>
       )}
-      {!loading && (!active || triggers.length === 0) && (
+      {!canReadTriggers && (
+        <AccessPointEmptyContent>
+          {t(($) => $.noAccessResourcePermission, { ns: 'app' })}
+        </AccessPointEmptyContent>
+      )}
+      {canReadTriggers && !loading && (!active || triggers.length === 0) && (
         <AccessPointEmptyContent>
           <span>
             {t(($) => $['overview.triggerInfo.triggerStatusDescription'], {

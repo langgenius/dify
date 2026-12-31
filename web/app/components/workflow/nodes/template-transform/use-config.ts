@@ -15,6 +15,11 @@ const useConfig = (id: string, payload: TemplateTransformNodeType) => {
 
   const { inputs, setInputs: doSetInputs } = useNodeCrud<TemplateTransformNodeType>(id, payload)
   const inputsRef = useRef(inputs)
+
+  useEffect(() => {
+    inputsRef.current = inputs
+  }, [inputs])
+
   const setInputs = (newPayload: TemplateTransformNodeType) => {
     doSetInputs(newPayload)
     inputsRef.current = newPayload

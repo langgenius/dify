@@ -10,9 +10,15 @@ from pydantic import TypeAdapter
 from redis import RedisError
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
-from core.plugin.entities.plugin import PluginCategory, PluginInstallationSource
+from core.plugin.entities.plugin import (
+    PluginCategory,
+    PluginDeclaration,
+    PluginInstallationSource,
+)
 from core.plugin.entities.plugin_daemon import (
+    PluginDecodeResponse,
     PluginInstallTask,
     PluginInstallTaskStatus,
     PluginModelProviderDeclaration,
@@ -24,6 +30,7 @@ from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
 from models.provider import Provider, ProviderCredential, ProviderType, TenantPreferredModelProvider
 from services.entities.feature_entities import PluginInstallationPermissionModel, PluginInstallationScope
+from services.errors.plugin import PluginIncompatibleError
 from services.feature_service import ProviderCatalogBilling
 from tests.helpers.unit.model_provider_daemon_fixtures import ModelProviderDaemon
 from tests.unit_tests.services.plugin.conftest import mock_features as mock_features  # noqa: PLC0414
@@ -91,6 +98,28 @@ def _build_plugin_model_provider(
             label=I18nObject(en_US=provider.title()),
             supported_model_types=[],
             configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
+        ),
+    )
+
+
+def _build_decode_response(
+    unique_identifier: str = "langgenius/openai:1.0.0@checksum", minimum_dify_version: str | None = None
+) -> PluginDecodeResponse:
+    return PluginDecodeResponse(
+        unique_identifier=unique_identifier,
+        manifest=PluginDeclaration.model_validate(
+            {
+                "version": "1.0.0",
+                "author": "langgenius",
+                "name": "openai",
+                "description": {"en_US": "OpenAI"},
+                "icon": "icon.png",
+                "label": {"en_US": "OpenAI"},
+                "created_at": "2026-01-01T00:00:00Z",
+                "resource": {"memory": 1, "permission": None},
+                "plugins": {},
+                "meta": {"version": "1.0.0", "minimum_dify_version": minimum_dify_version},
+            }
         ),
     )
 
@@ -1347,9 +1376,7 @@ class TestPluginModelProviderCacheInvalidation:
             )
             installer = installer_cls.return_value
             installer.fetch_plugin_manifest.return_value = MagicMock()
-            decode_response = MagicMock()
-            decode_response.verification = None
-            installer.decode_plugin_from_identifier.return_value = decode_response
+            installer.decode_plugin_from_identifier.return_value = _build_decode_response()
             installer.upgrade_plugin.return_value = "task-id"
 
             from core.plugin.plugin_service import PluginService
@@ -1369,9 +1396,7 @@ class TestPluginModelProviderCacheInvalidation:
             patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
         ):
             installer = installer_cls.return_value
-            decode_response = MagicMock()
-            decode_response.verification = None
-            installer.decode_plugin_from_identifier.return_value = decode_response
+            installer.decode_plugin_from_identifier.return_value = _build_decode_response()
             installer.install_from_identifiers.return_value = "task-id"
 
             from core.plugin.plugin_service import PluginService
@@ -1407,6 +1432,7 @@ class TestPluginModelProviderCacheInvalidation:
             patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
         ):
             installer = installer_cls.return_value
+            installer.decode_plugin_from_identifier.return_value = _build_decode_response()
             installer.upgrade_plugin.return_value = "task-id"
 
             from core.plugin.plugin_service import PluginService
@@ -1427,9 +1453,7 @@ class TestPluginModelProviderCacheInvalidation:
             patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
         ):
             installer = installer_cls.return_value
-            decode_response = MagicMock()
-            decode_response.verification = None
-            installer.decode_plugin_from_identifier.return_value = decode_response
+            installer.decode_plugin_from_identifier.return_value = _build_decode_response()
             installer.install_from_identifiers.return_value = "task-id"
 
             from core.plugin.plugin_service import PluginService
@@ -1454,9 +1478,7 @@ class TestPluginModelProviderCacheInvalidation:
             )
             installer = installer_cls.return_value
             installer.fetch_plugin_manifest.return_value = MagicMock()
-            decode_response = MagicMock()
-            decode_response.verification = None
-            installer.decode_plugin_from_identifier.return_value = decode_response
+            installer.decode_plugin_from_identifier.return_value = _build_decode_response()
             installer.install_from_identifiers.return_value = "task-id"
 
             from core.plugin.plugin_service import PluginService
@@ -1621,7 +1643,7 @@ class TestEnterpriseRetainsReplacedPluginVersion:
                 plugin_installation_scope=PluginInstallationScope.ALL,
             )
             installer = installer_cls.return_value
-            installer.decode_plugin_from_identifier.return_value.verification = None
+            installer.decode_plugin_from_identifier.return_value = _build_decode_response()
             installer.upgrade_plugin.side_effect = record_upgrade
 
             from core.plugin.plugin_service import PluginService
@@ -1654,3 +1676,130 @@ class TestEnterpriseRetainsReplacedPluginVersion:
     @pytest.mark.parametrize("source", ["marketplace", "github"])
     def test_community_upgrade_does_not_call_enterprise_plugin_manager(self, source: str) -> None:
         assert self._upgrade(source) == ["upgrade_plugin"]
+
+
+class _PluginDaemon:
+    """In-memory daemon that records every install or upgrade it is asked to start."""
+
+    def __init__(self, minimum_versions: dict[str, str | None], *, downloaded: bool) -> None:
+        self._minimum_versions = minimum_versions
+        self._downloaded = downloaded
+        self.dispatched: list[list[str]] = []
+
+    def fetch_plugin_manifest(self, _tenant_id: str, identifier: str) -> PluginDeclaration:
+        if not self._downloaded:
+            raise ValueError("package not found")
+        return _build_decode_response(identifier, self._minimum_versions[identifier]).manifest
+
+    def decode_plugin_from_identifier(self, _tenant_id: str, identifier: str) -> PluginDecodeResponse:
+        return _build_decode_response(identifier, self._minimum_versions[identifier])
+
+    def upload_pkg(self, _tenant_id: str, pkg: bytes, *, verify_signature: bool) -> PluginDecodeResponse:
+        assert verify_signature is False
+        return _build_decode_response(pkg.decode(), self._minimum_versions[pkg.decode()])
+
+    def install_from_identifiers(self, _tenant_id: str, identifiers: list[str], *_args: object) -> str:
+        self.dispatched.append(list(identifiers))
+        return "task-id"
+
+    def upgrade_plugin(self, _tenant_id: str, _original: str, new: str, *_args: object) -> str:
+        self.dispatched.append([new])
+        return "task-id"
+
+
+class TestMinimumDifyVersion:
+    @pytest.fixture
+    def start(self, monkeypatch: pytest.MonkeyPatch) -> Callable[..., _PluginDaemon]:
+        """Install or upgrade through one service entry point; the daemon is returned for inspection."""
+        from core.plugin import plugin_service
+
+        retained: list[str] = []
+
+        def retain(_tenant_id: str, identifier: str) -> None:
+            retained.append(identifier)
+
+        permission = PluginInstallationPermissionModel(
+            restrict_to_marketplace_only=False, plugin_installation_scope=PluginInstallationScope.ALL
+        )
+        service = plugin_service.PluginService
+        monkeypatch.setattr(service, "_get_plugin_installation_permission", lambda: permission)
+        monkeypatch.setattr(service, "_retain_plugin_version_for_enterprise", retain)
+        monkeypatch.setattr(service, "invalidate_plugin_model_providers_cache", lambda _tenant_id: None)
+        monkeypatch.setattr(plugin_service.marketplace, "record_install_plugin_event", lambda _identifier: None)
+        monkeypatch.setattr(plugin_service, "download_plugin_pkg", lambda identifier: identifier.encode())
+        github = ("langgenius/openai", "1.0.0", "openai.difypkg")
+        entry_points: dict[str, Callable[[list[str]], object]] = {
+            "local": lambda new: service.install_from_local_pkg(TENANT_ID, new),
+            "github": lambda new: service.install_from_github(TENANT_ID, new[-1], *github),
+            "marketplace": lambda new: service.install_from_marketplace_pkg(TENANT_ID, new),
+            "github-upgrade": lambda new: service.upgrade_plugin_with_github(TENANT_ID, "old", new[-1], *github),
+            "marketplace-upgrade": lambda new: service.upgrade_plugin_with_marketplace(TENANT_ID, "old", new[-1]),
+        }
+
+        def run(
+            entry_point: str, minimum_versions: dict[str, str | None], *, downloaded: bool, rejected: bool
+        ) -> _PluginDaemon:
+            daemon = _PluginDaemon(minimum_versions, downloaded=downloaded)
+            monkeypatch.setattr(plugin_service, "PluginInstaller", lambda: daemon)
+            if rejected:
+                with pytest.raises(PluginIncompatibleError, match="requires Dify 1.22.0 or later.*runs 1.21.1"):
+                    entry_points[entry_point](list(minimum_versions))
+                assert retained == []
+            else:
+                assert entry_points[entry_point](list(minimum_versions)) == "task-id"
+            return daemon
+
+        monkeypatch.setattr(dify_config.project, "version", "1.21.1")
+        return run
+
+    @pytest.mark.parametrize(
+        ("entry_point", "downloaded"),
+        [
+            ("local", True),
+            ("github", True),
+            ("marketplace", True),
+            ("marketplace", False),
+            ("github-upgrade", True),
+            ("marketplace-upgrade", True),
+            ("marketplace-upgrade", False),
+        ],
+    )
+    # spec: plugin-management/a-plugin-that-needs-a-newer-dify-is-rejected
+    def test_every_entry_point_enforces_the_declared_minimum(
+        self, start: Callable[..., _PluginDaemon], entry_point: str, downloaded: bool
+    ) -> None:
+        rejected = start(entry_point, {"new": "1.22.0"}, downloaded=downloaded, rejected=True)
+        accepted = start(entry_point, {"new": "1.21.1"}, downloaded=downloaded, rejected=False)
+
+        assert rejected.dispatched == []
+        assert accepted.dispatched == [["new"]]
+
+    @pytest.mark.parametrize(("entry_point", "downloaded"), [("local", True), ("marketplace", False)])
+    def test_one_incompatible_plugin_stops_the_whole_batch(
+        self, start: Callable[..., _PluginDaemon], entry_point: str, downloaded: bool
+    ) -> None:
+        daemon = start(entry_point, {"compatible": None, "new": "1.22.0"}, downloaded=downloaded, rejected=True)
+
+        assert daemon.dispatched == []
+
+    @pytest.mark.parametrize(
+        ("current_version", "minimum_version"),
+        [
+            pytest.param("1.21.1", None, id="no-minimum"),
+            pytest.param("1.10.0", "1.9.0", id="numeric-not-lexical"),
+            pytest.param("1.22.0-rc1", "1.22.0", id="release-candidate-of-the-minimum"),
+            pytest.param("nightly", "1.22.0", id="unrecognized-build"),
+        ],
+    )
+    def test_accepts_compatible_or_unknown_builds(
+        self,
+        start: Callable[..., _PluginDaemon],
+        monkeypatch: pytest.MonkeyPatch,
+        current_version: str,
+        minimum_version: str | None,
+    ) -> None:
+        monkeypatch.setattr(dify_config.project, "version", current_version)
+
+        daemon = start("local", {"new": minimum_version}, downloaded=True, rejected=False)
+
+        assert daemon.dispatched == [["new"]]

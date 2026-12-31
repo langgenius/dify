@@ -2,6 +2,7 @@ import type { IfElseNodeType } from '../types'
 import { act } from '@testing-library/react'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { createEdge, createNode } from '../../../__tests__/fixtures'
+import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
 import { renderNodeConfig } from '../../__tests__/render-node-config'
 import { ComparisonOperator, LogicalOperator } from '../types'
 import useConfig from '../use-config'
@@ -91,6 +92,24 @@ describe('if-else/use-config', () => {
       },
     ])
     expect(result.current.flow.getEdges().map((edge) => edge.id)).toEqual(['kept'])
+  })
+  it('keeps node settings changed outside the panel when a case is added', () => {
+    const { result } = renderNodeConfig(
+      (id: string, data: ReturnType<typeof createPayload>) => ({
+        ...useConfig(id, data),
+        updateNode: useNodeDataUpdate().handleNodeDataUpdate,
+      }),
+      createPayload(),
+    )
+    act(() =>
+      result.current.config.updateNode({ id: 'node', data: { title: 'Renamed', extra: 'kept' } }),
+    )
+
+    act(() => result.current.config.handleAddCase())
+
+    const data = result.current.flow.getNode('node')?.data
+    expect(data).toMatchObject({ title: 'Renamed', extra: 'kept' })
+    expect(data.cases).toHaveLength(2)
   })
   it('persists file subconditions through add, update, removal and logical toggle', () => {
     const payload = createPayload({

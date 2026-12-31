@@ -52,3 +52,53 @@ it('saves edits to the current node after switching the editor to another node',
     ['node-2', 'latest'],
   ])
 })
+
+it('removes omitted inputs but keeps runtime state and data the panel has not seen', () => {
+  type OptionalData = CommonNodeType<{ value: string; filter?: string }>
+  const seen: OptionalData = { ...createData(), filter: 'policy' }
+  const { result } = renderWorkflowCanvasHook(
+    ({ id, data }) => ({ ...useNodeCrud(id, data), flow: useStoreApi() }),
+    {
+      initialProps: { id: 'node-1', data: seen },
+      nodes: [
+        createNode({
+          id: 'node-1',
+          data: { ...seen, _runningStatus: 'running', addedElsewhere: true },
+        }),
+      ],
+    },
+  )
+  const nodeData = () => result.current.flow.getState().getNodes()[0]!.data
+
+  act(() => result.current.setInputs(createData('changed')))
+
+  expect(nodeData()).not.toHaveProperty('filter')
+  expect(nodeData()).toMatchObject({
+    value: 'changed',
+    _runningStatus: 'running',
+    addedElsewhere: true,
+  })
+})
+
+it('removes an input that an earlier edit added before the panel rendered again', () => {
+  type OptionalData = CommonNodeType<{ value: string; filter?: string }>
+  const { result } = renderWorkflowCanvasHook(
+    ({ id, data }) => ({
+      ...useNodeCrud<{ value: string; filter?: string }>(id, data),
+      flow: useStoreApi(),
+    }),
+    {
+      initialProps: { id: 'node-1', data: createData() as OptionalData },
+      nodes: [createNode({ id: 'node-1', data: createData() })],
+    },
+  )
+
+  act(() => {
+    result.current.setInputs({ ...createData(), filter: 'policy' })
+    result.current.setInputs(createData('changed'))
+  })
+
+  const [node] = result.current.flow.getState().getNodes()
+  expect(node!.data).not.toHaveProperty('filter')
+  expect(node!.data.value).toBe('changed')
+})

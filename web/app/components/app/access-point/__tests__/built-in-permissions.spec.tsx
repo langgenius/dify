@@ -27,7 +27,9 @@ vi.mock('@/app/components/app/overview/embedded', () => ({ EmbeddedDialogContent
 const inService = 'agentV2.agentDetail.access.status.inService'
 const unavailable = 'deployments.health.ENVIRONMENT_STATUS_FAILED'
 const unpublishedTitle = 'deployments.studio.accessPoint.noPublishedTitle'
+const noPermission = 'app.noAccessResourcePermission'
 const publishedPath = '/apps/app-1/workflows/publish'
+const layoutGuardedPaths = [publishedPath, '/apps/app-1/server', '/apps/app-1/triggers']
 
 const getWebCard = () =>
   screen.getByRole('region', { name: 'agentV2.agentDetail.access.webApp.title' })
@@ -86,6 +88,8 @@ function renderAccessPoints({
     }
     if (request.method !== 'GET') throw new Error(`Unexpected mutation: ${request.method} ${path}`)
     paths.push(path)
+    if (rbacEnabled && !canViewLayout && layoutGuardedPaths.includes(path))
+      return Response.json({ code: 'forbidden', message: 'Forbidden' }, { status: 403 })
     if (path === publishedPath) {
       return role === 'normal' && !rbacEnabled
         ? Response.json(
@@ -227,6 +231,37 @@ it('honors RBAC layout access even for a Normal workspace member', async () => {
 
   await waitFor(() => expect(within(getMcpCard()).getByText(inService)).toBeInTheDocument())
   expect(paths.filter((path) => path === publishedPath)).toHaveLength(1)
+  expect(toast.error).not.toHaveBeenCalled()
+})
+
+// spec: app-mcp-server/ee-access-point-explains-missing-layout-permission
+it('explains missing layout permission without sending requests the API would reject', async () => {
+  const paths = renderAccessPoints({ rbacEnabled: true, canViewLayout: false })
+
+  expect(await within(getMcpCard()).findByText(noPermission)).toBeInTheDocument()
+  expect(within(getTriggerCard()).getByText(noPermission)).toBeInTheDocument()
+  for (const card of [getWebCard(), getApiCard(), getMcpCard(), getTriggerCard()])
+    expect(card).not.toHaveAttribute('aria-busy', 'true')
+  expect(paths.filter((path) => layoutGuardedPaths.includes(path))).toEqual([])
+  expect(toast.error).not.toHaveBeenCalled()
+})
+
+it('keeps the MCP server closed to a manager who cannot view the layout', async () => {
+  const paths = renderAccessPoints({
+    mode: 'advanced-chat',
+    role: 'owner',
+    rbacEnabled: true,
+    canViewLayout: false,
+  })
+
+  expect(await within(getMcpCard()).findByText(noPermission)).toBeInTheDocument()
+  expect(within(getMcpCard()).queryByRole('switch')).not.toBeInTheDocument()
+  expect(
+    within(getMcpCard()).getByRole('button', { name: 'tools.mcp.server.addDescription' }),
+  ).toBeDisabled()
+  expect(within(getWebCard()).getByText(inService)).toBeInTheDocument()
+  expect(within(getApiCard()).getByText(inService)).toBeInTheDocument()
+  expect(paths.filter((path) => layoutGuardedPaths.includes(path))).toEqual([])
   expect(toast.error).not.toHaveBeenCalled()
 })
 

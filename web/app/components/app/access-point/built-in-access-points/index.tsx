@@ -49,6 +49,9 @@ export function BuiltInAccessPoints({
     canViewLayout &&
     (systemFeatures.rbac_enabled ||
       (!workspaceLoading && ['owner', 'admin', 'editor'].includes(workspace.role)))
+  // The API guards the MCP server and trigger reads with the layout permission, which it only checks
+  // under RBAC. Without RBAC every member may read them.
+  const canReadLayoutData = canViewLayout || !systemFeatures.rbac_enabled
   const shouldFetchWorkflow = Boolean(appInfo && isAdvancedApp(appInfo) && canReadWorkflow)
   const {
     data: workflow,
@@ -67,7 +70,8 @@ export function BuiltInAccessPoints({
     useWorkflowSummary && appInfo?.mode === 'workflow' && Boolean(appInfo.workflow?.id)
   const triggersQuery = useQuery(
     consoleQuery.apps.byAppId.triggers.get.queryOptions({
-      input: needsPublishedTriggers ? { params: { app_id: appId } } : skipToken,
+      input:
+        needsPublishedTriggers && canReadLayoutData ? { params: { app_id: appId } } : skipToken,
       retry: false,
     }),
   )
@@ -84,9 +88,11 @@ export function BuiltInAccessPoints({
     workflowState.requiresPublishedWorkflow &&
     (workspaceLoading ||
       (shouldFetchWorkflow && workflowLoading) ||
-      (needsPublishedTriggers && triggersQuery.isPending))
+      (needsPublishedTriggers && canReadLayoutData && triggersQuery.isPending))
+  // Without the trigger list a trigger-only workflow cannot be ruled out.
   const builtInError =
-    (shouldFetchWorkflow && workflowError) || (needsPublishedTriggers && triggersQuery.isError)
+    (shouldFetchWorkflow && workflowError) ||
+    (needsPublishedTriggers && (!canReadLayoutData || triggersQuery.isError))
   const appCardsUnavailable =
     workflowState.requiresPublishedWorkflow && (builtInError || isUnpublished || hasTriggerNode)
   const appCardAvailability = builtInLoading
@@ -163,6 +169,7 @@ export function BuiltInAccessPoints({
         <MCPAccessPointCard
           appInfo={appInfo}
           canManageAccessPoint={canManageAccessPoint}
+          canReadServer={canReadLayoutData}
           workflow={workflow}
           availability={mcpAvailability}
           highlighted={highlightedAccessPoint === 'mcp'}
@@ -172,6 +179,7 @@ export function BuiltInAccessPoints({
             appInfo={appInfo}
             availability={triggerAvailability}
             canManageAccessPoint={canManageAccessPoint}
+            canReadTriggers={canReadLayoutData}
             highlighted={highlightedAccessPoint === 'trigger'}
           />
         )}

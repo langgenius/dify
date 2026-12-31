@@ -621,3 +621,16 @@ it('preserves multimodal attachments and limits when adding knowledge to a legac
     multiple_retrieval_config: config,
   })
 })
+
+it('drops the retrieval config that does not belong to the active retrieval mode', async () => {
+  const { getData } = setup({
+    data: createData({
+      single_retrieval_config: {
+        model: { provider: 'openai', name: 'gpt-4', mode: 'chat', completion_params: {} },
+      },
+    }),
+  })
+
+  await waitFor(() => expect(getData()).not.toHaveProperty('single_retrieval_config'))
+  expect(getData().multiple_retrieval_config).toMatchObject({ top_k: 5, score_threshold: 0.5 })
+})

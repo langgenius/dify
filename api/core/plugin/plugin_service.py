@@ -25,6 +25,7 @@ from typing import Literal, Protocol
 
 import zstandard
 from cachetools import LRUCache, cached
+from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, TypeAdapter
 from redis import RedisError
 from redis.exceptions import LockError
@@ -72,7 +73,7 @@ from services.enterprise.plugin_manager_service import (
     PreUninstallPluginRequest,
 )
 from services.entities.feature_entities import PluginInstallationPermissionModel, PluginInstallationScope
-from services.errors.plugin import PluginInstallationForbiddenError
+from services.errors.plugin import PluginIncompatibleError, PluginInstallationForbiddenError
 from services.system_feature_service import SystemFeatureService
 
 logger = logging.getLogger(__name__)
@@ -785,6 +786,35 @@ class PluginService:
                 raise PluginInstallationForbiddenError("Plugin installation policy is invalid")
 
     @staticmethod
+    def _check_dify_version_compatibility(manifest: PluginDeclaration) -> None:
+        """Reject a plugin whose manifest declares a newer minimum Dify version than this deployment.
+
+        Callers must pass the manifest of the exact package they are about to install or upgrade to,
+        before dispatching it or retaining the replaced version. Only the release numbers are
+        compared, so a pre-release build accepts plugins that target its final release. A manifest
+        without a minimum is accepted, as is any plugin on a build whose own version is not PEP 440.
+
+        :raises PluginIncompatibleError: the deployment is older than the declared minimum.
+        """
+        minimum_version = manifest.meta.minimum_dify_version
+        if minimum_version is None:
+            return
+
+        current_version = dify_config.project.version
+        try:
+            current_release = Version(Version(current_version).base_version)
+        except InvalidVersion:
+            logger.warning("Skipping plugin compatibility check: unrecognized Dify version %s", current_version)
+            return
+
+        if current_release < Version(Version(minimum_version).base_version):
+            raise PluginIncompatibleError(
+                f"Plugin {manifest.author}/{manifest.name} {manifest.version} requires Dify {minimum_version} "
+                f"or later, but this deployment runs {current_version}. Upgrade Dify or choose an earlier "
+                "version of the plugin."
+            )
+
+    @staticmethod
     def get_debugging_key(tenant_id: str) -> str:
         """
         get the debugging key of the tenant
@@ -1131,10 +1161,12 @@ class PluginService:
 
             # check if the plugin is available to install
             PluginService._check_plugin_installation_scope(response.verification)
+            PluginService._check_dify_version_compatibility(response.manifest)
         else:
             # already downloaded, the cached pkg still has to satisfy the installation scope
             decode_response = manager.decode_plugin_from_identifier(tenant_id, new_plugin_unique_identifier)
             PluginService._check_plugin_installation_scope(decode_response.verification)
+            PluginService._check_dify_version_compatibility(decode_response.manifest)
             marketplace.record_install_plugin_event(new_plugin_unique_identifier)
 
         PluginService._retain_plugin_version_for_enterprise(tenant_id, original_plugin_unique_identifier)
@@ -1164,6 +1196,8 @@ class PluginService:
         """
         PluginService._check_marketplace_only_permission()
         manager = PluginInstaller()
+        decode_response = manager.decode_plugin_from_identifier(tenant_id, new_plugin_unique_identifier)
+        PluginService._check_dify_version_compatibility(decode_response.manifest)
         PluginService._retain_plugin_version_for_enterprise(tenant_id, original_plugin_unique_identifier)
         result = manager.upgrade_plugin(
             tenant_id,
@@ -1256,6 +1290,7 @@ class PluginService:
         for plugin_unique_identifier in plugin_unique_identifiers:
             resp = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
             PluginService._check_plugin_installation_scope(resp.verification)
+            PluginService._check_dify_version_compatibility(resp.manifest)
 
         result = manager.install_from_identifiers(
             tenant_id,
@@ -1280,6 +1315,7 @@ class PluginService:
         manager = PluginInstaller()
         plugin_decode_response = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
         PluginService._check_plugin_installation_scope(plugin_decode_response.verification)
+        PluginService._check_dify_version_compatibility(plugin_decode_response.manifest)
 
         result = manager.install_from_identifiers(
             tenant_id,
@@ -1352,6 +1388,7 @@ class PluginService:
                 )
                 # check if the plugin is available to install
                 PluginService._check_plugin_installation_scope(response.verification)
+                PluginService._check_dify_version_compatibility(response.manifest)
                 # use response plugin_unique_identifier
                 actual_plugin_unique_identifiers.append(response.unique_identifier)
                 metas.append({"plugin_unique_identifier": response.unique_identifier})
@@ -1359,6 +1396,7 @@ class PluginService:
                 # already downloaded, the cached pkg still has to satisfy the installation scope
                 plugin_decode_response = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
                 PluginService._check_plugin_installation_scope(plugin_decode_response.verification)
+                PluginService._check_dify_version_compatibility(plugin_decode_response.manifest)
                 actual_plugin_unique_identifiers.append(plugin_unique_identifier)
                 metas.append({"plugin_unique_identifier": plugin_unique_identifier})
 

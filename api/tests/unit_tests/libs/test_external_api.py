@@ -3,12 +3,15 @@ from enum import StrEnum
 from functools import wraps
 from typing import Literal
 
+import psycopg2
 import pytest
 from flask import Blueprint, Flask
 from flask_restx import Api, Namespace, Resource
 from flask_restx.swagger import Swagger
 from pydantic import BaseModel, ConfigDict, Field
 from pytest_mock import MockerFixture
+from sqlalchemy.dialects.postgresql.psycopg2 import PGDialect_psycopg2
+from sqlalchemy.exc import DBAPIError
 from werkzeug.datastructures import WWWAuthenticate
 from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable, Unauthorized
 
@@ -165,6 +168,44 @@ def test_external_api_plugin_runtime_error(mocker: MockerFixture) -> None:
         },
         "status": 502,
     }
+
+
+@pytest.mark.parametrize(
+    ("driver_message", "status", "code"),
+    [
+        ("could not receive data from server: Connection timed out", 503, "service_unavailable"),
+        ("server closed the connection unexpectedly", 503, "service_unavailable"),
+        ("canceling statement due to statement timeout", 500, "unknown"),
+    ],
+)
+def test_external_api_reports_lost_database_connection_as_unavailable(
+    driver_message: str, status: int, code: str
+) -> None:
+    app = Flask(__name__)
+    api = ExternalApi(app)
+    driver_error = psycopg2.OperationalError(driver_message)
+    dialect = PGDialect_psycopg2(dbapi=psycopg2)
+
+    @api.route("/query")
+    class Query(Resource):
+        def get(self) -> None:
+            # SQLAlchemy raises driver errors in this form, using the dialect's own verdict.
+            raise DBAPIError.instance(
+                "SELECT secret_column FROM apps",
+                {},
+                driver_error,
+                psycopg2.Error,
+                connection_invalidated=dialect.is_disconnect(driver_error, None, None),
+                dialect=dialect,
+            )
+
+    response = app.test_client().get("/query")
+
+    assert response.status_code == status
+    body = response.get_json()
+    assert body["code"] == code
+    assert body["status"] == status
+    assert "secret_column" not in response.get_data(as_text=True)
 
 
 def test_external_api_param_mapping_and_quota() -> None:

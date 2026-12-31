@@ -359,6 +359,22 @@ describe('knowledge-retrieval-v2/use-config', () => {
     )
   })
 
+  it('removes the metadata filters when the last filter value is cleared', () => {
+    const { result, data } = setup(createData({ metadata_filters: { tags: ['policy'] } }))
+
+    act(() => result.current.handleMetadataFilterChange('tags', []))
+
+    expect(data()).not.toHaveProperty('metadata_filters')
+  })
+
+  it('removes the metadata filters when the last node kind is toggled off', () => {
+    const { result, data } = setup(createData({ metadata_filters: { node_kinds: ['chunk'] } }))
+
+    act(() => result.current.handleNodeKindToggle('chunk'))
+
+    expect(data()).not.toHaveProperty('metadata_filters')
+  })
+
   it('rejects an out-of-range top n in the editor', () => {
     const { result, data } = setup()
 
