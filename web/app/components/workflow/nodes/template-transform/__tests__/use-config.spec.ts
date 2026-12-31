@@ -1,7 +1,8 @@
 import type { TemplateTransformNodeType } from '../types'
 import type { Variable } from '@/app/components/workflow/types'
-import { waitFor } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
+import { useNodeDataUpdate } from '../../../hooks/use-node-data-update'
 import { renderNodeConfig } from '../../__tests__/render-node-config'
 import useConfig from '../use-config'
 
@@ -38,6 +39,26 @@ describe('template-transform/use-config', () => {
         variables: defaults.variables,
       }),
     )
+  })
+  it('keeps node settings changed outside the panel when the template is edited', () => {
+    const { result } = renderNodeConfig(
+      (id: string, data: ReturnType<typeof createData>) => ({
+        ...useConfig(id, data),
+        updateNode: useNodeDataUpdate().handleNodeDataUpdate,
+      }),
+      createData(),
+    )
+    act(() =>
+      result.current.config.updateNode({ id: 'node', data: { title: 'Renamed', extra: 'kept' } }),
+    )
+
+    act(() => result.current.config.handleCodeChange('{{ changed }}'))
+
+    expect(result.current.flow.getNode('node')?.data).toMatchObject({
+      title: 'Renamed',
+      extra: 'kept',
+      template: '{{ changed }}',
+    })
   })
   it('accepts scalar and collection values but rejects files for interpolation', () => {
     const { result } = renderNodeConfig(useConfig, createData())

@@ -9,10 +9,11 @@ type Params = {
   doSetInputs: (inputs: KnowledgeRetrievalNodeType) => void
 }
 
+// A legacy single-retrieval node keeps its multiple_retrieval_config: opening the retrieval
+// settings migrates the node to multiWay and reuses those limits.
 const normalizeInputs = (nextInputs: KnowledgeRetrievalNodeType) => {
   return produce(nextInputs, (draft) => {
     if (nextInputs.retrieval_mode === RETRIEVE_TYPE.multiWay) delete draft.single_retrieval_config
-    else delete draft.multiple_retrieval_config
   })
 }
 

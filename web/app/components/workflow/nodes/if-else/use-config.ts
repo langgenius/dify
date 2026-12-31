@@ -10,7 +10,7 @@ import type {
   HandleUpdateSubVariableCondition,
   IfElseNodeType,
 } from './types'
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useUpdateNodeInternals } from 'reactflow'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
@@ -40,6 +40,11 @@ const useConfig = (id: string, payload: IfElseNodeType) => {
   const { handleEdgeDeleteByDeleteBranch } = useEdgesInteractions()
   const { inputs, setInputs } = useNodeCrud<IfElseNodeType>(id, payload)
   const inputsRef = useRef(inputs)
+
+  useEffect(() => {
+    inputsRef.current = inputs
+  }, [inputs])
+
   const handleInputsChange = (newInputs: IfElseNodeType) => {
     inputsRef.current = newInputs
     setInputs(newInputs)
