@@ -4,13 +4,7 @@ import type { RoleEditorTarget } from './role-editor'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { createSheetHandle } from '@langgenius/dify-ui/sheet'
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  useSuspenseQueries,
-  useSuspenseQuery,
-} from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, useSuspenseQueries } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
@@ -73,16 +67,15 @@ function RolesPanelFallback() {
 function RolesPanelContent() {
   const { t } = useTranslation(['permission'])
   const locale = useLocale()
-  const { data: deploymentEdition } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: ({ deployment_edition }) => deployment_edition,
+  const [{ data: systemFeatures }, { data: plan }] = useSuspenseQueries({
+    queries: [
+      systemFeaturesQueryOptions(),
+      consoleQuery.features.get.queryOptions({
+        select: ({ billing }) => billing.subscription.plan,
+      }),
+    ],
   })
-  const cloudFeatureQueries: Array<ReturnType<typeof consoleQuery.features.get.queryOptions>> =
-    deploymentEdition === 'CLOUD' ? [consoleQuery.features.get.queryOptions()] : []
-  const requiresUpgrade = useSuspenseQueries({
-    queries: cloudFeatureQueries,
-    combine: (results) => results[0]?.data.billing.subscription.plan === 'sandbox',
-  })
+  const requiresUpgrade = systemFeatures.deployment_edition === 'CLOUD' && plan === 'sandbox'
   const [editorHandle] = useState(() => createSheetHandle<RoleEditorTarget>())
   const [viewerHandle] = useState(() => createSheetHandle<RbacRole>())
   const [deleteHandle] = useState(() => createAlertDialogHandle<RbacRole>())

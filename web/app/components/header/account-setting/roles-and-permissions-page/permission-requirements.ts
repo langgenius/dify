@@ -48,19 +48,20 @@ export function findMissingRequirement(
   baselineKeys: readonly string[],
   { groups = [], defaultKeys = [], needsPreview = false }: RequirementScope,
 ): MissingRequirement | undefined {
-  const grantableKeys = groups.flatMap(
-    ({ permissions }) => permissions?.map(({ key }) => key) ?? [],
+  const grantableKeys = new Set(
+    groups.flatMap(({ permissions }) => permissions?.map(({ key }) => key) ?? []),
   )
   const held = [...defaultKeys, ...keys]
   const baselineHeld = [...defaultKeys, ...baselineKeys]
   for (const key of [...held].reverse()) {
+    if (!grantableKeys.has(key)) continue
     const requiredKey = [
       PERMISSION_REQUIREMENTS[key],
       needsPreview ? getPreviewKey(key) : undefined,
     ].find(
       (required) =>
         required &&
-        grantableKeys.includes(required) &&
+        grantableKeys.has(required) &&
         !held.includes(required) &&
         (!baselineHeld.includes(key) || baselineHeld.includes(required)),
     )

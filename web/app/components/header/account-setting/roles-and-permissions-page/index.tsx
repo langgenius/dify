@@ -8,11 +8,10 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
-import { usePrefetchQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { usePrefetchQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { resourceAccessConfigAvailableAtom } from '@/features/system-features/state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
@@ -28,11 +27,6 @@ import { RolesPanel } from './roles-panel'
 
 type RolesAndPermissionsTab = Extract<AccountSettingTab, 'permission-set' | 'roles-and-permissions'>
 
-function CloudFeaturesPrefetch() {
-  usePrefetchQuery(consoleQuery.features.get.queryOptions())
-  return null
-}
-
 export function RolesAndPermissionsPage({
   tab,
   onTabChange,
@@ -43,11 +37,8 @@ export function RolesAndPermissionsPage({
   const { t } = useTranslation(['navigation', 'permission'])
   const language = getAccessControlTemplateLanguage(useLocale())
   const isResourceAccessConfigAvailable = useAtomValue(resourceAccessConfigAvailableAtom)
-  const { data: isCloud } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: ({ deployment_edition }) => deployment_edition === 'CLOUD',
-  })
   // Start together what the lists and the editors read one after another.
+  usePrefetchQuery(consoleQuery.features.get.queryOptions())
   usePrefetchQuery(roleListOptions(language))
   usePrefetchQuery(permissionSetListOptions('app', language))
   usePrefetchQuery(permissionSetListOptions('dataset', language))
@@ -57,14 +48,11 @@ export function RolesAndPermissionsPage({
 
   if (!isResourceAccessConfigAvailable) {
     return (
-      <>
-        {isCloud && <CloudFeaturesPrefetch />}
-        <ScrollArea className="min-h-0 flex-1">
-          <ScrollBody className="px-4 pt-6 pb-4 sm:px-8">
-            <RolesPanel />
-          </ScrollBody>
-        </ScrollArea>
-      </>
+      <ScrollArea className="min-h-0 flex-1">
+        <ScrollBody className="px-4 pt-6 pb-4 sm:px-8">
+          <RolesPanel />
+        </ScrollBody>
+      </ScrollArea>
     )
   }
 

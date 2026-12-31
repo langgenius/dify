@@ -312,6 +312,47 @@ it('shows the next permission set after one whose permissions failed to load', a
   await expect.element(sheet.getByText(/^permissionKeys.dataset.acl.edit/)).toBeVisible()
 })
 
+it('omits hidden permissions when starting a new permission set from an existing set', async () => {
+  const baseAppCatalog = await workspaceApi(() => data).rbac.rolePermissions.catalog.app.get()
+  fake.console.workspaces.current.rbac.rolePermissions.catalog.app.get.mockResolvedValue({
+    groups: baseAppCatalog.groups.map((group) => ({
+      ...group,
+      permissions: [
+        ...group.permissions,
+        { key: 'app.acl.deploy', name: 'app.acl.deploy', description: '' },
+      ],
+    })),
+  })
+  data.sets.app[0]!.policy.permission_keys = ['app.acl.preview', 'app.acl.edit', 'app.acl.deploy']
+  const screen = await renderSets()
+  await screen.getByRole('button', { name: 'permission.accessRule.newPermissionSet' }).click()
+  await screen.getByRole('menuitem', { name: 'permission.group.app' }).click()
+  const sheet = screen.getByRole('dialog')
+  await expect
+    .element(sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.preview/ }))
+    .toBeVisible()
+  await expect
+    .element(sheet.getByRole('checkbox', { name: /^permissionKeys.app.acl.deploy/ }))
+    .not.toBeInTheDocument()
+  await sheet.getByRole('button', { name: 'permission.startFrom.permissionSet' }).click()
+  await screen.getByRole('menuitem', { name: 'app full' }).click()
+  await sheet
+    .getByRole('textbox', { name: 'permission.permissionSet.nameLabel' })
+    .fill('Visible Only')
+  await sheet.getByRole('button', { name: 'common.operation.create' }).click()
+  await expect.element(sheet).not.toBeInTheDocument()
+  expect(accessPolicies().post).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      body: {
+        name: 'Visible Only',
+        description: '',
+        resource_type: 'app',
+        permission_keys: ['app.acl.preview', 'app.acl.edit'],
+      },
+    }),
+  )
+})
+
 it('scrolls to a new permission set that lands below the fold', async () => {
   data.sets.agent.push(
     ...Array.from({ length: 8 }, (_, index) =>

@@ -193,7 +193,10 @@ it('makes way for the list when a system role is duplicated in a narrow window',
 
 it('keeps IP policy grants that Enterprise does not show when saving a role', async () => {
   data.roles = [{ ...customRole, permission_keys: ['workspace.member.manage', 'ip_policy.view'] }]
-  const { screen } = await renderPage({ systemFeatures: { deployment_edition: 'ENTERPRISE' } })
+  const { screen } = await renderPage({
+    systemFeatures: { deployment_edition: 'ENTERPRISE' },
+    features: { billing: { subscription: { plan: 'sandbox' } } },
+  })
   await expect
     .element(screen.getByRole('link', { name: /permission\.permissionSet\.learnMore/ }))
     .toHaveAttribute(
