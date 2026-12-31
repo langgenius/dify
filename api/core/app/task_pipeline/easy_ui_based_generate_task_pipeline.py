@@ -56,7 +56,7 @@ from core.app.entities.task_entities import (
 )
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
-from core.app.task_pipeline.message_file_utils import prepare_file_dict
+from core.app.task_pipeline.message_file_utils import extract_tool_file_uuid, prepare_file_dict
 from core.base.tts import AppGeneratorTTSPublisher
 from core.db.session_factory import session_factory
 from core.model_manager import ModelInstance
@@ -71,7 +71,9 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from libs.datetime_utils import naive_utc_now
+from models.enums import MessageFileBelongsTo
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
+from models.tools import ToolFile
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
 from repositories.entities.web_execution import EndUserBusyError
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
@@ -652,28 +654,39 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
         ]
 
     def _message_end_to_stream_response(self) -> MessageEndStreamResponse:
-        """
-        Message end to stream response.
-        :return:
+        """Build the terminal message_end response with metadata and reply attachments.
+
+        Preconditions:
+            ``self._message_id`` identifies the committed message for this pipeline.
+
+        Postconditions:
+            - On Agent App UI turns (``AgentAppGenerateEntity`` with ``DEBUGGER`` or
+              ``WEB_APP``), user question inputs (``belongs_to == USER``) are excluded,
+              while persisted assistant ``MessageFile`` rows (e.g., plugin blob outputs)
+              are serialized first and combined with ``_agent_reply_files`` cards.
+            - On other apps or invoke sources, all ``MessageFile`` rows for
+              ``self._message_id`` are returned.
+            - ``ToolFile`` metadata backfills enforce tenant scoping and exclude
+              run-scoped Agent Call files (``ToolFile.agent_run_id IS NULL``).
         """
         self._task_state.metadata.usage = self._task_state.llm_result.usage
         metadata_dict = self._task_state.metadata.model_dump(exclude_none=True)
 
-        # Agent inputs belong on the question, never on the assistant's reply.
-        if isinstance(
-            self._application_generate_entity, AgentAppGenerateEntity
-        ) and self._application_generate_entity.invoke_from in (InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP):
-            return MessageEndStreamResponse(
-                task_id=self._application_generate_entity.task_id,
-                id=self._message_id,
-                metadata=metadata_dict,
-                files=self._agent_reply_files(self._application_generate_entity),
-            )
+        agent_ui_entity = (
+            self._application_generate_entity
+            if isinstance(self._application_generate_entity, AgentAppGenerateEntity)
+            and self._application_generate_entity.invoke_from in (InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP)
+            else None
+        )
 
         # Fetch files associated with this message
-        files: Sequence[Mapping[str, Any]] = []
+        files_list: list[Mapping[str, Any]] = []
         with session_factory.create_session() as session:
-            message_files = session.scalars(select(MessageFile).where(MessageFile.message_id == self._message_id)).all()
+            message_files_stmt = select(MessageFile).where(MessageFile.message_id == self._message_id)
+            if agent_ui_entity is not None:
+                # Agent inputs belong on the question, never on the assistant's reply.
+                message_files_stmt = message_files_stmt.where(MessageFile.belongs_to == MessageFileBelongsTo.ASSISTANT)
+            message_files = session.scalars(message_files_stmt).all()
 
             if message_files:
                 # Fetch all required UploadFile objects in a single query to avoid N+1 problem
@@ -689,12 +702,37 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                     upload_files = session.scalars(select(UploadFile).where(UploadFile.id.in_(upload_file_ids))).all()
                     upload_files_map = {uf.id: uf for uf in upload_files}
 
-                files_list = []
+                raw_tenant_id = self._application_generate_entity.app_config.tenant_id
+                tool_file_ids = list(
+                    dict.fromkeys(
+                        tool_file_id
+                        for mf in message_files
+                        if mf.transfer_method == FileTransferMethod.TOOL_FILE
+                        and (tool_file_id := extract_tool_file_uuid(mf)) is not None
+                    )
+                )
+                tool_files_map: dict[str, ToolFile] = {}
+                if tool_file_ids and isinstance(raw_tenant_id, str) and raw_tenant_id:
+                    tool_files = session.scalars(
+                        select(ToolFile).where(
+                            ToolFile.tenant_id == raw_tenant_id,
+                            ToolFile.id.in_(tool_file_ids),
+                            ToolFile.agent_run_id.is_(None),
+                        )
+                    ).all()
+                    tool_files_map = {tf.id: tf for tf in tool_files}
+
                 for message_file in message_files:
-                    file_dict = prepare_file_dict(message_file, upload_files_map)
+                    file_dict = prepare_file_dict(
+                        message_file,
+                        upload_files_map,
+                        tool_files_map=tool_files_map,
+                    )
                     files_list.append(file_dict)
 
-                files = cast(Sequence[Mapping[str, Any]], files_list)
+        files: Sequence[Mapping[str, Any]] = (
+            [*files_list, *self._agent_reply_files(agent_ui_entity)] if agent_ui_entity is not None else files_list
+        )
 
         return MessageEndStreamResponse(
             task_id=self._application_generate_entity.task_id,

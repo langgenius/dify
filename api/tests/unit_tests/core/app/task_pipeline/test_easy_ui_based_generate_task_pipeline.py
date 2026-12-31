@@ -15,6 +15,7 @@ from decimal import Decimal
 from threading import Timer
 from typing import Protocol, override
 from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
 import pytest
 from blinker import Signal
@@ -36,7 +37,12 @@ from core.app.app_config.entities import (
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import (
+    AgentAppGenerateEntity,
+    ChatAppGenerateEntity,
+    CompletionAppGenerateEntity,
+    InvokeFrom,
+)
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     MessageQueueMessage,
@@ -82,6 +88,7 @@ from core.credit_usage import CreditUsageAppType
 from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration
 from core.moderation.output_moderation import ModerationRule, OutputModeration
 from core.plugin.impl.model_runtime import PluginModelRuntime
+from core.tools.signature import verify_tool_file_signature
 from core.workflow.file_reference import build_file_reference
 from extensions.ext_code_based_extension import code_based_extension
 from fields.conversation_fields import AgentThought
@@ -99,9 +106,11 @@ from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelTy
 from models.account import Account
 from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo, MessageStatus
 from models.model import AppMode, Message, MessageAgentThought, MessageAnnotation, MessageFile
+from models.tools import ToolFile
 from repositories.conversation_access import ConversationAccessDeniedError
 from repositories.file.upload_file_repository import UploadFileReferenceNotFoundError
 from repositories.message_projection import snapshot_agent_thought
+from services.entities.message_entities import MessageAccount, MessageEndUser, MessageFileRecord
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 from services.moderation_invocation_errors import ModerationUnavailableInvocationError
 from tests.helpers.unit.core.model_fixtures import make_model_config
@@ -501,7 +510,12 @@ class TestStreamEvents:
             _message("Hel"),
             PingStreamResponse(task_id="task"),
             MessageFileStreamResponse(
-                task_id="task", id="file", type="image", belongs_to="assistant", url="https://example.com/image.png"
+                task_id="task",
+                id="file",
+                type="image",
+                belongs_to="assistant",
+                url="https://example.com/image.png",
+                transfer_method=FileTransferMethod.TOOL_FILE,
             ),
             _message("lo"),
             AgentMessageStreamResponse(task_id="task", id="msg", answer="thinking"),
@@ -1669,3 +1683,385 @@ class TestMessageEndFiles:
         sqlite_session.commit()
 
         assert _make_pipeline()._message_end_to_stream_response().files == []
+
+    def test_tool_file_backfills_metadata_for_same_tenant(self, sqlite_session: Session, statements: list[str]) -> None:
+        """Same-tenant ToolFile rows backfill filename, MIME type, size, and upload_file_id in one batch."""
+        report_tool = ToolFile(
+            tenant_id="tenant",
+            user_id="user",
+            conversation_id=None,
+            file_key="generated/report",
+            name="../nested/report.pdf",
+            mimetype="application/pdf",
+            size=4096,
+        )
+        uppercase_tool = ToolFile(
+            tenant_id="tenant",
+            user_id="user",
+            conversation_id=None,
+            file_key="generated/uppercase",
+            name="uppercase-report.pdf",
+            mimetype="application/pdf",
+            size=1234,
+        )
+        sqlite_session.add_all([report_tool, uppercase_tool])
+        sqlite_session.flush()
+
+        sqlite_session.add_all(
+            [
+                self._file(
+                    "report-mf",
+                    FileTransferMethod.TOOL_FILE,
+                    file_type=FileType.DOCUMENT,
+                    url=f"/files/tools/{report_tool.id}.pdf",
+                    upload_file_id=report_tool.id,
+                ),
+                self._file(
+                    "uppercase-mf",
+                    FileTransferMethod.TOOL_FILE,
+                    file_type=FileType.DOCUMENT,
+                    url=f"/files/tools/{uppercase_tool.id.upper()}.pdf",
+                    upload_file_id=None,
+                ),
+            ]
+        )
+        sqlite_session.commit()
+        statements.clear()
+
+        result = _make_pipeline()._message_end_to_stream_response()
+
+        assert len(statements) == 2
+        by_related_id = {file_dict["related_id"]: file_dict for file_dict in result.files}
+        report_dict = by_related_id["report-mf"]
+        uppercase_dict = by_related_id["uppercase-mf"]
+
+        assert (
+            report_dict["filename"],
+            report_dict["mime_type"],
+            report_dict["size"],
+            report_dict["extension"],
+            report_dict["upload_file_id"],
+            report_dict["transfer_method"],
+        ) == ("report.pdf", "application/pdf", 4096, ".pdf", report_tool.id, FileTransferMethod.TOOL_FILE.value)
+
+        assert (
+            uppercase_dict["filename"],
+            uppercase_dict["mime_type"],
+            uppercase_dict["size"],
+            uppercase_dict["extension"],
+            uppercase_dict["upload_file_id"],
+        ) == ("uppercase-report.pdf", "application/pdf", 1234, ".pdf", uppercase_tool.id)
+
+        for file_dict, expected_id in (
+            (report_dict, report_tool.id),
+            (uppercase_dict, uppercase_tool.id),
+        ):
+            parsed = urlsplit(str(file_dict["url"]))
+            assert parsed.path.endswith(f"/files/tools/{expected_id}.pdf")
+            path_stem = parsed.path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            assert path_stem == expected_id
+            params = parse_qs(parsed.query)
+            assert verify_tool_file_signature(
+                str(UUID(path_stem)),
+                params["timestamp"][0],
+                params["nonce"][0],
+                params["sign"][0],
+            )
+
+    @pytest.mark.parametrize("missing_tenant_id", [None, ""])
+    def test_tool_file_lookup_fails_closed_without_tenant_id(
+        self,
+        sqlite_session: Session,
+        statements: list[str],
+        monkeypatch: pytest.MonkeyPatch,
+        missing_tenant_id: str | None,
+    ) -> None:
+        """Skip ToolFile SQL lookups and emit fallback metadata when app_config.tenant_id is missing or empty."""
+        tool_file = ToolFile(
+            tenant_id="tenant",
+            user_id="user",
+            conversation_id=None,
+            file_key="generated/report",
+            name="report.pdf",
+            mimetype="application/pdf",
+            size=4096,
+        )
+        sqlite_session.add(tool_file)
+        sqlite_session.flush()
+        sqlite_session.add(
+            self._file(
+                "missing-tenant-mf",
+                FileTransferMethod.TOOL_FILE,
+                file_type=FileType.DOCUMENT,
+                url=f"/files/tools/{tool_file.id}.pdf",
+                upload_file_id=tool_file.id,
+            )
+        )
+        sqlite_session.commit()
+        statements.clear()
+
+        entity = _make_entity(ChatAppGenerateEntity, AppMode.CHAT)
+        monkeypatch.setattr(entity.app_config, "tenant_id", missing_tenant_id)
+
+        result = _make_pipeline(entity)._message_end_to_stream_response()
+
+        assert len(statements) == 1
+        assert "message_files" in statements[0]
+        assert "tool_files" not in statements[0]
+        assert len(result.files) == 1
+        file_dict = result.files[0]
+        assert (
+            file_dict["related_id"],
+            file_dict["filename"],
+            file_dict["mime_type"],
+            file_dict["size"],
+            file_dict["extension"],
+            file_dict["transfer_method"],
+        ) == (
+            "missing-tenant-mf",
+            f"{tool_file.id}.pdf",
+            "application/octet-stream",
+            0,
+            ".pdf",
+            FileTransferMethod.TOOL_FILE.value,
+        )
+
+    @pytest.mark.parametrize(
+        ("message_file_id", "tenant_id", "agent_run_id"),
+        [
+            pytest.param("foreign-mf", "other-tenant", None, id="cross-tenant"),
+            pytest.param("scoped-mf", "tenant", "scoped-agent-call-run-1", id="scoped-agent-call"),
+        ],
+    )
+    def test_tool_file_isolates_foreign_and_scoped_agent_call_metadata(
+        self,
+        sqlite_session: Session,
+        message_file_id: str,
+        tenant_id: str,
+        agent_run_id: str | None,
+    ) -> None:
+        """Cross-tenant and run-scoped Agent Call ToolFile rows must not backfill metadata in message_end."""
+        tool_file = ToolFile(
+            tenant_id=tenant_id,
+            user_id="user",
+            conversation_id=None,
+            agent_run_id=agent_run_id,
+            file_key=f"generated/{message_file_id}",
+            name="secret.pdf",
+            mimetype="application/pdf",
+            size=2048,
+        )
+        sqlite_session.add(tool_file)
+        sqlite_session.flush()
+        sqlite_session.add(
+            self._file(
+                message_file_id,
+                FileTransferMethod.TOOL_FILE,
+                file_type=FileType.DOCUMENT,
+                url=f"/files/tools/{tool_file.id}.pdf",
+                upload_file_id=tool_file.id,
+            )
+        )
+        sqlite_session.commit()
+
+        result = _make_pipeline()._message_end_to_stream_response()
+
+        assert len(result.files) == 1
+        file_dict = result.files[0]
+        assert (
+            file_dict["related_id"],
+            file_dict["filename"],
+            file_dict["mime_type"],
+            file_dict["size"],
+            file_dict["extension"],
+            file_dict["transfer_method"],
+        ) == (
+            message_file_id,
+            f"{tool_file.id}.pdf",
+            "application/octet-stream",
+            0,
+            ".pdf",
+            FileTransferMethod.TOOL_FILE.value,
+        )
+
+    @pytest.mark.parametrize("invoke_from", [InvokeFrom.DEBUGGER, InvokeFrom.WEB_APP])
+    def test_agent_app_ui_turn_excludes_user_inputs_and_combines_assistant_tool_files_with_reply_cards(
+        self,
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+        invoke_from: InvokeFrom,
+    ) -> None:
+        """Agent UI message_end keeps persisted assistant ToolFiles alongside reply cards while dropping user inputs."""
+        user_upload = make_upload_file(
+            tenant_id="tenant",
+            file_id="upload-input",
+            name="question.pdf",
+            size=100,
+            extension="pdf",
+            mime_type="application/pdf",
+        )
+        assistant_tool = ToolFile(
+            tenant_id="tenant",
+            user_id="user",
+            conversation_id="conv",
+            file_key="generated/chart",
+            name="chart.png",
+            mimetype="image/png",
+            size=512,
+        )
+        scoped_tool = ToolFile(
+            tenant_id="tenant",
+            user_id="user",
+            conversation_id="conv",
+            agent_run_id="scoped-run-1",
+            file_key="generated/scoped",
+            name="scoped.pdf",
+            mimetype="application/pdf",
+            size=256,
+        )
+        sqlite_session.add_all([user_upload, assistant_tool, scoped_tool])
+        sqlite_session.flush()
+
+        user_mf = self._file(
+            "user-input-mf",
+            FileTransferMethod.LOCAL_FILE,
+            file_type=FileType.DOCUMENT,
+            upload_file_id=user_upload.id,
+        )
+        user_mf.belongs_to = MessageFileBelongsTo.USER
+        assistant_mf = self._file(
+            "assistant-blob-mf",
+            FileTransferMethod.TOOL_FILE,
+            file_type=FileType.IMAGE,
+            url=f"/files/tools/{assistant_tool.id}.png",
+            upload_file_id=assistant_tool.id,
+        )
+        assistant_mf.belongs_to = MessageFileBelongsTo.ASSISTANT
+        scoped_assistant_mf = self._file(
+            "scoped-assistant-mf",
+            FileTransferMethod.TOOL_FILE,
+            file_type=FileType.DOCUMENT,
+            url=f"/files/tools/{scoped_tool.id}.pdf",
+            upload_file_id=scoped_tool.id,
+        )
+        scoped_assistant_mf.belongs_to = MessageFileBelongsTo.ASSISTANT
+        sqlite_session.add_all([user_mf, assistant_mf, scoped_assistant_mf])
+        sqlite_session.commit()
+
+        seen_calls: list[dict[str, object]] = []
+
+        class _FakeAgentCallFiles:
+            def reply_files(
+                self,
+                *,
+                tenant_id: str,
+                app_id: str,
+                conversation_id: str,
+                actor: MessageAccount | MessageEndUser,
+                message_ids: tuple[str, ...],
+            ) -> dict[str, list[MessageFileRecord]]:
+                seen_calls.append(
+                    {
+                        "tenant_id": tenant_id,
+                        "app_id": app_id,
+                        "conversation_id": conversation_id,
+                        "actor": actor,
+                        "message_ids": message_ids,
+                    }
+                )
+                return {
+                    "msg": [
+                        MessageFileRecord(
+                            id="call-card-1",
+                            filename="delegated-report.txt",
+                            type=FileType.DOCUMENT.value,
+                            url="/files/agent-call/download?ticket=card-ticket",
+                            mime_type="text/plain",
+                            size=42,
+                            transfer_method=FileTransferMethod.TOOL_FILE.value,
+                            belongs_to=MessageFileBelongsTo.ASSISTANT.value,
+                            upload_file_id=None,
+                        )
+                    ]
+                }
+
+        @dataclass(frozen=True)
+        class _FakeServices:
+            agent_call_files: _FakeAgentCallFiles
+
+        monkeypatch.setattr(
+            "extensions.ext_application_services.application_services",
+            lambda: _FakeServices(agent_call_files=_FakeAgentCallFiles()),
+        )
+
+        entity = AgentAppGenerateEntity(
+            task_id="task",
+            app_config=EasyUIBasedAppConfig(
+                tenant_id="tenant",
+                app_id="app",
+                app_mode=AppMode.AGENT,
+                app_model_config_from=EasyUIBasedAppModelConfigFrom.APP_LATEST_CONFIG,
+                app_model_config_dict={},
+                model=ModelConfigEntity(provider="test-provider", model="test-model"),
+                prompt_template=PromptTemplateEntity(prompt_type=PromptTemplateEntity.PromptType.SIMPLE),
+                additional_features=AppAdditionalFeatures(show_retrieve_source=True),
+            ),
+            model_conf=make_model_config(provider="test-provider", model="test-model", mode="chat"),
+            inputs={},
+            query="hello",
+            files=[],
+            user_id="user",
+            stream=True,
+            invoke_from=invoke_from,
+            agent_id="agent-1",
+            agent_config_snapshot_id="snap-1",
+        )
+        result = _make_pipeline(entity)._message_end_to_stream_response()
+
+        expected_actor = (
+            MessageAccount("user") if invoke_from == InvokeFrom.DEBUGGER else MessageEndUser("user", is_web_app=True)
+        )
+        assert seen_calls == [
+            {
+                "tenant_id": "tenant",
+                "app_id": "app",
+                "conversation_id": "conv",
+                "actor": expected_actor,
+                "message_ids": ("msg",),
+            }
+        ]
+        assert [item["related_id"] for item in result.files] == [
+            "assistant-blob-mf",
+            "scoped-assistant-mf",
+            "call-card-1",
+        ]
+        blob_file, scoped_file, card_file = result.files
+        assert (
+            blob_file["filename"],
+            blob_file["mime_type"],
+            blob_file["size"],
+            blob_file["extension"],
+            blob_file["transfer_method"],
+            blob_file["upload_file_id"],
+        ) == ("chart.png", "image/png", 512, ".png", FileTransferMethod.TOOL_FILE.value, assistant_tool.id)
+        # Scoped ToolFile metadata must not be backfilled from ToolFile.
+        assert (
+            scoped_file["filename"],
+            scoped_file["mime_type"],
+            scoped_file["size"],
+        ) == (f"{scoped_tool.id}.pdf", "application/octet-stream", 0)
+        assert (
+            card_file["filename"],
+            card_file["mime_type"],
+            card_file["size"],
+            card_file["extension"],
+            card_file["belongs_to"],
+            card_file["url"],
+        ) == (
+            "delegated-report.txt",
+            "text/plain",
+            42,
+            ".txt",
+            MessageFileBelongsTo.ASSISTANT.value,
+            "/files/agent-call/download?ticket=card-ticket",
+        )

@@ -61,9 +61,9 @@ _PACK_TIMESTAMP = ">Q"
 _PACK_RAND_A = ">H"
 
 
-def canonical_uuid_or_none(value: str) -> str | None:
-    """Return a safe UUID bind value for a possibly unresolved resource reference."""
-    if not isinstance(value, str):
+def canonical_uuid_or_none(value: str | None) -> str | None:
+    """Return the canonical lowercase UUID string when `value` parses as a UUID, else `None`."""
+    if not isinstance(value, str) or not value:
         return None
     try:
         return str(uuid.UUID(value))

@@ -1,13 +1,19 @@
 from collections.abc import Callable
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 
-from core.app.task_pipeline.message_file_utils import MessageFileInfoDict, prepare_file_dict
+from core.app.task_pipeline.message_file_utils import (
+    MessageFileInfoDict,
+    extract_tool_file_uuid,
+    prepare_file_dict,
+)
 from core.tools.signature import verify_tool_file_signature
 from graphon.file import FileTransferMethod, FileType
 from models.enums import CreatorUserRole
 from models.model import MessageFile, UploadFile
+from models.tools import ToolFile
 from tests.helpers.unit.model_factories import make_upload_file
 
 _FILES_URL = "https://files.example.com"
@@ -63,6 +69,8 @@ def _expected(
     ("url", "filename", "extension"),
     [
         ("https://cdn.example.com/a/photo.final.jpg?size=1.5", "photo.final.jpg", ".jpg"),
+        ("https://files.example/report.pdf#page=2", "report.pdf", ".pdf"),
+        ("https://cdn.example.com/a/report.pdf?next=https://other.test/x/y#top", "report.pdf", ".pdf"),
         ("https://cdn.example.com/a/photo", "photo", ""),
     ],
 )
@@ -132,11 +140,20 @@ def test_external_tool_file_url_is_not_signed(scheme: str) -> None:
     ("url", "filename", "tool_file_id", "extension"),
     [
         ("/files/tools/tool-1.png?old=1", "tool-1.png", "tool-1", ".png"),
+        ("/files/tools/tool-1.pdf#page=2", "tool-1.pdf", "tool-1", ".pdf"),
+        ("/files/tools/tool-1.pdf?next=https://a/b", "tool-1.pdf", "tool-1", ".pdf"),
         ("tool-1", "tool-1", "tool-1", ".bin"),
         ("tool-1.123456789", "tool-1.123456789", "tool-1", ".123456789"),
         ("tool-1.1234567890", "tool-1.1234567890", "tool-1", ".bin"),
     ],
-    ids=["path-and-query", "no-extension", "longest-extension", "overlong-extension"],
+    ids=[
+        "path-and-query",
+        "path-and-fragment",
+        "slash-in-query",
+        "no-extension",
+        "longest-extension",
+        "overlong-extension",
+    ],
 )
 def test_stored_tool_file_gets_a_fresh_signature(url: str, filename: str, tool_file_id: str, extension: str) -> None:
     result = prepare_file_dict(_message_file(FileTransferMethod.TOOL_FILE, url=url), {})
@@ -154,3 +171,72 @@ def test_stored_tool_file_gets_a_fresh_signature(url: str, filename: str, tool_f
 )
 def test_file_without_a_resolvable_url_uses_defaults(transfer_method: FileTransferMethod, value: str) -> None:
     assert prepare_file_dict(_message_file(transfer_method), {}) == _expected(value, url="")
+
+
+@pytest.mark.parametrize(
+    ("upload_file_id", "url", "matches"),
+    [
+        ("ABCD1234-1234-5678-ABCD-1234567890AB", None, "abcd1234-1234-5678-abcd-1234567890ab"),
+        (None, "/files/tools/ABCD1234-1234-5678-ABCD-1234567890AB.pdf", "abcd1234-1234-5678-abcd-1234567890ab"),
+        (None, "ABCD1234-1234-5678-ABCD-1234567890AB.pdf?token=1", "abcd1234-1234-5678-abcd-1234567890ab"),
+        (None, "/files/tools/not-a-uuid.pdf", None),
+        ("not-a-uuid", "/files/tools/abcd1234-1234-5678-abcd-1234567890ab.pdf", None),
+        (None, None, None),
+    ],
+)
+def test_extract_tool_file_uuid_canonicalizes_valid_references(
+    upload_file_id: str | None, url: str | None, matches: str | None
+) -> None:
+    message_file = _message_file(FileTransferMethod.TOOL_FILE, url=url, upload_file_id=upload_file_id)
+
+    assert extract_tool_file_uuid(message_file) == matches
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "tool_size", "use_uppercase_url", "expected_filename", "expected_size"),
+    [
+        pytest.param("../nested/report.pdf", 4096, False, "report.pdf", 4096, id="normalized-basename"),
+        pytest.param("..", -5, True, "{id}.pdf", 0, id="fallback-name-and-clamped-size"),
+        pytest.param("uppercase.pdf", 1234, True, "uppercase.pdf", 1234, id="uppercase-uuid-url"),
+    ],
+)
+def test_tool_file_backfills_metadata_and_signs_canonical_uuid(
+    tool_name: str,
+    tool_size: int,
+    use_uppercase_url: bool,
+    expected_filename: str,
+    expected_size: int,
+) -> None:
+    tool_id = str(uuid4())
+    tool_file = ToolFile(
+        tenant_id="tenant-1",
+        user_id="account-1",
+        conversation_id=None,
+        file_key="generated/report",
+        name=tool_name,
+        mimetype="application/pdf",
+        size=tool_size,
+    )
+    tool_file.id = tool_id
+    url_id = tool_id.upper() if use_uppercase_url else tool_id
+    message_file = _message_file(
+        FileTransferMethod.TOOL_FILE,
+        url=f"/files/tools/{url_id}.pdf",
+        upload_file_id=None if use_uppercase_url else tool_id,
+    )
+
+    result = prepare_file_dict(message_file, {}, tool_files_map={tool_id: tool_file})
+
+    signed = urlsplit(result["url"])
+    assert f"{signed.scheme}://{signed.netloc}{signed.path}" == f"{_FILES_URL}/files/tools/{tool_id}.pdf"
+    query = parse_qs(signed.query)
+    assert verify_tool_file_signature(tool_id, query["timestamp"][0], query["nonce"][0], query["sign"][0])
+    assert result == _expected(
+        "tool_file",
+        url=result["url"],
+        filename=expected_filename.format(id=tool_id),
+        extension=".pdf",
+        mime_type="application/pdf",
+        size=expected_size,
+        upload_file_id=tool_id,
+    )

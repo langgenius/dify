@@ -4,8 +4,10 @@ import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answ
 import { consoleQuery } from '@/service/console'
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createConsoleQueryClient } from '@/test/console/query-data'
-import { route, setupFakeApi } from '@/test/fake-api'
+import { installFakeApi, route } from '@/test/fake-api'
+import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { getFormattedAgentDebugChatTree } from '../chat-history'
+import { createAgentFileHistoryMessage } from './chat-history-fixtures'
 
 vi.unmock('react-i18next')
 
@@ -24,38 +26,65 @@ const call = {
   output: '- In stock: `42` boxes\n- On hold: 3 boxes',
 }
 
-// The deployed history response includes agent_calls ahead of the generated schema.
-// Serve the raw HTTP body so the actual Console client handles the additional fields.
-setupFakeApi({
-  routes: [
-    route('GET', 'console', `/agent/${TEST_AGENT_ID}/chat-messages`, () => ({
-      data: [
-        {
-          id: 'answer',
-          conversation_id: conversationId,
-          query: 'Check stock',
-          answer: '',
-          inputs: {},
-          metadata: {},
-          message: [],
-          agent_thoughts: [],
-          message_files: [],
-          feedbacks: [],
-          from_source: 'console',
-          status: 'normal',
-          answer_tokens: 0,
-          message_tokens: 1,
-          provider_response_latency: 0,
-          agent_calls: [call],
-        },
-      ],
-      has_more: false,
-      limit: 20,
-    })),
-  ],
+it('shows an operable report attachment when historical Agent tool activity is expanded', async () => {
+  onTestFinished(guardUnexpectedFetch())
+  const downloads: { name: string; url: string }[] = []
+  // boundary: prevent external navigation while observing the real download anchor.
+  const captureDownload = (event: MouseEvent) => {
+    if (event.target instanceof HTMLAnchorElement && event.target.download) {
+      event.preventDefault()
+      downloads.push({ name: event.target.download, url: event.target.href })
+    }
+  }
+  document.addEventListener('click', captureDownload, true)
+  onTestFinished(() => document.removeEventListener('click', captureDownload, true))
+  const answer = getFormattedAgentDebugChatTree([createAgentFileHistoryMessage()])[0]?.children?.[0]
+  if (!answer) throw new Error('Expected a historical Agent answer')
+  const screen = await renderChatOwner(<AgentRosterResponseContent item={answer} />)
+
+  await screen.getByRole('button', { name: 'Thinking', exact: true }).click()
+  const report = screen.getByRole('button', { name: 'report.pdf', exact: true })
+  await expect.element(report).toBeVisible()
+  await report.hover()
+  await screen.getByRole('button', { name: 'Download', exact: true }).click()
+  expect(downloads).toEqual([
+    { name: 'report.pdf', url: 'https://files.test/report.pdf?sign=report&as_attachment=true' },
+  ])
 })
 
 it('shows Thinking for a reopened preview answer containing only a call from the Console response', async () => {
+  // The deployed history response includes agent_calls ahead of the generated schema.
+  // Serve the raw HTTP body so the actual Console client handles the additional fields.
+  onTestFinished(
+    installFakeApi({
+      routes: [
+        route('GET', 'console', `/agent/${TEST_AGENT_ID}/chat-messages`, () => ({
+          data: [
+            {
+              id: 'answer',
+              conversation_id: conversationId,
+              query: 'Check stock',
+              answer: '',
+              inputs: {},
+              metadata: {},
+              message: [],
+              agent_thoughts: [],
+              message_files: [],
+              feedbacks: [],
+              from_source: 'console',
+              status: 'normal',
+              answer_tokens: 0,
+              message_tokens: 1,
+              provider_response_latency: 0,
+              agent_calls: [call],
+            },
+          ],
+          has_more: false,
+          limit: 20,
+        })),
+      ],
+    }),
+  )
   const client = createConsoleQueryClient()
   onTestFinished(() => client.clear())
   const history = await client.query(

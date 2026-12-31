@@ -10,6 +10,7 @@ from pydantic import TypeAdapter, ValidationError
 from libs.uuid_utils import (
     UUIDStr,
     _create_uuidv7_bytes,
+    canonical_uuid_or_none,
     canonical_uuid_strings,
     filter_uuid_strings,
     uuid_value,
@@ -31,6 +32,24 @@ def test_uuid_string_normalization_and_schema_are_preserved(value: str) -> None:
 def test_uuid_string_rejects_missing_and_malformed_revisions(value: object) -> None:
     with pytest.raises(ValidationError):
         TypeAdapter(UUIDStr).validate_python(value)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("abcd1234-1234-5678-abcd-1234567890ab", "abcd1234-1234-5678-abcd-1234567890ab"),
+        ("ABCD1234-1234-5678-ABCD-1234567890AB", "abcd1234-1234-5678-abcd-1234567890ab"),
+        ("abcd123412345678abcd1234567890ab", "abcd1234-1234-5678-abcd-1234567890ab"),
+        (None, None),
+        ("", None),
+        ("   ", None),
+        ("not-a-uuid", None),
+    ],
+)
+def test_canonical_uuid_or_none_normalizes_valid_uuids_and_returns_none_otherwise(
+    raw: str | None, expected: str | None
+) -> None:
+    assert canonical_uuid_or_none(raw) == expected
 
 
 def test_canonical_uuid_strings_drop_invalid_references_and_collapse_equivalent_ids() -> None:

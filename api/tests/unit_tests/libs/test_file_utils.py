@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from libs.file_utils import search_file_upwards
+from libs.file_utils import normalize_basename, search_file_upwards
 
 
 def test_search_file_upwards_found_in_parent(tmp_path: Path) -> None:
@@ -70,3 +70,22 @@ def test_search_file_upwards_depth_limit_raises(tmp_path: Path) -> None:
         ),
     ):
         search_file_upwards(base, "target.txt", max_search_parent_depth=2)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("report.pdf", "report.pdf"),
+        ("../nested/dir/report.pdf", "report.pdf"),
+        (r"C:\nested\report.pdf", "report.pdf"),
+        ("  report.pdf  ", "report.pdf"),
+        (None, None),
+        ("", None),
+        ("   ", None),
+        (".", None),
+        ("..", None),
+        ("dir/..", None),
+    ],
+)
+def test_normalize_basename_extracts_safe_filename_or_none(raw: str | None, expected: str | None) -> None:
+    assert normalize_basename(raw) == expected

@@ -599,7 +599,7 @@
       "count": 2
     },
     "typescript/no-explicit-any": {
-      "count": 17
+      "count": 13
     },
     "typescript/no-floating-promises": {
       "count": 4
@@ -744,7 +744,7 @@
       "count": 3
     },
     "typescript/no-explicit-any": {
-      "count": 8
+      "count": 7
     },
     "typescript/no-floating-promises": {
       "count": 5
@@ -812,7 +812,7 @@
       "count": 3
     },
     "typescript/no-explicit-any": {
-      "count": 14
+      "count": 10
     },
     "typescript/no-floating-promises": {
       "count": 3

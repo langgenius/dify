@@ -213,7 +213,7 @@ class ToolFileMessageTransformer:
         url: str | None = None,
     ) -> dict[str, Any]:
         normalized_meta = meta.copy() if meta is not None else {}
-        resolved_tool_file_id = tool_file_id or ToolFileMessageTransformer._extract_tool_file_id(url)
+        resolved_tool_file_id = tool_file_id or ToolFileMessageTransformer.extract_tool_file_id(url)
         if resolved_tool_file_id and "tool_file_id" not in normalized_meta:
             normalized_meta["tool_file_id"] = resolved_tool_file_id
         if resolved_tool_file_id:
@@ -224,7 +224,7 @@ class ToolFileMessageTransformer:
         return normalized_meta
 
     @staticmethod
-    def _extract_tool_file_id(url: str | None) -> str | None:
+    def extract_tool_file_id(url: str | None) -> str | None:
         if not url:
             return None
         match = _TOOL_FILE_URL_PATTERN.search(url)

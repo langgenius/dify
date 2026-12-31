@@ -112,12 +112,21 @@ class ToolCallLimitGuard:
             limit=self.limit,
         )
 
-    def result(self, reservation: ToolCallReservation, observation: str, *, failed: bool = False) -> ToolReturn:
+    def result(
+        self,
+        reservation: ToolCallReservation,
+        observation: str | ToolReturn,
+        *,
+        failed: bool = False,
+    ) -> ToolReturn:
         """Annotate an admitted dispatch, retaining failed attempts in quota usage.
 
         Only an admitted request can carry the execution-failed marker. Native
         tool errors are observations so the Agent can continue, but the marker
         preserves the real failure for runtime logs independently of model text.
+        When ``observation`` is already a ``ToolReturn``, unwrap its return
+        value, content, and deferred tool names, and merge its mapping metadata
+        with the authoritative quota and failure annotations.
         """
         if failed and not reservation.allowed:
             raise ValueError("An unexecuted tool request cannot have an execution failure")
@@ -131,6 +140,16 @@ class ToolCallLimitGuard:
         annotations: dict[str, object] = {TOOL_CALL_LIMIT_METADATA_KEY: metadata.model_dump(mode="json")}
         if failed:
             annotations[TOOL_EXECUTION_FAILED_METADATA_KEY] = True
+        if isinstance(observation, ToolReturn):
+            merged_metadata = (
+                {**observation.metadata, **annotations} if isinstance(observation.metadata, Mapping) else annotations
+            )
+            return ToolReturn(
+                observation.return_value,
+                content=observation.content,
+                metadata=merged_metadata,
+                tools=observation.tools,
+            )
         return ToolReturn(observation, metadata=annotations)
 
     def denied(self, reservation: ToolCallReservation) -> ToolReturn:
