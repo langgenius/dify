@@ -55,6 +55,8 @@ const ChatWrapper = () => {
     appParams,
     appPrevChatTree,
     currentConversationId,
+    chatInputDraftKey,
+    migrateChatInputDraft,
     currentConversationItem,
     currentConversationInputs,
     inputsForms,
@@ -577,6 +579,8 @@ const ChatWrapper = () => {
             : undefined
         }
         sidebarCollapseState={sidebarCollapseState}
+        chatInputDraftKey={chatInputDraftKey}
+        migrateChatInputDraft={migrateChatInputDraft}
         renderAgentContent={renderAgentContent}
         questionIcon={
           initUserVariables?.avatar_url ? (

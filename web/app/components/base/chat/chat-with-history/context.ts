@@ -33,7 +33,10 @@ export type ChatWithHistoryContextValue = {
   conversationSession?: number
   isBelowSm: boolean
   isInstalledApp: boolean
+  isUserIdResolved?: boolean
   appId?: string
+  chatInputDraftKey?: string
+  migrateChatInputDraft?: boolean
   handleFeedback: OnFeedback
   currentChatInstanceRef: RefObject<{ handleStop: () => void }>
   theme?: Theme
@@ -75,6 +78,7 @@ export const ChatWithHistoryContext = createContext<ChatWithHistoryContextValue>
   chatShouldReloadKey: '',
   isBelowSm: false,
   isInstalledApp: false,
+  isUserIdResolved: true,
   handleFeedback: () => Promise.resolve(),
   currentChatInstanceRef: { current: { handleStop: noop } },
   sidebarCollapseState: false,

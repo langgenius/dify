@@ -10,7 +10,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { noop } from 'es-toolkit/function'
 import { decode } from 'html-entities'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import FeatureBar from '@/app/components/base/features/new-feature-panel/feature-bar'
 import { FileListInChatInput } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
@@ -21,9 +21,12 @@ import VoiceInput from '@/app/components/base/voice-input'
 import { toast } from '@/app/notifications'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { TransferMethod } from '@/types/app'
+import { getChatInputDraft, setChatInputDraft } from '../../storage'
 import { useCheckInputsForms } from '../check-input-forms-hooks'
 import { useTextAreaHeight } from './hooks'
 import Operation from './operation'
+
+const DRAFT_PERSISTENCE_DELAY = 300
 
 function isMicrophonePermissionDenied(error: unknown) {
   return error instanceof DOMException && error.name === 'NotAllowedError'
@@ -56,6 +59,8 @@ type ChatInputAreaProps = {
   footerNotice?: ReactNode
   footerNoticeTooltip?: ReactNode
   autoFocus?: boolean
+  draftKey?: string
+  migrateDraft?: boolean
   /**
    * Controls whether pressing Enter sends the message.
    * - true (default): Enter sends, Shift+Enter inserts newline
@@ -91,6 +96,8 @@ const ChatInputArea = ({
   footerNotice,
   footerNoticeTooltip,
   autoFocus = true,
+  draftKey,
+  migrateDraft = false,
   sendOnEnter = true,
 }: ChatInputAreaProps) => {
   const footerNoticeLabelId = useId()
@@ -106,7 +113,14 @@ const ChatInputArea = ({
     handleTextareaResize,
     isMultipleLine,
   } = useTextAreaHeight()
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(() => getChatInputDraft(draftKey))
+  const [prevDraftKey, setPrevDraftKey] = useState(draftKey)
+  if (prevDraftKey !== draftKey) {
+    setPrevDraftKey(draftKey)
+    if (!migrateDraft) setQuery(getChatInputDraft(draftKey))
+  }
+  const queryRef = useRef(query)
+  const previousDraftKeyRef = useRef(draftKey)
   const canSend = !disabled && !readonly && !!query.trim()
   const isFeatureBarReadonly = featureBarReadonly ?? readonly
   const [showVoiceInput, setShowVoiceInput] = useState(false)
@@ -120,20 +134,61 @@ const ChatInputArea = ({
   const isComposingRef = useRef(false)
   const compositionEndTimeout = useTimeout()
   const textareaResizeTimeout = useTimeout()
-  const queryRef = useRef('')
+  const draftPersistenceTimeout = useTimeout()
   const voiceInputReturnFocusRef = useRef<HTMLElement | null>(null)
   const voiceInputCompletedRef = useRef(false)
+  const persistDraft = (draft: string) => {
+    draftPersistenceTimeout.clear()
+    setChatInputDraft(draftKey, draft)
+  }
+  const scheduleDraftPersistence = (draft: string) => {
+    draftPersistenceTimeout.clear()
+    if (!draftKey) return
+
+    draftPersistenceTimeout.start(DRAFT_PERSISTENCE_DELAY, () => {
+      setChatInputDraft(draftKey, draft)
+    })
+  }
   const handleQueryChange = (value: string) => {
     queryRef.current = value
     setQuery(value)
+    scheduleDraftPersistence(value)
     textareaResizeTimeout.start(0, handleTextareaResize)
   }
+  useEffect(() => {
+    const previousDraftKey = previousDraftKeyRef.current
+    if (previousDraftKey !== draftKey) {
+      if (migrateDraft) {
+        setChatInputDraft(previousDraftKey, '')
+        draftPersistenceTimeout.clear()
+        setChatInputDraft(draftKey, queryRef.current)
+      } else {
+        queryRef.current = getChatInputDraft(draftKey)
+        filesStore.getState().setFiles([])
+      }
+      previousDraftKeyRef.current = draftKey
+    }
+    const handlePageHide = () => {
+      draftPersistenceTimeout.clear()
+      setChatInputDraft(draftKey, queryRef.current)
+    }
+    window.addEventListener('pagehide', handlePageHide)
+
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide)
+      draftPersistenceTimeout.clear()
+      setChatInputDraft(draftKey, queryRef.current)
+    }
+  }, [draftKey, draftPersistenceTimeout, filesStore, migrateDraft])
   const resetAcceptedMessage = (
     acceptedQuery: string,
     acceptedFiles: ReturnType<typeof filesStore.getState>['files'],
   ) => {
     const { files, setFiles } = filesStore.getState()
-    if (queryRef.current === acceptedQuery) handleQueryChange('')
+    if (queryRef.current === acceptedQuery) {
+      handleQueryChange('')
+      persistDraft('')
+    }
     if (files === acceptedFiles) setFiles([])
   }
   const handleSend = () => {
@@ -189,7 +244,7 @@ const ChatInputArea = ({
       // if isComposing, exit
       if (isComposingRef.current) return
       e.preventDefault()
-      setQuery(query.replace(/\n$/, ''))
+      handleQueryChange(query.replace(/\n$/, ''))
       historyRef.current.push(query)
       setCurrentIndex(historyRef.current.length)
       handleSend()

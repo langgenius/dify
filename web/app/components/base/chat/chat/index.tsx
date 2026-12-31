@@ -82,6 +82,8 @@ export type ChatProps = {
   sendOnEnter?: boolean
   speechToTextTarget?: SpeechToTextTarget
   onBeforeSpeechToText?: () => Promise<unknown>
+  chatInputDraftKey?: string
+  migrateChatInputDraft?: boolean
   renderMessageFooter?: (item: ChatItem) => ReactNode
   renderLogAnswer?: (item: ChatItem) => ReactNode
   renderAgentContent?: (props: {
@@ -150,6 +152,8 @@ const Chat = ({
   sendOnEnter,
   speechToTextTarget,
   onBeforeSpeechToText,
+  chatInputDraftKey,
+  migrateChatInputDraft,
   renderAgentContent,
   renderLogAnswer,
   renderMessageFooter,
@@ -325,6 +329,8 @@ const Chat = ({
                 speechToTextConfig={config?.speech_to_text}
                 speechToTextTarget={speechToTextTarget}
                 onBeforeSpeechToText={onBeforeSpeechToText}
+                draftKey={chatInputDraftKey}
+                migrateDraft={migrateChatInputDraft}
                 onSend={stableOnSend}
                 inputs={inputs}
                 inputsForm={inputsForm}

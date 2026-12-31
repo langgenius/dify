@@ -1188,3 +1188,70 @@ it('omits connection fields when an App no longer has personal connection requir
   expect(ssePost.mock.calls[0]![1].body).not.toHaveProperty('connection_revision')
   expect(ssePost.mock.calls[0]![1].body).not.toHaveProperty('connections')
 })
+
+it('restores a composer draft and clears it after the send is accepted', async () => {
+  const user = userEvent.setup()
+  const draftKey = 'chat-wrapper-send-accepted'
+  sessionStorage.setItem(draftKey, 'Send this message')
+  onTestFinished(() => sessionStorage.removeItem(draftKey))
+  const { unmount } = renderChat({ chatInputDraftKey: draftKey })
+
+  expect(chatInput()).toHaveValue('Send this message')
+  await user.click(chatInput())
+  await user.keyboard('{Enter}')
+
+  await waitFor(() => expect(ssePost).toHaveBeenCalled())
+  expect(chatInput()).toHaveValue('')
+  expect(sessionStorage.getItem(draftKey)).toBeNull()
+  unmount()
+})
+
+it('preserves the composer draft when sending is rejected before acceptance', async () => {
+  const user = userEvent.setup()
+  const draftKey = 'chat-wrapper-send-rejected'
+  sessionStorage.setItem(draftKey, 'Retry this message')
+  onTestFinished(() => sessionStorage.removeItem(draftKey))
+  const state = createChatConnections({
+    status: 'ready',
+    services: [],
+    canRun: true,
+  })
+  const { unmount } = renderChat({ currentConversationId: '', chatInputDraftKey: draftKey }, state)
+
+  expect(chatInput()).toHaveValue('Retry this message')
+  await user.click(chatInput())
+  await user.keyboard('{Enter}')
+
+  expect(ssePost).not.toHaveBeenCalled()
+  expect(chatInput()).toHaveValue('Retry this message')
+  expect(sessionStorage.getItem(draftKey)).toBe('Retry this message')
+  unmount()
+})
+
+it('migrates the composer draft when a new conversation receives its assigned ID', async () => {
+  const user = userEvent.setup()
+  const newDraftKey = 'chat-wrapper-draft-new'
+  const assignedDraftKey = 'chat-wrapper-draft-assigned'
+  sessionStorage.removeItem(newDraftKey)
+  sessionStorage.removeItem(assignedDraftKey)
+  onTestFinished(() => {
+    sessionStorage.removeItem(newDraftKey)
+    sessionStorage.removeItem(assignedDraftKey)
+  })
+  const { updateContext, unmount } = renderChat({
+    currentConversationId: '',
+    chatInputDraftKey: newDraftKey,
+  })
+
+  await user.type(chatInput(), 'Follow-up draft')
+  updateContext({
+    currentConversationId: 'created-conversation',
+    chatInputDraftKey: assignedDraftKey,
+    migrateChatInputDraft: true,
+  })
+
+  expect(chatInput()).toHaveValue('Follow-up draft')
+  expect(sessionStorage.getItem(newDraftKey)).toBeNull()
+  expect(sessionStorage.getItem(assignedDraftKey)).toBe('Follow-up draft')
+  unmount()
+})

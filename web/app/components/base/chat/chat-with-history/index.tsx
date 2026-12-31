@@ -67,6 +67,7 @@ const ChatWithHistory = ({ className }: ChatWithHistoryProps) => {
     appChatListDataLoading,
     chatShouldReloadKey,
     conversationSession,
+    isUserIdResolved = true,
     isBelowSm,
     sidebarCollapseState,
   } = useChatWithHistoryContext()
@@ -112,9 +113,18 @@ const ChatWithHistory = ({ className }: ChatWithHistoryProps) => {
           {!isBelowSm && (
             <Header toggleButtonRef={isSidebarCollapsed ? sidebarToggleRef : undefined} />
           )}
-          {appChatListDataLoading && <LoadingPlaceholder className="h-full" />}
-          {!appChatListDataLoading && (
-            <ChatWrapper key={JSON.stringify([chatShouldReloadKey, conversationSession])} />
+          {(appChatListDataLoading || !isUserIdResolved) && (
+            <LoadingPlaceholder className="h-full" />
+          )}
+          {!appChatListDataLoading && isUserIdResolved && (
+            <ChatWrapper
+              key={JSON.stringify([
+                appData?.app_id,
+                appData?.end_user_id,
+                chatShouldReloadKey,
+                conversationSession,
+              ])}
+            />
           )}
         </div>
       </div>
@@ -142,6 +152,8 @@ const ChatWithHistoryWrap = ({
     appMeta,
     appChatListDataLoading,
     currentConversationId,
+    chatInputDraftKey,
+    migrateChatInputDraft,
     currentConversationItem,
     appPrevChatTree,
     pinnedConversationList,
@@ -162,6 +174,7 @@ const ChatWithHistoryWrap = ({
     chatShouldReloadKey,
     conversationSession,
     isInstalledApp,
+    isUserIdResolved,
     appId,
     handleFeedback,
     currentChatInstanceRef,
@@ -196,6 +209,8 @@ const ChatWithHistoryWrap = ({
     appMeta,
     appChatListDataLoading,
     currentConversationId,
+    chatInputDraftKey,
+    migrateChatInputDraft,
     currentConversationItem,
     appPrevChatTree,
     pinnedConversationList,
@@ -218,6 +233,7 @@ const ChatWithHistoryWrap = ({
       supportsInstalledConnections || supportsWebAppConnections ? conversationSession : undefined,
     isBelowSm,
     isInstalledApp,
+    isUserIdResolved,
     appId,
     handleFeedback,
     currentChatInstanceRef,
