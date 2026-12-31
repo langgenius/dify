@@ -215,6 +215,13 @@ Every document of the Classic Knowledge Base SHALL be carried over: uploaded fil
 - **WHEN** the upgrade has completed and document states have been applied
 - **THEN** the corresponding document in the Agent Knowledge Base is disabled
 
+#### Scenario: Disabled document processing is still running
+
+- **GIVEN** a disabled or archived document is handed over by the upgrade and KnowledgeFS is still processing it
+- **WHEN** the document state is reconciled
+- **THEN** reconciliation waits for the processing task to terminate before disabling the document, so the upgrade does not itself interrupt processing
+- **AND** retrieval and agent-facing file system queries to the new knowledge base remain unavailable until the disabled state is durably restored; a real processing failure remains visible.
+
 #### Scenario: Original file is gone
 
 - **GIVEN** the original file of an uploaded document can no longer be read

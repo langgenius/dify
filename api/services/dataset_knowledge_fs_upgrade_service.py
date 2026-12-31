@@ -48,9 +48,11 @@ from services.dataset_knowledge_fs_upgrade_file_lease import release_upgrade_fil
 from services.knowledge_fs.documents.application import DocumentsService
 from services.knowledge_fs.documents.contracts import (
     KnowledgeFSBackgroundTaskOperation,
+    KnowledgeFSBackgroundTaskState,
     KnowledgeFSDeletionCheckpoint,
     KnowledgeFSDeletionRunState,
     KnowledgeFSDeletionTargetType,
+    KnowledgeFSLogicalDocumentStatus,
     KnowledgeFSMetadataFieldType,
     LogicalDocument,
 )
@@ -1350,6 +1352,14 @@ class KnowledgeFSUpgradeDocumentReconciler:
                 current = logical_document
                 if document.availability_reconciled_at is None:
                     if current.enabled != document.desired_enabled:
+                        # KnowledgeFS rejects compilation of a disabled logical document.
+                        # Finish its initial processing before restoring the snapshot's
+                        # disabled state. The capability gate stays closed until this
+                        # availability checkpoint is committed, including after publication.
+                        if not document.desired_enabled and _upgrade_document_processing_pending(current):
+                            raise KnowledgeFSUpgradeNotReadyError(
+                                "Waiting for document processing before restoring disabled state"
+                            )
                         current = knowledge_documents.update_logical_document_availability(
                             context=_owner_context(job),
                             control_space_id=_required_space_id(job),
@@ -1536,6 +1546,17 @@ def _resolve_uploaded_document_id(job: KnowledgeFSUpgradeJob, documents: Documen
         document_asset_version=asset.version,
     )
     return reference.document_id
+
+
+def _upgrade_document_processing_pending(document: LogicalDocument) -> bool:
+    if document.latest_task is not None:
+        return document.latest_task.state in (
+            KnowledgeFSBackgroundTaskState.QUEUED,
+            KnowledgeFSBackgroundTaskState.RUNNING,
+        )
+    # Older or newly admitted documents may not have a visible task yet.
+    # Pending is not proof that processing has reached a terminal state.
+    return document.status == KnowledgeFSLogicalDocumentStatus.PENDING
 
 
 def _upgrade_document_deletion_completed(

@@ -8,6 +8,7 @@
   "taskFailure.conflict": "Treść zmieniła się podczas wykonywania zadania. Sprawdź najnowszy stan i spróbuj ponownie.",
   "taskFailure.documentCountQuotaExceeded": "Osiągnięto limit dokumentów w obszarze roboczym. Usuń dokumenty lub przejdź na wyższy plan, zanim dodasz kolejne.",
   "taskFailure.documentCountQuotaUnavailable": "Nie udało się sprawdzić limitu dokumentów w obszarze roboczym. Spróbuj ponownie później.",
+  "taskFailure.documentDisabled": "Dokument jest wyłączony.",
   "taskFailure.documentProcessing": "Przetwarzanie dokumentu nie powiodło się przed utworzeniem użytecznej wersji. Ponów zadanie; jeśli znów się nie powiedzie, skontaktuj się z administratorem.",
   "taskFailure.documentSourceMissing": "Plik źródłowy nie jest już dostępny. Prześlij dokument ponownie.",
   "taskFailure.embeddingDimension": "Rozmiar wektora modelu embeddingów nie pasuje już do indeksu tej bazy wiedzy Agent. Przywróć poprzedni model embeddingów lub przebuduj indeks dla nowego modelu.",

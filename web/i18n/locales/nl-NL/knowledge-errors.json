@@ -8,6 +8,7 @@
   "taskFailure.conflict": "De inhoud is gewijzigd terwijl de taak werd uitgevoerd. Controleer de nieuwste status en probeer opnieuw.",
   "taskFailure.documentCountQuotaExceeded": "De documentlimiet van de werkruimte is bereikt. Verwijder documenten of upgrade je abonnement voordat je meer documenten toevoegt.",
   "taskFailure.documentCountQuotaUnavailable": "Het documentquotum van de werkruimte kon niet worden gecontroleerd. Probeer het later opnieuw.",
+  "taskFailure.documentDisabled": "Het document is uitgeschakeld.",
   "taskFailure.documentProcessing": "De documentverwerking is mislukt voordat een bruikbare revisie was gemaakt. Probeer de taak opnieuw; neem contact op met een beheerder als deze weer mislukt.",
   "taskFailure.documentSourceMissing": "Het oorspronkelijke bestand is niet meer beschikbaar. Upload het document opnieuw.",
   "taskFailure.embeddingDimension": "De vectorgrootte van het embedding-model komt niet meer overeen met de index van deze Agent-kennisbank. Herstel het vorige embedding-model of bouw de index opnieuw op voor het nieuwe model.",

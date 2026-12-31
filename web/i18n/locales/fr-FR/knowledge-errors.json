@@ -8,6 +8,7 @@
   "taskFailure.conflict": "Le contenu a changé pendant l’exécution de la tâche. Vérifiez l’état actuel et réessayez.",
   "taskFailure.documentCountQuotaExceeded": "La limite de documents de cet espace de travail est atteinte. Supprimez des documents ou passez à une offre supérieure avant d’en ajouter.",
   "taskFailure.documentCountQuotaUnavailable": "Le quota de documents de cet espace de travail n’a pas pu être vérifié. Réessayez plus tard.",
+  "taskFailure.documentDisabled": "Le document est désactivé.",
   "taskFailure.documentProcessing": "Le traitement du document a échoué avant la création d’une révision utilisable. Relancez la tâche ; si elle échoue encore, contactez un administrateur.",
   "taskFailure.documentSourceMissing": "Le fichier d’origine n’est plus disponible. Importez à nouveau le document.",
   "taskFailure.embeddingDimension": "La taille des vecteurs du modèle d'embedding ne correspond plus à l'index de cette base de connaissances Agent. Rétablissez le modèle d'embedding précédent ou reconstruisez l'index pour le nouveau modèle.",

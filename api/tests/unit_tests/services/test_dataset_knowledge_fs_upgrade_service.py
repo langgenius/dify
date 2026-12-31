@@ -65,6 +65,8 @@ from services.knowledge_fs.documents.contracts import (
     BackgroundTask,
     BackgroundTaskPage,
     DeletionJob,
+    KnowledgeFSBackgroundTaskOperation,
+    KnowledgeFSBackgroundTaskState,
     KnowledgeFSDeletionCheckpoint,
     KnowledgeFSDeletionRunState,
     KnowledgeFSDeletionTargetType,
@@ -602,14 +604,15 @@ def _logical_document(*, enabled: bool, row_version: int = 1) -> LogicalDocument
                 "mimeType": "text/plain",
                 "revision": 1,
                 "sizeBytes": 12,
-                "state": "candidate",
+                "state": "active",
             },
             "createdAt": "2026-08-17T00:00:00Z",
             "enabled": enabled,
             "id": _LOGICAL_DOCUMENT_ID,
             "knowledgeSpaceId": "00000000-0000-0000-0000-000000000008",
             "rowVersion": row_version,
-            "status": "pending",
+            "status": "ready",
+            "activeRevision": 1,
             "title": "guide.txt",
             "updatedAt": "2026-08-17T00:00:00Z",
             "userMetadata": {},
@@ -2452,7 +2455,7 @@ def _pending_reconciliation_job(
     return job, document
 
 
-@pytest.mark.parametrize("status", ["pending", "failed"])
+@pytest.mark.parametrize("status", ["failed", "pending"])
 @pytest.mark.parametrize("identity_saved", [False, True])
 def test_reconciliation_disables_documents_without_an_active_revision(
     sqlite_session_factory: sessionmaker[Session],
@@ -2465,7 +2468,19 @@ def test_reconciliation_disables_documents_without_an_active_revision(
         job.status = KnowledgeFSUpgradeJobStatus.SUCCEEDED
         if identity_saved:
             document.new_logical_document_id = _LOGICAL_DOCUMENT_ID
-    initial = replace(_logical_document(enabled=True), active=None, status=KnowledgeFSLogicalDocumentStatus(status))
+    initial = replace(
+        _logical_document(enabled=True),
+        active=None,
+        active_revision=None,
+        status=KnowledgeFSLogicalDocumentStatus(status),
+        latest_task=replace(
+            _deletion_task(),
+            operation=KnowledgeFSBackgroundTaskOperation.DOCUMENT_PROCESSING,
+            state=KnowledgeFSBackgroundTaskState.CANCELED,
+        )
+        if status == "pending"
+        else None,
+    )
     disabled = replace(initial, enabled=False, row_version=2)
     kfs_documents = UpgradeDocumentCalls(
         list_logical_documents=CallRecorder(result=LogicalDocumentPage(data=(initial,), next_cursor=None)),
@@ -2493,6 +2508,114 @@ def test_reconciliation_disables_documents_without_an_active_revision(
         assert persisted.new_logical_document_id == _LOGICAL_DOCUMENT_ID
         assert persisted.availability_reconciled_at is not None
         assert persisted.state_reconciled_at is not None
+
+
+@pytest.mark.parametrize(
+    "task_state", [None, KnowledgeFSBackgroundTaskState.QUEUED, KnowledgeFSBackgroundTaskState.RUNNING]
+)
+@pytest.mark.parametrize(
+    "terminal_status", [KnowledgeFSLogicalDocumentStatus.READY, KnowledgeFSLogicalDocumentStatus.FAILED]
+)
+# spec: knowledge-upgrade/disabled-document-processing-is-still-running
+def test_reconciler_waits_for_initial_processing_before_restoring_disabled_state(
+    sqlite_session_factory: sessionmaker[Session],
+    task_state: KnowledgeFSBackgroundTaskState | None,
+    terminal_status: KnowledgeFSLogicalDocumentStatus,
+) -> None:
+    job, document = _pending_reconciliation_job(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([job, document])
+        job.status = KnowledgeFSUpgradeJobStatus.SUCCEEDED
+        document.new_logical_document_id = _LOGICAL_DOCUMENT_ID
+    task = replace(
+        _deletion_task(),
+        operation=KnowledgeFSBackgroundTaskOperation.DOCUMENT_PROCESSING,
+        state=task_state or KnowledgeFSBackgroundTaskState.QUEUED,
+    )
+    initial = replace(
+        _logical_document(enabled=True),
+        active=None,
+        active_revision=None,
+        status=KnowledgeFSLogicalDocumentStatus.PENDING,
+        latest_task=task if task_state is not None else None,
+    )
+    terminal = replace(
+        initial,
+        row_version=2,
+        status=terminal_status,
+        active=_logical_document(enabled=True).active
+        if terminal_status is KnowledgeFSLogicalDocumentStatus.READY
+        else None,
+        active_revision=1 if terminal_status is KnowledgeFSLogicalDocumentStatus.READY else None,
+        latest_task=replace(
+            task,
+            state=KnowledgeFSBackgroundTaskState.COMPLETED
+            if terminal_status is KnowledgeFSLogicalDocumentStatus.READY
+            else KnowledgeFSBackgroundTaskState.FAILED,
+        ),
+    )
+    disabled = replace(terminal, enabled=False, row_version=3)
+    kfs_documents = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=LogicalDocumentPage(data=(initial,), next_cursor=None)),
+        update_logical_document_availability=CallRecorder(result=disabled),
+    )
+    reconciler = KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory)
+    assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)) == 1
+    assert kfs_documents.update_logical_document_availability.calls == []
+    with sqlite_session_factory() as session:
+        persisted = session.get(KnowledgeFSUpgradeDocument, document.id)
+        assert persisted is not None
+        assert persisted.new_logical_document_id == _LOGICAL_DOCUMENT_ID
+        assert persisted.availability_reconciled_at is None
+        assert persisted.state_reconciled_at is None
+    kfs_documents.list_logical_documents.result = LogicalDocumentPage(data=(terminal,), next_cursor=None)
+    assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)) == 0
+    assert reconciler.reconcile(job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(kfs_documents)) == 0
+    assert len(kfs_documents.update_logical_document_availability.calls) == 1
+    assert kfs_documents.update_logical_document_availability.last.kwargs["enabled"] is False
+    assert kfs_documents.update_logical_document_availability.last.kwargs["expected_row_version"] == 2
+    with sqlite_session_factory() as session:
+        persisted = session.get(KnowledgeFSUpgradeDocument, document.id)
+        assert persisted is not None
+        assert persisted.availability_reconciled_at is not None
+        assert persisted.state_reconciled_at is not None
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_reconciler_does_not_delay_when_availability_already_matches(
+    sqlite_session_factory: sessionmaker[Session], enabled: bool
+) -> None:
+    job, document = _pending_reconciliation_job(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.add_all([job, document])
+        job.status = KnowledgeFSUpgradeJobStatus.SUCCEEDED
+        document.desired_enabled = enabled
+        document.new_logical_document_id = _LOGICAL_DOCUMENT_ID
+    current = replace(
+        _logical_document(enabled=enabled),
+        status=KnowledgeFSLogicalDocumentStatus.PENDING,
+        active=None,
+        active_revision=None,
+        latest_task=replace(
+            _deletion_task(),
+            operation=KnowledgeFSBackgroundTaskOperation.DOCUMENT_PROCESSING,
+            state=KnowledgeFSBackgroundTaskState.RUNNING,
+        ),
+    )
+    calls = UpgradeDocumentCalls(
+        list_logical_documents=CallRecorder(result=LogicalDocumentPage(data=(current,), next_cursor=None)),
+    )
+    assert (
+        KnowledgeFSUpgradeDocumentReconciler(sqlite_session_factory).reconcile(
+            job_id=job.id, knowledge_documents=RecordedUpgradeDocuments(calls)
+        )
+        == 0
+    )
+    assert calls.update_logical_document_availability.calls == []
+    with sqlite_session_factory() as session:
+        persisted = session.get(KnowledgeFSUpgradeDocument, document.id)
+        assert persisted is not None
+        assert persisted.availability_reconciled_at is not None
 
 
 def _deletion_task() -> BackgroundTask:

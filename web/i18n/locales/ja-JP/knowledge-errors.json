@@ -8,6 +8,7 @@
   "taskFailure.conflict": "タスクの実行中に内容が変更されました。最新の状態を確認して、もう一度お試しください。",
   "taskFailure.documentCountQuotaExceeded": "ワークスペースのドキュメント数が上限に達しました。追加する前にドキュメントを削除するか、プランをアップグレードしてください。",
   "taskFailure.documentCountQuotaUnavailable": "ワークスペースのドキュメント数の割り当てを確認できませんでした。しばらくしてからもう一度お試しください。",
+  "taskFailure.documentDisabled": "ドキュメントは無効になっています。",
   "taskFailure.documentProcessing": "使用可能なリビジョンが作成される前にドキュメント処理に失敗しました。タスクを再試行し、再び失敗する場合は管理者に連絡してください。",
   "taskFailure.documentSourceMissing": "元のファイルを読み取れなくなりました。文書を再度アップロードしてください。",
   "taskFailure.embeddingDimension": "埋め込みモデルのベクトル次元がこの Agent ナレッジベースのインデックスと一致しません。以前の埋め込みモデルに戻すか、新しいモデルでインデックスを再構築してください。",
