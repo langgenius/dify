@@ -11,6 +11,7 @@ from flask.typing import ResponseReturnValue
 from flask_restx import Api
 from pydantic import BaseModel
 from pydantic.json_schema import SkipJsonSchema
+from sqlalchemy.exc import DBAPIError
 from werkzeug.datastructures import Headers
 from werkzeug.exceptions import HTTPException
 from werkzeug.http import HTTP_STATUS_CODES
@@ -570,10 +571,30 @@ def register_external_error_handlers(api: Api, body_formatter: ErrorBodyFormatte
 
         return _finalize(e, data, status_code), status_code
 
+    def handle_database_error(e: DBAPIError):
+        """Answer 503 when the database connection was lost, and 500 for every other database error.
+
+        ``connection_invalidated`` is SQLAlchemy's driver-specific verdict that the connection
+        died, so bad SQL and constraint errors keep reporting a server bug. The response never
+        includes the statement or its parameters.
+        """
+        if not e.connection_invalidated:
+            return handle_general_exception(e)
+
+        got_request_exception.send(current_app, exception=e)
+        status_code = 503
+        data = {
+            "code": "service_unavailable",
+            "message": "The database is temporarily unavailable. Please try again later.",
+            "status": status_code,
+        }
+        return _finalize(e, data, status_code), status_code
+
     api.errorhandler(HTTPException)(handle_http_exception)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
     api.errorhandler(ValueError)(handle_value_error)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
     api.errorhandler(AppInvokeQuotaExceededError)(handle_quota_exceeded)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
     api.errorhandler(PluginRuntimeError)(handle_plugin_runtime_error)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
+    api.errorhandler(DBAPIError)(handle_database_error)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
     api.errorhandler(Exception)(handle_general_exception)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
 
 
