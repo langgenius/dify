@@ -44,6 +44,7 @@ from core.workflow.nodes.agent_v2.runtime_request_builder import (
     WorkflowAgentRuntimeBuildContext,
     WorkflowAgentRuntimeRequestBuilder,
     WorkflowAgentRuntimeRequestBuildError,
+    build_knowledge_layer_config,
     build_shell_layer_config,
 )
 from core.workflow.workflow_entry import WorkflowEntry
@@ -1363,6 +1364,44 @@ def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config():
     ]
     assert knowledge_layer["config"]["max_result_content_chars"] == 2000
     assert knowledge_layer["config"]["max_observation_chars"] == 12000
+
+
+def test_build_knowledge_layer_config_uses_env_content_limits(monkeypatch: pytest.MonkeyPatch):
+    from configs.feature import AgentKnowledgeConfig
+
+    apply_config_overrides(
+        monkeypatch,
+        AGENT_KNOWLEDGE_MAX_RESULT_CONTENT_CHARS=5000,
+        AGENT_KNOWLEDGE_MAX_OBSERVATION_CHARS=24000,
+    )
+    context = _context()
+    soul = AgentSoulConfig.model_validate(
+        {
+            **context.snapshot.config_snapshot_dict,
+            "knowledge": {
+                "sets": [
+                    {
+                        "id": "support",
+                        "name": "Support KB",
+                        "datasets": [{"id": "dataset-1"}],
+                        "query": {"mode": "generated_query"},
+                        "retrieval": {"mode": "multiple", "top_k": 4},
+                    }
+                ]
+            },
+        }
+    )
+
+    layer = build_knowledge_layer_config(soul)
+    assert layer is not None
+    assert layer.max_result_content_chars == 5000
+    assert layer.max_observation_chars == 24000
+
+    with pytest.raises(ValueError, match="AGENT_KNOWLEDGE_MAX_OBSERVATION_CHARS"):
+        AgentKnowledgeConfig(
+            AGENT_KNOWLEDGE_MAX_RESULT_CONTENT_CHARS=5000,
+            AGENT_KNOWLEDGE_MAX_OBSERVATION_CHARS=4000,
+        )
 
 
 def test_build_runs_classic_and_agent_knowledge_together(monkeypatch: pytest.MonkeyPatch):
