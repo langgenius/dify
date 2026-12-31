@@ -662,6 +662,87 @@ def test_successful_turn_persists_usage_without_a_queue_consumer(sqlite_session:
     )
 
 
+def test_successful_turn_persists_answer_alongside_usage_without_a_queue_consumer(sqlite_session: Session) -> None:
+    """Regression test for #49921: a detached queue consumer must not lose the final answer.
+
+    When `run_succeeded` arrives with usage and a nonempty output, `AgentAppRunner`
+    commits usage (tokens + exact provider latency) directly to `messages`, trims the
+    answer from `message_agent_thoughts`, and relies solely on the SSE queue consumer
+    to persist `messages.answer`. With no consumer attached, Postgres keeps the exact
+    usage with `status="normal"` while `messages.answer` stays empty.
+    """
+    _add_message(sqlite_session)
+
+    _run(_runner(_hello_agent_client(), _FakeSessionStore()), _FakeQueueManager())
+
+    sqlite_session.expire_all()
+    message = sqlite_session.get_one(Message, "msg-1")
+    assert message.message_tokens == 3
+    assert message.answer_tokens == 5
+    assert message.provider_response_latency == pytest.approx(0.5)
+    assert message.status == "normal"
+    # Even the streamed process rows were trimmed before publishing the answer.
+    assert _thought_rows(sqlite_session) == []
+    assert message.answer == "hello agent"
+
+
+@pytest.mark.parametrize("flag", ["agent_stop_requested", "agent_stop_confirmed"])
+def test_successful_turn_does_not_persist_answer_when_stop_flag_is_set(flag: str, sqlite_session: Session) -> None:
+    """Stop intent or confirmed cancellation must block the runner's fallback answer write."""
+    _add_message(sqlite_session, metadata=json.dumps({flag: True}))
+
+    _run(_runner(_hello_agent_client(), _FakeSessionStore()), _FakeQueueManager())
+
+    sqlite_session.expire_all()
+    message = sqlite_session.get_one(Message, "msg-1")
+    assert message.message_tokens == 3
+    assert message.answer_tokens == 5
+    assert message.provider_response_latency == pytest.approx(0.5)
+    assert message.answer == ""
+    assert json.loads(message.message_metadata or "{}")[flag] is True
+
+
+def test_successful_turn_does_not_overwrite_existing_answer(sqlite_session: Session) -> None:
+    """An already-persisted (e.g. moderated) answer must never be overwritten by the fallback write."""
+    message = _message_record()
+    message.answer = "already saved answer"
+    sqlite_session.add(message)
+    sqlite_session.commit()
+
+    _run(_runner(_hello_agent_client(), _FakeSessionStore()), _FakeQueueManager())
+
+    sqlite_session.expire_all()
+    stored = sqlite_session.get_one(Message, "msg-1")
+    assert stored.message_tokens == 3
+    assert stored.answer_tokens == 5
+    assert stored.answer == "already saved answer"
+
+
+def test_successful_turn_does_not_persist_answer_when_queue_stops_before_usage_commit(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A queue stop becoming visible before usage persistence must skip the direct answer write."""
+    _add_message(sqlite_session)
+    qm = _FakeQueueManager(reject_when_stopped=True)
+    original_output_to_answer = AgentAppRunner._terminal_output_to_answer
+
+    def _stop_then_extract_answer(output: Any) -> str:
+        qm.request_stop()
+        return original_output_to_answer(output)
+
+    monkeypatch.setattr(AgentAppRunner, "_terminal_output_to_answer", staticmethod(_stop_then_extract_answer))
+
+    with pytest.raises(GenerateTaskStoppedError):
+        _run(_runner(_hello_agent_client(), _FakeSessionStore()), qm)
+
+    sqlite_session.expire_all()
+    stored = sqlite_session.get_one(Message, "msg-1")
+    assert stored.message_tokens == 3
+    assert stored.answer_tokens == 5
+    assert stored.answer == ""
+
+
 @pytest.mark.parametrize(
     ("deltas", "output", "answer", "remaining_answers", "thought_event_count"),
     [

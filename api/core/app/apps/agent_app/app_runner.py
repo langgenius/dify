@@ -27,6 +27,7 @@ from dify_agent.protocol.tool_call_limits import (
 )
 from pydantic import JsonValue
 from sqlalchemy import select
+from sqlalchemy.orm import scoped_session
 
 from clients.agent_backend import (
     AgentBackendAgentMessageDeltaInternalEvent,
@@ -61,6 +62,7 @@ from core.app.entities.queue_entities import (
     QueueMessageEndEvent,
     QueueRetrieverResourcesEvent,
 )
+from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from core.tools.entities.common_entities import I18nObjectDict
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
@@ -81,12 +83,15 @@ from graphon.model_runtime.errors.invoke import (
     InvokeRateLimitError,
     InvokeServerUnavailableError,
 )
+from libs.datetime_utils import naive_utc_now
 from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
 from models.model import Message, MessageAgentThought
+from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
 from services.agent.streamed_answer import FileReplyText, without_transfer_links
 from services.agent_calls.logs import CALL_TOOL_NAMES, AgentCallThinking
+from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)
 
@@ -998,6 +1003,11 @@ class AgentAppRunner:
             )
 
             terminal_usage = None
+            answer: str | None = None
+            if isinstance(terminal, AgentBackendRunSucceededInternalEvent):
+                answer = self._terminal_output_to_answer(terminal.output)
+                if process_recorder.file_reply is not None:
+                    answer = without_transfer_links(answer)
             if isinstance(
                 terminal,
                 AgentBackendRunSucceededInternalEvent
@@ -1009,6 +1019,13 @@ class AgentAppRunner:
                     message_id=message_id,
                     usage=terminal_usage,
                     stopped=isinstance(terminal, AgentBackendRunCancelledInternalEvent),
+                    answer=(
+                        answer
+                        if isinstance(terminal, AgentBackendRunSucceededInternalEvent)
+                        and not queue_manager.is_stopped()
+                        else None
+                    ),
+                    tenant_id=dify_context.tenant_id,
                 )
 
             if isinstance(terminal, AgentBackendRunFailedInternalEvent | AgentBackendRunCancelledInternalEvent):
@@ -1025,9 +1042,7 @@ class AgentAppRunner:
                     raise _agent_backend_failure_to_exception(terminal)
                 raise AgentBackendError("Agent backend run did not complete successfully.")
 
-            answer = self._terminal_output_to_answer(terminal.output)
-            if process_recorder.file_reply is not None:
-                answer = without_transfer_links(answer)
+            assert answer is not None
             try:
                 process_recorder.trim_answer_suffix(answer)
             except Exception:
@@ -1447,9 +1462,18 @@ class AgentAppRunner:
         )
 
     @staticmethod
-    def _persist_message_usage(*, message_id: str, usage: LLMUsage | None, stopped: bool = False) -> None:
-        """Merge provider usage and confirmed cancellation under the stop consumer's row lock."""
-        if not stopped and (usage is None or (usage.total_tokens <= 0 and usage.total_price <= 0)):
+    def _persist_message_usage(
+        *,
+        message_id: str,
+        usage: LLMUsage | None,
+        stopped: bool = False,
+        answer: str | None = None,
+        tenant_id: str | None = None,
+    ) -> None:
+        """Merge provider usage, confirmed cancellation, and terminal answer under the stop consumer's row lock."""
+        has_usage = usage is not None and (usage.total_tokens > 0 or usage.total_price > 0)
+        normalized_answer = PromptTemplateParser.remove_template_variables(answer.strip()) if answer else ""
+        if not stopped and not has_usage and not normalized_answer:
             return
         try:
             # A stopped consumer may have committed its stop intent/partial
@@ -1480,6 +1504,32 @@ class AgentAppRunner:
                 if usage.latency > 0:
                     message.provider_response_latency = usage.latency
                 metadata["usage"] = usage.model_dump(mode="json")
+            stop_requested = metadata.get("agent_stop_requested") is True
+            stop_confirmed = metadata.get("agent_stop_confirmed") is True
+            if normalized_answer and not stopped and not stop_requested and not stop_confirmed and not message.answer:
+                can_persist_answer = True
+                if tenant_id is not None:
+                    try:
+                        introduced_file_ids = trusted_upload_file_ids(normalized_answer) - trusted_upload_file_ids(
+                            message.answer
+                        )
+                        if introduced_file_ids:
+                            session = db.session() if isinstance(db.session, scoped_session) else db.session
+                            lock_and_validate_owned_upload_files_in_session(
+                                session,
+                                tenant_id=tenant_id,
+                                upload_file_ids=tuple(sorted(introduced_file_ids)),
+                            )
+                    except Exception:
+                        can_persist_answer = False
+                        logger.warning(
+                            "Failed to validate upload references for Agent App answer: message_id=%s",
+                            message_id,
+                            exc_info=True,
+                        )
+                if can_persist_answer:
+                    message.answer = normalized_answer
+                    message.updated_at = naive_utc_now()
             message.message_metadata = json.dumps(metadata, ensure_ascii=False)
             db.session.commit()
         except Exception:
