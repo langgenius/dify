@@ -12,15 +12,27 @@ export const getToolCheckParams = (
   buildInTools: ToolWithProvider[],
   customTools: ToolWithProvider[],
   workflowTools: ToolWithProvider[],
+  mcpTools: ToolWithProvider[],
   language: string,
 ) => {
   const { provider_id, provider_type, tool_name } = toolData
-  const currentTools =
-    provider_type === CollectionType.builtIn
-      ? buildInTools
-      : provider_type === CollectionType.custom
-        ? customTools
-        : workflowTools
+  let currentTools: ToolWithProvider[] = []
+  switch (provider_type) {
+    case CollectionType.builtIn:
+      currentTools = buildInTools
+      break
+    case CollectionType.custom:
+      currentTools = customTools
+      break
+    case CollectionType.workflow:
+      currentTools = workflowTools
+      break
+    case CollectionType.mcp:
+      currentTools = mcpTools
+      break
+    default:
+      currentTools = []
+  }
   const currCollection = currentTools.find((item) => matchesProviderReference(item, provider_id))
   const currTool = currCollection?.tools.find((tool) => tool.name === tool_name)
   const formSchemas = currTool ? toolParametersToFormSchemas(currTool.parameters) : []
