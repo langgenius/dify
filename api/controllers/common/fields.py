@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 from dify_agent.protocol.knowledge_fs import KnowledgeFsCitation
@@ -208,11 +209,20 @@ class ChatMessageBlockingResponse(ResponseModel):
     created_at: Int64
 
 
+class HumanInputFormVersion(StrEnum):
+    """Identifies which submission API owns the referenced form."""
+
+    V1 = "1"
+    V2 = "2"
+
+
 class PauseReasonResponseBase(ResponseModel):
-    model_config = ConfigDict(extra="allow")
+    """Fields shared by blocking pause reasons. Each reason supplies only its own identifiers."""
 
     form_id: UUIDString | None = None
+    form_version: HumanInputFormVersion | None = None
     node_id: str | None = None
+    node_execution_id: str | None = None
     node_title: str | None = None
     form_content: str | None = None
     inputs: list[JSONObject] = Field(default_factory=list)
@@ -223,6 +233,11 @@ class PauseReasonResponseBase(ResponseModel):
     approval_channels: list[str] = Field(default_factory=list)
     expiration_time: Int64 | None = None
     message: str | None = None
+    wait_type: str | None = None
+    wait_id: str | None = None
+    frame_id: str | None = None
+    # External agent waits also publish the node execution ID under this name.
+    execution_id: str | None = None
 
 
 class ChatPauseReasonResponse(PauseReasonResponseBase):

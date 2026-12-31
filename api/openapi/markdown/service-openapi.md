@@ -4435,15 +4435,21 @@ Public pause reason emitted by a blocking Chatflow execution.
 | actions | [ [JSONObject](#jsonobject) ] |  | No |
 | approval_channels | [ string ] |  | No |
 | display_in_ui | boolean |  | No |
+| execution_id | string |  | No |
 | expiration_time | integer |  | No |
 | form_content | string |  | No |
 | form_id | string |  | No |
 | form_token | string |  | No |
+| form_version | [HumanInputFormVersion](#humaninputformversion) |  | No |
+| frame_id | string |  | No |
 | inputs | [ [JSONObject](#jsonobject) ] |  | No |
 | message | string |  | No |
+| node_execution_id | string |  | No |
 | node_id | string |  | No |
 | node_title | string |  | No |
 | resolved_default_values | object |  | No |
+| wait_id | string |  | No |
+| wait_type | string |  | No |
 
 #### ChatPausedBlockingDataResponse
 
@@ -5686,6 +5692,14 @@ This form has already been submitted by another user, form_id={form_id}
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | HumanInputFormSubmittedError |  | This form has already been submitted by another user, form_id={form_id} |  |
+
+#### HumanInputFormVersion
+
+Identifies which submission API owns the referenced form.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| HumanInputFormVersion | string, <br>**Available values:** "1", "2" | Identifies which submission API owns the referenced form. |  |
 
 #### HumanInputParagraphResponse
 
@@ -8293,15 +8307,21 @@ Public pause reason emitted by a blocking Workflow execution.
 | actions | [ [JSONObject](#jsonobject) ] |  | No |
 | approval_channels | [ string ] |  | No |
 | display_in_ui | boolean |  | No |
+| execution_id | string |  | No |
 | expiration_time | integer |  | No |
 | form_content | string |  | No |
 | form_id | string |  | No |
 | form_token | string |  | No |
+| form_version | [HumanInputFormVersion](#humaninputformversion) |  | No |
+| frame_id | string |  | No |
 | inputs | [ [JSONObject](#jsonobject) ] |  | No |
 | message | string |  | No |
+| node_execution_id | string |  | No |
 | node_id | string |  | No |
 | node_title | string |  | No |
 | resolved_default_values | object |  | No |
+| wait_id | string |  | No |
+| wait_type | string |  | No |
 
 #### WorkflowPausedBlockingDataResponse
 
