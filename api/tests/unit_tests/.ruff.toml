@@ -262,11 +262,5 @@ extend-select = ["ANN401", "ARG"]
 "tasks/app_generate/test_workflow_execute_task.py" = ["ARG005"]
 "../e2e_tests/contracts/test_pytest_dify.py" = ["ARG001"]
 
-[lint.flake8-tidy-imports.banned-api."flask_restx.reqparse"]
-msg = "Use Pydantic payload/query models instead of reqparse."
-
-[lint.flake8-tidy-imports.banned-api."flask_restx.reqparse.RequestParser"]
-msg = "Use Pydantic payload/query models instead of reqparse."
-
-[lint.flake8-tidy-imports.banned-api."typing.Any"]
+[lint.flake8-tidy-imports.extend-banned-api."typing.Any"]
 msg = "Use object, Protocol, TypedDict, TypeVar, ParamSpec, or a localized cast instead."
