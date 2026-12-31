@@ -17,7 +17,7 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
 
@@ -209,6 +209,35 @@ class TestEmbedDocuments:
 
         assert result == [[-33 / 65, 56 / 65]]
         assert _saved_rows(sqlite_session) == {_text_key("new text"): [-33 / 65, 56 / 65]}
+
+    @pytest.mark.parametrize(("chunk_size", "expected_queries"), [(500, 1), (2, 3)])
+    def test_cache_lookup_sends_one_query_per_chunk(
+        self,
+        sqlite_session: Session,
+        sqlite_engine: Engine,
+        model_instance: Mock,
+        monkeypatch: pytest.MonkeyPatch,
+        chunk_size: int,
+        expected_queries: int,
+    ) -> None:
+        monkeypatch.setattr(CacheEmbedding, "CACHE_LOOKUP_CHUNK_SIZE", chunk_size)
+        vectors = {f"cached-{index}": [float(index), 1.0] for index in range(5)}
+        for text, vector in vectors.items():
+            _save_row(sqlite_session, _text_key(text), vector)
+        selects: list[str] = []
+
+        def record(_conn: object, _cursor: object, statement: str, *_: object) -> None:
+            if statement.lstrip().upper().startswith("SELECT"):
+                selects.append(statement)
+
+        event.listen(sqlite_engine, "before_cursor_execute", record)
+        try:
+            result = CacheEmbedding(model_instance).embed_documents([*vectors, "cached-0"])
+        finally:
+            event.remove(sqlite_engine, "before_cursor_execute", record)
+
+        assert result == [*vectors.values(), vectors["cached-0"]]
+        assert len(selects) == expected_queries
 
     def test_model_call_holds_no_database_connection(
         self, sqlite_session: Session, sqlite_engine: Engine, model_instance: Mock
