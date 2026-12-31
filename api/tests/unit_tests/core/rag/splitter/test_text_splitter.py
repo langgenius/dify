@@ -64,6 +64,21 @@ def test_text_splitter_is_abstract() -> None:
 
 
 class TestRecursiveCharacterTextSplitter:
+    @pytest.mark.parametrize("splitter_type", [RecursiveCharacterTextSplitter, FixedRecursiveCharacterTextSplitter])
+    @pytest.mark.parametrize(
+        ("keep_separator", "expected"),
+        [
+            (True, ["a;b;", "12345", "67;", "c;d"]),
+            (False, ["a;b", "12345", "67", "c;d"]),
+        ],
+    )
+    def test_merge_around_recursive_split(
+        self, splitter_type: type[RecursiveCharacterTextSplitter], keep_separator: bool, expected: list[str]
+    ) -> None:
+        """Flush short pieces before recursion and merge the trailing pieces independently."""
+        splitter = splitter_type(separators=[";", ""], chunk_size=5, chunk_overlap=0, keep_separator=keep_separator)
+        assert splitter.split_text("a;b;1234567;c;d") == expected
+
     def test_rejects_overlap_larger_than_chunk_size(self) -> None:
         with pytest.raises(ValueError, match="larger chunk overlap"):
             RecursiveCharacterTextSplitter(chunk_size=10, chunk_overlap=20)
