@@ -146,6 +146,36 @@ describe('useWorkflowNodeStarted', () => {
     expect(tracing[1]).toMatchObject({ node_id: 'n1', status: NodeRunningStatus.Running })
   })
 
+  it('matches parallel-branch entries by execution id, not node_id', () => {
+    const { result, store } = renderViewportHook(() => useWorkflowNodeStarted(), {
+      initialStoreState: {
+        workflowRunningData: baseRunningData({
+          tracing: [
+            createNodeTracing({ id: 'exec-a', node_id: 'n1', status: NodeRunningStatus.Succeeded }),
+          ],
+        }),
+      },
+    })
+
+    act(() => {
+      result.current.handleWorkflowNodeStarted(
+        createNodeStartedResponse({
+          data: createNodeTracing({
+            id: 'exec-b',
+            node_id: 'n1',
+            execution_metadata: { parallel_id: 'p1' },
+          }),
+        }),
+        containerParams,
+      )
+    })
+
+    const tracing = store.getState().workflowRunningData!.tracing!
+    expect(tracing).toHaveLength(2)
+    expect(tracing[0]).toMatchObject({ id: 'exec-a', status: NodeRunningStatus.Succeeded })
+    expect(tracing[1]).toMatchObject({ id: 'exec-b', status: NodeRunningStatus.Running })
+  })
+
   it.each([BlockEnum.Iteration, BlockEnum.Loop])(
     'updates the persisted %s trace when live events resume after an external wait',
     (kind) => {

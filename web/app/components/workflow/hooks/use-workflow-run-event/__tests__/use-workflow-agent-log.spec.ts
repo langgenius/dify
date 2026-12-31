@@ -249,6 +249,29 @@ it('matches a stopped preview child to its graph attempt and ignores late unknow
   ])
 })
 
+it('routes by node_execution_id so parallel branches with the same node_id do not collide', () => {
+  const { result, store } = renderWorkflowHook(useWorkflowAgentLog, {
+    initialStoreState: {
+      workflowRunningData: baseRunningData({
+        tracing: [
+          createNodeTracing({ id: 'exec-a', node_id: 'n1', execution_metadata: {} }),
+          createNodeTracing({ id: 'exec-b', node_id: 'n1', execution_metadata: {} }),
+        ],
+      }),
+    },
+  })
+
+  act(() =>
+    result.current.handleWorkflowAgentLog(
+      event('m1', { node_id: 'n1', node_execution_id: 'exec-b' }),
+    ),
+  )
+
+  const tracing = store.getState().workflowRunningData!.tracing!
+  expect(tracing[0]?.execution_metadata?.agent_log).toBeUndefined()
+  expect(tracing[1]?.execution_metadata?.agent_log).toHaveLength(1)
+})
+
 it('only publishes missing exchanges from stale call snapshots', () => {
   const trace = createNodeTracing({
     id: 'execution-1',
