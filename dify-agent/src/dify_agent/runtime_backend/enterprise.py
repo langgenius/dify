@@ -43,6 +43,7 @@ from dify_agent.runtime_backend.protocols import (
 )
 from dify_agent.runtime_backend.shellctl import (
     ShellctlRuntimeLease,
+    control_command_succeeded,
     create_owned_shellctl_lease,
     run_shellctl_control_command,
 )
@@ -221,7 +222,7 @@ class EnterpriseExecutionBindingBackend:
                     ]
                 ),
             )
-            if result.exit_code != 0:
+            if not control_command_succeeded(result):
                 raise BindingCreateError(result.output)
             await data_plane.close()
             data_plane = None
@@ -254,7 +255,7 @@ class EnterpriseExecutionBindingBackend:
                 ),
                 timeout=5.0,
             )
-            if result.exit_code != 0:
+            if not control_command_succeeded(result):
                 raise BindingLostError(f"Enterprise Binding {binding_ref!r} no longer contains its Home or Workspace")
             lease = EnterpriseRuntimeLease(data_plane=data_plane)
             if self.keepalive_interval > 0:

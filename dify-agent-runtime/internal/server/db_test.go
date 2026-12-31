@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -317,6 +318,69 @@ func TestTransitionStatus(t *testing.T) {
 	}
 	if row.EndedAt == nil {
 		t.Error("expected ended_at to be set after terminal transition")
+	}
+}
+
+func TestTransitionStatusNonExitedLeavesExitCodeNil(t *testing.T) {
+	for _, target := range []JobStatusName{StatusFailed, StatusTerminated, StatusLost} {
+		t.Run(string(target), func(t *testing.T) {
+			dir := t.TempDir()
+			db := setupTestDB(t, dir)
+			defer func() { _ = db.Close() }()
+
+			jobID := "job-" + string(target)
+			insertTestJob(t, db, jobID, StatusRunning)
+
+			reason := "test_" + string(target)
+			row, err := db.TransitionStatus(jobID, TransitionOpts{
+				AllowedFrom: []JobStatusName{StatusRunning},
+				Target:      target,
+				Reason:      &reason,
+			})
+			if err != nil {
+				t.Fatalf("TransitionStatus(%s): %v", target, err)
+			}
+			if row.Status != target {
+				t.Errorf("status = %q, want %q", row.Status, target)
+			}
+			if row.ExitCode != nil {
+				t.Errorf("exit_code = %d, want nil for %s transition", *row.ExitCode, target)
+			}
+			if row.EndedAt == nil {
+				t.Errorf("expected ended_at to be set after %s transition", target)
+			}
+		})
+	}
+}
+
+func TestTransitionStatusOverridePreservesRecordedExitCode(t *testing.T) {
+	for _, recordedCode := range []int{0, 130} {
+		t.Run(fmt.Sprintf("exit_code_%d", recordedCode), func(t *testing.T) {
+			dir := t.TempDir()
+			db := setupTestDB(t, dir)
+			defer func() { _ = db.Close() }()
+
+			jobID := fmt.Sprintf("job-override-%d", recordedCode)
+			insertTestJob(t, db, jobID, StatusRunning)
+			if err := db.RecordRunnerExit(jobID, recordedCode, "2025-01-15T12:00:00Z"); err != nil {
+				t.Fatalf("RecordRunnerExit: %v", err)
+			}
+
+			row, err := db.TransitionStatus(jobID, TransitionOpts{
+				AllowedFrom:       []JobStatusName{StatusCreated, StatusStarting, StatusRunning},
+				AllowOverrideFrom: []JobStatusName{StatusExited},
+				Target:            StatusTerminated,
+			})
+			if err != nil {
+				t.Fatalf("TransitionStatus(terminated): %v", err)
+			}
+			if row.Status != StatusTerminated {
+				t.Errorf("status = %q, want %q", row.Status, StatusTerminated)
+			}
+			if row.ExitCode == nil || *row.ExitCode != recordedCode {
+				t.Errorf("exit_code = %v, want %d", row.ExitCode, recordedCode)
+			}
+		})
 	}
 }
 

@@ -205,10 +205,16 @@ async def run_shellctl_control_command(
             logger.warning("Failed to delete transient shellctl control job %s: %s", job_id, exc)
 
 
+def control_command_succeeded(result: CompleteShellCommandResult) -> bool:
+    """Return True only when a control command exited normally with code 0."""
+    return result.status == "exited" and result.exit_code == 0
+
+
 __all__ = [
     "AsyncCloseable",
     "ShellctlRuntimeLease",
     "build_tunnel_dial_config",
+    "control_command_succeeded",
     "create_owned_shellctl_lease",
     "create_shellctl_lease",
     "run_shellctl_control_command",

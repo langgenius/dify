@@ -52,13 +52,13 @@ def _mock_http(
     return clients
 
 
-def _job_response(*, exit_code: int = 0) -> httpx.Response:
+def _job_response(*, status: str = "exited", exit_code: int = 0) -> httpx.Response:
     return httpx.Response(
         200,
         json={
             "job_id": "job-1",
             "done": True,
-            "status": "exited",
+            "status": status,
             "exit_code": exit_code,
             "output_path": "/tmp/output.log",
             "output": "",
@@ -789,3 +789,41 @@ async def test_enterprise_snapshot_delete_treats_absent_snapshot_as_success(
     await snapshots.delete("tenant-1/agent-1/home-2")
 
     assert [request.method for request in requests] == ["DELETE"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", ["terminated", "failed", "lost"])
+async def test_enterprise_control_commands_reject_non_exited_status_even_with_exit_code_zero(
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/sandboxes" and request.method == "POST":
+            return httpx.Response(200, json={"sandboxId": "sandbox-1"})
+        if request.url.path == "/v1/sandboxes/sandbox-1" and request.method == "DELETE":
+            return httpx.Response(204)
+        if request.url.path == "/proxy/healthz":
+            return httpx.Response(200, json={"status": "ok"})
+        if request.url.path == "/proxy/v1/jobs/run" and request.method == "POST":
+            return _job_response(status=status, exit_code=0)
+        return httpx.Response(200, json={"job_id": "job-1"})
+
+    _ = _mock_http(monkeypatch, handler)
+    backend = EnterpriseExecutionBindingBackend(
+        gateway_endpoint="http://gateway.example",
+        auth_token="secret",
+    )
+
+    with pytest.raises(BindingCreateError):
+        await backend.create_binding(
+            ExecutionBindingCreateSpec(
+                tenant_id="t1",
+                agent_id="a1",
+                binding_id="binding-1",
+                workspace_id="workspace-1",
+                existing_workspace_ref=None,
+            )
+        )
+
+    with pytest.raises(BindingLostError):
+        await backend.acquire("sandbox-1")
