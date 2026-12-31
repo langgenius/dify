@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "升級失敗",
   "upgrade.statusUpgrading": "正在升級",
   "upgrade.summary": "知識庫：{{name}}",
+  "upgrade.unsupportedDocumentSource": "此知識庫包含目前版本暫不支援升級為 Agent 知識庫的文件來源（{{sources}}）。原經典知識庫可繼續使用。",
   "upgrade.upgradedJustNow": "剛剛升級"
 }

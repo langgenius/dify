@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Yükseltme başarısız",
   "upgrade.statusUpgrading": "Yükseltiliyor",
   "upgrade.summary": "Bilgi tabanı: {{name}}",
+  "upgrade.unsupportedDocumentSource": "Bu bilgi tabanı, şu anda Agent bilgi tabanına yükseltilemeyen belge kaynakları içeriyor ({{sources}}). Klasik bilgi tabanını kullanmaya devam edebilirsiniz.",
   "upgrade.upgradedJustNow": "Az önce yükseltildi"
 }

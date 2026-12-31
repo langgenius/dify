@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Aggiornamento non riuscito",
   "upgrade.statusUpgrading": "Aggiornamento in corso",
   "upgrade.summary": "Knowledge base: {{name}}",
+  "upgrade.unsupportedDocumentSource": "Questa base di conoscenza contiene fonti di documenti non ancora supportate per l’aggiornamento a una base di conoscenza Agent ({{sources}}). Puoi continuare a usare la base di conoscenza classica.",
   "upgrade.upgradedJustNow": "Appena aggiornata"
 }

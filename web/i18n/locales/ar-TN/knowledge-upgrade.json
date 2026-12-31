@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "فشلت الترقية",
   "upgrade.statusUpgrading": "الترقية جارية",
   "upgrade.summary": "قاعدة المعرفة: {{name}}",
+  "upgrade.unsupportedDocumentSource": "تحتوي قاعدة المعرفة هذه على مصادر مستندات لا يدعمها الترقية إلى قاعدة معرفة Agent حاليًا ({{sources}}). يمكنك مواصلة استخدام قاعدة المعرفة الكلاسيكية.",
   "upgrade.upgradedJustNow": "تمت الترقية الآن"
 }

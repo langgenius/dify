@@ -43,10 +43,11 @@ const OperationsMenu = ({
   const permissionContext = useAtomValue(permissionContextAtom)
   const knowledgeUpgrade = useKnowledgeUpgrade()
   const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
-  const canUpgrade =
+  const canShowUpgrade =
     knowledgeUpgrade.enabled &&
     datasetACLCapabilities.canEdit &&
-    dataset.knowledge_fs_upgrade?.can_upgrade === true
+    (dataset.knowledge_fs_upgrade?.can_upgrade === true ||
+      dataset.knowledge_fs_upgrade?.block_reason === 'unsupported_document_source')
   const canShowOperations =
     datasetACLCapabilities.canEdit ||
     datasetACLCapabilities.canImportExportDSL ||
@@ -78,7 +79,7 @@ const OperationsMenu = ({
           {...getStepByStepTourMenuContentProps({ highlightPart: stepByStepTourHighlightPart })}
           className="min-w-44"
         >
-          {canUpgrade && (
+          {canShowUpgrade && (
             <>
               <MenuItem
                 className="gap-2 text-text-accent"

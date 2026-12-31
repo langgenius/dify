@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Actualizarea a eșuat",
   "upgrade.statusUpgrading": "Se actualizează",
   "upgrade.summary": "Bază de cunoștințe: {{name}}",
+  "upgrade.unsupportedDocumentSource": "Această bază de cunoștințe conține surse de documente care nu sunt acceptate momentan pentru upgrade la o bază de cunoștințe Agent ({{sources}}). Puteți utiliza în continuare baza de cunoștințe clasică.",
   "upgrade.upgradedJustNow": "Actualizată chiar acum"
 }

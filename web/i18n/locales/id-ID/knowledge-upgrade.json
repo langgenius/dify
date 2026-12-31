@@ -20,5 +20,6 @@
   "upgrade.statusFailed": "Peningkatan gagal",
   "upgrade.statusUpgrading": "Sedang meningkatkan",
   "upgrade.summary": "Basis pengetahuan: {{name}}",
+  "upgrade.unsupportedDocumentSource": "Basis pengetahuan ini berisi sumber dokumen yang saat ini belum didukung untuk peningkatan ke basis pengetahuan Agent ({{sources}}). Anda dapat terus menggunakan basis pengetahuan klasik.",
   "upgrade.upgradedJustNow": "Baru saja ditingkatkan"
 }
