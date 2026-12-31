@@ -415,7 +415,7 @@ class WorkflowAppLogQueryRepository(WorkflowAppLogQuery):
                     actor_end_user.type.label("end_user_type"),
                     actor_end_user.session_id.label("end_user_session_id"),
                 )
-                .order_by(WorkflowAppLog.created_at.desc())
+                .order_by(WorkflowAppLog.created_at.desc(), WorkflowAppLog.id.desc())
                 .offset((page - 1) * limit)
                 .limit(limit)
             )

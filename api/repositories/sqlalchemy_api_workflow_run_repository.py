@@ -266,7 +266,7 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         """
         Get paginated workflow runs with filtering.
 
-        Implements cursor-based pagination using created_at timestamps for
+        Implements cursor-based pagination using (created_at, id) for
         efficient handling of large datasets. Filters by tenant, app, and
         trigger source for proper data isolation.
         """
@@ -295,14 +295,20 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
                 if not last_workflow_run:
                     raise ValueError("Last workflow run not exists")
 
-                # Get records created before the last run's timestamp
+                # Continue after the last run in (created_at, id) order. Comparing created_at alone
+                # would skip the remaining runs that share its timestamp.
                 base_stmt = base_stmt.where(
-                    WorkflowRun.created_at < last_workflow_run.created_at,
-                    WorkflowRun.id != last_workflow_run.id,
+                    tuple_(WorkflowRun.created_at, WorkflowRun.id)
+                    < tuple_(
+                        sa.literal(last_workflow_run.created_at, type_=sa.DateTime()),
+                        sa.literal(last_workflow_run.id, type_=WorkflowRun.id.type),
+                    )
                 )
 
             # First page - get most recent records
-            workflow_runs = session.scalars(base_stmt.order_by(WorkflowRun.created_at.desc()).limit(limit + 1)).all()
+            workflow_runs = session.scalars(
+                base_stmt.order_by(WorkflowRun.created_at.desc(), WorkflowRun.id.desc()).limit(limit + 1)
+            ).all()
 
             # Check if there are more records for pagination
             has_more = len(workflow_runs) > limit

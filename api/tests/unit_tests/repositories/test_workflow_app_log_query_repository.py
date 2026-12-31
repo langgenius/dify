@@ -485,6 +485,30 @@ def test_get_paginated_attaches_completed_evaluation_metrics_when_enabled(
     assert result.data[0].evaluation == ((metrics,) if include_evaluation else ())
 
 
+def test_get_paginated_orders_logs_that_share_a_timestamp_by_id(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    for log_id in ("log-1", "log-2", "log-3"):
+        sqlite_session.add(
+            _log(
+                log_id,
+                created_by="actor-1",
+                created_by_role=CreatorUserRole.ACCOUNT,
+                created_at=datetime(2026, 1, 1),
+            )
+        )
+    sqlite_session.commit()
+    repository = WorkflowAppLogQueryRepository(session_factory=sqlite_session_factory)
+
+    pages = [
+        [log.id for log in repository.get_paginated(tenant_id="tenant-1", app_id="app-1", page=page, limit=2).data]
+        for page in (1, 2)
+    ]
+
+    assert pages == [["log-3", "log-2"], ["log-1"]]
+
+
 def test_get_paginated_keeps_log_when_workflow_run_is_missing(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
