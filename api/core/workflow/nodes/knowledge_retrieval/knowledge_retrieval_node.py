@@ -165,6 +165,14 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
             )
 
     def _retrieve(self, node_data: KnowledgeRetrievalNodeData, variables: dict[str, Any]) -> KnowledgeRetrievalResult:
+        """Build a retrieval request from the saved node settings and run it.
+
+        Preconditions: the Dify run context is set; ``variables`` may hold the resolved ``query`` and ``attachments``.
+        Postconditions: single mode with a query, or multiple mode, sends one request and returns its result; otherwise
+        the result is empty and nothing is retrieved. Multiple mode sends the saved settings, with reranking enabled
+        for Weighted Score. Building a request without its mode's settings, or for Weighted Score without weights,
+        raises ``ValueError``; retrieval errors propagate.
+        """
         dify_ctx = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))
         dataset_ids = node_data.dataset_ids
         query = variables.get("query")
@@ -207,6 +215,7 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
                 raise ValueError("multiple_retrieval_config is required")
             reranking_model: RerankingModelDict | None = None
             weights: WeightsDict | None = None
+            reranking_enable = node_data.multiple_retrieval_config.reranking_enable
             match node_data.multiple_retrieval_config.reranking_mode:
                 case "reranking_model":
                     if node_data.multiple_retrieval_config.reranking_model:
@@ -221,6 +230,9 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
                     if node_data.multiple_retrieval_config.weights is None:
                         raise ValueError("weights is required")
                     reranking_model = None
+                    # The editor saves Weighted Score with reranking_enable false, which there only turns the rerank
+                    # model off. Retrieval applies the weights across knowledge bases only when reranking is enabled.
+                    reranking_enable = True
                     vector_setting = node_data.multiple_retrieval_config.weights.vector_setting
                     weights = {
                         "vector_setting": {
@@ -252,7 +264,7 @@ class KnowledgeRetrievalNode(Node[KnowledgeRetrievalNodeData]):
                 reranking_mode=node_data.multiple_retrieval_config.reranking_mode,
                 reranking_model=reranking_model,
                 weights=weights,
-                reranking_enable=node_data.multiple_retrieval_config.reranking_enable,
+                reranking_enable=reranking_enable,
                 metadata_model_config=node_data.metadata_model_config,
                 metadata_filtering_conditions=resolved_metadata_conditions,
                 metadata_filtering_mode=metadata_filtering_mode,

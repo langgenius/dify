@@ -342,6 +342,49 @@ def test_run_with_no_query_or_attachment() -> None:
             ),
             id="multiple-with-weights",
         ),
+        # The editor saves Weighted Score with reranking_enable false; the request still asks for the weights.
+        pytest.param(
+            _multiple_data(
+                query_selector=["start", "query"],
+                dataset_ids=["dataset-9", "dataset-10"],
+                config=MultipleRetrievalConfig(
+                    top_k=2,
+                    reranking_mode="weighted_score",
+                    reranking_enable=False,
+                    weights=WeightedScoreConfig(
+                        vector_setting=VectorSetting(
+                            vector_weight=0.3,
+                            embedding_provider_name="langgenius/openai/openai",
+                            embedding_model_name="text-embedding-3-small",
+                        ),
+                        keyword_setting=KeywordSetting(keyword_weight=0.7),
+                    ),
+                ),
+            ),
+            UserFrom.ACCOUNT,
+            KnowledgeRetrievalRequest(
+                tenant_id="tenant-7",
+                user_id="user-7",
+                app_id="app-7",
+                user_from="account",
+                dataset_ids=["dataset-9", "dataset-10"],
+                retrieval_mode=RetrievalMode.MULTIPLE,
+                top_k=2,
+                score_threshold=0.0,
+                reranking_mode="weighted_score",
+                reranking_enable=True,
+                reranking_model=None,
+                weights={
+                    "vector_setting": {
+                        "vector_weight": 0.3,
+                        "embedding_provider_name": "langgenius/openai/openai",
+                        "embedding_model_name": "text-embedding-3-small",
+                    },
+                    "keyword_setting": {"keyword_weight": 0.7},
+                },
+            ),
+            id="multiple-with-weights-saved-by-the-editor",
+        ),
     ],
 )
 def test_run_sends_configured_request_and_returns_sources(
