@@ -61,13 +61,25 @@ A configured plugin or core tool limit SHALL apply to the underlying operation w
 
 ### Requirement: Supply Eager Retrieval as User Context
 
-For standard knowledge retrieval, user-query sets SHALL supply results as user context before model invocation. The backend SHALL reuse restored eager results when set IDs, queries, dataset selections, retrieval options and metadata filters are unchanged, and refresh them when those inputs change.
+For standard knowledge retrieval, user-query sets SHALL supply results as user context before model invocation. The backend SHALL reuse restored eager results when set IDs, queries, dataset selections, retrieval options and metadata filters are unchanged, and refresh them when those inputs change. When restored conversation history already contains the current eager retrieval result, the backend SHALL NOT append a duplicate copy. When restored eager results are reused without that result present in the conversation history, the backend SHALL still supply the cached result as user context without retrieving again.
 
 #### Scenario: Change the query while reusing a session snapshot
 
 - **GIVEN** the snapshot contains eager results for a standard knowledge set
 - **WHEN** a new run restores that snapshot but supplies a different query for the set
 - **THEN** it retrieves with the new query and supplies the current result as user context, not the cached result for the old query
+
+#### Scenario: Reuse unchanged eager results already present in restored history
+
+- **GIVEN** a session snapshot contains cached eager results and conversation history that already includes those results
+- **WHEN** a subsequent run restores that snapshot with unchanged eager retrieval inputs
+- **THEN** it does not retrieve again, does not append a duplicate user-context copy, and both model input and persisted conversation history retain a single copy of those results
+
+#### Scenario: Reuse cached eager results when absent from conversation history
+
+- **GIVEN** cached eager results are restored for unchanged eager retrieval inputs, while the conversation history omits those earlier results
+- **WHEN** the next run executes
+- **THEN** it does not retrieve again and supplies a single copy of the cached results as user context
 
 ### Requirement: Search Generated Queries On Demand
 

@@ -94,8 +94,17 @@ class Capability(AbstractCapability[Deps]):
             self._injected = True
             prompts = _KnowledgeOperations(self.name, ctx.deps).user_prompts
             if prompts:
-                # Keep retrieval in the user role and in captured conversation history.
-                request_context.messages.append(ModelRequest(parts=[UserPromptPart(content="\n\n".join(prompts))]))
+                content = "\n\n".join(prompts)
+                # `_injected` guards a single run; checking `request_context.messages` deduplicates
+                # cached `UserPromptPart` blocks across runs without extending `DifyKnowledgeRuntimeState`,
+                # while still injecting on first, stateless, compacted, or config-changed turns.
+                if not any(
+                    isinstance(message, ModelRequest)
+                    and any(isinstance(part, UserPromptPart) and part.content == content for part in message.parts)
+                    for message in request_context.messages
+                ):
+                    # Keep retrieval in the user role and in captured conversation history.
+                    request_context.messages.append(ModelRequest(parts=[UserPromptPart(content=content)]))
         return request_context
 
 
