@@ -1,7 +1,7 @@
 import json
 import logging
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import sessionmaker
@@ -10,6 +10,7 @@ from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
+    EmojiIconDict,
     ToolProviderEntity,
     ToolProviderIdentity,
     WorkflowToolParameterConfiguration,
@@ -25,6 +26,24 @@ from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
 from services.tools.tools_transform_service import ToolTransformService
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError, first_end_user_tool_node
+
+
+class WorkflowToolCreateArguments(TypedDict):
+    user_id: str
+    tenant_id: str
+    workflow_app_id: str
+    name: str
+    label: str
+    icon: EmojiIconDict
+    description: str
+    parameters: list[WorkflowToolParameterConfiguration]
+    privacy_policy: str
+    labels: list[str]
+
+
+class WorkflowToolCreateResult(TypedDict):
+    result: Literal["success"]
+
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +88,7 @@ class WorkflowToolManageService:
         privacy_policy: str = "",
         labels: list[str] | None = None,
         import_id: str = "",
-    ):
+    ) -> WorkflowToolCreateResult:
         # check if the name is unique
         existing_workflow_tool_provider: WorkflowToolProvider | None = None
         with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:

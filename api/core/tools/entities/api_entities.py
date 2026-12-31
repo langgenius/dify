@@ -1,15 +1,72 @@
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, Field, field_validator
 
 from core.entities.mcp_provider import MCPAuthentication, MCPConfiguration
+from core.plugin.entities.parameters import PluginParameterAutoGenerateType
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool import ToolParameter
-from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.tools.entities.tool_entities import ToolProviderType
 from graphon.model_runtime.utils.encoders import jsonable_encoder
+
+
+class ToolParameterShowOnConditionPayload(TypedDict):
+    variable: str
+    value: str
+
+
+class ToolParameterOptionPayload(TypedDict):
+    value: str
+    label: I18nObjectDict
+    icon: NotRequired[str | None]
+    show_on: NotRequired[list[ToolParameterShowOnConditionPayload]]
+
+
+class ToolParameterAutoGeneratePayload(TypedDict):
+    type: PluginParameterAutoGenerateType
+
+
+class ToolParameterTemplatePayload(TypedDict):
+    enabled: bool
+
+
+class ToolParameterPayload(TypedDict):
+    """JSON payload accepted by ToolParameter.model_validate."""
+
+    name: str
+    label: I18nObjectDict
+    type: ToolParameter.ToolParameterType
+    form: ToolParameter.ToolParameterForm
+    placeholder: NotRequired[I18nObjectDict | None]
+    scope: NotRequired[str | None]
+    auto_generate: NotRequired[ToolParameterAutoGeneratePayload | None]
+    template: NotRequired[ToolParameterTemplatePayload | None]
+    required: NotRequired[bool]
+    default: NotRequired[float | int | str | bool | list[object] | dict[str, object] | None]
+    min: NotRequired[float | int | None]
+    max: NotRequired[float | int | None]
+    precision: NotRequired[int | None]
+    show_on: NotRequired[list[ToolParameterShowOnConditionPayload]]
+    options: NotRequired[list[ToolParameterOptionPayload]]
+    multiple: NotRequired[bool]
+    human_description: NotRequired[I18nObjectDict | None]
+    llm_description: NotRequired[str | None]
+    input_schema: NotRequired[dict[str, object] | None]
+
+
+class ToolApiEntityPayload(TypedDict):
+    """JSON payload accepted by ToolApiEntity.model_validate."""
+
+    author: str
+    name: str
+    label: I18nObjectDict
+    description: I18nObjectDict
+    parameters: list[ToolParameterPayload] | None
+    labels: list[str]
+    output_schema: Mapping[str, object]
 
 
 class ToolApiEntity(BaseModel):
