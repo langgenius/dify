@@ -292,6 +292,80 @@ func TestWaitJobCancellationLeavesJobRunning(t *testing.T) {
 	}
 }
 
+func TestRunJobHandlerCancellationLeavesNoResponse(t *testing.T) {
+	svc, cfg := newTunnelTestService(t, "")
+	if err := os.MkdirAll(cfg.JobsDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	db := setupTestDB(t, cfg.StateDir)
+	svc.db = db
+	t.Cleanup(func() { _ = db.Close() })
+
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	req := httptest.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		"/v1/jobs/run",
+		strings.NewReader(`{"script":"true","mode":"stdio"}`),
+	)
+	w := httptest.NewRecorder()
+	Handler(svc, cfg).ServeHTTP(w, req)
+	if w.Body.Len() != 0 {
+		t.Fatalf("canceled run wrote a response: %s", w.Body.String())
+	}
+}
+
+func TestInputJobHandlerCancellationLeavesNoResponse(t *testing.T) {
+	svc, row := setupModeTestService(t, jobmode.PTY, StatusRunning)
+	svc.config.AuthToken = ""
+	svc.config.PollInterval = 3 * time.Second
+	svc.config.MaxPollInterval = svc.config.PollInterval
+	if err := os.MkdirAll(svc.config.RuntimeDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase \"$*\" in\n" +
+		"  *list-sessions*) echo \"" + row.SessionName + "\";;\n" +
+		"  *display-message*) echo \"1\";;\n" +
+		"  *) exit 0;;\n" +
+		"esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	req := httptest.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		"/v1/jobs/"+row.JobID+"/input",
+		strings.NewReader(`{"text":"hi","timeout":3}`),
+	)
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Handler(svc, svc.config).ServeHTTP(w, req)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+		if w.Body.Len() != 0 {
+			t.Fatalf("canceled input wrote a response: %s", w.Body.String())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("input handler kept waiting after client cancellation")
+	}
+}
+
 func TestServerErrorFormat(t *testing.T) {
 	err := NewServerError(422, "validation_error", "bad input")
 	expected := "[422] validation_error: bad input"

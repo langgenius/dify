@@ -120,6 +120,11 @@ func (h *snapshotHandlers) saveArchive(w http.ResponseWriter, r *http.Request, t
 	if err := rc.SetWriteDeadline(time.Now().Add(timeout)); err != nil {
 		log.Printf("WARN snapshot save: set write deadline: %v", err)
 	}
+	defer func() {
+		if err := rc.SetWriteDeadline(time.Time{}); err != nil {
+			log.Printf("WARN snapshot save: clear write deadline: %v", err)
+		}
+	}()
 
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
@@ -197,6 +202,11 @@ func (h *snapshotHandlers) restoreArchive(timeout time.Duration, restore func(co
 		if err := rc.SetReadDeadline(time.Now().Add(timeout)); err != nil {
 			log.Printf("WARN snapshot restore: set read deadline: %v", err)
 		}
+		defer func() {
+			if err := rc.SetReadDeadline(time.Time{}); err != nil {
+				log.Printf("WARN snapshot restore: clear read deadline: %v", err)
+			}
+		}()
 
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()

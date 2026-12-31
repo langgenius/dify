@@ -174,6 +174,12 @@ func (s *Service) StartBackgroundPipeMonitor() {
 
 // RunJob creates and starts a new tmux-backed job, then waits for initial output.
 func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
+	return s.RunJobContext(context.Background(), req)
+}
+
+// RunJobContext is RunJob with a caller context that cancels the initial wait
+// when the client disconnects without terminating the job.
+func (s *Service) RunJobContext(ctx context.Context, req *RunJobRequest) (*JobResult, error) {
 	log.Printf("RunJob: script=%d bytes, cwd=%v, env_keys=%d", len(req.Script), req.Cwd, len(req.Env))
 	cwd, err := s.resolveCwd(req.Cwd)
 	if err != nil {
@@ -323,7 +329,7 @@ func (s *Service) RunJob(req *RunJobRequest) (*JobResult, error) {
 	started()
 
 	// Wait for initial output
-	return s.WaitJob(context.Background(), jobID, &WaitJobRequest{
+	return s.WaitJob(ctx, jobID, &WaitJobRequest{
 		Offset:           0,
 		Timeout:          timeout.Seconds(),
 		OutputLimit:      outputLimit,
@@ -576,6 +582,12 @@ func (s *Service) ListJobs(status *JobStatusName, limit int) (*ListJobsResponse,
 
 // SendInput sends input to a running job and waits.
 func (s *Service) SendInput(jobID string, req *InputJobRequest) (*JobResult, error) {
+	return s.SendInputContext(context.Background(), jobID, req)
+}
+
+// SendInputContext is SendInput with a caller context that cancels the wait
+// when the client disconnects without waiting for the job timeout.
+func (s *Service) SendInputContext(ctx context.Context, jobID string, req *InputJobRequest) (*JobResult, error) {
 	view, err := s.GetJobStatus(jobID)
 	if err != nil {
 		return nil, err
@@ -602,7 +614,7 @@ func (s *Service) SendInput(jobID string, req *InputJobRequest) (*JobResult, err
 		return nil, err
 	}
 
-	return s.WaitJob(context.Background(), jobID, &WaitJobRequest{
+	return s.WaitJob(ctx, jobID, &WaitJobRequest{
 		Offset:           req.Offset,
 		Timeout:          req.Timeout,
 		OutputLimit:      req.OutputLimit,

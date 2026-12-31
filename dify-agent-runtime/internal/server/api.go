@@ -132,7 +132,10 @@ func handleRunJob(svc *Service) http.HandlerFunc {
 			}
 		}
 
-		result, err := svc.RunJob(&req)
+		result, err := svc.RunJobContext(r.Context(), &req)
+		if r.Context().Err() != nil {
+			return
+		}
 		if err != nil {
 			writeServerError(w, err)
 			return
@@ -237,7 +240,10 @@ func handleInputJob(svc *Service, config *Config) http.HandlerFunc {
 		if req.Timeout == 0 {
 			req.Timeout = DefaultTimeoutSeconds
 		}
-		result, err := svc.SendInput(jobID, &req)
+		result, err := svc.SendInputContext(r.Context(), jobID, &req)
+		if r.Context().Err() != nil {
+			return
+		}
 		if err != nil {
 			writeServerError(w, err)
 			return

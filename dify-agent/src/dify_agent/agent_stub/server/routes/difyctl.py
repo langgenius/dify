@@ -27,8 +27,6 @@ _FORWARDED_REQUEST_HEADERS: tuple[str, ...] = (
     "X-Dify-File-Result",
     "Idempotency-Key",
 )
-# Disable read timeout (read=None) so long-lived SSE streams from Dify OpenAPI are not cut off.
-_UPSTREAM_TIMEOUT = httpx.Timeout(connect=10.0, read=None, write=30.0, pool=10.0)
 
 
 def _is_blocked_device_oauth_path(path: str) -> bool:
@@ -105,10 +103,10 @@ def create_difyctl_router(
             url=target_url,
             headers=outbound_headers,
             content=body if body else None,
-            timeout=_UPSTREAM_TIMEOUT,
         )
 
         try:
+            # Use the shared client's configured read timeout so stalled upstreams cannot hold tunnels open indefinitely.
             upstream_response = await client.send(upstream_request, stream=True)
         except httpx.HTTPError as exc:
             raise HTTPException(
