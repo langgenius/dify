@@ -42,6 +42,7 @@ from core.mcp.types import (
     OAuthTokens,
     ProtectedResourceMetadata,
 )
+from services.tools.mcp_oauth_scope import MCPConfiguredScopeError
 from tests.helpers.unit.core.mcp.fixtures import make_provider
 
 
@@ -776,6 +777,90 @@ class TestCallbackHandling:
 class TestAuthOrchestration:
     """Test the main auth orchestration function."""
 
+    @pytest.mark.parametrize("grant_type", ["authorization_code", "client_credentials"])
+    def test_configured_scope_reaches_authorization(self, grant_type: str, provider: MCPProviderEntity) -> None:
+        provider.credentials = {"client_information": {"client_id": "c1"}, "scope": "devices:read"}
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/authorize",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            grant_types_supported=[grant_type],
+            scopes_supported=["devices:read", "files:write"],
+        )
+        prm = ProtectedResourceMetadata(
+            resource=provider.server_url,
+            authorization_servers=["https://auth.example.com"],
+            scopes_supported=["devices:read", "files:write"],
+        )
+        routes: list[tuple[str, str, httpx.Response | httpx.RequestError]] = [
+            (
+                "GET",
+                "https://api.example.com/.well-known/oauth-protected-resource",
+                httpx.Response(200, json=prm.model_dump(exclude_none=True)),
+            ),
+            (
+                "GET",
+                "https://auth.example.com/.well-known/oauth-authorization-server",
+                httpx.Response(200, json=metadata.model_dump(exclude_none=True)),
+            ),
+        ]
+        if grant_type == "client_credentials":
+            routes.append(
+                (
+                    "POST",
+                    "https://auth.example.com/token",
+                    httpx.Response(200, json={"access_token": "synthetic-token", "token_type": "Bearer"}),
+                )
+            )
+        client, requests = _router(routes)
+        redis = FakeRedisStateClient()
+
+        with client:
+            result = auth(provider, http_get=client.get, http_post=client.post, redis_state=redis)
+
+        if grant_type == "authorization_code":
+            auth_url = result.response["authorization_url"]
+            assert isinstance(auth_url, str)
+            params = httpx.URL(auth_url).params
+            assert params["scope"] == "devices:read"
+            assert params["code_challenge_method"] == "S256"
+            assert not [r for r in requests if r.method == "POST"]
+            assert len(redis.setex_calls) == 1
+        else:
+            post_requests = [r for r in requests if r.method == "POST"]
+            assert len(post_requests) == 1
+            assert str(post_requests[0].url) == "https://auth.example.com/token"
+            assert dict(httpx.QueryParams(post_requests[0].content.decode())) == {
+                "grant_type": "client_credentials",
+                "scope": "devices:read",
+                "client_id": "c1",
+            }
+            assert not redis.setex_calls
+
+    def test_scope_challenge_outside_limit_stops_before_authorization(self, provider: MCPProviderEntity) -> None:
+        provider.credentials = {"scope": "devices:read"}
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/authorize",
+            token_endpoint="https://auth.example.com/token",
+            registration_endpoint="https://auth.example.com/register",
+            response_types_supported=["code"],
+            grant_types_supported=["authorization_code"],
+        )
+        client, requests = _oauth_metadata_client(metadata)
+        redis = FakeRedisStateClient()
+
+        with client, pytest.raises(MCPConfiguredScopeError):
+            auth(
+                provider,
+                scope_hint="devices:read files:write",
+                http_get=client.get,
+                http_post=client.post,
+                redis_state=redis,
+            )
+
+        assert all(request.method == "GET" for request in requests)
+        assert not redis.setex_calls
+
     def test_auth_new_registration(self, provider: MCPProviderEntity) -> None:
         """Test auth flow for new client registration with injected HTTP and state stores."""
         provider.server_url = "https://api.example.com"
@@ -1163,14 +1248,24 @@ class TestAuthOrchestration:
             scopes_supported=["openid", "profile"],
         )
 
-        # 1. WWW-Auth priority
-        assert get_effective_scope("scope1", prm, asm, "client") == "scope1"
-        # 2. PRM priority
-        assert get_effective_scope(None, prm, asm, "client") == "read write"
-        # 3. ASM priority
-        assert get_effective_scope(None, None, asm, "client") == "openid profile"
-        # 4. Client configured
-        assert get_effective_scope(None, None, None, "client") == "client"
+        # Unconfigured clients retain discovery precedence.
+        assert get_effective_scope("scope1", prm, asm, None) == "scope1"
+        assert get_effective_scope(None, prm, asm, None) == "read write"
+        assert get_effective_scope(None, None, asm, None) == "openid profile"
+        assert get_effective_scope(None, None, None, None) is None
+        assert get_effective_scope(None, prm, asm, "") == "read write"
+
+        # Supported scopes are not permission to expand an explicit limit.
+        assert get_effective_scope(None, prm, asm, "read") == "read"
+        assert get_effective_scope(None, None, asm, "read") == "read"
+        assert get_effective_scope(None, None, None, "read") == "read"
+        assert get_effective_scope("read", prm, asm, "read write") == "read"
+        assert get_effective_scope("read", prm, asm, "read") == "read"
+
+        with pytest.raises(MCPConfiguredScopeError):
+            get_effective_scope("read write", prm, asm, "read")
+        with pytest.raises(MCPConfiguredScopeError):
+            get_effective_scope("write", prm, asm, "write:all")
 
     def test_redis_state_management(self) -> None:
         redis = FakeRedisStateClient()
