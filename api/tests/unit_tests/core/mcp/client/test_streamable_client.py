@@ -21,6 +21,7 @@ from pydantic import ValidationError
 
 from core.mcp.client.streamable_client import (
     LAST_EVENT_ID,
+    MCP_PROTOCOL_VERSION,
     MCP_SESSION_ID,
     RequestContext,
     ResumptionError,
@@ -315,6 +316,31 @@ class TestUpdateHeadersWithSession:
         assert t._update_headers_with_session(base) == {"X-Foo": "bar", MCP_SESSION_ID: "sess-abc"}
         assert base == {"X-Foo": "bar"}
 
+    def test_negotiated_protocol_version_is_sent_after_initialize(self):
+        t = _new_transport()
+        assert MCP_PROTOCOL_VERSION not in t._update_headers_with_session({})
+        init_result = {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "serverInfo": {"name": "s", "version": "1"},
+        }
+        sse = ServerSentEvent(event="message", data=json.dumps({"jsonrpc": "2.0", "id": 1, "result": init_result}))
+        t._handle_sse_event(sse, queue.Queue())
+        assert t._update_headers_with_session({})[MCP_PROTOCOL_VERSION] == "2025-06-18"
+
+    def test_numeric_protocol_version_becomes_a_string(self):
+        t = _new_transport()
+        result = {"protocolVersion": 20250618, "capabilities": {}, "serverInfo": {"name": "s", "version": "1"}}
+        sse = ServerSentEvent(event="message", data=json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}))
+        t._handle_sse_event(sse, queue.Queue())
+        assert t._update_headers_with_session({})[MCP_PROTOCOL_VERSION] == "20250618"
+
+    def test_other_results_do_not_change_protocol_version(self):
+        t = _new_transport()
+        sse = ServerSentEvent(event="message", data=json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"tools": []}}))
+        t._handle_sse_event(sse, queue.Queue())
+        assert t.protocol_version is None
+
 
 # ── _register_response / _unregister_response / close_active_responses ────────
 
@@ -578,6 +604,23 @@ class TestHandleResumptionRequest:
 
 
 class TestHandlePostRequest:
+    def test_requests_after_initialize_send_negotiated_protocol_version(self):
+        t = _new_transport()
+        q: queue.Queue = queue.Queue()
+        seen: list[str | None] = []
+        init_result = {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "s", "version": "1"}}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request.headers.get(MCP_PROTOCOL_VERSION))
+            body = json.loads(request.content)
+            result = init_result if body["method"] == "initialize" else {"tools": []}
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": result})
+
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            for message in (_make_request_msg("initialize", 1), _make_request_msg("tools/list", 2)):
+                t._handle_post_request(_make_ctx(t, q, client, message))
+        assert seen == [None, "2025-06-18"]
+
     @pytest.mark.parametrize("status_code", [202, 204])
     def test_response_without_content_puts_nothing(self, status_code: int):
         t = _new_transport()
