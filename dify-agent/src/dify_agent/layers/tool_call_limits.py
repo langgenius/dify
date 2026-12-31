@@ -23,6 +23,7 @@ from dify_agent.layers.dify_plugin.configs import (
     DifyPluginToolParameterForm,
     DifyPluginToolParameterType,
 )
+from dify_agent.layers.dify_plugin.date_parameters import cast_date_range_value, cast_date_value
 from dify_agent.protocol.tool_call_limits import (
     TOOL_CALL_LIMIT_METADATA_KEY,
     TOOL_EXECUTION_FAILED_METADATA_KEY,
@@ -272,6 +273,10 @@ def _cast_core_validation_value(
             | DifyPluginToolParameterType.DYNAMIC_SELECT
         ):
             return "" if value is None else value if isinstance(value, str) else str(value)
+        case DifyPluginToolParameterType.DATE:
+            return cast_date_value(value)
+        case DifyPluginToolParameterType.DATE_RANGE:
+            return cast_date_range_value(value)
         case DifyPluginToolParameterType.BOOLEAN:
             if isinstance(value, str) and value.lower() in {"false", "no", "n", "0"}:
                 return False

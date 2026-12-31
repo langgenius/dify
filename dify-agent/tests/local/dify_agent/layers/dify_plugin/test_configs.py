@@ -153,6 +153,30 @@ def test_dify_plugin_tool_parameter_accepts_api_tool_parameter_attributes() -> N
     assert [option.value for option in parameter.options] == ["en"]
 
 
+@pytest.mark.parametrize(
+    ("parameter_type", "normal_type"),
+    [("date", "string"), ("date-range", "object")],
+)
+def test_dify_plugin_tool_parameter_accepts_api_date_parameter_types(parameter_type: str, normal_type: str) -> None:
+    parameter = DifyPluginToolParameter.model_validate(
+        {
+            "name": "period",
+            "label": {"en_US": "Period"},
+            "human_description": {"en_US": "Period to search"},
+            "type": parameter_type,
+            "form": "llm",
+            "required": False,
+            "multiple": False,
+            "default": None,
+            "llm_description": "Period to search",
+            "input_schema": None,
+            "options": [],
+        }
+    )
+    assert parameter.type is DifyPluginToolParameterType(parameter_type)
+    assert parameter.type.as_normal_type() == normal_type
+
+
 def test_dify_plugin_tool_config_rejects_non_json_runtime_parameters() -> None:
     with pytest.raises(ValidationError):
         _ = DifyPluginToolConfig.model_validate(

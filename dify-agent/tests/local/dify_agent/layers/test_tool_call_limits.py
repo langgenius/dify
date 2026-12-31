@@ -338,6 +338,44 @@ def test_core_validation_preserves_multiple_select_conversion_and_required_check
         prepare_core_tool_validation_arguments(cast(dict[str, JsonValue], schema), parameters, {}, {"choice": []})
 
 
+def test_core_validation_casts_date_and_date_range_like_api() -> None:
+    schema = {
+        "type": "object",
+        "properties": {"day": {"type": "string"}, "period": {"type": "object"}},
+    }
+    parameters = [
+        DifyPluginToolParameter(name="day", type="date", form="llm"),
+        DifyPluginToolParameter(name="period", type="date-range", form="llm"),
+        DifyPluginToolParameter(name="hidden", type="date-range", form="form", required=True),
+    ]
+    runtime = {"hidden": "2024-01-01"}
+    arguments = {"day": "2024-02-29", "period": '{"start": "2024-02-01", "end": "2024-02-29"}'}
+    prepared = prepare_core_tool_validation_arguments(
+        cast(dict[str, JsonValue], schema), parameters, runtime, arguments
+    )
+    assert prepared == {
+        "day": "2024-02-29",
+        "period": {"start": "2024-02-01", "end": "2024-02-29"},
+        "hidden": {"start": "2024-01-01"},
+    }
+    validate_limited_tool_arguments(
+        cast(dict[str, JsonValue], schema), parameters, runtime, arguments, prepared_arguments=prepared
+    )
+    with pytest.raises(ValueError) as date_exc:
+        prepare_core_tool_validation_arguments(
+            cast(dict[str, JsonValue], schema),
+            parameters,
+            runtime,
+            {"day": "2024-02-30", "period": {"start": "2024-02-01"}},
+        )
+    assert str(date_exc.value) == "The date parameter must be a valid date in YYYY-MM-DD format."
+    with pytest.raises(ValueError) as range_exc:
+        prepare_core_tool_validation_arguments(
+            cast(dict[str, JsonValue], schema), parameters, runtime, {"day": "2024-02-29", "period": "2024-02-30"}
+        )
+    assert str(range_exc.value) == "The date-range start parameter must be a valid date in YYYY-MM-DD format."
+
+
 def test_failed_execution_marker_only_applies_to_an_admitted_dispatch() -> None:
     guard = ToolCallLimitGuard("identity", 3)
     result = guard.result(ToolCallReservation(1, 3, True), "upstream timed out", failed=True)
