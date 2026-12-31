@@ -208,6 +208,15 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
 
   const isChatMode = appDetail.mode !== 'completion'
   const isAdvanced = appDetail.mode === 'advanced-chat'
+  const isLogSupported = isAdvanced || appDetail.mode === 'agent-chat'
+  const canOpenLog = useCallback(
+    (item: IChatItem) => {
+      if (isAdvanced) return true
+      if (appDetail.mode === 'agent-chat') return Boolean(item.agent_thoughts?.length)
+      return false
+    },
+    [appDetail.mode, isAdvanced],
+  )
   const renderLogAnswer = useCallback(
     (item: ChatItem) =>
       item.workflow_run_id ? (
@@ -306,7 +315,8 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
               onAnnotationRemoved={handleAnnotationRemoved}
               onFeedback={onFeedback}
               noChatInput
-              onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
+              onOpenLog={isLogSupported ? setSelectedLogItem : undefined}
+              canOpenLog={canOpenLog}
               renderLogAnswer={isAdvanced ? renderLogAnswer : undefined}
               hideProcessDetail
               chatContainerInnerClassName="px-3"
@@ -350,7 +360,8 @@ function DetailPanel({ appDetail, detail, onFeedback, initialMessages }: IDetail
                 onAnnotationRemoved={handleAnnotationRemoved}
                 onFeedback={onFeedback}
                 noChatInput
-                onOpenLog={isAdvanced ? setSelectedLogItem : undefined}
+                onOpenLog={isLogSupported ? setSelectedLogItem : undefined}
+                canOpenLog={canOpenLog}
                 renderLogAnswer={isAdvanced ? renderLogAnswer : undefined}
                 hideProcessDetail
                 chatContainerInnerClassName="px-3"
