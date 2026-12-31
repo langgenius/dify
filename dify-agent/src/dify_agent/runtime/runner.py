@@ -32,7 +32,14 @@ from pydantic_ai.exceptions import (
     ModelUnavailableError,
     UsageLimitExceeded,
 )
-from pydantic_ai.messages import AgentStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
+from pydantic_ai.messages import (
+    AgentStreamEvent,
+    CapabilityEvent,
+    PartDeltaEvent,
+    PartStartEvent,
+    TextPart,
+    TextPartDelta,
+)
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from dify_agent.protocol.snapshot import SessionSnapshot
@@ -62,7 +69,11 @@ from dify_agent.protocol.schemas import (
     RunFailureType,
 )
 from dify_agent.runtime.agent_factory import create_agent, normalize_user_input
-from dify_agent.runtime.compaction import build_compaction_capability
+from dify_agent.runtime.compaction import (
+    build_compaction_capability,
+    build_compaction_fallback,
+)
+from dify_agent.runtime.receipt import build_receipt_capability
 from dify_agent.runtime_backend import BindingLostError
 from dify_agent.runtime.event_coalescer import (
     DEFAULT_TEXT_DELTA_FLUSH_INTERVAL_SECONDS,
@@ -436,11 +447,22 @@ class AgentRunRunner:
             if not has_non_blank_user_prompt(user_content) and not eager_user_content:
                 raise ValueError(EMPTY_USER_PROMPTS_ERROR)
             capabilities = [module for module in modules.values() if isinstance(module, AbstractCapability)]
-            compaction = build_compaction_capability(
-                context_window_tokens=llm_config.context_window_tokens, model_settings=llm_config.model_settings
-            )
-            if compaction is not None:
-                capabilities.append(compaction)
+            if llm_config.compaction == "off":
+                capabilities.extend(build_compaction_fallback(context_window_tokens=llm_config.context_window_tokens))
+            else:
+                compaction = build_compaction_capability(
+                    context_window_tokens=llm_config.context_window_tokens,
+                    model_settings=llm_config.model_settings,
+                )
+                if compaction is not None:
+                    capabilities.append(compaction)
+            # Minimal harness: feed the model its own per-turn status receipt. The
+            # receipt capability also emits the per-turn ContextUsageMeasuredEvent
+            # from its single history estimate, so minimal runs neither register a
+            # second measuring capability nor double-tokenize the history, and the
+            # standard profile stays behavior-unchanged.
+            if llm_config.enable_receipt:
+                capabilities.append(build_receipt_capability(context_window_tokens=llm_config.context_window_tokens))
             agent = create_agent(
                 model,
                 toolsets=[module for module in modules.values() if isinstance(module, AbstractToolset)],
@@ -490,6 +512,11 @@ class AgentRunRunner:
             async for event in published_events:
                 if self.is_cancelled() or timeout.expired():
                     raise asyncio.CancelledError
+                # Capability events (e.g. ContextUsageMeasuredEvent) are not members
+                # of the serialized AgentStreamEvent union; they are delivered to
+                # on_event subscribers and must never enter the run-event sink.
+                if isinstance(event, CapabilityEvent):
+                    continue
                 if candidate is None or not candidate.hold(event):
                     await publish(event)
 

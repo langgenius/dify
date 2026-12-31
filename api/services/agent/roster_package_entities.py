@@ -10,6 +10,7 @@ from typing import Any, BinaryIO, Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from constants import IMAGE_EXTENSIONS
+from models.agent_config_entities import SUPPORTED_AGENT_SOUL_SCHEMA_VERSIONS
 from services.agent.dsl_entities import AgentAppDsl, AgentPackage
 
 ROSTER_AGENT_PACKAGE_FORMAT: Final[Literal["dify.roster-agent"]] = "dify.roster-agent"
@@ -116,7 +117,7 @@ class AgentPackageResources(BaseModel):
         referenced_file_ids: set[str] = set()
         referenced_workspace_names: set[str] = set()
         for package in packages:
-            if package.soul.schema_version != 1:
+            if package.soul.schema_version not in SUPPORTED_AGENT_SOUL_SCHEMA_VERSIONS:
                 raise ValueError("unsupported Agent Soul schema version")
             resource_ids = [item.file_id for item in package.soul.config_skills if not item.is_missing] + [
                 item.file_id for item in package.soul.config_files if not item.is_missing

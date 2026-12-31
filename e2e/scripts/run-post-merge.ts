@@ -1,7 +1,7 @@
 import { e2eDir, isMainModule, runForegroundProcess } from './common.ts'
 import './env-register.ts'
 
-const postMergeTags = '@prepared or @external-model or @external-tool'
+const postMergeTags = '@prepared or @external-model or @external-tool or @agent-backend-runtime'
 
 const main = async () => {
   await runForegroundProcess({

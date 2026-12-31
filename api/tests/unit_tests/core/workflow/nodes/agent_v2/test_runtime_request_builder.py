@@ -1160,6 +1160,25 @@ def test_build_shell_layer_config_maps_cli_tool_inline_secret_value_to_env():
     ]
 
 
+def test_build_shell_layer_config_maps_harness_timeout_ceiling():
+    """The minimal harness shell timeout ceiling flows into the shell layer config."""
+    agent_soul = AgentSoulConfig.model_validate(
+        {"harness": {"profile": "minimal", "shell_timeout_ceiling_seconds": 7200}}
+    )
+
+    config = build_shell_layer_config(agent_soul)
+
+    assert config.timeout_ceiling_seconds == 7200.0
+
+
+def test_build_shell_layer_config_uses_product_default_ceiling_for_standard_profile():
+    agent_soul = AgentSoulConfig.model_validate({"harness": {"profile": "standard"}})
+
+    config = build_shell_layer_config(agent_soul)
+
+    assert config.timeout_ceiling_seconds == 3600.0
+
+
 def test_builds_workflow_run_request_with_dify_plugin_tools_layer(monkeypatch: pytest.MonkeyPatch):
     apply_config_overrides(monkeypatch, AGENT_SHELL_ENABLED=True)
     context = _context()
@@ -2020,6 +2039,7 @@ def test_workflow_run_request_has_config_layer_with_empty_agent_soul(monkeypatch
         "note": "",
         "mentioned_skill_names": [],
         "mentioned_file_names": [],
+        "expose_cli_help": True,
     }
     assert layers[DIFY_SHELL_LAYER_ID]["config"]["execution_context"] == DIFY_EXECUTION_CONTEXT_LAYER_ID
     assert layers[DIFY_SHELL_LAYER_ID]["config"]["runtime"] == "runtime"
@@ -2057,6 +2077,7 @@ def test_workflow_run_request_contains_config_layer():
         "note": "Read the proposal first.",
         "mentioned_skill_names": ["tender-analyzer"],
         "mentioned_file_names": ["sample.pdf"],
+        "expose_cli_help": True,
     }
     warnings = result.metadata["runtime_support"]["unsupported_runtime_warnings"]
     assert warnings == []

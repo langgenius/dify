@@ -159,6 +159,10 @@ export const useFakeModel = async (
           endpoint_url: endpointURL,
           mode: 'chat',
           context_size: '4096',
+          // Advertise tool calling so a request's `tools` reach the mock; the
+          // fixture still answers with plain text, so existing scenarios are
+          // unaffected, and Agent harness scenarios can assert the tool surface.
+          function_calling_type: 'tool_call',
         },
       },
     })

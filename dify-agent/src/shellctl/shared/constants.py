@@ -12,8 +12,8 @@ DEFAULT_BASE_URL = "http://127.0.0.1:8765"
 DEFAULT_OUTPUT_LIMIT_BYTES = 1024 * 8
 MAX_OUTPUT_LIMIT_BYTES = 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 30.0
-# Single source of truth for the hard business timeout exposed by Shell tools.
-SHELL_TOOL_HARD_TIMEOUT_SECONDS = 5.0 * 60.0
+# Absolute transport bound for Shell tool timeouts; per-Agent ceilings are enforced in the shell layer.
+SHELL_TOOL_HARD_TIMEOUT_SECONDS = 24.0 * 60.0 * 60.0
 # Transport grace lets the HTTP response arrive after the Shell wait budget expires.
 SHELL_TOOL_HTTP_TIMEOUT_GRACE_SECONDS = 10.0
 SHELL_TOOL_TIMEOUT_WITH_HTTP_GRACE_SECONDS = SHELL_TOOL_HARD_TIMEOUT_SECONDS + SHELL_TOOL_HTTP_TIMEOUT_GRACE_SECONDS

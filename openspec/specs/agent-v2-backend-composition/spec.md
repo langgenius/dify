@@ -97,6 +97,50 @@ Without a structured output contract, the run SHALL use text output. With a stru
 - **WHEN** the model receives validation feedback and supplies a conforming object on retry
 - **THEN** the successful result contains the corrected object, not the first candidate
 
+### Requirement: Align Minimal Capabilities with the Standard Harness Profile
+
+An Agent App run whose harness profile is `minimal` SHALL keep the same configured plugin tools, core tools, knowledge retrieval, knowledge files, media and structured-output layers as the `standard` profile. Among shell tools it SHALL offer only shell execution, without shell job management or the config CLI. Every model request in such a run SHALL include a token-only turn status receipt reporting the turn number, context occupancy, cumulative token counts, and elapsed time.
+
+#### Executable Scenarios
+
+```gherkin
+@agent-v2 @authenticated @agent-backend-runtime @fake-model
+Feature: Agent v2 minimal harness profile
+  Scenario: Switching an Agent v2 to the minimal harness profile keeps standard capabilities
+    Given I am signed in as the default E2E admin
+    And the fake model answers "Please reply with the test success marker." with "AGENT_E2E_PASS"
+    And an Agent v2 test agent using the fake model has been created via API
+    And the Agent v2 runtime backend is available
+    When I open the Agent v2 configure page
+    And I switch the Agent v2 harness profile to "Minimal"
+    Then I should see the Agent v2 minimal harness warning
+    And the Agent v2 configuration should be saved automatically
+    And the saved Agent v2 harness profile should be "minimal"
+    When I publish the Agent v2 draft
+    And I open the Agent v2 Web app URL
+    And I send an E2E message in the Agent v2 Web app
+    Then the Agent v2 Web app response should include the normal E2E marker
+    And the Agent v2 model request should offer the "shell_run" tool
+    And the Agent v2 model request should carry a per-turn status receipt
+
+  @agent-v2 @authenticated @agent-backend-runtime @fake-model @transcript
+  Scenario: A minimal Agent v2 run initializes and adopts an edited transcript
+    Given I am signed in as the default E2E admin
+    And the fake model answers "Please reply with the test success marker." with "AGENT_E2E_PASS"
+    And an Agent v2 test agent using the fake model has been created via API
+    And the fake model edits the Agent v2 transcript during the first tool call
+    And the Agent v2 runtime backend is available
+    When I open the Agent v2 configure page
+    And I switch the Agent v2 harness profile to "Minimal"
+    And the Agent v2 configuration should be saved automatically
+    And I publish the Agent v2 draft
+    And I open the Agent v2 Web app URL
+    And I send an E2E message in the Agent v2 Web app
+    Then the Agent v2 transcript file should have existed before the edit
+    And the next Agent v2 model request should use the edited transcript
+    And the Agent v2 Web app should render an assistant response
+```
+
 ### Requirement: Explicitly Continue Tool Reservations
 
 An explicitly supplied reservation summary SHALL carry its original limit and committed call reservations into the new run. The backend SHALL reject invalid summaries and incompatible limits rather than reset or increase the allowance. A terminal summary SHALL retain inherited reservations even when no additional calls are made. Without an explicit summary, restoring session history SHALL NOT inherit reservations.

@@ -15,22 +15,23 @@ from pydantic_ai.toolsets import AbstractToolset
 
 from dify_agent.layers import agent_call_child, history
 from dify_agent.layers.agent_call import layer as agent_call
-from dify_agent.layers.prompt import layer as prompt
 from dify_agent.layers.config import layer as config
 from dify_agent.layers.dify_core_tools import layer as core_tools
-from dify_agent.layers.dify_plugin import llm_layer as llm, tools_layer as plugin_tools
+from dify_agent.layers.dify_plugin import llm_layer as llm
+from dify_agent.layers.dify_plugin import tools_layer as plugin_tools
 from dify_agent.layers.execution_context import layer as execution_context
 from dify_agent.layers.knowledge import layer as knowledge
 from dify_agent.layers.knowledge_fs import layer as knowledge_fs
 from dify_agent.layers.output import output_layer as output
+from dify_agent.layers.prompt import layer as prompt
 from dify_agent.layers.read_media import layer as read_media
 from dify_agent.layers.runtime import layer as runtime
 from dify_agent.layers.shell import layer as shell
+from dify_agent.layers.transcript import layer as transcript
 from dify_agent.layers.user_prompt import layer as user_prompt
 from dify_agent.protocol.schemas import CreateRunRequest
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.runtime.context import Deps, LayerData, Services
-
 
 REGISTRY: dict[str, ModuleType] = {
     "agent_call": agent_call,
@@ -53,6 +54,7 @@ REGISTRY: dict[str, ModuleType] = {
     "knowledge_fs": knowledge_fs,
     "output": output,
     "read_media": read_media,
+    "transcript": transcript,
 }
 
 _REFERENCES: dict[ModuleType, dict[str, ModuleType]] = {
@@ -64,6 +66,7 @@ _REFERENCES: dict[ModuleType, dict[str, ModuleType]] = {
     shell: {"runtime": runtime, "execution_context": execution_context},
     config: {"shell": shell},
     read_media: {"execution_context": execution_context, "llm": llm, "shell": shell},
+    transcript: {"shell": shell},
 }
 
 

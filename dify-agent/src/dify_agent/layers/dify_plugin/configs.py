@@ -122,6 +122,15 @@ class DifyPluginLLMLayerConfig(BaseModel):
     model: str
     model_settings: ModelSettings | None = None
     context_window_tokens: int | None = Field(default=None, gt=0)
+    # The runner builds context compaction from the LLM config, so the harness
+    # compaction mode travels with it. "off" selects the warn + hard-truncate
+    # fallback instead of automatic TieredCompaction (minimal harness profile).
+    compaction: Literal["auto", "off"] = "auto"
+    # The minimal harness profile feeds a per-turn status receipt back to the
+    # model; the standard profile does not. The API derives this from the
+    # harness profile so the runner registers the receipt capability only for
+    # minimal runs.
+    enable_receipt: bool = False
     supported_modalities: list[DifyModelModality] = Field(default_factory=list)
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
