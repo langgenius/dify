@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from zipfile import ZipFile
 
@@ -11,12 +11,14 @@ import httpx
 import pytest
 from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
+from typing_extensions import TypedDict
 
 from core.file import remote_fetcher
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.file import helpers as file_helpers
 from models.model import UploadFile
+from repositories.file.upload_file_repository import UploadFileRepository
 from services.entities.upload_file import CreatedUploadArtifact, FileUploadActor, UploadFileRecord
 from services.errors.file import FileNotExistsError, UnsupportedFileTypeError
 from services.file_adapters import build_file_service
@@ -420,6 +422,7 @@ def upload_harness(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[_UploadHarness]:
+    """Given an isolated database, record blob effects outside transactions and detach listeners on teardown."""
     stored: dict[str, bytes] = {}
     active_transactions: set[Connection] = set()
     io_events: list[str] = []
@@ -436,6 +439,11 @@ def upload_harness(
         harness.io_events.append("storage")
         harness.stored[key] = content
 
+    def delete(key: str) -> None:
+        """Record every deletion request and remove the blob if present."""
+        harness.io_events.append("delete")
+        harness.stored.pop(key, None)
+
     def signed_url(*, upload_file_id: str) -> str:
         assert not harness.active_transactions
         harness.io_events.append("sign")
@@ -445,6 +453,7 @@ def upload_harness(
     event.listen(sqlite_engine, "commit", end)
     event.listen(sqlite_engine, "rollback", end)
     monkeypatch.setattr(storage, "save", save)
+    monkeypatch.setattr(storage, "delete", delete)
     monkeypatch.setattr(file_helpers, "get_signed_file_url", signed_url)
     monkeypatch.setattr("services.file_adapters.file_helpers.get_signed_file_url", signed_url)
     harness = _UploadHarness(
@@ -459,6 +468,136 @@ def upload_harness(
         event.remove(sqlite_engine, "begin", begin)
         event.remove(sqlite_engine, "commit", end)
         event.remove(sqlite_engine, "rollback", end)
+
+
+class _ReservedUpload(TypedDict, closed=True):
+    actor: FileUploadActor
+    tenant_id: str
+    filename: str
+    content: bytes
+    mimetype: str
+    reserved_file_id: str
+
+
+_RESERVED_ID = "33333333-3333-4333-8333-333333333333"
+_RESERVED_KEY = f"upload_files/{_TENANT_ID}/{_RESERVED_ID}.txt"
+_RESERVED: _ReservedUpload = {
+    "actor": FileUploadActor(id=_ACTOR_ID, creator_role=CreatorUserRole.ACCOUNT),
+    "tenant_id": _TENANT_ID,
+    "filename": "report.txt",
+    "content": b"original",
+    "mimetype": "text/plain",
+    "reserved_file_id": _RESERVED_ID,
+}
+
+
+def _assert_reserved_upload(harness: _UploadHarness, sessions: sessionmaker[Session]) -> None:
+    """After publication, the sole committed row must still identify the owner's original bytes."""
+    assert "delete" not in harness.io_events
+    with sessions() as session:
+        row = session.scalars(select(UploadFile)).one()
+        assert (row.id, row.tenant_id, row.key) == (_RESERVED_ID, _TENANT_ID, _RESERVED_KEY)
+        assert (row.created_by, row.created_by_role) == (_ACTOR_ID, CreatorUserRole.ACCOUNT)
+        assert row.mime_type == _RESERVED["mimetype"]
+        assert row.hash == hashlib.sha3_256(_RESERVED["content"]).hexdigest()
+        assert harness.stored == {row.key: _RESERVED["content"]}
+
+
+def test_reserved_upload_reuses_published_file_without_rewriting_blob(
+    upload_harness: _UploadHarness, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """A matching sequential retry must return the published file without another storage write."""
+    first = upload_harness.files.upload_reserved_file(**_RESERVED)
+    assert (first.id, first.key) == (_RESERVED_ID, _RESERVED_KEY)
+    _assert_reserved_upload(upload_harness, sqlite_session_factory)
+    upload_harness.io_events.clear()
+
+    replay = upload_harness.files.upload_reserved_file(**_RESERVED)
+
+    assert (replay.id, replay.key, replay.created_at) == (first.id, first.key, first.created_at)
+    assert "storage" not in upload_harness.io_events
+    _assert_reserved_upload(upload_harness, sqlite_session_factory)
+
+
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        pytest.param(
+            {**_RESERVED, "actor": replace(_RESERVED["actor"], id="44444444-4444-4444-8444-444444444444")},
+            id="creator-id",
+        ),
+        pytest.param(
+            {**_RESERVED, "actor": replace(_RESERVED["actor"], creator_role=CreatorUserRole.END_USER)},
+            id="creator-role",
+        ),
+        pytest.param({**_RESERVED, "content": b"modified"}, id="same-length-content"),
+        pytest.param({**_RESERVED, "mimetype": "text/markdown"}, id="mime-type"),
+        pytest.param({**_RESERVED, "filename": "report.md"}, id="storage-key"),
+    ],
+)
+def test_reserved_upload_rejects_conflict_without_changing_published_file(
+    upload_harness: _UploadHarness, sqlite_session_factory: sessionmaker[Session], conflict: _ReservedUpload
+) -> None:
+    """If one reservation attribute differs, reject the retry and preserve the original row and blob."""
+    upload_harness.files.upload_reserved_file(**_RESERVED)
+    _assert_reserved_upload(upload_harness, sqlite_session_factory)
+    upload_harness.io_events.clear()
+
+    with pytest.raises(ValueError, match="reserved upload"):
+        upload_harness.files.upload_reserved_file(**conflict)
+
+    assert "storage" not in upload_harness.io_events
+    _assert_reserved_upload(upload_harness, sqlite_session_factory)
+
+
+def test_reserved_upload_preserves_blob_after_lost_storage_response(
+    upload_harness: _UploadHarness, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lost PUT response must leave cleanup to the owner and allow a retry to publish the file."""
+    save = storage.save
+
+    def lose_response(key: str, content: bytes) -> None:
+        """Store the supplied bytes before reporting a transport error."""
+        save(key, content)
+        raise OSError("storage response lost")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(storage, "save", lose_response)
+        with pytest.raises(OSError, match="storage response lost"):
+            upload_harness.files.upload_reserved_file(**_RESERVED)
+
+    assert "delete" not in upload_harness.io_events
+    assert upload_harness.stored == {_RESERVED_KEY: _RESERVED["content"]}
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(UploadFile)) is None
+
+    retry = upload_harness.files.upload_reserved_file(**_RESERVED)
+    assert (retry.id, retry.key) == (_RESERVED_ID, _RESERVED_KEY)
+    _assert_reserved_upload(upload_harness, sqlite_session_factory)
+
+
+def test_reserved_upload_preserves_blob_after_lost_commit_response(
+    upload_harness: _UploadHarness, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lost commit response must leave a readable file for retry without another storage write."""
+    publish = UploadFileRepository.save_created_upload_file
+
+    def lose_response(repository: UploadFileRepository, *, file: UploadFileRecord) -> None:
+        """Commit the supplied record before reporting a connection failure."""
+        publish(repository, file=file)
+        raise ConnectionError("commit response lost")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(UploadFileRepository, "save_created_upload_file", lose_response)
+        with pytest.raises(ConnectionError, match="commit response lost"):
+            upload_harness.files.upload_reserved_file(**_RESERVED)
+
+    _assert_reserved_upload(upload_harness, sqlite_session_factory)
+    upload_harness.io_events.clear()
+    retry = upload_harness.files.upload_reserved_file(**_RESERVED)
+    assert (retry.id, retry.key) == (_RESERVED_ID, _RESERVED_KEY)
+    assert "storage" not in upload_harness.io_events
+    _assert_reserved_upload(upload_harness, sqlite_session_factory)
 
 
 @pytest.mark.parametrize("role", [CreatorUserRole.ACCOUNT, CreatorUserRole.END_USER])
