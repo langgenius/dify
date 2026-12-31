@@ -82,3 +82,14 @@ MCP parameters SHALL convert object JSON Schemas up to depth 10 (preserving raw 
 - **GIVEN** an MCP tool returning `TextContent` containing `'{"status":"ok"}'` and `structuredContent` `{"count": 3}`
 - **WHEN** the tool has an output schema defined
 - **THEN** the `TextContent` emits a structured JSON output and `structuredContent` emits a variable output for `count`
+
+### Requirement: Preserve MCP resource links in tool observations
+
+Execution SHALL expose resource links as JSON without fetching their URIs or disclosing private metadata.
+
+#### Scenario: MCP resource links in tool results
+
+- **GIVEN** a tool returns a `resource_link` on its own or alongside text
+- **WHEN** the caller reads the tool observation
+- **THEN** the tool emits a JSON message in content order with the URI, name and public resource metadata, and the observation retains the link and any text
+- **AND** the tool does not fetch the link or forward `_meta` and arbitrary extension fields
