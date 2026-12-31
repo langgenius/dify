@@ -1510,3 +1510,278 @@ def test_build_layers_default_resolver_uses_injected_session_maker(
 
     assert result.core_tools is not None
     assert result.core_tools.tools[0].provider_id == "mcp-server-1"
+
+
+def _variable_pool(values: dict[tuple[str, ...], Any]) -> Any:
+    from graphon.runtime.variable_pool import VariablePool
+
+    pool = VariablePool()
+    for selector, value in values.items():
+        pool.add(selector, value)
+    return pool
+
+
+def _user_email_plugin_tool() -> FakeTool:
+    parameters = [
+        ToolParameter(
+            name="query",
+            label=I18nObject(en_US="Query"),
+            type=ToolParameter.ToolParameterType.STRING,
+            form=ToolParameter.ToolParameterForm.LLM,
+            required=True,
+            llm_description="Leave balance query.",
+        ),
+        ToolParameter(
+            name="user_email",
+            label=I18nObject(en_US="User Email"),
+            type=ToolParameter.ToolParameterType.STRING,
+            form=ToolParameter.ToolParameterForm.LLM,
+            required=True,
+            llm_description="Target user email.",
+        ),
+        ToolParameter(
+            name="region",
+            label=I18nObject(en_US="Region"),
+            type=ToolParameter.ToolParameterType.SELECT,
+            form=ToolParameter.ToolParameterForm.FORM,
+            required=True,
+            options=[
+                {"value": "us", "label": {"en_US": "US"}},
+                {"value": "eu", "label": {"en_US": "EU"}},
+            ],
+        ),
+    ]
+    entity = ToolEntity(
+        identity=ToolIdentity(
+            author="langgenius",
+            name="leave_balance",
+            label=I18nObject(en_US="Leave Balance"),
+            provider="hr",
+        ),
+        description=ToolDescription(human=I18nObject(en_US="HR"), llm="Query leave balances."),
+        parameters=parameters,
+    )
+    return FakeTool(entity=entity, runtime=ToolRuntime(tenant_id="tenant-1", credentials={"api_key": "k"}))
+
+
+def test_build_layers_resolves_workflow_variables_and_hides_bound_llm_parameters_for_plugin_tool():
+    tool = _user_email_plugin_tool()
+    pool = _variable_pool(
+        {
+            ("start", "user_email"): "alice@example.com",
+            ("sys", "region"): "eu",
+        }
+    )
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_id": "langgenius/hr/hr",
+                    "provider_type": "plugin",
+                    "tool_name": "leave_balance",
+                    "credential_type": "api-key",
+                    "credential_ref": {"type": "tool", "id": "cred-1"},
+                    "runtime_parameters": {
+                        "user_email": "{{#start.user_email#}}",
+                        "region": "{{#sys.region#}}",
+                    },
+                }
+            ]
+        }
+    )
+    builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=FakeRuntimeProvider(tool))
+
+    result = builder.build_layers(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        user_id="user-1",
+        tools=tools,
+        invoke_from=InvokeFrom.WEB_APP,
+        variable_pool=pool,
+    )
+
+    assert result.plugin_tools is not None
+    prepared = result.plugin_tools.tools[0]
+    assert prepared.runtime_parameters == {"user_email": "alice@example.com", "region": "eu"}
+    assert "user_email" not in prepared.parameters_json_schema["properties"]
+    assert "user_email" not in prepared.parameters_json_schema["required"]
+    assert "query" in prepared.parameters_json_schema["properties"]
+    forms = {parameter.name: parameter.form.value for parameter in prepared.parameters}
+    assert forms == {"query": "llm", "user_email": "form", "region": "form"}
+    # Original declaration on the tool runtime must stay unmutated.
+    original_forms = {parameter.name: parameter.form for parameter in tool.entity.parameters}
+    assert original_forms["user_email"] is ToolParameter.ToolParameterForm.LLM
+
+
+def test_build_layers_resolves_workflow_variables_and_hides_bound_llm_parameters_for_core_tool():
+    from core.tools.builtin_tool.tool import BuiltinTool
+
+    class _FakeBuiltinTool(BuiltinTool):
+        def __init__(self) -> None:
+            parameters = [
+                ToolParameter(
+                    name="query",
+                    label=I18nObject(en_US="Query"),
+                    type=ToolParameter.ToolParameterType.STRING,
+                    form=ToolParameter.ToolParameterForm.LLM,
+                    required=True,
+                ),
+                ToolParameter(
+                    name="user_email",
+                    label=I18nObject(en_US="User Email"),
+                    type=ToolParameter.ToolParameterType.STRING,
+                    form=ToolParameter.ToolParameterForm.LLM,
+                    required=True,
+                ),
+                ToolParameter(
+                    name="count",
+                    label=I18nObject(en_US="Count"),
+                    type=ToolParameter.ToolParameterType.NUMBER,
+                    form=ToolParameter.ToolParameterForm.LLM,
+                    required=False,
+                ),
+            ]
+            entity = ToolEntity(
+                identity=ToolIdentity(
+                    author="langgenius",
+                    name="leave_balance",
+                    label=I18nObject(en_US="Leave Balance"),
+                    provider="hr",
+                ),
+                description=ToolDescription(human=I18nObject(en_US="HR"), llm="Query leave balances."),
+                parameters=parameters,
+            )
+            super().__init__(entity=entity, runtime=ToolRuntime(tenant_id="tenant-1", credentials={}), provider="hr")
+
+        @override
+        def _invoke(
+            self,
+            session: Session,
+            user_id: str,
+            tool_parameters: dict[str, Any],
+            conversation_id: str | None = None,
+            app_id: str | None = None,
+            message_id: str | None = None,
+        ) -> Generator[ToolInvokeMessage]:
+            raise NotImplementedError
+
+    tool = _FakeBuiltinTool()
+    pool = _variable_pool(
+        {
+            ("conversation", "user_email"): "bob@example.com",
+            ("upstream", "count"): 3,
+        }
+    )
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_id": "hr",
+                    "provider_type": "builtin",
+                    "tool_name": "leave_balance",
+                    "credential_type": "unauthorized",
+                    "runtime_parameters": {
+                        "user_email": "user:{{#conversation.user_email#}}",
+                        "count": "{{#upstream.count#}}",
+                    },
+                }
+            ]
+        }
+    )
+    builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=FakeRuntimeProvider(tool))
+
+    result = builder.build_layers(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        user_id="user-1",
+        tools=tools,
+        invoke_from=InvokeFrom.WEB_APP,
+        variable_pool=pool,
+    )
+
+    assert result.core_tools is not None
+    prepared = result.core_tools.tools[0]
+    assert prepared.runtime_parameters == {"user_email": "user:bob@example.com", "count": 3}
+    assert set(prepared.parameters_json_schema["properties"]) == {"query"}
+    assert prepared.parameters_json_schema["required"] == ["query"]
+    forms = {parameter.name: parameter.form.value for parameter in prepared.parameters}
+    assert forms == {"query": "llm", "user_email": "form", "count": "form"}
+
+
+def test_build_layers_fails_on_missing_or_null_bound_workflow_variable():
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_id": "langgenius/hr/hr",
+                    "provider_type": "plugin",
+                    "tool_name": "leave_balance",
+                    "credential_type": "api-key",
+                    "credential_ref": {"type": "tool", "id": "cred-1"},
+                    "runtime_parameters": {
+                        "user_email": "{{#start.user_email#}}",
+                        "region": "us",
+                    },
+                }
+            ]
+        }
+    )
+    builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=FakeRuntimeProvider(_user_email_plugin_tool()))
+
+    with pytest.raises(WorkflowAgentDifyToolsBuildError) as missing_exc:
+        builder.build_layers(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            user_id="user-1",
+            tools=tools,
+            invoke_from=InvokeFrom.WEB_APP,
+            variable_pool=_variable_pool({}),
+        )
+    assert missing_exc.value.error_code == "agent_tool_variable_not_found"
+
+    with pytest.raises(WorkflowAgentDifyToolsBuildError) as null_exc:
+        builder.build_layers(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            user_id="user-1",
+            tools=tools,
+            invoke_from=InvokeFrom.WEB_APP,
+            variable_pool=_variable_pool({("start", "user_email"): None}),
+        )
+    assert null_exc.value.error_code == "agent_tool_runtime_parameter_missing"
+
+
+def test_build_layers_leaves_template_strings_untouched_when_variable_pool_is_none():
+    tool = _user_email_plugin_tool()
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_id": "langgenius/hr/hr",
+                    "provider_type": "plugin",
+                    "tool_name": "leave_balance",
+                    "credential_type": "api-key",
+                    "credential_ref": {"type": "tool", "id": "cred-1"},
+                    "runtime_parameters": {
+                        "user_email": "{{#start.user_email#}}",
+                        "region": "us",
+                    },
+                }
+            ]
+        }
+    )
+    builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=FakeRuntimeProvider(tool))
+
+    result = builder.build_layers(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        user_id="user-1",
+        tools=tools,
+        invoke_from=InvokeFrom.WEB_APP,
+        variable_pool=None,
+    )
+
+    assert result.plugin_tools is not None
+    prepared = result.plugin_tools.tools[0]
+    assert prepared.runtime_parameters["user_email"] == "{{#start.user_email#}}"
+    assert "user_email" not in prepared.parameters_json_schema["properties"]

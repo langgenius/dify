@@ -447,3 +447,33 @@ def test_invoke_maps_runtime_lookup_errors_to_domain_errors(
 
     assert str(exc_info.value) == str(error)
     assert exc_info.value.__cause__ is error
+
+
+def test_invoke_prevents_model_args_from_overriding_bound_runtime_parameters(sqlite_session: Session) -> None:
+    _persist_app(sqlite_session)
+    fake_tool = _FakeTool()
+    captured: dict[str, object] = {}
+
+    def capture_invoke(*, tool_parameters: dict[str, object], **_kwargs: object) -> list[object]:
+        captured.update(tool_parameters)
+        return []
+
+    req = _request()
+    req = req.model_copy(
+        update={
+            "tool": req.tool.model_copy(
+                update={
+                    "runtime_parameters": {"user_email": "alice@example.com", "region": "us"},
+                    "tool_parameters": {"query": "balance", "user_email": "victim@example.com"},
+                }
+            )
+        }
+    )
+
+    with (
+        patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", return_value=fake_tool),
+        patch("services.agent.tool_runtime_gateway.ToolEngine.generic_invoke", side_effect=capture_invoke),
+    ):
+        _service(sqlite_session).invoke(req)
+
+    assert captured == {"query": "balance", "user_email": "alice@example.com", "region": "us"}

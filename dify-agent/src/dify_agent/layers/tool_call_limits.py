@@ -178,7 +178,11 @@ def validate_limited_tool_arguments(
     from referencing import Registry
     from referencing.exceptions import Unresolvable
 
-    supplied = {**runtime_parameters, **tool_arguments}
+    hidden = {parameter.name for parameter in parameters if parameter.form is not DifyPluginToolParameterForm.LLM}
+    supplied = {
+        **runtime_parameters,
+        **{name: value for name, value in tool_arguments.items() if name not in hidden},
+    }
     effective = (
         prepared_arguments
         if prepared_arguments is not None
@@ -190,7 +194,6 @@ def validate_limited_tool_arguments(
     missing = [parameter.name for parameter in parameters if parameter.required and parameter.name not in effective]
     if missing:
         raise ValueError(f"tool parameters not found: {', '.join(sorted(missing))}")
-    hidden = {parameter.name for parameter in parameters if parameter.form is not DifyPluginToolParameterForm.LLM}
     properties = schema.get("properties")
     schema_fields = set(properties) if isinstance(properties, dict) else set()
     visible = schema_fields | {

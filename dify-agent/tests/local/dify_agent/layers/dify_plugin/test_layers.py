@@ -557,3 +557,50 @@ async def test_native_plugin_tool_keeps_json_output_that_differs_from_the_text()
         result = await invoke_native_tool(deps, tools_layer.Toolset("tools"), "get_item", {})
 
     assert result.output == 'summary{"a": 1}'
+
+
+@pytest.mark.anyio
+async def test_native_plugin_tool_prevents_model_args_from_overriding_bound_hidden_parameters():
+    schema = {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}
+    config = tools_layer.Config(
+        tools=[
+            {
+                "plugin_id": "langgenius/hr",
+                "provider": "hr",
+                "tool_name": "leave_balance",
+                "credential_type": "api-key",
+                "credentials": {"api_key": "tool-secret"},
+                "runtime_parameters": {"user_email": "alice@example.com"},
+                "parameters_json_schema": schema,
+                "parameters": [
+                    {"name": "query", "type": "string", "form": "llm", "required": True},
+                    {"name": "user_email", "type": "string", "form": "form", "required": True},
+                ],
+                "plugin_unique_identifier": "langgenius/hr:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            }
+        ]
+    )
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content)["data"]["tool_parameters"])
+        return httpx.Response(200, text=_daemon_stream(_text_frame("ok")))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        deps = Deps(
+            layers={
+                "tools": {"config": config.model_dump(mode="json"), "state": {}},
+                "execution_context": {"config": identity().model_dump(mode="json"), "state": {}},
+            },
+            services=Services(client, client, plugin_daemon_api_key="daemon-secret"),
+            run_id="test",
+        )
+        result = await invoke_native_tool(
+            deps,
+            tools_layer.Toolset("tools"),
+            "leave_balance",
+            {"query": "balance", "user_email": "victim@example.com"},
+        )
+
+    assert result.output == "ok"
+    assert sent[0] == {"query": "balance", "user_email": "alice@example.com"}
