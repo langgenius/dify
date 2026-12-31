@@ -456,7 +456,9 @@ The fingerprint includes the validated request with defaults and normalized
 snapshots, excluding `idempotency_key`. JSON object key order does not matter;
 list order, including `composition.layers`, is preserved. A matching retained
 request returns the original run and its current status without scheduling
-another task. Omitting the key or passing `null` creates a new run each time.
+another task. Omitting the key or passing `null` creates a new run each time. Once
+admission starts, the scheduler owns it: cancelling the submitting caller does not
+leave a persisted record without a supervisor.
 
 There is no Redis job stream, consumer group, pending reclaim, or
 automatic retry layer. Request-shaped runtime failures such as bad composition,
