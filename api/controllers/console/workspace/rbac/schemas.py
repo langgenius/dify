@@ -57,7 +57,11 @@ class _PaginationQuery(BaseModel):
     reverse: bool | None = None
 
     def to_inner_options(self) -> dto.ListOption:
-        return dto.ListOption.model_validate(self.model_dump())
+        return dto.ListOption(
+            page_number=self.page_number,
+            results_per_page=self.results_per_page,
+            reverse=self.reverse,
+        )
 
 
 class _RolesListQuery(_PaginationQuery):
