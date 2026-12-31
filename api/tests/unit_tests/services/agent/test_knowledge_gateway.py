@@ -491,15 +491,38 @@ def test_real_context_scope_rejects_foreign_tenant_wrong_agent_and_changed_workf
         with pytest.raises(KnowledgeFsError):
             service._authorize_context(request(context=CONTEXT.model_copy(update=changes)))
     with sqlite_session_factory.begin() as session:
-        membership = session.scalars(select(TenantAccountJoin)).one()
-        session.delete(membership)
-    with pytest.raises(KnowledgeFsError, match="membership"):
-        service._authorize_context(request())
-    with sqlite_session_factory.begin() as session:
-        session.add(TenantAccountJoin(tenant_id="tenant", account_id="account"))
         session.get_one(Agent, "agent").status = AgentStatus.ARCHIVED
     with pytest.raises(KnowledgeFsError, match="unavailable"):
         service._authorize_context(request())
+
+
+def test_execution_admission_rechecks_workspace_membership(
+    authorized_gateway: tuple[gateway.AgentKnowledgeGateway, FakeRuntime],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Revoking the caller's membership blocks new grants until that exact membership is restored."""
+    service, runtime = authorized_gateway
+    service.prepare(request())
+    assert len(runtime.app_capabilities.issue_calls) == 1
+
+    with sqlite_session_factory.begin() as session:
+        session.delete(session.scalars(select(TenantAccountJoin)).one())
+        session.add_all(
+            [
+                TenantAccountJoin(tenant_id="foreign", account_id="account"),
+                TenantAccountJoin(tenant_id="tenant", account_id="other-account"),
+            ]
+        )
+    with pytest.raises(KnowledgeFsError, match="membership") as error:
+        service.prepare(request())
+    assert error.value.code == "KNOWLEDGE_CONTEXT_INVALID"
+    assert error.value.status_code == 403
+    assert len(runtime.app_capabilities.issue_calls) == 1
+
+    with sqlite_session_factory.begin() as session:
+        session.add(TenantAccountJoin(tenant_id="tenant", account_id="account"))
+    service.prepare(request())
+    assert len(runtime.app_capabilities.issue_calls) == 2
 
 
 @pytest.mark.usefixtures("authorized_configs")
@@ -586,7 +609,7 @@ def test_execution_admission_requires_the_workflow_binding_snapshot(
     authorized_gateway: tuple[gateway.AgentKnowledgeGateway, FakeRuntime],
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    """Workflow capability issuance requires the persisted node's bound Agent and exact version."""
+    """Only the current tenant, node, Agent and snapshot can receive a Workflow grant."""
     service, runtime = authorized_gateway
     with sqlite_session_factory.begin() as session:
         session.add_all(
@@ -602,6 +625,7 @@ def test_execution_admission_requires_the_workflow_binding_snapshot(
                     max_active_requests=0,
                 ),
                 WorkflowAgentNodeBinding(
+                    id="binding",
                     tenant_id="tenant",
                     app_id="workflow-app",
                     workflow_id="workflow",
@@ -619,6 +643,7 @@ def test_execution_admission_requires_the_workflow_binding_snapshot(
     )
     service.prepare(request(context=context))
     assert len(runtime.app_capabilities.issue_calls) == 1
+    assert runtime.app_capabilities.issue_calls[0]["caller_kind"] is KnowledgeFSAppSpaceJoinType.WORKFLOW
     for changes in (
         {"app_id": "app"},
         {"workflow_id": "other"},
@@ -627,6 +652,17 @@ def test_execution_admission_requires_the_workflow_binding_snapshot(
     ):
         with pytest.raises(KnowledgeFsError, match="Workflow Agent binding changed.") as error:
             service.prepare(request(context=context.model_copy(update=changes)))
+        assert error.value.code == "KNOWLEDGE_CONTEXT_INVALID"
+        assert error.value.status_code == 403
+
+    # Keep the admitted context and snapshot intact while changing one persisted owner at a time.
+    for tenant_id, agent_id in (("foreign", "agent"), ("tenant", "other-agent")):
+        with sqlite_session_factory.begin() as session:
+            binding = session.get_one(WorkflowAgentNodeBinding, "binding")
+            binding.tenant_id = tenant_id
+            binding.agent_id = agent_id
+        with pytest.raises(KnowledgeFsError, match="Workflow Agent binding changed.") as error:
+            service.prepare(request(context=context))
         assert error.value.code == "KNOWLEDGE_CONTEXT_INVALID"
         assert error.value.status_code == 403
     assert len(runtime.app_capabilities.issue_calls) == 1
