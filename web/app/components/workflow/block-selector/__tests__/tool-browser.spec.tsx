@@ -151,7 +151,7 @@ describe('ToolBrowser', () => {
 
     await user.click(screen.getByText('workflow.tabs.plugin'))
     expect(screen.getByText('tools.allToolPlugins')).toBeInTheDocument()
-    expect(screen.getByText('Built In Provider')).toBeInTheDocument()
+    expect(await screen.findByText('Built In Provider')).toBeInTheDocument()
     expect(screen.queryByText('Swagger Provider')).not.toBeInTheDocument()
 
     await user.click(screen.getByText('workflow.tabs.customTool'))
@@ -170,7 +170,7 @@ describe('ToolBrowser', () => {
     expect(screen.queryByText('Built In Provider')).not.toBeInTheDocument()
   })
 
-  it('filters the rendered tools by the search text', () => {
+  it('filters the rendered tools by the search text', async () => {
     render(
       <ToolBrowser
         searchText="report"
@@ -192,7 +192,7 @@ describe('ToolBrowser', () => {
       />,
     )
 
-    expect(screen.getByText('Report Toolkit')).toBeInTheDocument()
+    expect(await screen.findByText('Report Toolkit')).toBeInTheDocument()
     expect(screen.queryByText('Other Toolkit')).not.toBeInTheDocument()
   })
 
@@ -249,7 +249,7 @@ describe('ToolBrowser', () => {
         expect.anything(),
       ),
     )
-    expect(screen.getByText('Local Toolkit')).toBeInTheDocument()
+    expect(await screen.findByText('Local Toolkit')).toBeInTheDocument()
     expect(screen.queryByText('workflow.tabs.noPluginsFound')).not.toBeInTheDocument()
     await act(async () => response.resolve({ data: { plugins: [marketplaceTool], total: 1 } }))
     expect(await screen.findByText('Marketplace Tool')).toBeInTheDocument()

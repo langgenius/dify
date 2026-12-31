@@ -3,7 +3,7 @@ import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
@@ -13,7 +13,8 @@ import { ragRecommendationsCollapsedStorage } from '@/app/components/workflow/bl
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
 import { useStorageValue } from '@/utils/storage'
-import List from './list'
+
+const List = lazy(() => import('./list'))
 
 type RAGToolRecommendationsProps = {
   viewType: ViewType
@@ -97,12 +98,14 @@ export function RAGToolRecommendations({
             )}
           {(recommendedPlugins.length > 0 || unInstalledPlugins.length > 0) && (
             <>
-              <List
-                tools={recommendedPlugins}
-                unInstalledPlugins={unInstalledPlugins}
-                onSelect={onSelect}
-                viewType={viewType}
-              />
+              <Suspense fallback={<LoadingPlaceholder className="py-2" />}>
+                <List
+                  tools={recommendedPlugins}
+                  unInstalledPlugins={unInstalledPlugins}
+                  onSelect={onSelect}
+                  viewType={viewType}
+                />
+              </Suspense>
               <Button
                 variant="ghost"
                 size="md"

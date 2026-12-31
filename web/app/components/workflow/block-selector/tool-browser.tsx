@@ -7,9 +7,10 @@ import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
@@ -19,8 +20,9 @@ import FeaturedTools from './featured-tools'
 import PluginList from './marketplace-plugin/list'
 import { RAGToolRecommendations } from './rag-tool-recommendations'
 import { ToolCategoryBar } from './tool-category-bar'
-import Tools from './tools'
 import { ToolType, ViewType } from './types'
+
+const Tools = lazy(() => import('./tools'))
 
 const marketplaceFooterClassName =
   'system-sm-medium flex h-8 flex-none items-center border-t border-divider-subtle bg-components-panel-bg-blur px-4 py-1'
@@ -295,16 +297,18 @@ function ToolBrowser({
                 <div className="px-3 pt-2 pb-1">
                   <span className="system-xs-medium text-text-primary">{toolsListTitle}</span>
                 </div>
-                <Tools
-                  className={toolContentClassName}
-                  tools={tools}
-                  onSelect={onSelect}
-                  canNotSelectMultiple={canNotSelectMultiple}
-                  onSelectMultiple={onSelectMultiple}
-                  viewType={isSupportGroupView ? activeView : ViewType.flat}
-                  hasSearchText={hasSearchText}
-                  selectedTools={selectedTools}
-                />
+                <Suspense fallback={<LoadingPlaceholder className="py-2" />}>
+                  <Tools
+                    className={toolContentClassName}
+                    tools={tools}
+                    onSelect={onSelect}
+                    canNotSelectMultiple={canNotSelectMultiple}
+                    onSelectMultiple={onSelectMultiple}
+                    viewType={isSupportGroupView ? activeView : ViewType.flat}
+                    hasSearchText={hasSearchText}
+                    selectedTools={selectedTools}
+                  />
+                </Suspense>
               </>
             )}
             {shouldShowCategoryEmptyState && <ToolCategoryEmptyState type={activeTab} />}

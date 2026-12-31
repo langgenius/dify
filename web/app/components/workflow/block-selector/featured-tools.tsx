@@ -13,9 +13,10 @@ import {
   PreviewCard,
   PreviewCardTrigger,
 } from '@langgenius/dify-ui/preview-card'
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
+import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
@@ -30,8 +31,9 @@ import { BlockListSkeleton } from './block-list-skeleton'
 import Action from './marketplace-plugin/action'
 import { BlockSelectorPreviewCardContent } from './preview-card'
 import { featuredToolsCollapsedStorage } from './storage'
-import Tools from './tools'
 import { ToolType, ViewType } from './types'
+
+const Tools = lazy(() => import('./tools'))
 
 const MAX_RECOMMENDED_COUNT = 15
 const INITIAL_VISIBLE_COUNT = 5
@@ -153,16 +155,18 @@ const FeaturedTools = ({
         {!showEmptyState && !isLoading && (
           <div>
             {visibleInstalledProviders.length > 0 && (
-              <Tools
-                className="p-0"
-                tools={visibleInstalledProviders}
-                onSelect={onSelect}
-                canNotSelectMultiple
-                toolType={ToolType.All}
-                viewType={ViewType.flat}
-                hasSearchText={false}
-                selectedTools={selectedTools}
-              />
+              <Suspense fallback={<LoadingPlaceholder className="py-2" />}>
+                <Tools
+                  className="p-0"
+                  tools={visibleInstalledProviders}
+                  onSelect={onSelect}
+                  canNotSelectMultiple
+                  toolType={ToolType.All}
+                  viewType={ViewType.flat}
+                  hasSearchText={false}
+                  selectedTools={selectedTools}
+                />
+              </Suspense>
             )}
 
             {visibleUninstalledPlugins.length > 0 && (
