@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, call, patch
 
+import httpx
 import pytest
 import zstandard
 from pydantic import TypeAdapter
@@ -1654,3 +1655,50 @@ class TestEnterpriseRetainsReplacedPluginVersion:
     @pytest.mark.parametrize("source", ["marketplace", "github"])
     def test_community_upgrade_does_not_call_enterprise_plugin_manager(self, source: str) -> None:
         assert self._upgrade(source) == ["upgrade_plugin"]
+
+
+class TestMarketplaceUpgradeTelemetry:
+    """Marketplace install-count telemetry is best-effort and must not abort cached upgrades."""
+
+    @pytest.mark.parametrize(
+        "telemetry_error",
+        [
+            httpx.HTTPStatusError(
+                "404 Not Found",
+                request=httpx.Request("POST", "https://marketplace.dify.ai/api/v1/stats/plugins/install_count"),
+                response=httpx.Response(404),
+            ),
+            httpx.ConnectError("connection refused"),
+        ],
+        ids=["http_404", "connection_error"],
+    )
+    def test_telemetry_failure_does_not_abort_cached_upgrade(
+        self, telemetry_error: httpx.HTTPError, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        expected_result = object()
+
+        with (
+            patch(f"{MODULE}.SystemFeatureService") as feature_service,
+            patch(f"{MODULE}.PluginInstaller") as installer_cls,
+            patch(f"{MODULE}.marketplace") as marketplace,
+            patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
+        ):
+            feature_service.get_plugin_installation_permission.return_value = PluginInstallationPermissionModel(
+                restrict_to_marketplace_only=False,
+                plugin_installation_scope=PluginInstallationScope.ALL,
+            )
+            installer = installer_cls.return_value
+            installer.decode_plugin_from_identifier.return_value.verification = None
+            installer.upgrade_plugin.return_value = expected_result
+            marketplace.record_install_plugin_event.side_effect = telemetry_error
+
+            from core.plugin.plugin_service import PluginService
+
+            with caplog.at_level("WARNING", logger="core.plugin.plugin_service"):
+                result = PluginService.upgrade_plugin_with_marketplace("t1", "old-uid", "new-uid")
+
+        assert result is expected_result
+        installer.upgrade_plugin.assert_called_once()
+        marketplace.record_install_plugin_event.assert_called_once_with("new-uid")
+        invalidate_cache.assert_called_once_with("t1")
+        assert "Failed to record plugin install event for new-uid" in caplog.text
