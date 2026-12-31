@@ -14,15 +14,17 @@ import FormItem from './form-item'
 import InputModeSelect from './input-mode-selec'
 import VariableTypeSelect from './variable-type-select'
 
+// The same empty value each field reports when cleared, never `undefined`: the draft is synced
+// as JSON, which drops undefined keys, and the backend requires `value` on every loop variable.
 const getDefaultValue = (varType: VarType, valueType: ValueType) => {
-  if (valueType === ValueType.variable) return undefined
+  if (valueType === ValueType.variable) return []
   switch (varType) {
     case VarType.boolean:
       return false
     case VarType.arrayBoolean:
       return [false]
     default:
-      return undefined
+      return ''
   }
 }
 
