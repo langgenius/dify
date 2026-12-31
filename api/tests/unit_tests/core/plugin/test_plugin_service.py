@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, call, patch
 
+import httpx
 import pytest
 import zstandard
 from pydantic import TypeAdapter
@@ -1359,6 +1360,43 @@ class TestPluginModelProviderCacheInvalidation:
         assert result == "task-id"
         marketplace.record_install_plugin_event.assert_called_once_with("new-uid")
         invalidate_cache.assert_called_once_with("tenant-1")
+
+    def test_upgrade_plugin_with_marketplace_continues_when_install_event_fails(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A 404 or transport failure from install-count telemetry must not abort a plugin upgrade."""
+        request = httpx.Request("POST", "https://marketplace.dify.ai/api/v1/stats/plugins/install_count")
+        response = httpx.Response(404, request=request)
+        http_404 = httpx.HTTPStatusError("Not Found", request=request, response=response)
+
+        with (
+            patch(f"{MODULE}.SystemFeatureService") as feature_service,
+            patch(f"{MODULE}.PluginInstaller") as installer_cls,
+            patch(f"{MODULE}.marketplace") as marketplace,
+            patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
+            caplog.at_level("WARNING", logger=MODULE),
+        ):
+            feature_service.get_plugin_installation_permission.return_value = PluginInstallationPermissionModel(
+                restrict_to_marketplace_only=False,
+                plugin_installation_scope=PluginInstallationScope.ALL,
+            )
+            installer = installer_cls.return_value
+            installer.fetch_plugin_manifest.return_value = MagicMock()
+            decode_response = MagicMock()
+            decode_response.verification = None
+            installer.decode_plugin_from_identifier.return_value = decode_response
+            marketplace.record_install_plugin_event.side_effect = http_404
+            installer.upgrade_plugin.return_value = "task-id"
+
+            from core.plugin.plugin_service import PluginService
+
+            result = PluginService.upgrade_plugin_with_marketplace("tenant-1", "old-uid", "new-uid")
+
+        assert result == "task-id"
+        marketplace.record_install_plugin_event.assert_called_once_with("new-uid")
+        installer.upgrade_plugin.assert_called_once()
+        invalidate_cache.assert_called_once_with("tenant-1")
+        assert "Failed to record marketplace install event for plugin new-uid." in caplog.text
 
     def test_install_from_local_pkg_invalidates_model_provider_cache_for_tenant(self) -> None:
         """Starting a plugin install invalidates only the mutated tenant provider cache."""

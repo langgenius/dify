@@ -1135,7 +1135,14 @@ class PluginService:
             # already downloaded, the cached pkg still has to satisfy the installation scope
             decode_response = manager.decode_plugin_from_identifier(tenant_id, new_plugin_unique_identifier)
             PluginService._check_plugin_installation_scope(decode_response.verification)
-            marketplace.record_install_plugin_event(new_plugin_unique_identifier)
+            try:
+                marketplace.record_install_plugin_event(new_plugin_unique_identifier)
+            except Exception:
+                logger.warning(
+                    "Failed to record marketplace install event for plugin %s.",
+                    new_plugin_unique_identifier,
+                    exc_info=True,
+                )
 
         PluginService._retain_plugin_version_for_enterprise(tenant_id, original_plugin_unique_identifier)
         result = manager.upgrade_plugin(
