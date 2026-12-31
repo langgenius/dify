@@ -1,11 +1,15 @@
 import datetime
 import time
 from collections.abc import Generator
-from typing import cast, override
+from typing import override
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from extensions.logstore.aliyun_logstore import AliyunLogStore
+from extensions.logstore.repositories import (
+    logstore_api_workflow_run_repository as repo_module,
+)
 from extensions.logstore.repositories.logstore_api_workflow_run_repository import (
     LogstoreAPIWorkflowRunRepository,
     _dict_to_workflow_run,
@@ -73,11 +77,17 @@ class _FakeLogStore:
         return self.rows
 
 
+def _build_repository(client: _FakeLogStore) -> LogstoreAPIWorkflowRunRepository:
+    with (
+        patch.object(repo_module, "AliyunLogStore", return_value=client),
+        patch.object(repo_module, "DifyAPISQLAlchemyWorkflowRunRepository", return_value=MagicMock()),
+    ):
+        return LogstoreAPIWorkflowRunRepository(session_maker=MagicMock())
+
+
 def _repository(rows: list[dict[str, object]]) -> tuple[LogstoreAPIWorkflowRunRepository, _FakeLogStore]:
-    repository = LogstoreAPIWorkflowRunRepository.__new__(LogstoreAPIWorkflowRunRepository)
     client = _FakeLogStore(rows)
-    repository.logstore_client = cast(AliyunLogStore, client)
-    return repository, client
+    return _build_repository(client), client
 
 
 _APPS = {"app-1": "tenant-1", "app-'2": "tenant-1"}
@@ -99,7 +109,6 @@ class _RoutingLogStore(_FakeLogStore):
 
 
 def test_stats_by_app_ids_dedupes_versions_and_keeps_each_apps_tenant() -> None:
-    repository = LogstoreAPIWorkflowRunRepository.__new__(LogstoreAPIWorkflowRunRepository)
     client = _RoutingLogStore(
         counts=[
             {"tenant_id": "tenant-1", "app_id": "app-1", "status": "succeeded", "count": "3"},
@@ -113,7 +122,7 @@ def test_stats_by_app_ids_dedupes_versions_and_keeps_each_apps_tenant() -> None:
             {"tenant_id": "tenant-2", "app_id": "app-'2", "last_started_at": "2026-10-14T13:00:00"},
         ],
     )
-    repository.logstore_client = cast(AliyunLogStore, client)
+    repository = _build_repository(client)
     since = datetime.datetime(2026, 10, 14, 12)
 
     stats = repository.get_stats_by_app_ids(_APPS, _SOURCES, since)
