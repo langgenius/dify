@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from core.human_input_v2.entities import DebugChannel
 from core.human_input_v2.im_integration.adapters.entities import MessageSendingError, ProviderUserId
 from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
-from core.human_input_v2.shared.values import AccountId, DeploymentScope, IMBindingId, TenantId
+from core.human_input_v2.shared.values import AccountId, DeploymentScope, DirectoryScope, IMBindingId, TenantId
 from core.workflow.human_input_adapter import EmailDeliveryConfig
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData, MessageTemplateConfig
 from extensions.ext_mail import mail
@@ -86,23 +86,31 @@ class MessageTemplateTestService:
         self._im_adapter_factory = im_adapter_factory
         self._forms = form_service
 
-    def list_channels(self) -> tuple[DebugChannel, ...]:
+    def list_channels(self, *, session: Session | None = None) -> tuple[DebugChannel, ...]:
         """Read the admitted workspace's test channels using the deployment's channel ownership.
 
         Enterprise uses its deployment IM channel and initialized global mail client;
         Cloud uses workspace IM and tenant Email, and Community uses workspace IM.
         Return identifiers only. No credentials are decrypted, providers contacted,
         or configuration changed; storage failures propagate to the caller.
+
+        When the caller already owns a request session, discovery reads through it
+        instead of opening a second concurrent session.
         """
         owner_scope = workspace_runtime_im_scope(self._tenant_id)
-        with self._sessions() as session:
-            im_channel = read_current_im_channel(session, owner_scope)
-            email_available = (
-                mail.is_inited()
-                if isinstance(owner_scope, DeploymentScope)
-                else FeatureService.use_tenant_scoped_email_config()
-                and self._email_repositories(session).load(self._tenant_id) is not None
-            )
+        if session is not None:
+            return self._list_channels_with_session(session=session, owner_scope=owner_scope)
+        with self._sessions() as owned_session:
+            return self._list_channels_with_session(session=owned_session, owner_scope=owner_scope)
+
+    def _list_channels_with_session(self, *, session: Session, owner_scope: DirectoryScope) -> tuple[DebugChannel, ...]:
+        im_channel = read_current_im_channel(session, owner_scope)
+        email_available = (
+            mail.is_inited()
+            if isinstance(owner_scope, DeploymentScope)
+            else FeatureService.use_tenant_scoped_email_config()
+            and self._email_repositories(session).load(self._tenant_id) is not None
+        )
         channels: list[DebugChannel] = []
         if email_available:
             channels.append(DebugChannel.EMAIL)

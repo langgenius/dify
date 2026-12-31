@@ -736,14 +736,12 @@ def test_workspace_override_is_used_instead_of_default_binding(
 
         from core.human_input_v2.im_integration.adapters import factory
         from core.human_input_v2.im_integration.adapters.credentials import SlackCredentials
-        from extensions.ext_database import db
         from libs.credential_cipher import BoundCredentialCipher
         from services import deployment_credential_composition
         from services.human_input_v2.im_credential_codec import IMCredentialCodec
         from services.human_input_v2.message_template_test_composition import build_message_template_test_service
 
         monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
-        monkeypatch.setattr(type(db), "engine", property(lambda _: context.sessions.kw["bind"]))
         fernet = Fernet(Fernet.generate_key())
         cipher = create_autospec(BoundCredentialCipher, instance=True)
         cipher.encrypt.side_effect = lambda text: fernet.encrypt(text.encode())
@@ -767,7 +765,10 @@ def test_workspace_override_is_used_instead_of_default_binding(
             configured.owner_key = "deployment"
             configured.encrypted_credentials = IMCredentialCodec(cipher).seal(credentials)
         context.service = build_message_template_test_service(
-            tenant_id=_TENANT, account_id=_ACCOUNT, account_email="editor@example.com"
+            tenant_id=_TENANT,
+            account_id=_ACCOUNT,
+            account_email="editor@example.com",
+            session_maker=context.sessions,
         )
 
     override_identity_id = "00000000-0000-0000-0000-000000000008"
