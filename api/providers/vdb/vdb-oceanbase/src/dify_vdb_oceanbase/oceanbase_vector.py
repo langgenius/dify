@@ -1,12 +1,14 @@
 import json
 import logging
 import re
-from collections.abc import Sequence
-from typing import Any, Literal, override
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, override, runtime_checkable
 
 from pydantic import BaseModel, model_validator
 from pyobvector import VECTOR, ObVecClient, VecIndexType, cosine_distance, inner_product, l2_distance  # type: ignore
-from sqlalchemy import JSON, Column, String
+from redis.lock import Lock
+from sqlalchemy import JSON, Column, MetaData, Row, String, TextClause
 from sqlalchemy.dialects.mysql import LONGTEXT
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -21,12 +23,27 @@ from core.rag.models.document import Document
 from extensions.ext_redis import redis_client
 from models.dataset import Dataset
 
+if TYPE_CHECKING:
+    from pyobvector.client.index_param import IndexParams
+    from sqlalchemy.engine import RootTransaction
+
 logger = logging.getLogger(__name__)
 
 OCEANBASE_SUPPORTED_VECTOR_INDEX_TYPE = VecIndexType.HNSW
 _VALID_TABLE_NAME_RE = re.compile(r"^[a-zA-Z0-9_]+$")
 
-_DISTANCE_FUNC_MAP = {
+type OceanBaseDistanceFunc = type[l2_distance] | type[cosine_distance] | type[inner_product]
+type OceanBaseInsertValue = str | list[float] | dict[str, object]
+
+
+class OceanBaseInsertRow(TypedDict):
+    id: str
+    vector: list[float]
+    text: str
+    metadata: dict[str, object]
+
+
+_DISTANCE_FUNC_MAP: dict[str, OceanBaseDistanceFunc] = {
     "l2": l2_distance,
     "cosine": cosine_distance,
     "inner_product": inner_product,
@@ -63,8 +80,129 @@ class OceanBaseVectorConfig(BaseModel):
         return values
 
 
+class CollectionCache(Protocol):
+    """Redis cache operations that guard collection creation."""
+
+    def lock(self, name: str, timeout: float) -> AbstractContextManager[Lock | None]: ...
+
+    def get(self, name: str) -> bytes | str | None: ...
+
+    def set(self, name: str, value: int, ex: int) -> bool | None: ...
+
+
+@runtime_checkable
+class OceanBaseMappedRow(Protocol):
+    @property
+    def _mapping(self) -> Mapping[str, str | int] | None: ...
+
+
+class OceanBaseRawSqlResult(Protocol):
+    def __iter__(self) -> Iterator[OceanBaseMappedRow | Sequence[str | int | None]]: ...
+
+    def fetchone(self) -> Sequence[str] | None: ...
+
+
+class OceanBaseRowCountResult(Protocol):
+    @property
+    def rowcount(self) -> int: ...
+
+
+class OceanBaseSqlResult(Protocol):
+    def __iter__(self) -> Iterator[Sequence[str]]: ...
+
+    def fetchall(self) -> Sequence[Sequence[str | float]]: ...
+
+
+class OceanBaseSqlConnection(Protocol):
+    def begin(self) -> AbstractContextManager["RootTransaction | None"]: ...
+
+    def execute(self, statement: TextClause, parameters: Mapping[str, str]) -> OceanBaseSqlResult: ...
+
+
+class OceanBaseSqlEngine(Protocol):
+    def connect(self) -> AbstractContextManager[OceanBaseSqlConnection]: ...
+
+
+class OceanBaseCoreClient(Protocol):
+    """Client interface that ``OceanBaseVector`` requires from ``ObVecClient``."""
+
+    @property
+    def metadata_obj(self) -> MetaData: ...
+
+    @property
+    def engine(self) -> OceanBaseSqlEngine: ...
+
+    def check_table_exists(self, table_name: str) -> bool: ...
+
+    def perform_raw_text_sql(self, text_sql: str) -> OceanBaseRawSqlResult: ...
+
+    def prepare_index_params(self) -> "IndexParams": ...
+
+    def create_table_with_index_params(
+        self,
+        *,
+        table_name: str,
+        columns: list[Column],
+        vidxs: "IndexParams | None" = None,
+    ) -> None: ...
+
+    def refresh_metadata(self, tables: list[str] | None = None) -> None: ...
+
+    def refresh_index(self, *, table_name: str, index_name: str) -> None: ...
+
+    def get(self, *, table_name: str, ids: str) -> OceanBaseRowCountResult: ...
+
+    def delete(self, *, table_name: str, ids: list[str]) -> None: ...
+
+    def set_ob_hnsw_ef_search(self, ob_hnsw_ef_search: int) -> None: ...
+
+    def ann_search(
+        self,
+        *,
+        table_name: str,
+        vec_column_name: str,
+        vec_data: list[float],
+        topk: int,
+        distance_func: OceanBaseDistanceFunc,
+        output_column_names: list[str],
+        with_dist: bool,
+        where_clause: list[TextClause] | None,
+    ) -> Iterable[tuple[str, str, float] | Row[tuple[str, str, float]]]: ...
+
+    def drop_table_if_exist(self, table_name: str) -> None: ...
+
+
+class OceanBaseInsertPort(Protocol):
+    def insert(self, *, table_name: str, data: list[OceanBaseInsertRow]) -> None: ...
+
+
+class OceanBaseClient(OceanBaseCoreClient, OceanBaseInsertPort, Protocol):
+    """Injectable client with the typed Dify insertion boundary."""
+
+
+class OceanBaseSdkInsertAdapter:
+    """Translate Dify rows to mutable dictionaries accepted by pyobvector."""
+
+    def __init__(self, client: ObVecClient) -> None:
+        self._client = client
+
+    def insert(self, *, table_name: str, data: list[OceanBaseInsertRow]) -> None:
+        sdk_data: list[dict[str, OceanBaseInsertValue]] = [
+            {"id": row["id"], "vector": row["vector"], "text": row["text"], "metadata": row["metadata"]} for row in data
+        ]
+        self._client.insert(table_name=table_name, data=sdk_data)
+
+
 class OceanBaseVector(BaseVector):
-    def __init__(self, collection_name: str, config: OceanBaseVectorConfig):
+    def __init__(
+        self,
+        collection_name: str,
+        config: OceanBaseVectorConfig,
+        *,
+        client: OceanBaseClient | None = None,
+        cache: CollectionCache | None = None,
+    ):
+        """Initialize OceanBaseVector, defaulting to a new ObVecClient and redis_client."""
         if not _VALID_TABLE_NAME_RE.match(collection_name):
             raise ValueError(
                 f"Invalid collection name '{collection_name}': "
@@ -73,16 +211,23 @@ class OceanBaseVector(BaseVector):
         super().__init__(collection_name)
         self._config = config
         self._hnsw_ef_search = self._config.hnsw_ef_search
-        self._client = ObVecClient(
-            uri=f"{self._config.host}:{self._config.port}",
-            user=self._config.user,
-            password=self._config.password,
-            db_name=self._config.database,
-            pool_size=self._config.pool_size,
-            max_overflow=self._config.max_overflow,
-            pool_recycle=3600,
-            pool_pre_ping=True,
-        )
+        if client is not None:
+            self._client: OceanBaseCoreClient = client
+            self._insert_client: OceanBaseInsertPort = client
+        else:
+            sdk_client = ObVecClient(
+                uri=f"{self._config.host}:{self._config.port}",
+                user=self._config.user,
+                password=self._config.password,
+                db_name=self._config.database,
+                pool_size=self._config.pool_size,
+                max_overflow=self._config.max_overflow,
+                pool_recycle=3600,
+                pool_pre_ping=True,
+            )
+            self._client = sdk_client
+            self._insert_client = OceanBaseSdkInsertAdapter(sdk_client)
+        self._cache: CollectionCache = cache if cache is not None else redis_client
         self._fields: list[str] = []  # List of fields in the collection
         if self._client.check_table_exists(collection_name):
             self._load_collection_fields()
@@ -125,9 +270,9 @@ class OceanBaseVector(BaseVector):
 
     def _create_collection(self):
         lock_name = "vector_indexing_lock_" + self._collection_name
-        with redis_client.lock(lock_name, timeout=20):
+        with self._cache.lock(lock_name, timeout=20):
             collection_exist_cache_key = "vector_indexing_" + self._collection_name
-            if redis_client.get(collection_exist_cache_key):
+            if self._cache.get(collection_exist_cache_key):
                 return
 
             if self._client.check_table_exists(self._collection_name):
@@ -141,18 +286,14 @@ class OceanBaseVector(BaseVector):
                 # OceanBase and SeekDB 1.4 return different column layouts for
                 # SHOW PARAMETERS (SeekDB drops svr_ip/svr_port), so resolve the
                 # value column by name instead of relying on a fixed position.
+                raw_value: str | int | None = None
                 try:
-                    mapping = row._mapping
+                    mapping = row._mapping if isinstance(row, OceanBaseMappedRow) else None
                 except AttributeError:
                     mapping = None
-
-                raw_value = None
                 if mapping is not None:
-                    for key, value in mapping.items():
-                        if str(key).lower() == "value":
-                            raw_value = value
-                            break
-                elif len(row) > 6:
+                    raw_value = next((v for k, v in mapping.items() if str(k).lower() == "value"), None)
+                elif isinstance(row, Sequence) and len(row) > 6:
                     # Fallback for plain sequence rows (e.g. test doubles).
                     raw_value = row[6]
                 if raw_value is None:
@@ -240,7 +381,7 @@ class OceanBaseVector(BaseVector):
 
             self._client.refresh_metadata([self._collection_name])
             self._load_collection_fields()
-            redis_client.set(collection_exist_cache_key, 1, ex=3600)
+            self._cache.set(collection_exist_cache_key, 1, ex=3600)
 
     def _check_hybrid_search_support(self) -> bool:
         """
@@ -272,7 +413,7 @@ class OceanBaseVector(BaseVector):
         batch_size = self._config.batch_size
         total = len(documents)
 
-        all_data = [
+        all_data: list[OceanBaseInsertRow] = [
             {
                 "id": doc_id,
                 "vector": emb,
@@ -285,7 +426,7 @@ class OceanBaseVector(BaseVector):
         for start in range(0, total, batch_size):
             batch = all_data[start : start + batch_size]
             try:
-                self._client.insert(
+                self._insert_client.insert(
                     table_name=self._collection_name,
                     data=batch,
                 )
@@ -534,7 +675,7 @@ class OceanBaseVector(BaseVector):
 
         return self._process_search_results(results, score_threshold=score_threshold)
 
-    def _get_distance_func(self):
+    def _get_distance_func(self) -> OceanBaseDistanceFunc:
         func = _DISTANCE_FUNC_MAP.get(self._config.metric_type)
         if func is None:
             raise ValueError(
