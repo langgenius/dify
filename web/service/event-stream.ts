@@ -328,7 +328,7 @@ const consumeFrames = async (
     void onCompleted?.(true, errorMessage)
   }
 
-  /** Returns false when the frame ends the stream with an error. */
+  /** Returns false when the frame ends the stream with an error; the caller then closes it. */
   const dispatch = (frame: unknown): boolean => {
     if (!isRecord(frame)) {
       onData('', isFirstMessage, {
@@ -430,13 +430,12 @@ const consumeFrames = async (
     try {
       shouldContinue = dispatch(result.value)
     } catch (error) {
+      // A callback failed, not the stream. Closing the request could cancel a run that is still
+      // succeeding on the server, so it stays open until the caller aborts it.
       failInBrowser(error, { conversationId: undefined, messageId: '' })
-      shouldContinue = false
-    }
-    if (!shouldContinue) {
-      // Stop reading; the request stays open until the caller aborts it, as before.
       return
     }
+    if (!shouldContinue) return retireStream()
   }
   if (!isRequestCurrent()) return
   await onCompleted?.()

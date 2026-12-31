@@ -71,11 +71,28 @@ def _workflow_pause_details_api_mock_application_services(monkeypatch: pytest.Mo
 
 class TestWorkflowPauseDetailsApiCases:
     @staticmethod
-    @pytest.mark.parametrize("form_version", ["1", "2"])
+    @pytest.mark.parametrize(
+        ("form_version", "console_web_url", "expected_url"),
+        [
+            # Classic forms open the signed-in page on the origin that holds the Console session.
+            (
+                "1",
+                "https://console.example.com/base/",
+                "https://console.example.com/base/human-input/backstage/backstage-token",
+            ),
+            ("1", "", "https://web.example.com/human-input/backstage/backstage-token"),
+            ("2", "https://console.example.com", "https://web.example.com/form/backstage-token"),
+        ],
+    )
+    # spec: human-input-classic-forms/pause-details-link-to-the-backstage-page
     def test_pause_details_returns_backstage_input_url(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, form_version: Literal["1", "2"]
+        app: Flask,
+        monkeypatch: pytest.MonkeyPatch,
+        form_version: Literal["1", "2"],
+        console_web_url: str,
+        expected_url: str,
     ) -> None:
-        apply_config_overrides(monkeypatch, APP_WEB_URL="https://web.example.com/")
+        apply_config_overrides(monkeypatch, APP_WEB_URL="https://web.example.com/", CONSOLE_WEB_URL=console_web_url)
         workflow_runs = Mock()
         workflow_runs.get_pause_details.return_value = WorkflowRunPauseDetails(
             paused_at=datetime(2024, 1, 1, 12, 0, 0),
@@ -108,7 +125,7 @@ class TestWorkflowPauseDetailsApiCases:
                         "type": "human_input",
                         "form_id": "form-1",
                         "form_version": form_version,
-                        "backstage_input_url": "https://web.example.com/form/backstage-token",
+                        "backstage_input_url": expected_url,
                     },
                 }
             ],

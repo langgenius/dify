@@ -79,14 +79,18 @@ it('seeks and changes volume at native pointer positions', async () => {
   expect(video.volume).toBeCloseTo(0.6)
 })
 
-it.fails('keeps the custom exit control available in native fullscreen', async () => {
-  // TODO(https://github.com/langgenius/dify/issues/45656): sibling controls stay outside fullscreen.
+it('keeps the custom exit control available in native fullscreen', async () => {
   await page.viewport(640, 640)
   const { screen, video } = await renderPlayer()
   const fullscreen = screen.getByRole('button', { name: 'common.operation.toggleFullscreen' })
   try {
     await fullscreen.click()
-    await expect.poll(() => document.fullscreenElement).toBe(video)
+    await expect
+      .poll(() => document.fullscreenElement)
+      .toBe(screen.getByTestId('video-player-container').element())
+    const videoBounds = video.getBoundingClientRect()
+    expect(videoBounds.width).toBe(window.innerWidth)
+    expect(videoBounds.height).toBe(window.innerHeight)
     const bounds = fullscreen.element().getBoundingClientRect()
     expect(bounds.left).toBeGreaterThanOrEqual(0)
     expect(bounds.right).toBeLessThanOrEqual(window.innerWidth)

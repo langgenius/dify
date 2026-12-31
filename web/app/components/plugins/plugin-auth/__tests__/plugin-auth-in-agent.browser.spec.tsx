@@ -12,17 +12,22 @@ type CredentialInfo = ReturnType<typeof credentialInfo>
 function AgentCredential({ initialId }: { initialId?: string }) {
   const [credentialId, setCredentialId] = useState(initialId)
   return (
-    <PluginAuthInAgent
-      pluginPayload={pluginPayload}
-      credentialId={credentialId}
-      onAuthorizationItemClick={setCredentialId}
-    />
+    <>
+      <PluginAuthInAgent
+        pluginPayload={pluginPayload}
+        credentialId={credentialId}
+        onAuthorizationItemClick={setCredentialId}
+      />
+      <button type="button" onClick={() => setCredentialId('unlisted')}>
+        Restore unlisted key
+      </button>
+    </>
   )
 }
 
 async function setup(
   initialId?: string,
-  info: CredentialInfo | Promise<CredentialInfo> = credentialInfo(),
+  info: CredentialInfo | (() => CredentialInfo | Promise<CredentialInfo>) = credentialInfo(),
 ) {
   const { queryClient } = createConsoleQueryWrapper({
     workspacePermissionKeys: ['credential.use', 'credential.create', 'credential.manage'],
@@ -61,7 +66,7 @@ async function setup(
           'GET',
           'console',
           '/workspaces/current/tool-provider/builtin/test-provider/credential/info',
-          () => info,
+          () => (typeof info === 'function' ? info() : info),
         ),
       ],
     }),
@@ -108,11 +113,7 @@ it('keeps focus on the agent credential trigger after selecting a named key', as
   await expect.element(popup).not.toBeInTheDocument()
   const selected = page.getByRole('button', { name: 'Team API key', exact: true })
   await expect.element(selected).toBeVisible()
-  // TODO(https://github.com/langgenius/dify/issues/46384): the credential-info refetch unmounts the
-  // trigger and drops focus to the document. Only this check asserts the known bug, so the rest of
-  // the journey and the fake API contract still fail normally; once fixed, expect
-  // `toHaveFocus()` on `selected` instead.
-  await expect.poll(() => document.activeElement).toBe(document.body)
+  await expect.element(selected).toHaveFocus()
 })
 
 it('replaces a removed credential without keeping the removed label', async () => {
@@ -145,5 +146,26 @@ it('keeps an unavailable selected credential visible but refuses to reselect it'
   await expect.element(popup).not.toBeInTheDocument()
   await expect
     .element(page.getByRole('button', { name: 'Available key', exact: true }))
+    .toBeVisible()
+})
+
+it('shows a selection missing from the kept list as loading, not removed', async () => {
+  let respond: (info: CredentialInfo) => void = () => {}
+  const pending = new Promise<CredentialInfo>((resolve) => {
+    respond = resolve
+  })
+  let requests = 0
+  await setup(undefined, () => (requests++ === 0 ? credentialInfo() : pending))
+  await expect
+    .element(page.getByRole('button', { name: 'plugin.auth.workspaceDefault', exact: true }))
+    .toBeVisible()
+
+  await page.getByRole('button', { name: 'Restore unlisted key' }).click()
+  await expect.element(page.getByRole('button', { name: 'common.loading' })).toBeVisible()
+  await expect.element(page.getByText('plugin.auth.authRemoved')).not.toBeInTheDocument()
+
+  respond(credentialInfo([createCredential({ id: 'unlisted', name: 'Unlisted key' })]))
+  await expect
+    .element(page.getByRole('button', { name: 'Unlisted key', exact: true }))
     .toBeVisible()
 })

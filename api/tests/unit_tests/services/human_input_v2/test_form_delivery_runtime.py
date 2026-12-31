@@ -1675,7 +1675,7 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
             HumanInputFormRecipient(
                 form_id=legacy_id,
                 delivery_id=str(uuid4()),
-                recipient_type=RecipientType.CONSOLE,
+                recipient_type=RecipientType.BACKSTAGE,
                 recipient_payload="{}",
                 access_token="legacy-token",
             )

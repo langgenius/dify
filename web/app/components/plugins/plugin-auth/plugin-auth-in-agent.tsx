@@ -22,13 +22,14 @@ const PluginAuthInAgent = ({
   credentialId,
   onAuthorizationItemClick,
 }: PluginAuthInAgentProps) => {
-  const { t } = useTranslation(['plugin'])
+  const { t } = useTranslation(['common', 'plugin'])
   const [isOpen, setIsOpen] = useState(false)
   const {
     isAuthorized,
     canOAuth,
     canApiKey,
     credentials,
+    isLoading,
     invalidPluginCredentialInfo,
     notAllowCustomCredential,
   } = usePluginAuth(pluginPayload, true, credentialId ? [credentialId] : undefined)
@@ -57,11 +58,13 @@ const PluginAuthInAgent = ({
       label = t(($) => $['auth.workspaceDefault'], { ns: 'plugin' })
     } else {
       const credential = credentials.find((c) => c.id === credentialId)
-      label = credential ? credential.name : t(($) => $['auth.authRemoved'], { ns: 'plugin' })
-      removed = !credential
+      removed = !credential && !isLoading
+      if (credential) label = credential.name
+      else if (isLoading) label = t(($) => $.loading, { ns: 'common' })
+      else label = t(($) => $['auth.authRemoved'], { ns: 'plugin' })
       unavailable = !!credential?.not_allowed_to_use && !credential?.from_enterprise
       if (removed) color = 'error'
-      else if (unavailable) color = 'disabled'
+      else if (unavailable || !credential) color = 'disabled'
     }
     return (
       <Button

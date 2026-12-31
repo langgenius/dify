@@ -4646,11 +4646,6 @@
       "count": 1
     }
   },
-  "web/features/human-input/console/form.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/features/human-input/public/__tests__/use-form-session.spec.tsx": {
     "typescript/no-floating-promises": {
       "count": 1

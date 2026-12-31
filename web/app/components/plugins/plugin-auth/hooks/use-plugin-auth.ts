@@ -10,8 +10,16 @@ export const usePluginAuth = (
   enable?: boolean,
   includeCredentialIds?: string[],
 ) => {
-  const { data, isLoading, isError, isFetching, errorUpdatedAt, dataUpdatedAt, refetch } =
-    useGetPluginCredentialInfoHook(pluginPayload, enable, includeCredentialIds)
+  const {
+    data,
+    isLoading,
+    isPlaceholderData,
+    isError,
+    isFetching,
+    errorUpdatedAt,
+    dataUpdatedAt,
+    refetch,
+  } = useGetPluginCredentialInfoHook(pluginPayload, enable, includeCredentialIds)
   const isAuthorized = !!data?.credentials.length
   const canOAuth = data?.supported_credential_types.includes(CredentialTypeEnum.OAUTH2)
   const canApiKey = data?.supported_credential_types.includes(CredentialTypeEnum.API_KEY)
@@ -21,7 +29,8 @@ export const usePluginAuth = (
     isAuthorized,
     canOAuth,
     canApiKey,
-    isLoading,
+    // Kept credentials may lack a newly included one, so it is still loading rather than removed.
+    isLoading: isLoading || isPlaceholderData,
     credentials: data?.credentials || [],
     notAllowCustomCredential: data?.allow_custom_token === false,
     invalidPluginCredentialInfo,

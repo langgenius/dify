@@ -173,11 +173,12 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
   }, [])
 
   const toggleFullscreen = useCallback(() => {
-    const video = videoRef.current
-    /* v8 ignore next -- defensive null-check so fullscreen calls are skipped if video ref is detached. @preserve */
-    if (video) {
+    const container = containerRef.current
+    /* v8 ignore next -- defensive null-check so fullscreen calls are skipped if container ref is detached. @preserve */
+    if (container) {
+      // Only the fullscreen element's descendants are painted, so the controls must be inside it.
       if (document.fullscreenElement) document.exitFullscreen()
-      else video.requestFullscreen()
+      else container.requestFullscreen()
     }
   }, [])
 
@@ -372,12 +373,17 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
   return (
     <div
       ref={containerRef}
-      className="relative mx-auto w-full max-w-200 overflow-hidden rounded-lg"
+      className="fullscreen:max-w-none fullscreen:rounded-none fullscreen:bg-black relative mx-auto w-full max-w-200 overflow-hidden rounded-lg"
       onMouseMove={showControls}
       onMouseEnter={showControls}
       data-testid="video-player-container"
     >
-      <video ref={videoRef} src={src} className="block w-full" data-testid="video-element">
+      <video
+        ref={videoRef}
+        src={src}
+        className="in-fullscreen:h-full in-fullscreen:object-contain block w-full"
+        data-testid="video-element"
+      >
         {/* If srcs array is provided, render multiple source elements */}
         {srcs && srcs.map((srcUrl, index) => <source key={index} src={srcUrl} />)}
         <track kind="captions" />

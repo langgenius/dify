@@ -39,13 +39,23 @@ from models import App, AppMode, WorkflowRunTriggeredFrom
 from services.workflow_run_service import WorkflowRunListArgs
 
 
-def _build_backstage_input_url(form_token: str | None) -> str | None:
+def _build_backstage_input_url(form_token: str | None, *, is_classic: bool) -> str | None:
+    """Link a paused form to its signed-in approval page, or None without a token or web URL.
+
+    Classic (version 1) links name their Backstage page directly, on the Console origin that
+    holds the account session. The web client rewrites version 2 links to its own Console page.
+    """
     if not form_token:
         return None
-    base_url = dify_config.APP_WEB_URL
+    if is_classic:
+        base_url = dify_config.CONSOLE_WEB_URL or dify_config.APP_WEB_URL
+        path = "human-input/backstage"
+    else:
+        base_url = dify_config.APP_WEB_URL
+        path = "form"
     if not base_url:
         return None
-    return f"{base_url.rstrip('/')}/form/{form_token}"
+    return f"{base_url.rstrip('/')}/{path}/{form_token}"
 
 
 class WorkflowRunListQuery(BaseModel):
@@ -423,7 +433,9 @@ class ConsoleWorkflowPauseDetailsApi(Resource):
                                 "type": "human_input",
                                 "form_id": node.form_id,
                                 "form_version": node.form_version,
-                                "backstage_input_url": _build_backstage_input_url(node.form_token),
+                                "backstage_input_url": _build_backstage_input_url(
+                                    node.form_token, is_classic=node.form_version == "1"
+                                ),
                             },
                         }
                         for node in details.paused_nodes

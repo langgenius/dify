@@ -13,6 +13,7 @@ import { getToolListQueryKey } from '@/app/components/tools/utils/tool-list-quer
 import { consoleQuery } from '@/service/console'
 import { pluginCredentialInfoQueryOptions } from '@/service/plugin-credential-queries'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { AuthCategory } from '../types'
 
 async function dispatchByAuthCategory<TTool, TDatasource>(
@@ -38,12 +39,21 @@ export const useGetPluginCredentialInfoHook = (
   enable?: boolean,
   includeCredentialIds?: string[],
 ) => {
-  return useQuery(
-    pluginCredentialInfoQueryOptions(pluginPayload, {
+  return useQuery({
+    ...pluginCredentialInfoQueryOptions(pluginPayload, {
       enabled: !!enable,
       includeCredentialIds: (includeCredentialIds ?? []).filter(Boolean),
     }),
-  )
+    // Selecting another credential changes the key. Keep this provider's list meanwhile so the
+    // controls built from it stay mounted; never show another provider's credentials.
+    placeholderData: enable
+      ? keepPreviousDataForKey(
+          consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.info.get.key({
+            input: { params: { provider: pluginPayload.provider } },
+          }),
+        )
+      : undefined,
+  })
 }
 
 export const useDeletePluginCredentialHook = ({ category, provider }: PluginPayload) => {

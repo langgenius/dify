@@ -812,3 +812,25 @@ def test_stop_after_resume_leaves_running_task_to_the_engine(
     assert admitted.status == WorkflowExecutionStatus.RUNNING
     sqlite_session.expire_all()
     assert run.status == WorkflowExecutionStatus.RUNNING
+
+
+# spec: human-input-classic-forms/pause-details-link-to-the-backstage-page
+def test_pause_details_read_only_backstage_tokens(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                _recipient(RecipientType.CONSOLE, "ctok"),
+                _recipient(RecipientType.BACKSTAGE, "btok"),
+                HumanInputFormRecipient(
+                    form_id="form-2",
+                    delivery_id="delivery-2",
+                    recipient_type=RecipientType.CONSOLE,
+                    recipient_payload="{}",
+                    access_token="console-only",
+                ),
+            ]
+        )
+    repository = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+
+    with sqlite_session_factory() as session:
+        assert repository.get_legacy_form_tokens(session, form_ids=["form-1", "form-2"]) == {"form-1": "btok"}
