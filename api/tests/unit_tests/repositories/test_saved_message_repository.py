@@ -3,7 +3,8 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
@@ -16,7 +17,7 @@ from models.model import App, AppMode, Conversation, Message, MessageFeedback
 from models.web import SavedMessage
 from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
 from services.errors.message import LastMessageNotExistsError, MessageNotExistsError
-from services.saved_message_service import SavedMessageActor
+from services.saved_message_service import SavedMessageActor, SavedMessagePage
 
 _APP_ID = "11111111-1111-4111-8111-111111111111"
 _OTHER_APP_ID = "22222222-2222-4222-8222-222222222222"
@@ -237,6 +238,95 @@ def test_list_paginates_messages_with_tied_created_at(sqlite_session_factory: se
     )
 
 
+def test_list_query_parameters_do_not_grow_with_saved_history(
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    actor = SavedMessageActor.account(_ACCOUNT_ID)
+    limit = 2
+    with sqlite_session_factory.begin() as session:
+        _persist_app(session)
+        messages = [_persist_message(session, actor=actor, created_at=datetime(2026, 1, 2)) for _ in range(5)]
+        for message in messages:
+            _save_message(session, app_id=_APP_ID, actor=actor, message_id=message.id)
+        expected_ids = sorted((message.id for message in messages), reverse=True)
+        # The saved-message index is not unique. Duplicate saved rows must not
+        # duplicate a response or consume a slot in either page.
+        _save_message(session, app_id=_APP_ID, actor=actor, message_id=expected_ids[0])
+
+    repository = _repository(sqlite_session_factory)
+
+    def read_page(last_id: str | None) -> tuple[SavedMessagePage, tuple[int, int]]:
+        parameter_counts: list[int] = []
+
+        def record_statement(
+            _connection: object,
+            _cursor: object,
+            statement: str,
+            parameters: tuple[object, ...],
+            _context: object,
+            _executemany: bool,
+        ) -> None:
+            if statement.lstrip().upper().startswith("SELECT"):
+                parameter_counts.append(len(parameters))
+
+        event.listen(sqlite_engine, "before_cursor_execute", record_statement)
+        try:
+            page = repository.pagination_by_last_id(app_id=_APP_ID, actor=actor, last_id=last_id, limit=limit)
+        finally:
+            event.remove(sqlite_engine, "before_cursor_execute", record_statement)
+
+        assert parameter_counts
+        return page, (max(parameter_counts), sum(parameter_counts))
+
+    first, first_counts = read_page(None)
+    second, second_counts = read_page(first.data[-1].id)
+    assert [record.id for record in (*first.data, *second.data)] == expected_ids[: limit * 2]
+    assert first.has_more
+    assert second.has_more
+
+    with sqlite_session_factory.begin() as session:
+        for _ in range(512):
+            message = _persist_message(session, actor=actor, created_at=datetime(2026, 1, 1))
+            _save_message(session, app_id=_APP_ID, actor=actor, message_id=message.id)
+
+    large_first, large_first_counts = read_page(None)
+    large_second, large_second_counts = read_page(large_first.data[-1].id)
+    assert large_first == first
+    assert large_second == second
+    assert (large_first_counts, large_second_counts) == (first_counts, second_counts)
+
+
+def test_list_rejects_cursor_when_nonempty_saved_set_contains_only_inaccessible_messages(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    actors = (
+        (SavedMessageActor.account(_ACCOUNT_ID), SavedMessageActor.account(_OTHER_ACCOUNT_ID)),
+        (SavedMessageActor.end_user(_END_USER_ID), SavedMessageActor.end_user(_OTHER_ACCOUNT_ID)),
+    )
+    with sqlite_session_factory.begin() as session:
+        _persist_app(session)
+        _persist_app(session, app_id=_OTHER_APP_ID)
+
+    repository = _repository(sqlite_session_factory)
+    for actor, other_actor in actors:
+        with sqlite_session_factory.begin() as session:
+            foreign_message = _persist_message(session, actor=other_actor, created_at=datetime(2026, 1, 2))
+            wrong_app_message = _persist_message(
+                session, actor=actor, app_id=_OTHER_APP_ID, created_at=datetime(2026, 1, 2)
+            )
+            saved_ids = (foreign_message.id, wrong_app_message.id, str(uuid4()))
+            for message_id in saved_ids:
+                _save_message(session, app_id=_APP_ID, actor=actor, message_id=message_id)
+
+        page = repository.pagination_by_last_id(app_id=_APP_ID, actor=actor, last_id=None, limit=20)
+        assert page.data == ()
+        assert page.has_more is False
+        for last_id in (*saved_ids, str(uuid4())):
+            with pytest.raises(LastMessageNotExistsError):
+                repository.pagination_by_last_id(app_id=_APP_ID, actor=actor, last_id=last_id, limit=20)
+
+
 def test_list_rejects_last_id_outside_saved_set(sqlite_session_factory: sessionmaker[Session]) -> None:
     actor = SavedMessageActor.account(_ACCOUNT_ID)
     with sqlite_session_factory.begin() as session:
@@ -257,16 +347,37 @@ def test_list_rejects_last_id_outside_saved_set(sqlite_session_factory: sessionm
         )
 
 
-def test_list_with_no_saved_messages_ignores_last_id(sqlite_session_factory: sessionmaker[Session]) -> None:
-    result = _repository(sqlite_session_factory).pagination_by_last_id(
-        app_id=_APP_ID,
-        actor=SavedMessageActor.account(_ACCOUNT_ID),
-        last_id=str(uuid4()),
-        limit=20,
-    )
+def test_list_with_no_saved_messages_ignores_last_id(
+    sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    repository = _repository(sqlite_session_factory)
+    malformed_cursor = "not-a-uuid"
 
-    assert result.data == ()
-    assert result.has_more is False
+    def record_statement(
+        _connection: object,
+        _cursor: object,
+        _statement: str,
+        parameters: tuple[object, ...],
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        # PostgreSQL's UUID column cannot bind a malformed cursor, even when
+        # the query would return no rows.
+        assert malformed_cursor not in parameters
+
+    event.listen(sqlite_engine, "before_cursor_execute", record_statement)
+    try:
+        for last_id in (None, "", str(uuid4()), malformed_cursor):
+            result = repository.pagination_by_last_id(
+                app_id=_APP_ID,
+                actor=SavedMessageActor.account(_ACCOUNT_ID),
+                last_id=last_id,
+                limit=20,
+            )
+            assert result.data == ()
+            assert result.has_more is False
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", record_statement)
 
 
 @pytest.mark.parametrize(
