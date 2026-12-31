@@ -554,7 +554,7 @@ class BasePluginClient:
             rep = PluginDaemonBasicResponse[type_].model_validate(json_response)  # type: ignore
         except Exception as e:
             msg = (
-                f"Failed to parse response from plugin daemon to PluginDaemonBasicResponse [{str(type_.__name__)}],"
+                f"Failed to parse response from plugin daemon to PluginDaemonBasicResponse [{type_.__name__}],"
                 f" url: {path}"
             )
             _log_daemon_failure(e)
@@ -582,6 +582,7 @@ class BasePluginClient:
         data: bytes | dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
         files: dict[str, Any] | None = None,
+        transformer: Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse] | None = None,
     ) -> Generator[T]:
         """
         Make a stream request to the plugin daemon inner API and yield the response as a model.
@@ -591,7 +592,14 @@ class BasePluginClient:
         """
         for line in self._stream_request(method, path, params, headers, data, files):
             try:
-                rep = PluginDaemonBasicResponse[type_].model_validate_json(line)  # type: ignore
+                if transformer is not None:
+                    parsed_response = PluginDaemonRawResponse.model_validate_json(line)
+                    transformed_response = transformer(parsed_response)
+                    rep = PluginDaemonBasicResponse[type_].model_validate(
+                        transformed_response.model_dump(mode="json")
+                    )  # type: ignore
+                else:
+                    rep = PluginDaemonBasicResponse[type_].model_validate_json(line)  # type: ignore
             except ValidationError as exc:
                 raise PluginDaemonInternalServerError("Invalid response from plugin daemon") from exc
 

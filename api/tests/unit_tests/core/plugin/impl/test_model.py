@@ -346,6 +346,50 @@ class TestModelClientCases:
             assert call_kwargs["data"]["app_id"] == "app-1"
             assert call_kwargs["data"]["data"]["stream"] is False
             assert call_kwargs["data"]["data"]["model_parameters"] == {"temperature": 0.1}
+            assert call_kwargs["transformer"] is not None
+
+        def test_invoke_llm_normalizes_object_finish_reason_from_plugin_daemon(
+            self, mocker: MockerFixture
+        ) -> None:
+            client = PluginModelClient()
+            mocker.patch.object(
+                client,
+                "_stream_request",
+                return_value=iter(
+                    [
+                        json.dumps(
+                            {
+                                "code": 0,
+                                "message": "",
+                                "data": {
+                                    "model": "qwen3",
+                                    "prompt_messages": [],
+                                    "delta": {
+                                        "index": 0,
+                                        "message": {"role": "assistant", "content": "done", "name": None},
+                                        "finish_reason": {"type": "length", "length": 512},
+                                    },
+                                },
+                            }
+                        )
+                    ]
+                ),
+            )
+
+            result = list(
+                client.invoke_llm(
+                    tenant_id="tenant-1",
+                    user_id="user-1",
+                    plugin_id="org/plugin",
+                    provider="provider-a",
+                    model="qwen3",
+                    credentials={"api_key": "key"},
+                    prompt_messages=[],
+                    plugin_unique_identifier=PLUGIN_IDENTIFIER,
+                )
+            )
+
+            assert result[0].delta.finish_reason == "length"
 
         def test_invoke_llm_omits_app_id_when_missing(self, mocker: MockerFixture) -> None:
             client = PluginModelClient()

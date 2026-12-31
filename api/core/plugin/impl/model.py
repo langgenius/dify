@@ -12,6 +12,7 @@ from core.logging import security_audit
 from core.plugin.entities.plugin_daemon import (
     PluginBasicBooleanResponse,
     PluginDaemonInnerError,
+    PluginDaemonRawResponse,
     PluginLLMNumTokensResponse,
     PluginModelProviderBinding,
     PluginModelProviderEntity,
@@ -21,6 +22,7 @@ from core.plugin.entities.plugin_daemon import (
     PluginTTSResultResponse,
     PluginVoicesResponse,
     TTSAudioChunk,
+    as_plugin_daemon_json_object,
 )
 from core.plugin.impl.base import BasePluginClient
 from core.plugin.impl.exc import PluginInvokeError, PluginLLMPollingUnsupportedError
@@ -38,6 +40,19 @@ logging.getLogger(BasePluginClient.__module__).addFilter(security_audit.redact_d
 
 _POLLING_UNSUPPORTED_INVOKE_ERROR_TYPES = frozenset((NotImplementedError.__name__,))
 _POLLING_UNSUPPORTED_ERROR_MESSAGE = "does not support polling"
+
+
+def _normalize_llm_chunk_finish_reason(response_frame: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
+    """Normalize structured finish_reason objects to their string type before model validation."""
+    data = as_plugin_daemon_json_object(response_frame.data)
+    delta = as_plugin_daemon_json_object(data.get("delta"))
+    finish_reason = delta.get("finish_reason")
+    if isinstance(finish_reason, dict):
+        finish_type = finish_reason.get("type")
+        if isinstance(finish_type, str):
+            delta["finish_reason"] = finish_type
+
+    return response_frame
 
 
 class PluginModelProviderListing(tuple[PluginModelProviderEntity, ...]):
@@ -279,6 +294,7 @@ class PluginModelClient(BasePluginClient):
                 )
             ),
             headers=plugin_dispatch_headers(plugin_id, plugin_unique_identifier),
+            transformer=_normalize_llm_chunk_finish_reason,
         )
 
         try:
