@@ -16,16 +16,45 @@ from graphon.file import FileTransferMethod, FileType
 from models import UploadFile
 
 
-def _mock_head(monkeypatch: pytest.MonkeyPatch, url: str, headers: dict[str, str]) -> None:
+def _mock_head(monkeypatch: pytest.MonkeyPatch, url: str, headers: dict[str, str], status_code: int = 200) -> None:
     """Serve the headers only for a HEAD request to this URL that follows redirects."""
     served_url = url
 
-    def _offline_request(method: str, url: str, follow_redirects: bool = False) -> httpx.Response:
-        if method != "HEAD" or url != served_url:
+    def _offline_request(method: str, url: str, follow_redirects: bool = False, **kwargs: object) -> httpx.Response:
+        assert method == "HEAD"
+        assert kwargs.get("stream_response") is not True
+        if url != served_url:
             return httpx.Response(status_code=404)
         if not follow_redirects:
             return httpx.Response(status_code=302)
-        return httpx.Response(status_code=200, headers=headers)
+        return httpx.Response(status_code=status_code, headers=headers)
+
+    monkeypatch.setattr("factories.file_factory.remote.remote_fetcher.make_request", _offline_request)
+
+
+def _mock_head_then_get(
+    monkeypatch: pytest.MonkeyPatch,
+    url: str,
+    *,
+    head_status: int,
+    get_headers: dict[str, str],
+    get_status: int = 200,
+) -> None:
+    """Serve HEAD with head_status and fall back to streaming GET for this URL."""
+    served_url = url
+
+    def _offline_request(method: str, url: str, follow_redirects: bool = False, **kwargs: object) -> httpx.Response:
+        if url != served_url:
+            return httpx.Response(status_code=404)
+        if not follow_redirects:
+            return httpx.Response(status_code=302)
+        if method == "HEAD":
+            assert kwargs.get("stream_response") is not True
+            return httpx.Response(status_code=head_status)
+        if method == "GET":
+            assert kwargs.get("stream_response") is True
+            return httpx.Response(status_code=get_status, headers=get_headers)
+        raise AssertionError(f"Unexpected method {method}")
 
     monkeypatch.setattr("factories.file_factory.remote.remote_fetcher.make_request", _offline_request)
 
@@ -99,6 +128,37 @@ def test_get_remote_file_info_generates_filename_when_url_and_header_have_none(m
     assert re.match(r"^[0-9a-f]{32}\.bin$", filename) is not None
     assert mime_type == "application/octet-stream"
     assert file_size == 7
+
+
+@pytest.mark.parametrize("head_status", [405, 501])
+def test_head_unsupported_falls_back_to_streaming_get(monkeypatch: pytest.MonkeyPatch, head_status: int) -> None:
+    url = "http://example.com/download"
+    _mock_head_then_get(
+        monkeypatch,
+        url,
+        head_status=head_status,
+        get_headers={
+            "Content-Disposition": 'attachment; filename="report.pdf"',
+            "Content-Type": "application/pdf",
+            "Content-Length": "123",
+        },
+    )
+
+    mime_type, filename, size = get_remote_file_info(url)
+
+    assert filename == "report.pdf"
+    assert mime_type == "application/pdf"
+    assert size == 123
+
+
+def test_head_not_found_keeps_url_guess_without_get_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    url = "http://example.com/download"
+    _mock_head(monkeypatch, url, {}, status_code=404)
+
+    mime_type, filename, size = get_remote_file_info(url)
+
+    assert filename == "download"
+    assert size == -1
 
 
 @pytest.mark.parametrize(
