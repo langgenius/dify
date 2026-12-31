@@ -70,16 +70,20 @@ export async function executeCall(req: CallRequest, ctx: CommandContext): Promis
 
   // SIGINT cancels the whole invocation; this controller ends only this call's stream.
   const call = new AbortController()
-  if (req.op.kind === KIND.Sse) ctx.defer(() => call.abort())
+  let kind = req.op.kind
   const signal = AbortSignal.any([runSignal(), call.signal])
 
   const res = await (
     await ctx.get(http)
-  ).request(async (cat) => ({
-    ...(await buildRequest(cat.opOrThrow(req.id), body, LOCAL_FILES)),
-    signal,
-  }))
+  ).request(async (cat) => {
+    // A catalog refresh rebuilds the request and can change the response kind.
+    const op = cat.opOrThrow(req.id)
+    if (op.kind !== kind) assertSupportedFlags(op.kind, req.flags)
+    kind = op.kind
+    return { ...(await buildRequest(op, body, LOCAL_FILES)), signal }
+  })
 
-  const code = await rendererFor(req.op.kind, out)(res, out, req.flags, req.id)
+  if (kind === KIND.Sse) ctx.defer(() => call.abort())
+  const code = await rendererFor(kind, out)(res, out, req.flags, req.id)
   return new Outcome(code)
 }
