@@ -34,16 +34,17 @@ export const useWorkflowNodeStarted = () => {
       const { setViewport } = reactflow
       const currentNodeIndex = nodes.findIndex((node) => node.id === data.node_id)
       const currentNode = nodes[currentNodeIndex]
-      const position = currentNode!.position
+      if (!currentNode) return
+
+      const position = currentNode.position
       const zoom = transform[2]
 
       const state = workflowStore.getState()
-      if (!currentNode!.parentId && state.autoFollowExecution) {
+      if (!currentNode.parentId && state.autoFollowExecution) {
         setViewport({
           x:
-            (containerParams.clientWidth - 400 - currentNode!.width! * zoom) / 2 -
-            position.x * zoom,
-          y: (containerParams.clientHeight - currentNode!.height! * zoom) / 2 - position.y * zoom,
+            (containerParams.clientWidth - 400 - currentNode.width! * zoom) / 2 - position.x * zoom,
+          y: (containerParams.clientHeight - currentNode.height! * zoom) / 2 - position.y * zoom,
           zoom: transform[2],
         })
       }
