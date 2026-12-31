@@ -1,9 +1,9 @@
 """Tenant-scoped queries and deletion requests for workflow-run archive bundles."""
 
 from collections.abc import Sequence
-from typing import override
+from typing import Any, override
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import Row, delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.workflow import WorkflowRunArchiveBundle
@@ -12,6 +12,21 @@ from services.retention.workflow_run.archive_log_service import (
     WorkflowRunArchiveBundleRecord,
     WorkflowRunArchiveBundleStore,
 )
+
+
+def _to_bundle_record(row: Row[Any]) -> WorkflowRunArchiveBundleRecord:
+    return WorkflowRunArchiveBundleRecord(
+        year=row.year,
+        month=row.month,
+        shard=row.shard,
+        bundle_id=row.bundle_id,
+        workflow_run_count=row.workflow_run_count,
+        row_count=row.row_count,
+        archive_bytes=row.archive_bytes,
+        archived_at=row.archived_at,
+        deletion_status=WorkflowRunArchiveDeletionStatus(row.deletion_status) if row.deletion_status else None,
+        catalog_id=row.id,
+    )
 
 
 class WorkflowRunArchiveBundleQueryRepository(WorkflowRunArchiveBundleStore):
@@ -44,21 +59,7 @@ class WorkflowRunArchiveBundleQueryRepository(WorkflowRunArchiveBundleStore):
         with self._session_factory() as session:
             rows = session.execute(stmt).all()
 
-        return tuple(
-            WorkflowRunArchiveBundleRecord(
-                year=row.year,
-                month=row.month,
-                shard=row.shard,
-                bundle_id=row.bundle_id,
-                workflow_run_count=row.workflow_run_count,
-                row_count=row.row_count,
-                archive_bytes=row.archive_bytes,
-                archived_at=row.archived_at,
-                deletion_status=WorkflowRunArchiveDeletionStatus(row.deletion_status) if row.deletion_status else None,
-                catalog_id=row.id,
-            )
-            for row in rows
-        )
+        return tuple(_to_bundle_record(row) for row in rows)
 
     @override
     def list_for_tenant_month(
@@ -91,21 +92,7 @@ class WorkflowRunArchiveBundleQueryRepository(WorkflowRunArchiveBundleStore):
         with self._session_factory() as session:
             rows = session.execute(stmt).all()
 
-        return tuple(
-            WorkflowRunArchiveBundleRecord(
-                year=row.year,
-                month=row.month,
-                shard=row.shard,
-                bundle_id=row.bundle_id,
-                workflow_run_count=row.workflow_run_count,
-                row_count=row.row_count,
-                archive_bytes=row.archive_bytes,
-                archived_at=row.archived_at,
-                deletion_status=WorkflowRunArchiveDeletionStatus(row.deletion_status) if row.deletion_status else None,
-                catalog_id=row.id,
-            )
-            for row in rows
-        )
+        return tuple(_to_bundle_record(row) for row in rows)
 
     @override
     def request_deletion(self, tenant_id: str, *, year: int, month: int) -> WorkflowRunArchiveDeletionStatus | None:
