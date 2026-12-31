@@ -5949,6 +5949,7 @@ export const zMessageDetail = z.object({
   query: z.string(),
   retriever_resources: z.array(zRetrievalSourceMetadata).optional(),
   status: z.string(),
+  workflow_run_elapsed_time: z.number().nullish(),
   workflow_run_id: z.string().nullish(),
 })
 
@@ -7306,6 +7307,7 @@ export const zMessageDetailResponse = z.object({
   query: z.string(),
   retriever_resources: z.array(zRetrievalSourceMetadata).optional(),
   status: z.string(),
+  workflow_run_elapsed_time: z.number().nullish(),
   workflow_run_id: z.string().nullish(),
 })
 

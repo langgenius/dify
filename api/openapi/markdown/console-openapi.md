@@ -37953,6 +37953,7 @@ The message cursor is not in this conversation. Refresh the list and try again.
 | query | string |  | Yes |
 | retriever_resources | [ [RetrievalSourceMetadata](#retrievalsourcemetadata) ] |  | No |
 | status | string |  | Yes |
+| workflow_run_elapsed_time | number |  | No |
 | workflow_run_id | string |  | No |
 
 #### MessageDetailResponse
@@ -37984,6 +37985,7 @@ The message cursor is not in this conversation. Refresh the list and try again.
 | query | string |  | Yes |
 | retriever_resources | [ [RetrievalSourceMetadata](#retrievalsourcemetadata) ] |  | No |
 | status | string |  | Yes |
+| workflow_run_elapsed_time | number |  | No |
 | workflow_run_id | string |  | No |
 
 #### MessageFeedbackPayload

@@ -7,6 +7,14 @@ import { getHoveredParallelId } from '../get-hovered-parallel-id'
 import TracingList from '../tracing-list'
 import TracingPanel from '../tracing-panel'
 
+it('should render total workflow elapsed time when provided', () => {
+  render(<TracingPanel list={[]} totalElapsedTime={12.5} />)
+
+  expect(screen.getByText('runLog.tracing.totalTime')).toBeInTheDocument()
+  expect(screen.getByText('12.500s')).toBeInTheDocument()
+  expect(screen.getByText('runLog.tracing.totalTimeTip')).toBeInTheDocument()
+})
+
 it('formats parallel branches and supports keyboard collapse without bubbling to its parent', async () => {
   const user = userEvent.setup()
   const parentClick = vi.fn()

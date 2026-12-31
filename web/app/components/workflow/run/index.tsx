@@ -326,6 +326,7 @@ function RunSession({
               key={runDetail?.id}
               className="bg-background-section-burn"
               list={traces}
+              totalElapsedTime={runDetail?.elapsed_time}
               previewTracing={
                 runOwner.kind === 'app' && runDetail?.id === runId ? preview?.tracing : undefined
               }

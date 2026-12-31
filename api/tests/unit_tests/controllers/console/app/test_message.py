@@ -10,12 +10,14 @@ from sqlalchemy.orm import Session
 from controllers.console.app import message as message_module
 from enums.creator import CreatorUserRole
 from fields.conversation_fields import MessageResponseSource
+from graphon.enums import WorkflowExecutionStatus
 from models.account import Account
 from models.enums import (
     ConversationFromSource,
     ConversationStatus,
     FeedbackFromSource,
     FeedbackRating,
+    WorkflowRunTriggeredFrom,
 )
 from models.enums import (
     InvokeFrom as ModelInvokeFrom,
@@ -30,6 +32,8 @@ from models.model import (
     MessageAnnotation,
     MessageFeedback,
 )
+from models.workflow import WorkflowRun, WorkflowType
+from repositories.message_projection import get_workflow_run_elapsed_times_for_messages, snapshot_console_message
 
 
 def _account() -> Account:
@@ -217,6 +221,79 @@ class TestMessageApiCases:
         assert payload.rating is None
 
     @staticmethod
+    def test_batch_workflow_run_elapsed_times_returns_mapping(sqlite_session: Session) -> None:
+        message = _persist_message(sqlite_session, message_id="550e8400-e29b-41d4-a716-446655440000")
+        created_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+        workflow_run = WorkflowRun(
+            id="workflow-run-1",
+            tenant_id="tenant-1",
+            app_id=message.app_id,
+            workflow_id="workflow-1",
+            type=WorkflowType.WORKFLOW,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version="v1",
+            graph='{"nodes": []}',
+            inputs="{}",
+            status=WorkflowExecutionStatus.SUCCEEDED,
+            outputs="{}",
+            error=None,
+            elapsed_time=12.5,
+            total_tokens=10,
+            total_steps=2,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by="account-1",
+            created_at=created_at,
+            finished_at=created_at,
+            exceptions_count=0,
+        )
+        message.workflow_run_id = workflow_run.id
+        sqlite_session.add(workflow_run)
+        sqlite_session.commit()
+
+        elapsed_times = get_workflow_run_elapsed_times_for_messages(sqlite_session, [message])
+
+        assert elapsed_times == {"workflow-run-1": 12.5}
+        snapshot = snapshot_console_message(
+            message=message,
+            session=sqlite_session,
+            workflow_run_elapsed_times=elapsed_times,
+        )
+        assert snapshot.record.workflow_run_elapsed_time == 12.5
+
+    @staticmethod
+    def test_message_response_source_exposes_workflow_run_elapsed_time(sqlite_session: Session) -> None:
+        message = _persist_message(sqlite_session, message_id="550e8400-e29b-41d4-a716-446655440001")
+        created_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+        workflow_run = WorkflowRun(
+            id="workflow-run-2",
+            tenant_id="tenant-1",
+            app_id=message.app_id,
+            workflow_id="workflow-1",
+            type=WorkflowType.WORKFLOW,
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            version="v1",
+            graph='{"nodes": []}',
+            inputs="{}",
+            status=WorkflowExecutionStatus.SUCCEEDED,
+            outputs="{}",
+            error=None,
+            elapsed_time=8.25,
+            total_tokens=10,
+            total_steps=2,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            created_by="account-1",
+            created_at=created_at,
+            finished_at=created_at,
+            exceptions_count=0,
+        )
+        message.workflow_run_id = workflow_run.id
+        sqlite_session.add(workflow_run)
+        sqlite_session.commit()
+
+        source = MessageResponseSource(message, session=sqlite_session, workflow_run_elapsed_time=8.25)
+
+        assert source.workflow_run_elapsed_time == 8.25
+
     @staticmethod
     def test_message_detail_response_normalizes_aliases_and_timestamp(
         app: Flask, monkeypatch: pytest.MonkeyPatch
@@ -239,6 +316,7 @@ class TestMessageApiCases:
                 "from_account_id": "550e8400-e29b-41d4-a716-446655440002",
                 "feedbacks": [],
                 "workflow_run_id": None,
+                "workflow_run_elapsed_time": None,
                 "annotation": None,
                 "annotation_hit_history": None,
                 "status": "normal",
@@ -272,6 +350,7 @@ class TestMessageApiCases:
             "from_account_id": "550e8400-e29b-41d4-a716-446655440002",
             "feedbacks": [],
             "workflow_run_id": None,
+            "workflow_run_elapsed_time": None,
             "annotation": None,
             "annotation_hit_history": None,
             "created_at": int(created_at.timestamp()),

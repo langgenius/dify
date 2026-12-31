@@ -1,5 +1,6 @@
 """Snapshot message data in the caller's session before file or extra-content I/O."""
 
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import cast
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from models.account import Account
 from models.model import Message, MessageAgentThought, MessageFile
+from models.workflow import WorkflowRun
 from services.entities.message_entities import (
     ConsoleMessageFeedbackRecord,
     ConsoleMessageRecord,
@@ -30,9 +32,33 @@ def snapshot_message(*, message: Message, session: Session) -> MessageSource[Mes
     return _message_source(record=_message_record(message=message, session=session), session=session)
 
 
-def snapshot_console_message(*, message: Message, session: Session) -> MessageSource[ConsoleMessageRecord]:
+def get_workflow_run_elapsed_times_for_messages(session: Session, messages: Sequence[Message]) -> dict[str, float]:
+    """Batch-load workflow run elapsed times for a sequence of messages."""
+    workflow_run_ids = list({message.workflow_run_id for message in messages if message.workflow_run_id})
+    if not workflow_run_ids:
+        return {}
+
+    rows = session.execute(
+        select(WorkflowRun.id, WorkflowRun.elapsed_time).where(WorkflowRun.id.in_(workflow_run_ids))
+    ).all()
+    return {str(row.id): float(row.elapsed_time) for row in rows if row.elapsed_time is not None}
+
+
+def snapshot_console_message(
+    *,
+    message: Message,
+    session: Session,
+    workflow_run_elapsed_times: Mapping[str, float] | None = None,
+) -> MessageSource[ConsoleMessageRecord]:
     """Materialize Console fields without restoring files or signing URLs."""
-    return _message_source(record=_console_message_record(message=message, session=session), session=session)
+    return _message_source(
+        record=_console_message_record(
+            message=message,
+            session=session,
+            workflow_run_elapsed_times=workflow_run_elapsed_times,
+        ),
+        session=session,
+    )
 
 
 def _message_source[RecordT: MessageRecord](*, record: RecordT, session: Session) -> MessageSource[RecordT]:
@@ -111,10 +137,25 @@ def _account_record(account: Account | None) -> MessageAccountRecord | None:
     return MessageAccountRecord(id=account.id, name=account.name, email=account.email) if account else None
 
 
-def _console_message_record(*, message: Message, session: Session) -> ConsoleMessageRecord:
+def _console_message_record(
+    *,
+    message: Message,
+    session: Session,
+    workflow_run_elapsed_times: Mapping[str, float] | None = None,
+) -> ConsoleMessageRecord:
     record = _message_record(message=message, session=session)
     annotation = message.annotation_with_session(session=session)
     annotation_hit = message.annotation_hit_history_with_session(session=session)
+    workflow_run_elapsed_time: float | None
+    if workflow_run_elapsed_times is not None:
+        workflow_run_elapsed_time = (
+            workflow_run_elapsed_times.get(message.workflow_run_id) if message.workflow_run_id else None
+        )
+    elif message.workflow_run_id:
+        elapsed_time = session.scalar(select(WorkflowRun.elapsed_time).where(WorkflowRun.id == message.workflow_run_id))
+        workflow_run_elapsed_time = float(elapsed_time) if elapsed_time is not None else None
+    else:
+        workflow_run_elapsed_time = None
     return ConsoleMessageRecord(
         id=record.id,
         conversation_id=record.conversation_id,
@@ -140,6 +181,7 @@ def _console_message_record(*, message: Message, session: Session) -> ConsoleMes
         from_end_user_id=message.from_end_user_id,
         from_account_id=message.from_account_id,
         workflow_run_id=message.workflow_run_id,
+        workflow_run_elapsed_time=workflow_run_elapsed_time,
         feedbacks=[
             ConsoleMessageFeedbackRecord(
                 rating=feedback.rating.value,

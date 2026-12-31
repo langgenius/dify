@@ -7,6 +7,12 @@ type MoreProps = {
 }
 const More = ({ more }: MoreProps) => {
   const { t } = useTranslation(['appLog'])
+  const latencyLabel = more?.latencyIsWorkflowTime
+    ? t(($) => $['detail.workflowTimeConsuming'], { ns: 'appLog' })
+    : t(($) => $['detail.timeConsuming'], { ns: 'appLog' })
+  const latencyTooltip = more?.latencyIsWorkflowTime
+    ? t(($) => $['detail.workflowTimeConsumingTip'], { ns: 'appLog' })
+    : t(($) => $['detail.responseTimeConsumingTip'], { ns: 'appLog' })
 
   return (
     <div
@@ -17,10 +23,10 @@ const More = ({ more }: MoreProps) => {
         <>
           <div
             className="me-2 max-w-[25%] shrink-0 truncate"
-            title={`${t(($) => $['detail.timeConsuming'], { ns: 'appLog' })} ${more.latency}${t(($) => $['detail.second'], { ns: 'appLog' })}`}
+            title={latencyTooltip}
             data-testid="more-latency"
           >
-            {`${t(($) => $['detail.timeConsuming'], { ns: 'appLog' })} ${more.latency}${t(($) => $['detail.second'], { ns: 'appLog' })}`}
+            {`${latencyLabel} ${more.latency}${t(($) => $['detail.second'], { ns: 'appLog' })}`}
           </div>
           <div
             className="me-2 max-w-[25%] shrink-0 truncate"

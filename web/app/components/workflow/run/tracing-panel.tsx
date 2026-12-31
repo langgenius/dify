@@ -27,6 +27,7 @@ export type TracingPanelProps = {
   className?: string
   hideNodeInfo?: boolean
   hideNodeProcessDetail?: boolean
+  totalElapsedTime?: number
   workflowRun?: WorkflowRunInfo
 }
 
@@ -47,6 +48,7 @@ const TracingPanel = ({
   className,
   hideNodeInfo = false,
   hideNodeProcessDetail = false,
+  totalElapsedTime,
   workflowRun,
 }: TracingPanelProps) => {
   // Debugger turns are excluded from published logs. Use only the selected message's
@@ -119,6 +121,20 @@ const TracingPanel = ({
           e.nativeEvent.stopImmediatePropagation()
         }}
       >
+        {totalElapsedTime != null && (
+          <div
+            className="mx-4 mb-2 rounded-lg border border-divider-subtle bg-components-panel-bg px-3 py-2"
+            title={t(($) => $['tracing.totalTimeTip'], { ns: 'runLog' })}
+          >
+            <div className="system-xs-medium-uppercase text-text-tertiary">
+              {t(($) => $['tracing.totalTime'], { ns: 'runLog' })}
+            </div>
+            <div className="system-sm-medium text-text-secondary">{`${totalElapsedTime.toFixed(3)}s`}</div>
+            <div className="mt-1 system-xs-regular text-text-quaternary">
+              {t(($) => $['tracing.totalTimeTip'], { ns: 'runLog' })}
+            </div>
+          </div>
+        )}
         <TracingList
           list={list}
           treeNodes={treeNodes}

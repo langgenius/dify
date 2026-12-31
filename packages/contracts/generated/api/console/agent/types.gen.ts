@@ -653,6 +653,7 @@ export type MessageDetailResponse = {
   query: string
   retriever_resources?: Array<RetrievalSourceMetadata>
   status: string
+  workflow_run_elapsed_time?: number | null
   workflow_run_id?: string | null
 }
 

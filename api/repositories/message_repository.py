@@ -30,7 +30,11 @@ from repositories.conversation_access import (
     message_sender_scope,
     transferred_web_message_scope,
 )
-from repositories.message_projection import snapshot_console_message, snapshot_message
+from repositories.message_projection import (
+    get_workflow_run_elapsed_times_for_messages,
+    snapshot_console_message,
+    snapshot_message,
+)
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.entities.message_entities import (
     ConsoleMessageRecord,
@@ -149,6 +153,8 @@ class MessageRepository:
                 and messages
                 and session.scalar(select(statement.where(Message.created_at < messages[-1].created_at).exists()))
             )
+            ordered_messages = list(reversed(messages))
+            workflow_run_elapsed_times = get_workflow_run_elapsed_times_for_messages(session, ordered_messages)
             return MessagePage(
                 limit=limit,
                 has_more=has_more,
@@ -158,7 +164,12 @@ class MessageRepository:
                     actor=actor,
                     conversation_id=conversation_id,
                     page=tuple(
-                        snapshot_console_message(message=message, session=session) for message in reversed(messages)
+                        snapshot_console_message(
+                            message=message,
+                            session=session,
+                            workflow_run_elapsed_times=workflow_run_elapsed_times,
+                        )
+                        for message in ordered_messages
                     ),
                 ),
             )

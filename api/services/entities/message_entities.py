@@ -171,3 +171,4 @@ class ConsoleMessageRecord(MessageRecord):
     workflow_run_id: str | None
     annotation: MessageAnnotationRecord | None
     annotation_hit_history: MessageAnnotationHitRecord | None
+    workflow_run_elapsed_time: float | None = None
