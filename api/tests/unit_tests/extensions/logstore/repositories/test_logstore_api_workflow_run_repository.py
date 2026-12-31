@@ -134,6 +134,26 @@ def test_stats_by_app_ids_dedupes_versions_and_keeps_each_apps_tenant() -> None:
     assert "app_id IN ('app-1', 'app-''2')" in last_sql
 
 
+@pytest.mark.parametrize("count", ["3", 3])
+def test_run_counts_normalize_logstore_numbers(count: str | int) -> None:
+    repository, _ = _repository([{"status": "succeeded", "count": count}, {"status": "failed", "count": 1}])
+
+    counts = repository.get_workflow_runs_count("tenant-1", "app-1", "debugging")
+
+    assert counts["succeeded"] == 3
+    assert counts["failed"] == 1
+    assert counts["total"] == 4
+
+
+def test_filtered_run_count_returns_integers_for_string_totals() -> None:
+    repository, _ = _repository([{"count": "3"}])
+
+    counts = repository.get_workflow_runs_count("tenant-1", "app-1", "debugging", status="succeeded")
+
+    assert counts["succeeded"] == counts["total"] == 3
+    assert counts["failed"] == 0
+
+
 def test_stats_by_app_ids_skips_the_queries_without_apps() -> None:
     repository, client = _repository([])
 

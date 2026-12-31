@@ -586,7 +586,7 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
                 results = self.logstore_client.execute_sql(
                     sql=sql, query="*", logstore=AliyunLogStore.workflow_execution_logstore
                 )
-                count = results[0]["count"] if results and len(results) > 0 else 0
+                count = int(results[0]["count"]) if results else 0
 
                 return {
                     "total": count,
@@ -621,7 +621,7 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
             total = 0
             for result in results:
                 status_val = result.get("status")
-                count = result.get("count", 0)
+                count = int(result.get("count", 0))
                 if status_val in status_counts:
                     status_counts[status_val] = count
                 total += count
