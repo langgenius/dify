@@ -13,6 +13,7 @@ from typing import NoReturn
 
 import pytest
 from docx import Document
+from docx.document import Document as DocxDocument
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.packuri import PackURI
 from docx.opc.part import Part
@@ -568,3 +569,74 @@ def test_parse_cell_paragraph_hyperlink_in_table_cell(tmp_path: Path, text: str,
     reopened = Document(str(path)).tables[0].cell(0, 0).paragraphs[0]
 
     assert WordExtractor(str(path))._parse_cell_paragraph(reopened, {}) == f"[{text}]({target})"
+
+
+def _tiny_png_bytes() -> bytes:
+    """Return a minimal valid 1x1 RGB PNG that python-docx can embed."""
+    import struct
+    import zlib
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00"))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _nested_table_docx() -> DocxDocument:
+    """Outer 1x1 table whose cell contains text and a nested table with an image."""
+    from docx.shared import Inches
+
+    doc = Document()
+    outer = doc.add_table(rows=1, cols=1)
+    outer_cell = outer.cell(0, 0)
+    outer_cell.text = "before-nested"
+    nested = outer_cell.add_table(rows=1, cols=2)
+    nested.cell(0, 0).text = "nested-left"
+    image_cell = nested.cell(0, 1)
+    image_cell.text = "nested-right"
+    image_cell.paragraphs[0].add_run().add_picture(io.BytesIO(_tiny_png_bytes()), width=Inches(0.2))
+    return doc
+
+
+def _image_map_for(doc: DocxDocument) -> dict[object, str]:
+    # Production keys internal images by relationship target part.
+    return {
+        rel.target_part: "![image](http://files.local/files/x/file-preview)"
+        for rel in doc.part.rels.values()
+        if "image" in rel.reltype and not rel.is_external
+    }
+
+
+def test_parse_cell_includes_text_and_images_from_nested_tables(tmp_path: Path) -> None:
+    doc = _nested_table_docx()
+    path = tmp_path / "nested.docx"
+    doc.save(str(path))
+    image_map = _image_map_for(doc)
+    assert image_map, "test setup must embed at least one image relationship"
+
+    extractor = WordExtractor(str(path))
+    parsed = extractor._parse_cell(doc.tables[0].cell(0, 0), image_map)
+
+    assert "before-nested" in parsed
+    assert "nested-left" in parsed
+    assert "nested-right" in parsed
+    assert "![image](http://files.local/files/x/file-preview)" in parsed
+
+
+def test_extract_references_images_inside_nested_tables(tmp_path: Path) -> None:
+    docx_path = tmp_path / "nested.docx"
+    _nested_table_docx().save(str(docx_path))
+    writer = _ImageWriter()
+
+    docs = WordExtractor(str(docx_path), image_writer=writer).extract()
+
+    content = "\n".join(doc.page_content for doc in docs)
+    assert writer.calls, "nested image should be saved through the image writer"
+    assert "nested-left" in content
+    assert "![image]" in content
