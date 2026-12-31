@@ -23,6 +23,7 @@ from dify_agent.agent_stub.protocol.agent_stub import (
     AgentStubFileUploadRequest,
     AgentStubFileUploadResponse,
 )
+from dify_agent.agent_stub.server._inner_api import AgentStubHttpError
 from dify_agent.agent_stub.server.agent_stub_config import AgentStubConfigRequestError, AgentStubConfigRequestHandler
 from dify_agent.agent_stub.server.agent_stub_files import AgentStubFileRequestError, AgentStubFileRequestHandler
 from dify_agent.agent_stub.server.tokens.agent_stub import (
@@ -39,16 +40,8 @@ _AGENT_STUB_AUTHORIZATION_EXPIRED_DETAIL = {
 }
 
 
-class AgentStubControlPlaneError(RuntimeError):
+class AgentStubControlPlaneError(AgentStubHttpError):
     """Raised when shared Agent Stub business logic cannot complete a request."""
-
-    status_code: int
-    detail: object
-
-    def __init__(self, status_code: int, detail: object) -> None:
-        self.status_code = status_code
-        self.detail = detail
-        super().__init__(str(detail))
 
 
 class AgentStubAuthenticationError(AgentStubControlPlaneError):
