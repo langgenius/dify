@@ -28,7 +28,7 @@ from core.credit_usage import CreditUsageAppType
 from core.model_manager import ModelInstance
 from core.prompt.agent_history_prompt_transform import AgentHistoryPromptTransform
 from core.tools.__base.tool import Tool
-from core.tools.entities.tool_entities import ToolInvokeMeta
+from core.tools.entities.tool_entities import ToolInvokeMeta, ToolParameter
 from core.tools.tool_engine import ToolEngine
 from graphon.model_runtime.callbacks.base_callback import Callback
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMUsage
@@ -77,6 +77,12 @@ def _make_message(*, message_id: str = "msg-id", conversation_id: str = "conv1")
 
 
 TOOL_ACTION = '{"action": "tool", "action_input": {"a": 1}}'
+
+
+def _llm_parameters(*names: str) -> list[ToolParameter]:
+    return [
+        ToolParameter.get_simple_instance(name, name, ToolParameter.ToolParameterType.STRING, True) for name in names
+    ]
 
 
 def _tool_call(arguments: str) -> AssistantPromptMessage.ToolCall:
@@ -270,8 +276,7 @@ class TestHandleInvokeAction:
     @pytest.mark.parametrize(
         ("action_input", "expected_parameters", "files"),
         [
-            pytest.param('{"a": 1}', {"a": 1}, list[str](), id="json-string"),
-            pytest.param("not-json", "not-json", ["file1"], id="invalid-json-string"),
+            pytest.param('{"a": 1}', {"a": 1}, ["file1"], id="json-string"),
         ],
     )
     def test_tool_with_string_args(
@@ -311,6 +316,85 @@ class TestHandleInvokeAction:
         assert result == (f"result for {expected_parameters!r}", invoke_meta)
         assert message_file_ids == files
         assert published_events == [QueueMessageFileEvent(message_file_id=file_id) for file_id in files]
+
+    def test_malformed_string_args_return_error_observation(
+        self, runner: DummyRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Malformed or non-object action_input must not reach the tool engine
+        # (where it would crash the run); the model gets an error observation
+        # it can self-correct from instead.
+        def agent_invoke(**_kwargs: object) -> tuple[str, list[str], ToolInvokeMeta]:
+            raise AssertionError("tool engine must not be invoked for malformed action_input")
+
+        monkeypatch.setattr(ToolEngine, "agent_invoke", agent_invoke)
+        expected = (
+            "tool parameters validation error: action_input for tool tool "
+            "must be a JSON object, please check your tool parameters"
+        )
+        malformed_inputs = [
+            "not-json",
+            "[1, 2]",
+            "123",
+            '"text"',
+            "true",
+            "null",
+            "[" * 10000 + "]" * 10000,
+        ]
+        for runtime_params in (_llm_parameters("a", "b"), list[ToolParameter]()):
+            runtime_tool = make_runtime_tool(base_params=[], runtime_params=runtime_params)
+            for action_input in malformed_inputs:
+                action = AgentScratchpadUnit.Action(action_name="tool", action_input=action_input)
+                response, meta = runner._handle_invoke_action(
+                    runner.session, action, {"tool": runtime_tool}, [], trace_scope=None
+                )
+                assert response == expected
+                assert meta == ToolInvokeMeta.error_instance(expected)
+
+    def test_single_parameter_tool_receives_raw_string(
+        self, runner: DummyRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # For a single-LLM-parameter tool the string is the parameter value
+        # itself, so JSON-looking values must not be coerced to other types.
+        received: list[str | dict[str, object]] = []
+
+        def agent_invoke(
+            *, tool_parameters: str | dict[str, object], **_kwargs: object
+        ) -> tuple[str, list[str], ToolInvokeMeta]:
+            received.append(tool_parameters)
+            return "ok", [], ToolInvokeMeta(time_cost=0, tool_config={})
+
+        monkeypatch.setattr(ToolEngine, "agent_invoke", agent_invoke)
+        runtime_tool = make_runtime_tool(base_params=[], runtime_params=_llm_parameters("query"))
+        raw_inputs = ["plain text", '{"a": 1}', "123", "[1, 2]"]
+        for action_input in raw_inputs:
+            action = AgentScratchpadUnit.Action(action_name="tool", action_input=action_input)
+            response, _meta = runner._handle_invoke_action(
+                runner.session, action, {"tool": runtime_tool}, [], trace_scope=None
+            )
+            assert response == "ok"
+        assert received == raw_inputs
+
+    def test_multi_parameter_tool_parses_json_object_string(
+        self, runner: DummyRunner, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        received: list[str | dict[str, object]] = []
+
+        def agent_invoke(
+            *, tool_parameters: str | dict[str, object], **_kwargs: object
+        ) -> tuple[str, list[str], ToolInvokeMeta]:
+            received.append(tool_parameters)
+            return "ok", [], ToolInvokeMeta(time_cost=0, tool_config={})
+
+        monkeypatch.setattr(ToolEngine, "agent_invoke", agent_invoke)
+        runtime_tool = make_runtime_tool(base_params=[], runtime_params=_llm_parameters("a", "b"))
+        action = AgentScratchpadUnit.Action(action_name="tool", action_input='{"a": 1, "b": 2}')
+
+        response, _meta = runner._handle_invoke_action(
+            runner.session, action, {"tool": runtime_tool}, [], trace_scope=None
+        )
+
+        assert response == "ok"
+        assert received == [{"a": 1, "b": 2}]
 
 
 class TestOrganizeHistoricPromptMessages:

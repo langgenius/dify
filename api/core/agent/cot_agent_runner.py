@@ -1,4 +1,3 @@
-import contextlib
 import json
 import logging
 from abc import ABC, abstractmethod
@@ -18,7 +17,7 @@ from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_context import use_credit_usage_metadata
 from core.prompt.agent_history_prompt_transform import AgentHistoryPromptTransform
 from core.tools.__base.tool import Tool
-from core.tools.entities.tool_entities import ToolInvokeMeta
+from core.tools.entities.tool_entities import ToolInvokeMeta, ToolParameter
 from core.tools.tool_engine import ToolEngine
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
@@ -350,8 +349,30 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             return answer, ToolInvokeMeta.error_instance(answer)
 
         if isinstance(tool_call_args, str):
-            with contextlib.suppress(json.JSONDecodeError):
-                tool_call_args = json.loads(tool_call_args)
+            # A string action_input is the raw value for a tool with a single
+            # LLM parameter (ToolEngine.agent_invoke wraps it under that
+            # parameter's name), so it must reach the engine unparsed even
+            # when it happens to look like JSON. For any other tool the
+            # string must encode a JSON object; anything else is reported
+            # back as an error observation so the model can self-correct
+            # instead of crashing the whole run.
+            llm_parameters = [
+                parameter
+                for parameter in tool_instance.get_runtime_parameters()
+                if parameter.form == ToolParameter.ToolParameterForm.LLM
+            ]
+            if len(llm_parameters) != 1:
+                try:
+                    parsed_args = json.loads(tool_call_args)
+                except (json.JSONDecodeError, RecursionError):
+                    parsed_args = None
+                if not isinstance(parsed_args, dict):
+                    answer = (
+                        f"tool parameters validation error: action_input for tool {tool_call_name} "
+                        "must be a JSON object, please check your tool parameters"
+                    )
+                    return answer, ToolInvokeMeta.error_instance(answer)
+                tool_call_args = parsed_args
 
         # invoke tool
         with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT}):
