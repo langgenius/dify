@@ -7,8 +7,8 @@ import json
 import logging
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from functools import partial
@@ -1602,6 +1602,13 @@ class AgentObservabilityQueries:
         self, *, app: App, agent_id: str, params: AgentStatisticsQueryParams
     ) -> AgentDailyStatistics:
         """Read the scoped sources in the caller's session, retaining separate aggregates for each local day."""
+        # The console sends minute-precision bounds ("YYYY-MM-DD HH:MM") and
+        # the statistics end bound is exclusive, so a message created inside
+        # the final minute of the selected end date would be dropped. Treat
+        # the end bound as inclusive of the minute it names. An end of
+        # exactly midnight therefore includes the first minute of that day.
+        if params.end is not None:
+            params = replace(params, end=params.end + timedelta(minutes=1))
         (source_filter,) = self._resolve_callers(app, agent_id, [self.resolve_source_filter(params.source)])
         webapp: dict[str, AgentStatisticsAggregate] = {}
         workflow: dict[str, AgentStatisticsAggregate] = {}
