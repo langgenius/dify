@@ -1,7 +1,7 @@
 import csv
 import io
 from pathlib import Path
-from types import SimpleNamespace, TracebackType
+from types import TracebackType
 from typing import Self, override
 
 import pandas as pd
@@ -9,6 +9,7 @@ import pytest
 
 import core.rag.extractor.csv_extractor as csv_module
 from core.rag.extractor.csv_extractor import CSVExtractor
+from core.rag.extractor.helpers import FileEncoding
 
 
 class _ManagedStringIO(io.StringIO):
@@ -118,7 +119,10 @@ class TestCSVExtractor:
         monkeypatch.setattr(
             csv_module,
             "detect_file_encodings",
-            lambda _: [SimpleNamespace(encoding="bad"), SimpleNamespace(encoding="utf-8")],
+            lambda _: [
+                FileEncoding(encoding="bad", confidence=1.0, language=None),
+                FileEncoding(encoding="utf-8", confidence=1.0, language=None),
+            ],
         )
 
         docs = extractor.extract()
@@ -127,16 +131,21 @@ class TestCSVExtractor:
         assert docs[0].page_content == "id: source-1;body: hello"
         assert attempted_encodings == [None, "bad", "utf-8"]
 
-    def test_extract_autodetect_encoding_all_attempts_fail_returns_empty(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_extract_autodetect_encoding_all_attempts_fail_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = CSVExtractor("dummy.csv", autodetect_encoding=True)
 
         def always_raise[**P](*args: P.args, **kwargs: P.kwargs) -> None:
             raise UnicodeDecodeError("utf-8", b"x", 0, 1, "decode error")
 
         monkeypatch.setattr("builtins.open", always_raise)
-        monkeypatch.setattr(csv_module, "detect_file_encodings", lambda _: [SimpleNamespace(encoding="bad")])
+        monkeypatch.setattr(
+            csv_module,
+            "detect_file_encodings",
+            lambda _: [FileEncoding(encoding="bad", confidence=1.0, language=None)],
+        )
 
-        assert extractor.extract() == []
+        with pytest.raises(RuntimeError, match="all detected encodings failed"):
+            extractor.extract()
 
     def test_read_from_file_re_raises_csv_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = CSVExtractor("dummy.csv")
