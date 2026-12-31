@@ -1070,6 +1070,47 @@ class TestAuthOrchestration:
         assert "https://api.example.com/.well-known/oauth-authorization-server/tenant" in urls
         assert "https://api.example.com/tenant/.well-known/openid-configuration" in urls
 
+    def test_oauth_metadata_discovery_prefers_issuer_path_over_root(self) -> None:
+        urls = build_oauth_authorization_server_metadata_discovery_urls(
+            None, "https://org.okta.com/oauth2/default"
+        )
+        assert urls == [
+            "https://org.okta.com/.well-known/oauth-authorization-server/oauth2/default",
+            "https://org.okta.com/.well-known/openid-configuration/oauth2/default",
+            "https://org.okta.com/oauth2/default/.well-known/openid-configuration",
+            "https://org.okta.com/.well-known/oauth-authorization-server",
+            "https://org.okta.com/.well-known/openid-configuration",
+        ]
+
+        root_metadata = {
+            "issuer": "https://org.okta.com",
+            "authorization_endpoint": "https://org.okta.com/oauth2/v1/authorize",
+            "token_endpoint": "https://org.okta.com/oauth2/v1/token",
+            "response_types_supported": ["code"],
+        }
+        issuer_metadata = {
+            "issuer": "https://org.okta.com/oauth2/default",
+            "authorization_endpoint": "https://org.okta.com/oauth2/default/v1/authorize",
+            "token_endpoint": "https://org.okta.com/oauth2/default/v1/token",
+            "response_types_supported": ["code"],
+        }
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/oauth2/default"):
+                return httpx.Response(200, json=issuer_metadata)
+            return httpx.Response(200, json=root_metadata)
+
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        with client:
+            metadata = discover_oauth_authorization_server_metadata(
+                "https://org.okta.com/oauth2/default",
+                "https://mcp.example.com",
+                http_get=client.get,
+            )
+
+        assert metadata is not None
+        assert metadata.authorization_endpoint == "https://org.okta.com/oauth2/default/v1/authorize"
+
     def test_discover_protected_resource_metadata(self) -> None:
         prm_payload = {
             "resource": "https://api.example.com",
