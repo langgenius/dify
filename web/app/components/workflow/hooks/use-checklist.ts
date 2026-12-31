@@ -319,7 +319,10 @@ export const useChecklist = (
   const workflowStore = useWorkflowStore()
   const resource = useAtomValue(editorResourceAtom)
 
-  const map = useNodesAvailableVarList(nodes, connections)
+  const map = useNodesAvailableVarList(nodes, connections, {
+    filterVar: () => true,
+    includeLoopChildren: true,
+  })
   const externalAgentIds = useMemo(
     () => [
       ...new Set(
@@ -1073,7 +1076,10 @@ export const useChecklistBeforePublish = ({
     if (datasets === null) return false
 
     const installedPluginIds = new Set(modelProviders.map((p) => extractPluginId(p.provider)))
-    const map = getNodesAvailableVarList(nodes)
+    const map = getNodesAvailableVarList(nodes, {
+      filterVar: () => true,
+      includeLoopChildren: true,
+    })
     for (let i = 0; i < filteredNodes.length; i++) {
       const node = filteredNodes[i]
       if (node && isExternalAgentWorkflowPreviewData(node.data)) {

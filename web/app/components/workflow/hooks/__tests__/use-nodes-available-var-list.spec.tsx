@@ -204,4 +204,45 @@ describe('useNodesAvailableVarList', () => {
     }
     expect(passedInAvailableNodes).toEqual([source])
   })
+
+  it('includes direct loop children for loop nodes when includeLoopChildren is enabled', () => {
+    const loop = createNode({ id: 'loop', data: { type: BlockEnum.Loop, loop_variables: [] } })
+    const child = createNode({
+      id: 'child',
+      parentId: loop.id,
+      data: { isInLoop: true, outputs: { result: { type: VarType.string } } },
+    })
+    const grandchild = createNode({
+      id: 'grandchild',
+      parentId: child.id,
+      data: { isInLoop: true, outputs: { nested: { type: VarType.string } } },
+    })
+    const nodes = [source, loop, child, grandchild]
+    const connections = [createEdge({ source: source.id, target: loop.id })]
+    const { result } = renderWorkflowCanvasHook(
+      () => ({
+        availability: useNodesAvailableVarList(nodes, connections, {
+          filterVar: () => true,
+          includeLoopChildren: true,
+        }),
+        getAvailability: useGetNodesAvailableVarList().getNodesAvailableVarList,
+      }),
+      { ...options(), nodes, edges: connections },
+    )
+
+    for (const availability of [
+      result.current.availability,
+      result.current.getAvailability(nodes, { filterVar: () => true, includeLoopChildren: true }),
+    ]) {
+      expect(availability.loop!.availableNodes.map((node) => node.id)).toEqual([
+        'source',
+        'loop',
+        'child',
+      ])
+      expect(
+        availability.loop!.availableVars.find((group) => group.nodeId === 'child')?.vars,
+      ).toEqual([expect.objectContaining({ variable: 'result', type: VarType.string })])
+      expect(availability.child!.availableNodes.map((node) => node.id)).toEqual(['source', 'loop'])
+    }
+  })
 })
