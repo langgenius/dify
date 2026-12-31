@@ -523,6 +523,41 @@ def test_child_chunk_mutations_delegate(app: Flask) -> None:
     assert (delete_response, delete_status) == ("", 204)
 
 
+def test_child_chunk_batch_update_maps_missing_and_duplicate_errors(app: Flask) -> None:
+    segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
+    chunks = [ChildChunkUpdateArgs(id="stale-id", content="updated")]
+
+    segments.update_child_chunks.side_effect = ChildChunkNotFoundError("Child chunk not found")
+    with (
+        app.test_request_context("/"),
+        _patch_services(segments),
+        pytest.raises(NotFound, match="Child chunk not found"),
+    ):
+        unwrap(ChildChunkAddApi.patch)(
+            ChildChunkAddApi(),
+            ChildChunkBatchUpdatePayload(chunks=chunks),
+            _context(),
+            "dataset-1",
+            "document-1",
+            "segment-1",
+        )
+
+    segments.update_child_chunks.side_effect = ValueError("Duplicate child chunk id: child-1")
+    with (
+        app.test_request_context("/"),
+        _patch_services(segments),
+        pytest.raises(ValueError, match="Duplicate child chunk id"),
+    ):
+        unwrap(ChildChunkAddApi.patch)(
+            ChildChunkAddApi(),
+            ChildChunkBatchUpdatePayload(chunks=chunks),
+            _context(),
+            "dataset-1",
+            "document-1",
+            "segment-1",
+        )
+
+
 def test_child_chunk_delete_maps_delete_index_failure(app: Flask) -> None:
     segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
     segments.delete_child_chunk.side_effect = ChildChunkDeleteIndexApplicationError("Delete child chunk index failed")
