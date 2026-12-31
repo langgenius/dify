@@ -2,6 +2,7 @@
 
 import logging
 import math
+import numbers
 import threading
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -332,7 +333,8 @@ class CandidateSearch:
 
         Preconditions: dataset snapshots and document filters share the request tenant. Postconditions: weighted
         reranking receives a fresh canonical configuration with the active embedding route, caller inputs remain
-        unmodified, and the returned candidates carry the aggregate usage and timing data.
+        unmodified, duplicate internal candidates across concurrent queries retain their highest finite score, and
+        the returned candidates carry the aggregate usage and timing data.
         """
         if not datasets:
             return self._result([], request.top_k, (), None, LLMUsage.empty_usage())
@@ -403,19 +405,7 @@ class CandidateSearch:
         if exceptions:
             raise exceptions[0]
 
-        deduplicated: list[Document] = []
-        keys: set[tuple[str | None, str]] = set()
-        for document in all_documents:
-            if document.provider == "external":
-                deduplicated.append(document)
-                continue
-            metadata = document.metadata or {}
-            doc_id = metadata.get("doc_id")
-            source_dataset_id = metadata.get("_retrieval_source_dataset_id")
-            key = (str(source_dataset_id) if source_dataset_id is not None else None, str(doc_id))
-            if doc_id and key not in keys:
-                keys.add(key)
-                deduplicated.append(document)
+        deduplicated = self._deduplicate_candidates(all_documents)
         candidates = self.calculate_vector_score(deduplicated, 0, request.score_threshold)
         return self._result(
             candidates,
@@ -424,6 +414,56 @@ class CandidateSearch:
             timer,
             LLMUsage.empty_usage(),
         )
+
+    @staticmethod
+    def _document_score(document: Document) -> float | None:
+        """Return the finite numeric relevance score from candidate metadata, or None when absent.
+
+        Preconditions: ``document`` is a retrieval candidate whose ``metadata`` may omit ``score`` or store a
+        non-numeric value.
+        Postconditions: returns a finite ``float`` for non-boolean real numeric values, and ``None`` otherwise
+        without mutating ``document``.
+        """
+        metadata = document.metadata
+        if not metadata or "score" not in metadata:
+            return None
+        raw_score = metadata["score"]
+        if isinstance(raw_score, bool) or not isinstance(raw_score, numbers.Real):
+            return None
+        score = float(raw_score)
+        return score if math.isfinite(score) else None
+
+    @classmethod
+    def _deduplicate_candidates(cls, documents: Sequence[Document]) -> list[Document]:
+        """Deduplicate merged candidates across concurrent queries, keeping the highest score per candidate.
+
+        Preconditions: ``documents`` contains candidates collected from one or more concurrent query threads.
+        Postconditions: external candidates are preserved in input order; internal candidates with a truthy
+        ``doc_id`` appear at most once per ``(_retrieval_source_dataset_id, doc_id)`` key, retaining the duplicate
+        with the highest finite score (preferring a scored candidate over an unscored one, and keeping the first
+        candidate on ties). Internal candidates without ``doc_id`` are omitted.
+        """
+        deduplicated: list[Document] = []
+        key_to_index: dict[tuple[str | None, str], int] = {}
+        for document in documents:
+            if document.provider == "external":
+                deduplicated.append(document)
+            else:
+                metadata = document.metadata or {}
+                doc_id = metadata.get("doc_id")
+                if doc_id:
+                    source_dataset_id = metadata.get("_retrieval_source_dataset_id")
+                    key = (str(source_dataset_id) if source_dataset_id is not None else None, str(doc_id))
+                    existing_index = key_to_index.get(key)
+                    if existing_index is None:
+                        key_to_index[key] = len(deduplicated)
+                        deduplicated.append(document)
+                    else:
+                        new_score = cls._document_score(document)
+                        existing_score = cls._document_score(deduplicated[existing_index])
+                        if new_score is not None and (existing_score is None or new_score > existing_score):
+                            deduplicated[existing_index] = document
+        return deduplicated
 
     @staticmethod
     def _queries(query: str | None, attachment_ids: Sequence[str] | None):
