@@ -157,6 +157,30 @@ def test_list_segments_delegates_typed_query(app: Flask) -> None:
     assert query == SegmentListFilter(page=2, limit=10, statuses=("completed",), keyword="needle")
 
 
+def test_list_segments_clamps_pagination(app: Flask) -> None:
+    segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
+    segments.list_segments_requiring_embedding_model.return_value = SegmentPage(
+        items=(_segment_record(),),
+        total=1,
+        total_pages=1,
+        page=1,
+        limit=100,
+        doc_form="text_model",
+    )
+    with (
+        app.test_request_context("/?page=1&limit=500"),
+        _services(segments),
+    ):
+        response, status = SegmentApi().get(_context(), _DATASET_ID, _DOCUMENT_ID)
+
+    assert status == 200
+    assert response["limit"] == 100
+    assert response["page"] == 1
+    assert response["has_more"] is False
+    query = segments.list_segments_requiring_embedding_model.call_args.kwargs["query"]
+    assert query == SegmentListFilter(page=1, limit=100, statuses=(), keyword=None)
+
+
 def test_create_segments_delegates_batch_and_serializes(app: Flask) -> None:
     segments = create_autospec(DatasetSegmentApplicationService, instance=True, spec_set=True)
     segments.create_segments.return_value = (SegmentDetail(_segment_record(), "text_model"),)

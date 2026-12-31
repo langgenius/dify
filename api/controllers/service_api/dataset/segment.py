@@ -33,6 +33,7 @@ from fields.service_api.segment import (
 )
 from libs.external_api import error_responses
 from libs.helper import dump_response
+from libs.pagination import clamp_pagination
 from machinery.context import RequestContext
 from services.errors.chunk import ChildChunkIndexingError
 from services.knowledge.entities.segments import SegmentUpdateArgs
@@ -219,14 +220,15 @@ class SegmentApi(DatasetApiResource):
             SegmentListQuery,
             list_fields=("status",),
         )
+        effective_page, effective_limit = clamp_pagination(args.page, args.limit, 100)
         try:
             result = application_services().knowledge.segments.list_segments_requiring_embedding_model(
                 request_context,
                 dataset_id=str(dataset_id),
                 document_id=str(document_id),
                 query=SegmentListFilter(
-                    page=args.page,
-                    limit=args.limit,
+                    page=effective_page,
+                    limit=effective_limit,
                     statuses=tuple(args.status),
                     keyword=args.keyword,
                 ),
