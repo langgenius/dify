@@ -6,12 +6,14 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+from dify_vdb_elasticsearch.elasticsearch_vector import ElasticSearchConfig, ElasticSearchVector
 from elastic_transport import ApiResponseMeta, HttpHeaders, NodeConfig, TransportApiResponse
 from elasticsearch import ApiError, Elasticsearch, NotFoundError
 from pydantic import ValidationError
 
 from core.rag.models.document import Document
 from models.dataset import Dataset
+from tests.helpers.unit.elasticsearch_vector import CollectionCacheFake, InMemoryElasticsearch
 
 
 def _build_fake_elasticsearch_modules():
@@ -363,46 +365,25 @@ def test_search_by_vector_and_full_text(elasticsearch_module):
     assert "bool" in query
 
 
-def test_create_and_create_collection_paths(elasticsearch_module, monkeypatch: pytest.MonkeyPatch):
-    lock = MagicMock()
-    lock.__enter__.return_value = None
-    lock.__exit__.return_value = None
-    monkeypatch.setattr(elasticsearch_module.redis_client, "lock", MagicMock(return_value=lock))
-    monkeypatch.setattr(elasticsearch_module.redis_client, "set", MagicMock())
-
-    vector = _build_vector(elasticsearch_module)
-    vector._client = MagicMock()
-    vector._client.indices = SimpleNamespace(exists=MagicMock(return_value=False), create=MagicMock())
-
-    vector.create_collection = MagicMock()
-    vector.add_texts = MagicMock()
+def test_create_indexes_documents_with_default_text_analysis() -> None:
+    search = InMemoryElasticsearch()
+    cache = CollectionCacheFake()
+    config = ElasticSearchConfig(host="localhost", port=9200, username="elastic", password="secret")
+    vector = ElasticSearchVector("Test", config, attributes=[], client_factory=search, cache=cache)
     docs = [Document(page_content="a", metadata={"doc_id": "1"})]
-    vector.create(docs, [[0.1]])
-    vector.create_collection.assert_called_once()
-    vector.add_texts.assert_called_once_with(docs, [[0.1]])
 
-    vector = _build_vector(elasticsearch_module)
-    vector._client = MagicMock()
-    vector._client.indices = SimpleNamespace(exists=MagicMock(return_value=False), create=MagicMock())
+    vector.create(docs, [[0.1, 0.2]])
 
-    monkeypatch.setattr(elasticsearch_module.redis_client, "get", MagicMock(return_value=1))
-    vector.create_collection([[0.1, 0.2]], [{}])
-    vector._client.indices.create.assert_not_called()
-
-    monkeypatch.setattr(elasticsearch_module.redis_client, "get", MagicMock(return_value=None))
-    vector._client.indices.exists.return_value = False
-    vector.create_collection([[0.1, 0.2]], [{}])
-    vector._client.indices.create.assert_called_once()
-    mappings = vector._client.indices.create.call_args.kwargs["mappings"]
-    assert mappings["properties"][elasticsearch_module.Field.VECTOR]["dims"] == 2
-    elasticsearch_module.redis_client.set.assert_called_once()
-
-    vector._client.indices.create.reset_mock()
-    elasticsearch_module.redis_client.set.reset_mock()
-    vector._client.indices.exists.return_value = True
-    vector.create_collection([[0.1, 0.2]], [{}])
-    vector._client.indices.create.assert_not_called()
-    elasticsearch_module.redis_client.set.assert_called_once()
+    index = search.indices["test"]
+    assert index.content.type == "text"
+    assert index.content.analyzer is None
+    assert index.content.search_analyzer is None
+    assert not index.analyzers
+    assert index.dimensions == 2
+    assert index.similarity == "cosine"
+    assert index.doc_id_type == index.document_id_type == "keyword"
+    assert cache.get("vector_indexing_test") == 1
+    assert search.documents["test", "1"] == {"page_content": "a", "vector": [0.1, 0.2], "metadata": {"doc_id": "1"}}
 
 
 def test_elasticsearch_factory_branches(elasticsearch_module, monkeypatch: pytest.MonkeyPatch):

@@ -8,7 +8,7 @@ from flask import Flask
 from core.rag.datasource.vdb.vector_factory import _LazyEmbeddings
 from core.rag.datasource.vdb.vector_type import VectorType
 from models.dataset import Dataset
-from tests.helpers.unit.elasticsearch_ja import CollectionCacheFake, InMemoryElasticsearch
+from tests.helpers.unit.elasticsearch_vector import CollectionCacheFake, InMemoryElasticsearch
 
 
 @pytest.fixture
@@ -38,7 +38,7 @@ def test_create_collection_cache_hit_works_offline(
 
     ja_vector.create_collection([[0.1, 0.2]], [{}])
 
-    assert not search.dimensions
+    assert not search.indices
     assert cache.get("vector_indexing_test") == 1
     cache.now += 30
     assert cache.get("vector_indexing_test") is None
@@ -52,16 +52,38 @@ def test_create_collection_caches_index_for_one_hour(
     existing_dimension: int | None,
 ) -> None:
     if existing_dimension is not None:
-        search.dimensions["test"] = existing_dimension
+        ja_vector.create_collection([[0.0] * existing_dimension])
+        cache.now += 3600
 
     ja_vector.create_collection([[0.1, 0.2, 0.3]], [{}])
 
-    assert search.dimensions == {"test": 3 if existing_dimension is None else existing_dimension}
+    assert search.indices["test"].dimensions == (3 if existing_dimension is None else existing_dimension)
     assert cache.get("vector_indexing_test") == 1
     cache.now += 3599
     assert cache.get("vector_indexing_test") == 1
     cache.now += 1
     assert cache.get("vector_indexing_test") is None
+
+
+def test_japanese_collection_uses_kuromoji_for_indexing_and_search(
+    ja_vector: ElasticSearchJaVector, search: InMemoryElasticsearch
+) -> None:
+    ja_vector.create_collection([[0.1, 0.2]])
+
+    index = search.indices["test"]
+    assert index.content.type == "text"
+    assert index.content.analyzer == index.content.search_analyzer == "ja_analyzer"
+    analyzer = index.analyzers["ja_analyzer"]
+    assert analyzer.type == "custom"
+    assert analyzer.char_filter == ["icu_normalizer", "kuromoji_iteration_mark"]
+    assert analyzer.tokenizer == "kuromoji_tokenizer"
+    assert analyzer.filter == [
+        "kuromoji_baseform",
+        "kuromoji_part_of_speech",
+        "ja_stop",
+        "kuromoji_number",
+        "kuromoji_stemmer",
+    ]
 
 
 def test_failed_lookup_leaves_collection_uncached(
@@ -72,7 +94,7 @@ def test_failed_lookup_leaves_collection_uncached(
         ja_vector.create_collection([[0.1, 0.2]], [{}])
 
     assert cache.get("vector_indexing_test") is None
-    assert not search.dimensions
+    assert not search.indices
 
 
 def test_cache_expiry_is_relative_to_the_last_write(cache: CollectionCacheFake) -> None:

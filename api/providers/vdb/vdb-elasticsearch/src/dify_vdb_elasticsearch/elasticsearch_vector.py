@@ -1,7 +1,8 @@
 import json
 import logging
 import math
-from typing import Any, Protocol, cast, override
+from contextlib import AbstractContextManager
+from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast, override
 from urllib.parse import urlparse
 
 from elasticsearch import ConnectionError as ElasticsearchConnectionError
@@ -9,6 +10,7 @@ from elasticsearch import Elasticsearch, NotFoundError
 from flask import current_app
 from packaging.version import parse as parse_version
 from pydantic import BaseModel, model_validator
+from redis.lock import Lock
 from sqlalchemy.orm import Session
 
 from core.rag.datasource.vdb.field import Field
@@ -77,6 +79,37 @@ class ElasticsearchClientFactory(Protocol):
     def __call__(self, config: ElasticSearchConfig, /) -> Elasticsearch: ...
 
 
+class CollectionCache(Protocol):
+    """The lock and expiring marker used while creating an Elasticsearch index."""
+
+    def lock(self, name: str, *, timeout: int) -> AbstractContextManager[Lock | None]: ...
+
+    def get(self, name: str) -> bytes | str | int | None: ...
+
+    def set(self, name: str, value: int, *, ex: int) -> bool | None: ...
+
+
+class ContentMapping(TypedDict):
+    type: Literal["text"]
+    analyzer: NotRequired[str]
+    search_analyzer: NotRequired[str]
+
+
+class CustomAnalyzer(TypedDict):
+    type: Literal["custom"]
+    char_filter: list[str]
+    tokenizer: str
+    filter: list[str]
+
+
+class IndexAnalysis(TypedDict):
+    analyzer: dict[str, CustomAnalyzer]
+
+
+class IndexSettings(TypedDict):
+    analysis: IndexAnalysis
+
+
 class ElasticSearchVector(BaseVector):
     def __init__(
         self,
@@ -85,14 +118,16 @@ class ElasticSearchVector(BaseVector):
         attributes: list,
         *,
         client_factory: ElasticsearchClientFactory | None = None,
+        cache: CollectionCache = redis_client,
     ) -> None:
-        """Normalize the index name and check the server version, using the configured connection by default."""
+        """Normalize the index name, check the server version and use the supplied cache for index creation."""
         super().__init__(index_name.lower())
         create_client = self._init_client if client_factory is None else client_factory
         self._client: Elasticsearch = create_client(config)
         self._version = self._get_version()
         self._check_version()
         self._attributes = attributes
+        self._cache: CollectionCache = cache
 
     def _init_client(self, config: ElasticSearchConfig) -> Elasticsearch:
         """
@@ -286,16 +321,25 @@ class ElasticSearchVector(BaseVector):
         self.create_collection(embeddings, metadatas)
         self.add_texts(texts, embeddings, **kwargs)
 
+    def _content_mapping(self) -> ContentMapping:
+        """Use the default text analyzer for both indexing and search."""
+        return {"type": "text"}
+
+    def _index_settings(self) -> IndexSettings | None:
+        """Leave index settings to Elasticsearch unless a provider supplies its own analysis chain."""
+        return None
+
     def create_collection(
         self,
         embeddings: list[list[float]],
         metadatas: list[dict[Any, Any]] | None = None,
         index_params: dict[str, Any] | None = None,
-    ):
+    ) -> None:
+        """Size a missing index from the first embedding and cache its existence for one hour after success."""
         lock_name = f"vector_indexing_lock_{self._collection_name}"
-        with redis_client.lock(lock_name, timeout=20):
+        with self._cache.lock(lock_name, timeout=20):
             collection_exist_cache_key = f"vector_indexing_{self._collection_name}"
-            if redis_client.get(collection_exist_cache_key):
+            if self._cache.get(collection_exist_cache_key):
                 logger.info("Collection %s already exists.", self._collection_name)
                 return
 
@@ -303,8 +347,8 @@ class ElasticSearchVector(BaseVector):
                 dim = len(embeddings[0])
                 mappings = {
                     "properties": {
-                        Field.CONTENT_KEY: {"type": "text"},
-                        Field.VECTOR: {  # Make sure the dimension is correct here
+                        Field.CONTENT_KEY: self._content_mapping(),
+                        Field.VECTOR: {
                             "type": "dense_vector",
                             "dims": dim,
                             "index": True,
@@ -313,19 +357,21 @@ class ElasticSearchVector(BaseVector):
                         Field.METADATA_KEY: {
                             "type": "object",
                             "properties": {
-                                "doc_id": {"type": "keyword"},  # Map doc_id to keyword type
-                                "document_id": {"type": "keyword"},  # Map doc_id to keyword type
+                                "doc_id": {"type": "keyword"},
+                                "document_id": {"type": "keyword"},
                             },
                         },
                     }
                 }
 
-                self._client.indices.create(index=self._collection_name, mappings=mappings)
+                self._client.indices.create(
+                    index=self._collection_name, mappings=mappings, settings=self._index_settings()
+                )
                 logger.info("Created index %s with dimension %s", self._collection_name, dim)
             else:
                 logger.info("Collection %s already exists.", self._collection_name)
 
-            redis_client.set(collection_exist_cache_key, 1, ex=3600)
+            self._cache.set(collection_exist_cache_key, 1, ex=3600)
 
 
 class ElasticSearchVectorFactory(AbstractVectorFactory):
