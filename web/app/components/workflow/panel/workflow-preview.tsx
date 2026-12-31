@@ -84,11 +84,13 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
       ? evaluationHref
       : undefined
   const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
+  const hasChecklistErrors = useStore((s) => s.checklistItems.length > 0)
   const humanInputFormDataList = useStore((s) => s.workflowRunningData?.humanInputFormDataList)
   const humanInputFilledFormDataList = useStore(
     (s) => s.workflowRunningData?.humanInputFilledFormDataList,
   )
   const showInputTrigger = Boolean(showDebugAndPreviewPanel && showInputsPanel)
+  const [awaitingRunStart, setAwaitingRunStart] = useState(false)
   const [currentTab, setCurrentTab] = useState<string>(() => {
     let initial = showInputsPanel ? 'INPUT' : 'TRACING'
     if (showInputTrigger) initial = 'INPUT'
@@ -104,18 +106,26 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
   if (
     prevTabTriggers.showInputTrigger !== showInputTrigger ||
     prevTabTriggers.isListening !== isListening ||
-    !Object.is(prevTabTriggers.workflowRunningData, workflowRunningData)
+    !Object.is(prevTabTriggers.workflowRunningData, workflowRunningData) ||
+    (awaitingRunStart && hasChecklistErrors && showInputsPanel)
   ) {
     let nextTab: string | undefined
     if (showInputTrigger && prevTabTriggers.showInputTrigger !== showInputTrigger) nextTab = 'INPUT'
     if (isListening && prevTabTriggers.isListening !== isListening) nextTab = 'DETAIL'
-    if (!Object.is(prevTabTriggers.workflowRunningData, workflowRunningData))
+    if (!Object.is(prevTabTriggers.workflowRunningData, workflowRunningData)) {
       nextTab = resolveAutoTabForRunningData(workflowRunningData) ?? nextTab
+      setAwaitingRunStart(false)
+    }
+    if (awaitingRunStart && hasChecklistErrors && showInputsPanel) {
+      nextTab = 'INPUT'
+      setAwaitingRunStart(false)
+    }
     setPrevTabTriggers({ showInputTrigger, isListening, workflowRunningData })
     if (nextTab) setCurrentTab(nextTab)
   }
 
   const switchTab = (tab: string) => {
+    if (tab !== 'RESULT') setAwaitingRunStart(false)
     setCurrentTab(tab)
   }
 
@@ -230,7 +240,10 @@ const WorkflowPreview = ({ evaluationHref }: WorkflowPreviewProps) => {
                 </div>
               )}
               <InputsPanel
-                onRun={() => switchTab('RESULT')}
+                onRun={() => {
+                  setAwaitingRunStart(true)
+                  switchTab('RESULT')
+                }}
                 beforeRun={
                   connections.nodes.length
                     ? () => connections.beforeRun({ openOnFailure: false })

@@ -981,3 +981,52 @@ describe('Evaluation guidance', () => {
     }
   })
 })
+
+it('returns to the input tab with typed inputs preserved when checklist errors appear before the run starts', async () => {
+  const user = userEvent.setup()
+  const handleRun = vi.fn()
+  const { store } = renderPreview({
+    nodes: [
+      createStartNode({
+        data: {
+          variables: [
+            {
+              type: InputVarType.textInput,
+              variable: 'query',
+              label: 'Question',
+              required: true,
+              max_length: 100,
+            },
+          ],
+        },
+      }),
+    ],
+    initialStoreState: { showInputsPanel: true, showDebugAndPreviewPanel: true },
+    hooksStoreProps: { handleRun },
+  })
+
+  await user.type(screen.getByRole('textbox', { name: /Question/ }), 'Keep this input')
+  await user.click(screen.getByRole('button', { name: 'workflow.singleRun.startRun' }))
+  expect(handleRun).toHaveBeenCalledOnce()
+  expect(
+    screen.queryByRole('button', { name: 'workflow.singleRun.startRun' }),
+  ).not.toBeInTheDocument()
+
+  act(() => {
+    store.setState({
+      checklistItems: [
+        {
+          id: 'llm-1',
+          type: BlockEnum.LLM,
+          title: 'LLM',
+          errorMessages: ['Model is required'],
+          canNavigate: true,
+        },
+      ],
+    })
+  })
+
+  expect(screen.getByRole('textbox', { name: /Question/ })).toHaveValue('Keep this input')
+  expect(screen.getByRole('status')).toHaveTextContent('LLM Model is required')
+  expect(screen.getByRole('button', { name: 'workflow.singleRun.startRun' })).toBeDisabled()
+})

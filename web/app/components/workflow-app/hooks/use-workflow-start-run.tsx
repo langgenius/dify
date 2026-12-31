@@ -23,10 +23,28 @@ export const useWorkflowStartRun = (
   const isChatflow = useAtomValue(isChatflowAtom)
   const { handleCancelDebugAndPreviewPanel } = useWorkflowInteractions()
 
+  const openChecklistIfInvalid = () => {
+    const { checklistItems, setChecklistOpen } = workflowStore.getState()
+    if (checklistItems.length === 0) return false
+
+    setChecklistOpen(true)
+    return true
+  }
+
   const handleWorkflowStartRunInWorkflow = async () => {
-    const { workflowRunningData } = workflowStore.getState()
+    const {
+      debugPreviewController,
+      workflowRunningData,
+      showDebugAndPreviewPanel,
+      setShowDebugAndPreviewPanel,
+      setShowInputsPanel,
+      setShowEnvPanel,
+      setShowGlobalVariablePanel,
+    } = workflowStore.getState()
 
     if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
+
+    if (!showDebugAndPreviewPanel && openChecklistIfInvalid()) return
 
     const { getNodes } = store.getState()
     const nodes = getNodes()
@@ -35,14 +53,6 @@ export const useWorkflowStartRun = (
 
     const startVariables = startNode?.data.variables || []
     const fileSettings = featuresStore!.getState().features.file
-    const {
-      debugPreviewController,
-      showDebugAndPreviewPanel,
-      setShowDebugAndPreviewPanel,
-      setShowInputsPanel,
-      setShowEnvPanel,
-      setShowGlobalVariablePanel,
-    } = workflowStore.getState()
 
     setShowEnvPanel(false)
     setShowGlobalVariablePanel(false)
@@ -59,6 +69,7 @@ export const useWorkflowStartRun = (
     ) {
       await doSyncWorkflowDraft()
       if (debugPreviewController.signal.aborted) return
+      if (openChecklistIfInvalid()) return
       handleRun({ inputs: {}, files: [] })
       setShowDebugAndPreviewPanel(true)
       setShowInputsPanel(false)
@@ -87,6 +98,8 @@ export const useWorkflowStartRun = (
 
     if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
 
+    if (!showDebugAndPreviewPanel && openChecklistIfInvalid()) return
+
     const { getNodes } = store.getState()
     const nodes = getNodes()
     const scheduleNode = nodes.find(
@@ -113,6 +126,10 @@ export const useWorkflowStartRun = (
 
     await doSyncWorkflowDraft()
     if (debugPreviewController.signal.aborted) return
+    if (openChecklistIfInvalid()) {
+      handleCancelDebugAndPreviewPanel()
+      return
+    }
     handleRun({}, undefined, {
       mode: TriggerType.Schedule,
       scheduleNodeId: nodeId,
@@ -140,6 +157,8 @@ export const useWorkflowStartRun = (
 
     if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
 
+    if (openChecklistIfInvalid()) return
+
     const { getNodes } = store.getState()
     const nodes = getNodes()
     const webhookNode = nodes.find(
@@ -164,6 +183,10 @@ export const useWorkflowStartRun = (
 
     await doSyncWorkflowDraft()
     if (debugPreviewController.signal.aborted) return
+    if (openChecklistIfInvalid()) {
+      handleCancelDebugAndPreviewPanel()
+      return
+    }
     handleRun({ node_id: nodeId }, undefined, {
       mode: TriggerType.Webhook,
       webhookNodeId: nodeId,
@@ -187,6 +210,8 @@ export const useWorkflowStartRun = (
     } = workflowStore.getState()
 
     if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
+
+    if (openChecklistIfInvalid()) return
 
     const { getNodes } = store.getState()
     const nodes = getNodes()
@@ -212,6 +237,10 @@ export const useWorkflowStartRun = (
 
     await doSyncWorkflowDraft()
     if (debugPreviewController.signal.aborted) return
+    if (openChecklistIfInvalid()) {
+      handleCancelDebugAndPreviewPanel()
+      return
+    }
     handleRun({ node_id: nodeId }, undefined, {
       mode: TriggerType.Plugin,
       pluginNodeId: nodeId,
@@ -235,6 +264,8 @@ export const useWorkflowStartRun = (
 
     if (workflowRunningData?.result.status === WorkflowRunningStatus.Running) return
 
+    if (openChecklistIfInvalid()) return
+
     setShowEnvPanel(false)
     setShowGlobalVariablePanel(false)
     setShowInputsPanel(false)
@@ -246,6 +277,10 @@ export const useWorkflowStartRun = (
 
     await doSyncWorkflowDraft()
     if (debugPreviewController.signal.aborted) return
+    if (openChecklistIfInvalid()) {
+      handleCancelDebugAndPreviewPanel()
+      return
+    }
     handleRun({ node_ids: nodeIds }, undefined, {
       mode: TriggerType.All,
       allNodeIds: nodeIds,
@@ -255,8 +290,6 @@ export const useWorkflowStartRun = (
   const handleWorkflowStartRunInChatflow = async () => {
     const {
       showDebugAndPreviewPanel,
-      checklistItems,
-      setChecklistOpen,
       setShowDebugAndPreviewPanel,
       setHistoryWorkflowData,
       setShowEnvPanel,
@@ -264,10 +297,7 @@ export const useWorkflowStartRun = (
       setShowGlobalVariablePanel,
     } = workflowStore.getState()
 
-    if (!showDebugAndPreviewPanel && checklistItems.length > 0) {
-      setChecklistOpen(true)
-      return
-    }
+    if (!showDebugAndPreviewPanel && openChecklistIfInvalid()) return
 
     setShowEnvPanel(false)
     setShowChatVariablePanel(false)

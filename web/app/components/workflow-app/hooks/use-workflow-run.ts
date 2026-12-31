@@ -240,6 +240,19 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
       return
     }
 
+    const abortIfChecklistInvalid = () => {
+      const state = workflowStore.getState()
+      if (state.checklistItems.length === 0) return false
+      clearListeningState(state)
+      if (isInWorkflowDebug && !state.showInputsPanel && !state.workflowRunningData)
+        state.setShowDebugAndPreviewPanel(false)
+      state.setChecklistOpen(true)
+      void callback?.onCompleted?.(true)
+      return true
+    }
+
+    if (abortIfChecklistInvalid()) return
+
     stopCheck.clear()
     // Polling, the initial stream and any resumed stream belong to the same run.
     activeRunRef.current?.abort()
@@ -266,6 +279,7 @@ const useWorkflowRunBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
     collaborativeWorkflow.setNodes(newNodes, false)
     await doSyncWorkflowDraft()
     if (ownerSignal.aborted) return
+    if (abortIfChecklistInvalid()) return
 
     const {
       onWorkflowStarted,
