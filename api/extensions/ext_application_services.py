@@ -209,6 +209,8 @@ from services.agent_calls.native_execution import NativeAgentCallWorker
 from services.agent_calls.runtime_policy import RuntimeAgentCallPolicy
 from services.agent_calls.scheduling import LOCAL_TARGETS, DispatchLimits
 from services.agent_calls.service import AgentCallService
+from services.agent_provider_gateway import PluginAgentProviderGateway
+from services.agent_provider_service import AgentProviderService
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
 from services.annotation_query import AnnotationQuery
@@ -463,6 +465,7 @@ class AppScopedEndUserServices:
 
 @dataclass(frozen=True, slots=True)
 class ApplicationServices:
+    agent_providers: AgentProviderService
     consumer: ConsumerService
     moderation: ModerationService
     api_moderation: APIModerationService
@@ -1142,6 +1145,7 @@ def build_application_services(
     )
 
     return ApplicationServices(
+        agent_providers=AgentProviderService(providers=PluginAgentProviderGateway()),
         consumer=build_consumer_service(
             database_client=database_client,
             access=installed_apps.access,
