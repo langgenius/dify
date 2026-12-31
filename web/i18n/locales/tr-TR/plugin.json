@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "Pazar Yeri'nden yüklendi",
   "detailPanel.configureModel": "Modeli yapılandırma",
   "detailPanel.configureTool": "Aracı yapılandır",
-  "detailPanel.deprecation.fullMessage": "Bu eklenti {{deprecatedReason}} nedeniyle kullanım dışı bırakılmıştır ve artık güncellenmeyecek. Lütfen bunun yerine <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink>'i kullanın.",
+  "detailPanel.deprecation.fullMessage": "Bu eklenti {{deprecatedReason}} nedeniyle kullanım dışı bırakılmıştır ve artık güncellenmeyecek. Lütfen bunun yerine <CustomLink>{{-alternativePluginId}}</CustomLink>'i kullanın.",
   "detailPanel.deprecation.noReason": "Bu eklenti kullanımdan kaldırıldı ve artık güncellenmeyecek.",
   "detailPanel.deprecation.onlyReason": "Bu eklenti {{deprecatedReason}} nedeniyle kullanımdan kaldırılmıştır ve artık güncellenmeyecektir.",
   "detailPanel.deprecation.reason.businessAdjustments": "iş ayarlamaları",

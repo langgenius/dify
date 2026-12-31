@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "Diinstal dari Marketplace",
   "detailPanel.configureModel": "Mengonfigurasi model",
   "detailPanel.configureTool": "Konfigurasikan alat",
-  "detailPanel.deprecation.fullMessage": "Plugin ini telah dihentikan karena {{deprecatedReason}}, dan tidak akan diperbarui lagi. Silakan gunakan <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> sebagai gantinya.",
+  "detailPanel.deprecation.fullMessage": "Plugin ini telah dihentikan karena {{deprecatedReason}}, dan tidak akan diperbarui lagi. Silakan gunakan <CustomLink>{{-alternativePluginId}}</CustomLink> sebagai gantinya.",
   "detailPanel.deprecation.noReason": "Plugin ini tidak digunakan lagi dan tidak akan diperbarui lagi.",
   "detailPanel.deprecation.onlyReason": "Plugin ini telah dihentikan penggunaannya karena {{deprecatedReason}} dan tidak akan diperbarui lagi.",
   "detailPanel.deprecation.reason.businessAdjustments": "Penyesuaian bisnis",

@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "Geïnstalleerd vanuit Marketplace",
   "detailPanel.configureModel": "Model configureren",
   "detailPanel.configureTool": "Tool configureren",
-  "detailPanel.deprecation.fullMessage": "Deze integratie is verouderd vanwege {{deprecatedReason}} en wordt niet meer bijgewerkt. Gebruik in plaats daarvan <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink>.",
+  "detailPanel.deprecation.fullMessage": "Deze integratie is verouderd vanwege {{deprecatedReason}} en wordt niet meer bijgewerkt. Gebruik in plaats daarvan <CustomLink>{{-alternativePluginId}}</CustomLink>.",
   "detailPanel.deprecation.noReason": "Deze integratie is verouderd en wordt niet meer bijgewerkt.",
   "detailPanel.deprecation.onlyReason": "Deze integratie is verouderd vanwege {{deprecatedReason}} en wordt niet meer bijgewerkt.",
   "detailPanel.deprecation.reason.businessAdjustments": "zakelijke aanpassingen",

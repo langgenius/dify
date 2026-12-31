@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "마켓플레이스에서 설치됨",
   "detailPanel.configureModel": "모델 구성",
   "detailPanel.configureTool": "구성 도구",
-  "detailPanel.deprecation.fullMessage": "이 플러그인은 {{deprecatedReason}}로 인해 사용 중단되었으며 더 이상 업데이트되지 않습니다. 대신 <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink>를 사용하십시오.",
+  "detailPanel.deprecation.fullMessage": "이 플러그인은 {{deprecatedReason}}로 인해 사용 중단되었으며 더 이상 업데이트되지 않습니다. 대신 <CustomLink>{{-alternativePluginId}}</CustomLink>를 사용하십시오.",
   "detailPanel.deprecation.noReason": "이 플러그인은 더 이상 지원되지 않으며 업데이트되지 않을 것입니다.",
   "detailPanel.deprecation.onlyReason": "이 플러그인은 {{deprecatedReason}}로 인해 사용 중단되었으며 더 이상 업데이트되지 않습니다.",
   "detailPanel.deprecation.reason.businessAdjustments": "사업 조정",

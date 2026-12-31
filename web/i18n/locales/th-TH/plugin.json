@@ -148,7 +148,7 @@
   "detailPanel.categoryTip.marketplace": "ติดตั้งจาก Marketplace",
   "detailPanel.configureModel": "กําหนดค่าแบบจําลอง",
   "detailPanel.configureTool": "กําหนดค่าเครื่องมือ",
-  "detailPanel.deprecation.fullMessage": "ปลั๊กอินนี้ถูกยกเลิกการใช้งานเนื่องจาก {{deprecatedReason}} และจะไม่มีการอัปเดตอีกต่อไป กรุณาใช้ <CustomLink href='https://example.com/'>{{-alternativePluginId}}</CustomLink> แทน.",
+  "detailPanel.deprecation.fullMessage": "ปลั๊กอินนี้ถูกยกเลิกการใช้งานเนื่องจาก {{deprecatedReason}} และจะไม่มีการอัปเดตอีกต่อไป กรุณาใช้ <CustomLink>{{-alternativePluginId}}</CustomLink> แทน.",
   "detailPanel.deprecation.noReason": "ปลั๊กอินนี้ได้ถูกยกเลิกใช้งานและจะไม่มีการอัปเดตอีกต่อไป.",
   "detailPanel.deprecation.onlyReason": "ปลั๊กอินนี้ถูกเลิกใช้เนื่องจาก {{deprecatedReason}} และจะไม่มีการอัปเดตอีกต่อไป.",
   "detailPanel.deprecation.reason.businessAdjustments": "การปรับเปลี่ยนธุรกิจ",
