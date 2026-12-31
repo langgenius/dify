@@ -98,6 +98,41 @@ const isStructuredOutputChildren = (children: Var['children']): children is Stru
   return !!children && !Array.isArray(children) && 'schema' in children
 }
 
+function varsToStructProperties(children: Var[]): Record<string, Field> {
+  const properties: Record<string, Field> = {}
+  for (const child of children) properties[child.variable] = varToStructField(child)
+
+  return properties
+}
+
+function varToStructField(variable: Var): Field {
+  const field: Field = {
+    type: varTypeToStructType(variable.type),
+  }
+
+  if (Array.isArray(variable.children) && variable.children.length > 0) {
+    if (variable.type === VarType.object)
+      field.properties = varsToStructProperties(variable.children)
+    else if (variable.type === VarType.arrayObject) {
+      field.items = {
+        type: Type.object,
+        properties: varsToStructProperties(variable.children),
+      }
+    }
+  }
+
+  return field
+}
+
+export const objectChildrenToStructuredOutput = (children: Var[]): StructuredOutput => ({
+  schema: {
+    type: Type.object,
+    properties: varsToStructProperties(children),
+    required: [],
+    additionalProperties: false,
+  },
+})
+
 const findStructFieldByPath = (
   structuredOutput: StructuredOutput,
   path: string[],
@@ -259,18 +294,7 @@ export const getVariableStructuredOutput = (itemData: Var): StructuredOutput | n
   if (hasStructuredOutputChildren(itemData)) return itemData.children as StructuredOutput
   if (!hasNestedVarChildren(itemData)) return null
 
-  const properties: Record<string, Field> = {}
-  for (const child of itemData.children as Var[])
-    properties[child.variable] = { type: varTypeToStructType(child.type) }
-
-  return {
-    schema: {
-      type: Type.object,
-      properties,
-      required: [],
-      additionalProperties: false,
-    },
-  }
+  return objectChildrenToStructuredOutput(itemData.children as Var[])
 }
 
 export const resolveVariableValueSelector = ({

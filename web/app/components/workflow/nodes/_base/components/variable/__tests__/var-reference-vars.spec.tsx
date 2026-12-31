@@ -311,6 +311,50 @@ describe('VarReferenceVars', () => {
     )
   })
 
+  it('selects nested Agent object fields with the full node path', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+
+    render(
+      <VarReferenceVars
+        hideSearch
+        keyboardTarget={keyboardTarget}
+        vars={createVars([
+          {
+            title: 'Agent',
+            nodeId: 'agent-node',
+            vars: [
+              {
+                variable: 'report',
+                type: VarType.object,
+                children: [
+                  {
+                    variable: 'metrics',
+                    type: VarType.object,
+                    children: [{ variable: 'score', type: VarType.number }],
+                  },
+                ],
+              },
+            ],
+          },
+        ])}
+        filterVar={(variable) => variable.type === VarType.number}
+        onChange={onChange}
+      />,
+    )
+
+    const root = screen.getByText('report')
+    await user.click(root)
+    expect(onChange).not.toHaveBeenCalled()
+
+    await user.hover(root)
+    await user.click(await screen.findByText('score'))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(
+      ['agent-node', 'report', 'metrics', 'score'],
+      expect.objectContaining({ variable: 'score', type: VarType.number }),
+    )
+  })
+
   it('passes resolved child Var metadata when selecting structured_output leaf and nested fields', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()

@@ -8,6 +8,7 @@ import {
   getValueSelector,
   getVariableCategory,
   getVariableDisplayName,
+  objectChildrenToStructuredOutput,
   resolveSelectedChildVar,
 } from '../var-reference-vars.helpers'
 
@@ -186,5 +187,31 @@ describe('var-reference-vars helpers', () => {
     expect(resolveSelectedChildVar(structuredParent, ['llm-1', 'structured_output'])).toBe(
       structuredParent,
     )
+  })
+
+  it('converts nested object children into a structured picker schema', () => {
+    expect(
+      objectChildrenToStructuredOutput([
+        {
+          variable: 'metrics',
+          type: VarType.object,
+          children: [{ variable: 'score', type: VarType.number }],
+        },
+      ]),
+    ).toEqual({
+      schema: {
+        type: Type.object,
+        properties: {
+          metrics: {
+            type: Type.object,
+            properties: {
+              score: { type: Type.number },
+            },
+          },
+        },
+        required: [],
+        additionalProperties: false,
+      },
+    })
   })
 })

@@ -1,5 +1,6 @@
 import type {
   DeclaredOutputConfig,
+  DeclaredOutputType,
   WorkflowOutputRoutes,
 } from '@dify/contracts/api/console/apps/types.gen'
 import type { AgentV2NodeType } from './types'
@@ -19,7 +20,7 @@ export const AGENT_V2_RESERVED_OUTPUT_NAMES: ReadonlySet<string> = new Set([
   '_session',
 ])
 
-const outputVarTypes: Record<DeclaredOutputConfig['type'], VarType> = {
+const outputVarTypes: Record<DeclaredOutputType, VarType> = {
   array: VarType.array,
   boolean: VarType.boolean,
   file: VarType.file,
@@ -28,13 +29,59 @@ const outputVarTypes: Record<DeclaredOutputConfig['type'], VarType> = {
   string: VarType.string,
 }
 
-const arrayItemVarTypes: Record<DeclaredOutputConfig['type'], VarType> = {
+const arrayItemVarTypes: Record<DeclaredOutputType, VarType> = {
   array: VarType.array,
   boolean: VarType.arrayBoolean,
   file: VarType.arrayFile,
   number: VarType.arrayNumber,
   object: VarType.arrayObject,
   string: VarType.arrayString,
+}
+
+type DeclaredOutputNode = {
+  name: string
+  type: DeclaredOutputType
+  array_item?: {
+    type?: DeclaredOutputType | null
+    children?: readonly unknown[] | null
+  } | null
+  children?: readonly unknown[] | null
+}
+
+const isDeclaredOutputType = (value: unknown): value is DeclaredOutputType =>
+  typeof value === 'string' && value in outputVarTypes
+
+const isDeclaredOutputNode = (value: unknown): value is DeclaredOutputNode => {
+  if (!value || typeof value !== 'object') return false
+
+  const node = value as { name?: unknown; type?: unknown }
+  return typeof node.name === 'string' && isDeclaredOutputType(node.type)
+}
+
+const readDeclaredOutputChildren = (output: DeclaredOutputNode): DeclaredOutputNode[] => {
+  const isArrayObject =
+    output.type === 'array' && (!output.array_item?.type || output.array_item.type === 'object')
+  const rawChildren = isArrayObject
+    ? output.array_item?.children
+    : output.type === 'object'
+      ? output.children
+      : undefined
+
+  if (!Array.isArray(rawChildren)) return []
+
+  return rawChildren.filter(isDeclaredOutputNode)
+}
+
+const declaredOutputToVar = (output: DeclaredOutputNode): Var => {
+  const children = readDeclaredOutputChildren(output).map(declaredOutputToVar)
+  const variable: Var = {
+    variable: output.name,
+    type: getDeclaredOutputVarType(output),
+  }
+
+  if (children.length) variable.children = children
+
+  return variable
 }
 
 export function getAgentV2DeclaredOutputs(data: AgentV2NodeType) {
@@ -63,16 +110,19 @@ export function normalizeAgentV2DeclaredOutputs(
   return [...systemOutputs, ...getAgentV2CustomDeclaredOutputs(outputs)]
 }
 
-export function getDeclaredOutputVarType(output: DeclaredOutputConfig) {
-  if (output.type === 'array')
-    return output.array_item ? arrayItemVarTypes[output.array_item.type] : VarType.arrayObject
+export function getDeclaredOutputVarType(output: Pick<DeclaredOutputNode, 'type' | 'array_item'>) {
+  if (output.type === 'array') {
+    const itemType = output.array_item?.type
+    return itemType ? arrayItemVarTypes[itemType] : VarType.arrayObject
+  }
 
   return outputVarTypes[output.type]
 }
 
+export function declaredOutputsToVars(outputs: readonly DeclaredOutputConfig[]): Var[] {
+  return outputs.map((output) => declaredOutputToVar(output))
+}
+
 export function getAgentV2OutputVars(data: AgentV2NodeType): Var[] {
-  return getAgentV2DeclaredOutputs(data).map((output) => ({
-    variable: output.name,
-    type: getDeclaredOutputVarType(output),
-  }))
+  return declaredOutputsToVars(getAgentV2DeclaredOutputs(data))
 }

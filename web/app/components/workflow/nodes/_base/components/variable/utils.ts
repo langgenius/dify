@@ -44,8 +44,8 @@ import {
   TOOL_OUTPUT_STRUCT,
 } from '@/app/components/workflow/constants'
 import {
+  declaredOutputsToVars,
   getAgentV2OutputVars,
-  getDeclaredOutputVarType,
 } from '@/app/components/workflow/nodes/agent-v2/output-variables'
 import { isAgentV2NodeData } from '@/app/components/workflow/nodes/agent-v2/types'
 import DataSourceNodeDefault from '@/app/components/workflow/nodes/data-source/default'
@@ -213,11 +213,7 @@ const findExceptVarInObject = (
 
 const getExternalAgentOutputVars = (data: {
   agent_declared_outputs?: ExternalAgentWorkflowPreviewNodeData['agent_declared_outputs']
-}): Var[] =>
-  getExternalAgentDeclaredOutputs(data.agent_declared_outputs).map((output) => ({
-    variable: output.name,
-    type: getDeclaredOutputVarType(output),
-  }))
+}): Var[] => declaredOutputsToVars(getExternalAgentDeclaredOutputs(data.agent_declared_outputs))
 
 const formatItem = (
   item: any,
