@@ -13,6 +13,7 @@ import json
 import logging
 import threading
 import uuid as _uuid
+from itertools import batched
 from typing import Any, override
 from urllib.parse import urlparse
 
@@ -22,7 +23,7 @@ from pydantic import BaseModel, model_validator
 from sqlalchemy.orm import Session
 from weaviate.classes.data import DataObject
 from weaviate.classes.init import Auth
-from weaviate.classes.query import Filter, MetadataQuery
+from weaviate.classes.query import Filter, MetadataQuery, Sort
 from weaviate.exceptions import UnexpectedStatusCodeError, WeaviateQueryError
 
 from configs import dify_config
@@ -444,45 +445,47 @@ class WeaviateVector(BaseVector):
 
     @override
     def delete_by_ids(self, ids: list[str]) -> None:
-        """
-        Deletes objects by their UUID identifiers.
+        """Delete the given segment IDs from this collection, including legacy objects.
 
-        Silently ignores 404 errors for non-existent IDs.
-
-        Issue #41714: cleanup task (and any other caller) passes
-        ``index_node_id`` (a UUID) here. New objects inserted after this
-        fix use the segment's ``index_node_id`` as their Weaviate UUID, so
-        the call lands cleanly. **Pre-existing** objects written by the
-        old UUID5 path still don't match — fall through to a
-        backward-compatible ``doc_id``-metadata filter so they are
-        cleaned up too, and a legacy object whose Weaviate UUID differs
-        from its ``doc_id`` is still reaped.
+        Current objects use the segment ID as their UUID. Legacy objects are
+        deleted by their stored UUID only after verifying their full segment ID.
+        Missing objects are harmless, and other query or delete errors propagate.
         """
-        if not self._client.collections.exists(self._collection_name):
+        if not ids or not self._client.collections.exists(self._collection_name):
             return
 
         col = self._client.collections.use(self._collection_name)
+        page_size = 100
+        for group in batched(dict.fromkeys(ids), page_size, strict=False):
+            segment_ids = set(group)
+            object_ids = dict.fromkeys(group)
+            candidates = Filter.any_of([Filter.by_property("doc_id").equal(segment_id) for segment_id in group])
 
-        # 1. Best-effort direct delete by UUID for the fresh-write path.
-        #    404s mean the object was never written (or was written under
-        #    a different UUID), which is expected for legacy rows.
-        for uid in ids:
-            try:
-                col.data.delete_by_id(uid)
-            except UnexpectedStatusCodeError as e:
-                if e.status_code != 404:
-                    raise
+            # A legacy text index can match tokenized values. Verify each candidate
+            # against its stored ID, and finish paging before deleting any matches.
+            offset = 0
+            has_more = True
+            while has_more:
+                page = col.query.fetch_objects(
+                    filters=candidates,
+                    sort=Sort.by_id(),
+                    limit=page_size,
+                    offset=offset,
+                    return_properties=["doc_id"],
+                )
+                for obj in page.objects:
+                    segment_id = obj.properties.get("doc_id")
+                    if isinstance(segment_id, str) and segment_id in segment_ids:
+                        object_ids[str(obj.uuid)] = None
+                has_more = len(page.objects) == page_size
+                offset += len(page.objects)
 
-        # 2. Backward-compatible catch-up: the legacy UUID5 path (or any
-        #    other source) wrote rows whose Weaviate UUID no longer
-        #    matches ``index_node_id``. Reap them by the ``doc_id``
-        #    metadata so a delete pass never leaves orphans behind.
-        if ids:
-            try:
-                col.data.delete_many(where=Filter.by_property("doc_id").contains_any(ids))
-            except UnexpectedStatusCodeError as e:
-                if e.status_code != 404:
-                    raise
+            for object_id in object_ids:
+                try:
+                    col.data.delete_by_id(object_id)
+                except UnexpectedStatusCodeError as error:
+                    if error.status_code != 404:
+                        raise
 
     @override
     def search_by_vector(self, query_vector: list[float], **kwargs: Any) -> list[Document]:
