@@ -10,8 +10,8 @@ from configs import dify_config
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormEntity, HumanInputFormRepository
 from core.workflow.human_input_adapter import DeliveryChannelConfig
 from core.workflow.human_input_policy import resolve_variable_select_input_options
-from core.workflow.node_runtime import DifyFileReferenceFactory
 from graphon.nodes.human_input.entities import Completed, Expired, HITLContext, HITLDecision, PauseRequested
+from graphon.nodes.protocols import FileReferenceFactoryProtocol
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.factory import build_segment
 from graphon.variables.segments import Segment
@@ -76,7 +76,7 @@ class DifyHITLCallback:
         conversation_id: str | None = None,
         delivery_methods: Sequence[DeliveryChannelConfig] = (),
         display_in_ui: bool = False,
-        file_reference_factory: DifyFileReferenceFactory | None = None,
+        file_reference_factory: FileReferenceFactoryProtocol | None = None,
         execution_id_getter: Callable[[], str | None] | None = None,
     ) -> None:
         self._form_repository = form_repository
