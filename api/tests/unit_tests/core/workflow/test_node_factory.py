@@ -23,6 +23,7 @@ from core.workflow.node_factory import DifyNodeFactory, get_node_type_classes_ma
 from core.workflow.node_runtime import DifyPreparedLLM
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from graphon.entities.base_node_data import BaseNodeData
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
 from graphon.graph import Graph
 from graphon.graph.validation import GraphValidationError
@@ -130,6 +131,34 @@ class TestNodeFactoryCases:
 
             with pytest.raises(ValueError, match="No class mapping found for node type: unknown"):
                 factory.create_node({"id": "node-1", "data": {"type": "unknown"}})
+
+        def test_paused_v1_form_ids_outlive_the_engine_resume_reset(self) -> None:
+            state = RuntimeState(variable_pool=VariablePool(), start_at=0, workflow_id="workflow-1")
+            state.graph_execution.pause_reasons.append(
+                HitlRequired(session_id="root-form", node_id="node-1", node_title="Human Input")
+            )
+            factory = DifyNodeFactory(
+                init_params=build_test_graph_init_params(
+                    tenant_id="tenant",
+                    app_id="app",
+                    user_id="user",
+                    user_from=UserFrom.END_USER,
+                    invoke_from=InvokeFrom.WEB_APP,
+                ),
+                runtime_state=state,
+                knowledge_retrieval=make_knowledge_retriever(),
+                knowledge_index_files=_knowledge_index_files(),
+            )
+
+            # A resumed run clears the reasons before a Loop / Iteration child
+            # frame builds its nodes, so the mapping has to be captured already.
+            state.graph_execution.pause_reasons = []
+            child = factory.with_runtime_state(
+                RuntimeState(variable_pool=VariablePool(), start_at=0, graph_execution=state.graph_execution)
+            )
+
+            assert factory._paused_v1_form_ids == {"node-1": "root-form"}
+            assert child._paused_v1_form_ids == {"node-1": "root-form"}
 
         def test_child_factories_keep_root_container_ledger_for_agent_sessions(self) -> None:
             factory = self._factory()
