@@ -63,7 +63,7 @@ const getIterationExecutions = (
 export const getIterationResultList = (nodeInfo: NodeTracing, allExecutions?: NodeTracing[]) => {
   const iterationMetadata = nodeInfo.execution_metadata
 
-  if (!iterationMetadata?.iteration_duration_map) return nodeInfo.details || []
+  if (!iterationMetadata?.iteration_duration_map || !allExecutions) return nodeInfo.details || []
 
   const iterations = Object.keys(iterationMetadata.iteration_duration_map)
     .map((key) => getIterationExecutions(key, nodeInfo, allExecutions))
