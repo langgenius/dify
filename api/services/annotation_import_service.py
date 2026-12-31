@@ -107,41 +107,50 @@ def parse_annotation_csv(stream: IO[bytes], *, min_records: int, max_records: in
     stream.seek(0)
     if first_chunk.count(b"\n") == 0:
         raise AnnotationImportValidationError("The CSV file appears to be empty or invalid.")
+    # Read in bounded chunks and apply max_records to valid records only:
+    # rows skipped for an empty question/answer must neither consume the
+    # limit (dropping later valid rows) nor trip it on their own.
+    records: list[AnnotationImportRecord] = []
     try:
-        dataframe = pd.read_csv(
-            stream, dtype=str, keep_default_na=False, nrows=max_records + 1, engine="python", on_bad_lines="skip"
+        chunks = pd.read_csv(
+            stream,
+            dtype=str,
+            keep_default_na=False,
+            chunksize=max(max_records + 1, 1),
+            engine="python",
+            on_bad_lines="skip",
         )
+        for dataframe in chunks:
+            if len(dataframe.columns) < 2:
+                raise AnnotationImportValidationError(
+                    "Invalid CSV format. The file must contain at least 2 columns (question and answer)."
+                )
+            for index, row in dataframe.iterrows():
+                try:
+                    question_raw, answer_raw = row.iloc[0], row.iloc[1]
+                except (IndexError, KeyError):
+                    continue
+                question = str(question_raw).strip() if question_raw is not None else ""
+                answer = str(answer_raw).strip() if answer_raw is not None else ""
+                if not question or not answer or question.lower() == "nan" or answer.lower() == "nan":
+                    continue
+                if len(records) >= max_records:
+                    raise AnnotationImportValidationError(
+                        f"The CSV file contains too many records. Maximum {max_records} records allowed per import. "
+                        "Please split your file into smaller batches."
+                    )
+                row_number = int(index) + 2 if isinstance(index, (int, float)) else len(records) + 2
+                if len(question) > 2000:
+                    raise AnnotationImportValidationError(
+                        f"Question at row {row_number} is too long. Maximum 2000 characters allowed."
+                    )
+                if len(answer) > 10000:
+                    raise AnnotationImportValidationError(
+                        f"Answer at row {row_number} is too long. Maximum 10000 characters allowed."
+                    )
+                records.append({"question": question, "answer": answer})
     except (ValueError, CSVError) as exc:
         raise AnnotationImportValidationError(str(exc)) from exc
-    if len(dataframe.columns) < 2:
-        raise AnnotationImportValidationError(
-            "Invalid CSV format. The file must contain at least 2 columns (question and answer)."
-        )
-    records: list[AnnotationImportRecord] = []
-    for index, row in dataframe.iterrows():
-        if len(records) >= max_records:
-            raise AnnotationImportValidationError(
-                f"The CSV file contains too many records. Maximum {max_records} records allowed per import. "
-                "Please split your file into smaller batches."
-            )
-        try:
-            question_raw, answer_raw = row.iloc[0], row.iloc[1]
-        except (IndexError, KeyError):
-            continue
-        question = str(question_raw).strip() if question_raw is not None else ""
-        answer = str(answer_raw).strip() if answer_raw is not None else ""
-        if not question or not answer or question.lower() == "nan" or answer.lower() == "nan":
-            continue
-        row_number = int(index) + 2 if isinstance(index, (int, float)) else len(records) + 2
-        if len(question) > 2000:
-            raise AnnotationImportValidationError(
-                f"Question at row {row_number} is too long. Maximum 2000 characters allowed."
-            )
-        if len(answer) > 10000:
-            raise AnnotationImportValidationError(
-                f"Answer at row {row_number} is too long. Maximum 10000 characters allowed."
-            )
-        records.append({"question": question, "answer": answer})
     if len(records) < min_records:
         raise AnnotationImportValidationError(
             f"The CSV file must contain at least {min_records} valid annotation record(s). "
