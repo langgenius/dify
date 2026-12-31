@@ -11,6 +11,7 @@ import {
 import { TagFilter } from '@/features/tag-management/tag-filter'
 
 type Props = {
+  showType?: boolean
   canConnectExternalDataset: boolean
   canCreateDataset: boolean
   creatorFilterValue: string[]
@@ -32,6 +33,7 @@ type Props = {
 }
 
 const DatasetListHeader = ({
+  showType,
   canConnectExternalDataset,
   canCreateDataset,
   creatorFilterValue,
@@ -51,14 +53,14 @@ const DatasetListHeader = ({
   stepByStepTourCreateMenuOpen,
   stepByStepTourCreateMenuTarget,
 }: Props) => {
-  const { t } = useTranslation(['common', 'dataset'])
+  const { t } = useTranslation(['common', 'dataset', 'knowledgeSpace'])
   const showCreateMenu = canCreateDataset || canConnectExternalDataset
   const createMenu = useStepByStepTourControlledMenu({
     controlledOpen: stepByStepTourCreateMenuOpen,
   })
 
   return (
-    <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-background-body px-8 pt-3.5 pb-2">
+    <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-background-body px-4 pt-3.5 pb-2 sm:px-8">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <TagFilter
           type="knowledge"
@@ -71,6 +73,7 @@ const DatasetListHeader = ({
         <CreatorFilter value={creatorFilterValue} onChange={onCreatorsChange} />
         <SearchInput
           className="w-full min-w-0 sm:w-50"
+          placeholder={showType ? t(($) => $.searchClassic, { ns: 'knowledgeSpace' }) : undefined}
           value={keywords}
           onValueChange={onKeywordsChange}
         />
@@ -80,7 +83,11 @@ const DatasetListHeader = ({
             <CheckboxWithLabel
               isChecked={includeAll}
               onChange={onIncludeAllChange}
-              label={t(($) => $.allKnowledge, { ns: 'dataset' })}
+              label={
+                showType
+                  ? t(($) => $.allClassic, { ns: 'knowledgeSpace' })
+                  : t(($) => $.allKnowledge, { ns: 'dataset' })
+              }
               labelClassName="system-md-regular text-text-tertiary"
               className="h-8"
               tooltip={t(($) => $.allKnowledgeDescription, { ns: 'dataset' }) as string}
@@ -100,7 +107,11 @@ const DatasetListHeader = ({
                   data-step-by-step-tour-target={stepByStepTourCreateMenuTarget}
                 >
                   <span aria-hidden className="i-ri-add-line size-4 shrink-0" />
-                  <span>{t(($) => $['operation.create'], { ns: 'common' })}</span>
+                  <span>
+                    {showType
+                      ? t(($) => $.createClassic, { ns: 'knowledgeSpace' })
+                      : t(($) => $['operation.create'], { ns: 'common' })}
+                  </span>
                   <span aria-hidden className="i-ri-arrow-down-s-line size-4 shrink-0" />
                 </Button>
               }

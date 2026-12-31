@@ -2,11 +2,12 @@ import type { KnowledgeFsUpgradeJobResponse } from '@dify/contracts/api/console/
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { page } from 'vite-plus/test/browser'
+import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
+import { createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
-import { render } from '@/test/render-with-router'
 import { KnowledgeUpgradeProvider } from '../../upgrade/knowledge-upgrade-context'
 import { NewKnowledgeList } from '../new-knowledge-list'
 
@@ -116,6 +117,11 @@ export const members = [
 }))
 
 export const knowledgeList = () => page.getByRole('list', { name: 'dataset.knowledge' })
+export const agentRegion = () => page.getByRole('region', { name: 'knowledgeSpace.new' })
+export const guideButton = () =>
+  agentRegion().getByRole('button', { name: 'knowledgeSpace.guide.open' })
+export const guideDialog = (step: 'organize' | 'add' | 'research' = 'organize') =>
+  page.getByRole('dialog', { name: `knowledgeSpace.guide.${step}.title` })
 export const upgradeCards = (name: string) =>
   knowledgeList().getByRole('listitem').filter({ hasText: name })
 export const search = () => page.getByRole('searchbox', { name: 'common.operation.search' })
@@ -140,18 +146,21 @@ export async function setup({
     workspacePermissionKeys: ['dataset.create_and_management', 'dataset.external.connect'],
     ...options,
   })
+  const { NavigationProvider, router } = createTestNavigation()
   const rendered = await render(
-    <QueryProvider>
-      <UrlState>
-        <KnowledgeUpgradeProvider onUpgradeStarted={() => {}}>
-          <NewKnowledgeList />
-        </KnowledgeUpgradeProvider>
-      </UrlState>
-    </QueryProvider>,
+    <NavigationProvider>
+      <QueryProvider>
+        <UrlState>
+          <KnowledgeUpgradeProvider onUpgradeStarted={() => {}}>
+            <NewKnowledgeList />
+          </KnowledgeUpgradeProvider>
+        </UrlState>
+      </QueryProvider>
+    </NavigationProvider>,
   )
   const refresh = (...queryKeys: readonly unknown[][]) =>
     Promise.all(queryKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
-  return { ...rendered, queryClient, onUrlUpdate, refresh }
+  return { ...rendered, queryClient, onUrlUpdate, refresh, router }
 }
 
 export const lastSearchParams = (onUrlUpdate: Awaited<ReturnType<typeof setup>>['onUrlUpdate']) =>

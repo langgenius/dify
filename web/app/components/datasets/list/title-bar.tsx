@@ -16,15 +16,9 @@ type Props = {
   className?: string
   /** Shown before the API links, e.g. the MCP Connector of Agent Knowledge Bases. */
   extraActions?: ReactNode
-  viewSwitcher?: ReactNode
 }
 
-export function KnowledgeListTitleBar({
-  apiReferenceUrl,
-  className,
-  extraActions,
-  viewSwitcher,
-}: Props) {
+export function KnowledgeListTitleBar({ apiReferenceUrl, className, extraActions }: Props) {
   const { t } = useTranslation(['dataset'])
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   const canConnectExternalDataset = hasPermission(
@@ -35,14 +29,17 @@ export function KnowledgeListTitleBar({
   const [showExternalApiPanel, setShowExternalApiPanel] = useState(false)
 
   return (
-    <div className={cn('shrink-0 bg-background-body pt-4 focus-within:z-20', className)}>
+    <div
+      className={cn(
+        'shrink-0 bg-background-body pt-4 focus-within:z-20',
+        extraActions && '@container/knowledge-header',
+        className,
+      )}
+    >
       <div className="flex min-h-6 w-full flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 className="min-w-0 text-[18px]/[21.6px] font-semibold text-text-primary">
-            {t(($) => $.knowledge, { ns: 'dataset' })}
-          </h1>
-          {viewSwitcher}
-        </div>
+        <h1 className="min-w-0 text-[18px]/[21.6px] font-semibold text-text-primary">
+          {t(($) => $.knowledge, { ns: 'dataset' })}
+        </h1>
         <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
           {extraActions}
           {canConnectExternalDataset && (
@@ -50,13 +47,14 @@ export function KnowledgeListTitleBar({
               variant="ghost"
               size="sm"
               className="overflow-hidden text-text-tertiary"
+              title={t(($) => $.externalAPIPanelTitle, { ns: 'dataset' })}
               onClick={() => setShowExternalApiPanel(true)}
             >
               <span
                 aria-hidden
                 className="i-custom-vender-solid-development-api-connection-mod size-3.5 shrink-0"
               />
-              <span className="system-xs-medium">
+              <span className="system-xs-medium @max-xl/knowledge-header:sr-only">
                 {t(($) => $.externalAPIPanelTitle, { ns: 'dataset' })}
               </span>
             </Button>

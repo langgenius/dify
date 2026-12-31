@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from 'react'
 import type {
-  ExternalAgentGuidePlayback,
+  GuidePlayback,
   Point,
   SceneContextValue,
   SceneScript,
@@ -11,7 +11,6 @@ import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useEffect, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
 import { PointerArrow } from '@/app/components/base/pointer-arrow'
 import { easeInOut, easeOut, pathAt } from '@/app/components/base/timeline/path'
 import { createTimeline, isPlaying } from '@/app/components/base/timeline/timeline'
@@ -29,15 +28,15 @@ const cutSeconds = 0.6
 const cursorScreenScale = 0.75
 
 /** What every guide scene takes from the dialog: the session's playback choice. */
-export type ExternalAgentGuideSceneProps = {
-  playback: ExternalAgentGuidePlayback
-  onPlaybackChange: (playback: ExternalAgentGuidePlayback) => void
+export type GuideSceneProps = {
+  playback: GuidePlayback
+  showOnSmallScreens?: boolean
+  playLabel: string
+  pauseLabel: string
+  onPlaybackChange: (playback: GuidePlayback) => void
 }
 
-type ExternalAgentGuideSceneFrameProps<
-  Beat extends string,
-  Target extends string,
-> = ExternalAgentGuideSceneProps & {
+type GuideSceneFrameProps<Beat extends string, Target extends string> = GuideSceneProps & {
   script: SceneScript<Beat, Target>
   children: ReactNode
 }
@@ -45,15 +44,18 @@ type ExternalAgentGuideSceneFrameProps<
 /**
  * The frame every guide step shares. It films the scene's stage through one camera, moves one
  * cursor, loops the timeline with a fade, and owns playback: it plays only while the frame has a
- * size, holds the final frame under reduced motion or a pause, and keeps a pause control in view.
+ * size, respects reduced motion and keeps a playback control in view.
  * The stage is decorative; the step's text carries the same instructions.
  */
-export function ExternalAgentGuideSceneFrame<Beat extends string, Target extends string>({
+export function GuideSceneFrame<Beat extends string, Target extends string>({
   script,
   playback,
+  playLabel,
+  pauseLabel,
   onPlaybackChange,
   children,
-}: ExternalAgentGuideSceneFrameProps<Beat, Target>) {
+  showOnSmallScreens,
+}: GuideSceneFrameProps<Beat, Target>) {
   const [timeline] = useState(() => {
     const created = createTimeline(script.duration, { loop: true })
     if (playback === 'paused') created.skip()
@@ -65,6 +67,7 @@ export function ExternalAgentGuideSceneFrame<Beat extends string, Target extends
   const stageRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(0)
   const visible = scale > 0
+  const shouldPlay = playback === 'playing' || (playback === 'auto' && !reducedMotion)
 
   useEffect(() => {
     const frame = frameRef.current
@@ -78,7 +81,7 @@ export function ExternalAgentGuideSceneFrame<Beat extends string, Target extends
 
   useEffect(() => {
     if (!visible) return
-    if (playback === 'playing' || (playback === 'auto' && !reducedMotion)) {
+    if (shouldPlay) {
       const { seconds, duration } = timeline.getState()
       if (seconds >= duration) timeline.seek(duration - loopFadeOut)
       timeline.play()
@@ -86,12 +89,12 @@ export function ExternalAgentGuideSceneFrame<Beat extends string, Target extends
       timeline.skip()
     }
     return () => timeline.pause()
-  }, [timeline, visible, playback, reducedMotion])
+  }, [timeline, visible, playback, shouldPlay])
 
   return (
     <TimelineContext value={timeline}>
       <SceneContext value={scene}>
-        <div className="relative @max-[480px]:hidden">
+        <div className={cn('relative', !showOnSmallScreens && '@max-[480px]:hidden')}>
           <div
             ref={frameRef}
             aria-hidden
@@ -111,7 +114,13 @@ export function ExternalAgentGuideSceneFrame<Beat extends string, Target extends
               </div>
             )}
           </div>
-          <PlaybackControl onPlaybackChange={onPlaybackChange} />
+          <div className="absolute inset-s-2 bottom-2">
+            <PlaybackControl
+              playLabel={playLabel}
+              pauseLabel={pauseLabel}
+              onPlaybackChange={onPlaybackChange}
+            />
+          </div>
         </div>
       </SceneContext>
     </TimelineContext>
@@ -196,15 +205,12 @@ function LoopFade({ stageRef }: { stageRef: RefObject<HTMLDivElement | null> }) 
 }
 
 function PlaybackControl({
+  playLabel,
+  pauseLabel,
   onPlaybackChange,
-}: {
-  onPlaybackChange: (playback: ExternalAgentGuidePlayback) => void
-}) {
-  const { t } = useTranslation(['agentRoster'])
+}: Pick<GuideSceneProps, 'playLabel' | 'pauseLabel' | 'onPlaybackChange'>) {
   const playing = useTimeline(isPlaying)
-  const label = playing
-    ? t(($) => $['external.guide.demo.pause'])
-    : t(($) => $['external.guide.demo.play'])
+  const label = playing ? pauseLabel : playLabel
 
   return (
     <Tooltip>
@@ -214,7 +220,6 @@ function PlaybackControl({
             aria-label={label}
             size="lg"
             variant="secondary"
-            className="absolute inset-s-2 bottom-2"
             onClick={() => onPlaybackChange(playing ? 'paused' : 'playing')}
           >
             <span

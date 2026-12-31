@@ -1,110 +1,130 @@
-import { page } from 'vite-plus/test/browser'
-import { installFakeApi, pendingResponse } from '@/test/fake-api'
+import { page, userEvent } from 'vite-plus/test/browser'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
+import { pendingResponse, setupFakeApi } from '@/test/fake-api'
 import {
-  datasetsPage,
+  agentRegion,
+  guideButton,
+  guideDialog,
   members,
+  search,
   setup,
-  spaceDetail,
   spacesPage,
 } from './new-knowledge-list-test-env'
 
-function installListApi() {
-  return installFakeApi({
-    console: {
-      knowledgeFs: {
-        spaces: {
-          get: async () => spacesPage(),
-          byControlSpaceId: {
-            get: async ({ params }) => spaceDetail(params.control_space_id),
-            delete: async () => {},
-          },
-        },
+const fake = setupFakeApi(() => ({
+  console: {
+    knowledgeFs: {
+      spaces: {
+        get: () => spacesPage(),
+        post: pendingResponse,
+        byControlSpaceId: { documents: { post: pendingResponse } },
       },
-      workspaces: { current: { members: { get: async () => ({ accounts: members }) } } },
-      datasets: {
-        get: async () => datasetsPage([]),
-        knowledgeFsUpgradeJobs: {
-          get: async () => ({ data: [] }),
-        },
-        byDatasetId: {
-          knowledgeFsUpgrades: {
-            byJobId: { get: () => pendingResponse() },
-          },
-        },
-        apiBaseInfo: { get: () => ({ api_base_url: 'https://api.example.com' }) },
-        externalKnowledgeApi: {
-          get: () => ({ data: [], has_more: false, limit: 100, page: 1, total: 0 }),
-        },
-      },
-      tags: {
-        get: () => [
-          { binding_count: '1', id: 'tag-1', name: 'Customer support', type: 'knowledge' },
-          { binding_count: '1', id: 'tag-2', name: 'Public docs', type: 'knowledge' },
-        ],
-      },
+      uploads: { post: pendingResponse },
     },
-  })
+    workspaces: { current: { members: { get: () => ({ accounts: members }) } } },
+    datasets: { knowledgeFsUpgradeJobs: { get: () => ({ data: [] }) } },
+    tags: { get: () => [] },
+  },
+}))
+
+const create = () => agentRegion().getByRole('link', { name: 'knowledgeCreate.createTitle' })
+const createAction = () =>
+  guideDialog('research').getByRole('button', { name: 'knowledgeCreate.createTitle' })
+
+async function reachResearch() {
+  await expect.element(agentRegion().getByText('knowledgeSpace.emptyTitle')).toBeVisible()
+  await guideButton().click()
+  for (const step of ['organize', 'add'] as const) {
+    const dialog = guideDialog(step)
+    await expect.element(dialog).toBeVisible()
+    await expect
+      .element(dialog.getByRole('button', { name: 'knowledgeCreate.createTitle' }))
+      .not.toBeInTheDocument()
+    await dialog.getByRole('button', { name: 'agentRoster.external.guide.next' }).click()
+  }
+  await expect.element(guideDialog('research')).toBeVisible()
 }
 
 describe('NewKnowledgeList empty workspace', () => {
   beforeEach(async () => {
     await page.viewport(1000, 760)
-    onTestFinished(installListApi())
   })
 
-  describe('empty workspace', () => {
-    // spec: knowledge-spaces/member-allowed-to-create-in-an-empty-workspace
-    it('links available creation modes', async () => {
-      await setup()
+  // spec: knowledge-spaces/member-allowed-to-create-in-an-empty-workspace
+  it('offers the guide beside Create without starting a demo or blocking direct creation', async () => {
+    await emulateReducedMotion(false)
+    const { router } = await setup({ knowledgeFsFeatures: { upload_enabled: false } })
 
-      const connectSource = page.getByRole('link', {
-        name: 'knowledgeSpace.connectSource',
-      })
-      await expect
-        .element(connectSource)
-        .toHaveAttribute('href', '/datasets/new/create?start=source')
-      await expect
-        .element(connectSource)
-        .toHaveAccessibleDescription(
-          'knowledgeSpace.connectSourceDescription dataset.firstEmpty.recommended',
-        )
-      await expect
-        .element(page.getByRole('link', { name: 'knowledgeSpace.uploadFiles' }))
-        .toHaveAttribute('href', '/datasets/new/create?start=upload')
-      await expect
-        .element(page.getByRole('link', { name: 'knowledgeSpace.startEmpty' }))
-        .toHaveAttribute('href', '/datasets/new/create?start=empty')
-      await expect
-        .element(page.getByRole('link', { name: 'common.operation.create' }))
-        .toHaveAttribute('href', '/datasets/new/create')
-    })
+    await expect.element(agentRegion().getByText('knowledgeSpace.emptyTitle')).toBeVisible()
+    await expect.element(agentRegion().getByText('knowledgeSpace.emptyDescription')).toBeVisible()
+    await expect.element(search()).not.toBeInTheDocument()
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+    await expect
+      .element(agentRegion().getByRole('button', { name: /^common\.operation\.(play|pause)$/ }))
+      .not.toBeInTheDocument()
+    await expect.element(create()).toHaveAttribute('href', '/datasets/new/create')
+    await expect.element(guideButton()).toBeVisible()
+    expect(page.getByRole('link').all()).toHaveLength(1)
+    expect(router.push).not.toHaveBeenCalled()
 
-    // spec: knowledge-spaces/direct-upload-is-turned-off
-    it('keeps upload unavailable when KnowledgeFS upload is disabled', async () => {
-      await setup({ knowledgeFsFeatures: { upload_enabled: false } })
-
-      const uploadFiles = page.getByRole('button', { name: 'knowledgeSpace.uploadFiles' })
-      await expect.element(uploadFiles).toBeDisabled()
-      await expect
-        .element(uploadFiles)
-        .toHaveAccessibleDescription(
-          'knowledgeSpace.uploadFilesDescription dataset.cornerLabel.unavailable',
-        )
-    })
-
-    it.each([
-      ['external-connect only', ['dataset.external.connect']],
-      ['read-only', []],
-    ])('hides creation entries from %s users', async (_, workspacePermissionKeys) => {
-      await setup({ workspacePermissionKeys })
-
-      await expect.element(page.getByText('knowledgeSpace.readOnlyEmpty')).toBeInTheDocument()
-      await expect
-        .element(page.getByRole('link', { name: 'common.operation.create' }))
-        .not.toBeInTheDocument()
-      await expect
-        .element(page.getByRole('link', { name: 'knowledgeSpace.connectSource' }))
-        .not.toBeInTheDocument()
-    })
+    await create().click()
+    expect(router.push).toHaveBeenCalledExactlyOnceWith('/datasets/new/create')
   })
+
+  // spec: knowledge-spaces/reopen-the-guide-from-the-agent-list
+  it('returns focus after dismissal and starts a new guide at the first step', async () => {
+    await setup()
+    await reachResearch()
+    await guideDialog('research').getByRole('button', { name: 'common.operation.close' }).click()
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+    await expect.element(guideButton()).toHaveFocus()
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+    await expect.element(create()).toHaveFocus()
+
+    await guideButton().click()
+    await expect.element(guideDialog()).toBeVisible()
+    await guideDialog().getByRole('button', { name: 'common.operation.skip' }).click()
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+    await expect.element(guideButton()).toHaveFocus()
+  })
+
+  // spec: knowledge-spaces/check-the-source-of-a-research-answer
+  // spec: knowledge-spaces/explore-the-guide-without-changing-the-workspace
+  it('only navigates on the final Create action and never submits the example', async () => {
+    const { router } = await setup()
+    await reachResearch()
+    await expect.element(createAction()).toBeVisible()
+    expect(router.push).not.toHaveBeenCalled()
+
+    await createAction().click()
+    expect(router.push).toHaveBeenCalledExactlyOnceWith('/datasets/new/create')
+    expect(fake.console.knowledgeFs.spaces.post).not.toHaveBeenCalled()
+    expect(fake.console.knowledgeFs.uploads.post).not.toHaveBeenCalled()
+    expect(fake.console.knowledgeFs.spaces.byControlSpaceId.documents.post).not.toHaveBeenCalled()
+  })
+
+  // spec: knowledge-spaces/read-only-member-in-an-empty-workspace
+  it.each([
+    ['external-connect only', ['dataset.external.connect']],
+    ['read-only', []],
+  ])(
+    'lets %s members finish the guide without offering creation',
+    async (_, workspacePermissionKeys) => {
+      await page.viewport(390, 844)
+      const { router } = await setup({ workspacePermissionKeys })
+      await expect.element(page.getByText('knowledgeSpace.readOnlyEmpty')).toBeVisible()
+      await expect.element(create()).not.toBeInTheDocument()
+
+      await reachResearch()
+      await expect.element(createAction()).not.toBeInTheDocument()
+      await expect.element(guideDialog('research').getByRole('link')).not.toBeInTheDocument()
+      await guideDialog('research')
+        .getByRole('button', { name: 'agentRoster.external.guide.gotIt' })
+        .click()
+      await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+      await expect.element(guideButton()).toHaveFocus()
+      await expect.element(create()).not.toBeInTheDocument()
+      expect(router.push).not.toHaveBeenCalled()
+    },
+  )
 })

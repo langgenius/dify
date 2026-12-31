@@ -1,19 +1,7 @@
 import type { DialogContentProps } from '@langgenius/dify-ui/dialog'
-import type { ComponentType, ReactNode, RefObject } from 'react'
+import type { ComponentType } from 'react'
 import type { ExternalAgentGuideEntryPoint } from './analytics'
-import type { ExternalAgentGuidePlayback } from './scene-context'
-import type { ExternalAgentGuideSceneProps } from './scene-frame'
-import { Button } from '@langgenius/dify-ui/button'
-import { cn } from '@langgenius/dify-ui/cn'
-import {
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogHeaderCloseButton,
-  DialogTitle,
-} from '@langgenius/dify-ui/dialog'
+import type { GuideSceneProps } from '@/app/components/base/quick-guide/scene-frame'
 import { Field, FieldLabel } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import {
@@ -23,24 +11,19 @@ import {
   InputGroupInput,
 } from '@langgenius/dify-ui/input-group'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { Skeleton } from '@langgenius/dify-ui/skeleton'
-import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { lazy } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
+import { QuickGuideDialogContent } from '@/app/components/base/quick-guide/dialog'
 import { useExternalAgentGuideTracking } from './analytics'
 import { sampleAgent } from './sample'
 
 const steps = ['connect', 'test', 'orchestrate'] as const
-const lastStep = steps.length - 1
-function SceneLoading() {
-  return <Skeleton className="aspect-video w-full rounded-xl @max-[480px]:hidden" />
-}
-
 type GuideStepKey = (typeof steps)[number]
 
 const sceneLoaders: Record<
   GuideStepKey,
-  () => Promise<{ default: ComponentType<ExternalAgentGuideSceneProps> }>
+  () => Promise<{ default: ComponentType<GuideSceneProps> }>
 > = {
   connect: () =>
     import('./connect-scene').then((m) => ({ default: m.ExternalAgentGuideConnectScene })),
@@ -70,166 +53,75 @@ type ExternalAgentGuideDialogContentProps = {
 }
 
 export function ExternalAgentGuideDialogContent({
-  finalFocus,
-  ...props
-}: ExternalAgentGuideDialogContentProps) {
-  const primaryRef = useRef<HTMLButtonElement>(null)
-
-  return (
-    <DialogContent className="w-145" initialFocus={primaryRef} finalFocus={finalFocus}>
-      <GuideSession {...props} primaryRef={primaryRef} />
-    </DialogContent>
-  )
-}
-
-function GuideSession({
   entryPoint,
   connection,
   onConnect,
   onClose,
-  primaryRef,
-}: Omit<ExternalAgentGuideDialogContentProps, 'finalFocus'> & {
-  primaryRef: RefObject<HTMLButtonElement | null>
-}) {
-  const { t } = useTranslation(['agentRoster', 'common'])
-  const [step, setStep] = useState(0)
-  const [playback, setPlayback] = useState<ExternalAgentGuidePlayback>('auto')
+  finalFocus,
+}: ExternalAgentGuideDialogContentProps) {
+  const { t } = useTranslation(['agentRoster'])
   const track = useExternalAgentGuideTracking()
-  const onSessionStart = useEffectEvent(() => {
+
+  function handleStart() {
     track({ action: 'opened', entry_point: entryPoint })
-    track({ action: 'step_viewed', step: 1 })
-  })
-  const completedRef = useRef(false)
-  const onSessionEnd = useEffectEvent(() => {
-    if (!completedRef.current) track({ action: 'skipped', step: step + 1 })
-  })
-  const atLastStep = step === lastStep
-  const Scene = scenes[steps[step] ?? steps[0]]
-
-  useEffect(() => {
-    onSessionStart()
     for (const load of Object.values(sceneLoaders)) void load()
-    return () => onSessionEnd()
-  }, [])
-
-  function goTo(next: number) {
-    setStep(next)
-    track({ action: 'step_viewed', step: next + 1 })
   }
 
-  function handlePrimary() {
-    if (!atLastStep) {
-      goTo(step + 1)
-      return
-    }
+  function handleFinish() {
     track({ action: 'cta_clicked', cta: connection === 'available' ? 'connect' : 'dismiss' })
     track({ action: 'completed' })
-    completedRef.current = true
     if (connection === 'available') onConnect()
     else onClose()
   }
 
-  return (
-    <>
-      <DialogHeader>
-        <div aria-live="polite" className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <div aria-hidden className="flex items-center gap-1">
-              {steps.map((key, index) => (
-                <span
-                  key={key}
-                  className={cn(
-                    'h-1 rounded-full transition-[width,background-color] motion-reduce:transition-none',
-                    index === step ? 'w-4 bg-state-accent-solid' : 'w-1 bg-divider-regular',
-                  )}
-                />
-              ))}
-            </div>
-            <p className="system-xs-medium text-text-accent">
-              {t(($) => $['external.guide.step'], { current: step + 1, total: steps.length })}
-            </p>
-          </div>
-          <DialogTitle>
-            <StepStack step={step}>{(key) => t(($) => $[`external.guide.${key}.title`])}</StepStack>
-          </DialogTitle>
-          <DialogDescription>
-            <StepStack step={step}>
-              {(key) =>
-                t(($) => $[`external.guide.${key}.description`], {
-                  endpoint: t(($) => $['external.connection.endpoint']),
-                  overview: t(($) => $['external.overview.title']),
-                  test: t(($) => $['external.overview.test']),
-                  examples: t(($) => $['external.overview.examples']),
-                  external: t(($) => $['roster.nodeSelector.tabs.external']),
-                })
-              }
-            </StepStack>
-          </DialogDescription>
-          <StepStack step={step} as="div" className="mt-1.5">
-            {(key) =>
-              key === 'connect' ? (
-                <SampleAgentPopover />
-              ) : key === 'orchestrate' && connection === 'admin_required' ? (
-                <p className="system-xs-regular text-text-secondary">
-                  {t(($) => $['external.guide.adminRequired'])}
-                </p>
-              ) : key === 'orchestrate' && connection === 'execution_disabled' ? (
-                <p className="system-xs-regular text-text-secondary">
-                  {t(($) => $['external.api.executionDisabled'])}
-                </p>
-              ) : null
-            }
-          </StepStack>
-        </div>
-        <DialogHeaderCloseButton aria-label={t(($) => $['operation.close'], { ns: 'common' })} />
-      </DialogHeader>
-      <DialogBody className="@container">
-        <Suspense key={steps[step]} fallback={<SceneLoading />}>
-          <Scene playback={playback} onPlaybackChange={setPlayback} />
-        </Suspense>
-      </DialogBody>
-      <DialogFooter>
-        <Button variant="secondary" onClick={() => (step === 0 ? onClose() : goTo(step - 1))}>
-          {step === 0
-            ? t(($) => $['operation.skip'], { ns: 'common' })
-            : t(($) => $['operation.back'], { ns: 'common' })}
-        </Button>
-        <Button ref={primaryRef} variant="primary" onClick={handlePrimary}>
-          {!atLastStep
-            ? t(($) => $['external.guide.next'])
-            : connection === 'available'
-              ? t(($) => $['external.connect'])
-              : t(($) => $['external.guide.gotIt'])}
-        </Button>
-      </DialogFooter>
-    </>
-  )
-}
+  const labels = {
+    endpoint: t(($) => $['external.connection.endpoint']),
+    overview: t(($) => $['external.overview.title']),
+    test: t(($) => $['external.overview.test']),
+    examples: t(($) => $['external.overview.examples']),
+    external: t(($) => $['roster.nodeSelector.tabs.external']),
+  }
+  const connectionNote =
+    connection === 'admin_required'
+      ? t(($) => $['external.guide.adminRequired'])
+      : connection === 'execution_disabled'
+        ? t(($) => $['external.api.executionDisabled'])
+        : null
 
-function StepStack({
-  step,
-  as: Cell = 'span',
-  className,
-  children,
-}: {
-  step: number
-  as?: 'span' | 'div'
-  className?: string
-  children: (key: GuideStepKey) => ReactNode
-}) {
   return (
-    <Cell className={cn('grid', className)}>
-      {steps.map((key, index) => (
-        <Cell
-          key={key}
-          aria-hidden={index !== step || undefined}
-          inert={index !== step}
-          className={cn('col-start-1 row-start-1', index !== step && 'invisible')}
-        >
-          {children(key)}
-        </Cell>
-      ))}
-    </Cell>
+    <QuickGuideDialogContent
+      finalFocus={finalFocus}
+      steps={steps.map((id) => ({
+        id,
+        title: t(($) => $[`external.guide.${id}.title`]),
+        description: t(($) => $[`external.guide.${id}.description`], labels),
+        extra:
+          id === 'connect' ? (
+            <SampleAgentPopover />
+          ) : id === 'orchestrate' && connectionNote ? (
+            <p className="system-xs-regular text-text-secondary">{connectionNote}</p>
+          ) : null,
+      }))}
+      stepLabel={(current, total) => t(($) => $['external.guide.step'], { current, total })}
+      nextLabel={t(($) => $['external.guide.next'])}
+      finishLabel={
+        connection === 'available'
+          ? t(($) => $['external.connect'])
+          : t(($) => $['external.guide.gotIt'])
+      }
+      playLabel={t(($) => $['external.guide.demo.play'])}
+      pauseLabel={t(($) => $['external.guide.demo.pause'])}
+      onStart={handleStart}
+      onStepView={(step) => track({ action: 'step_viewed', step })}
+      onSkip={(step) => track({ action: 'skipped', step })}
+      onClose={onClose}
+      onFinish={handleFinish}
+    >
+      {(id, props) => {
+        const Scene = scenes[id]
+        return <Scene {...props} />
+      }}
+    </QuickGuideDialogContent>
   )
 }
 

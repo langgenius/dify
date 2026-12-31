@@ -12,7 +12,7 @@ This capability does not cover the configuration form ([Knowledge Space Settings
 
 ### Requirement: Offer the Agent view beside the Classic view
 
-The Knowledge page SHALL let a member switch between the **Classic** list and the **Agent** list (labelled **Beta**), and SHALL keep the selected view in the page address so that it survives reload and can be shared. Switching views SHALL NOT change or hide Classic Knowledge Bases.
+The Knowledge page SHALL let a member switch between **Classic Knowledge Base** and **Agent Knowledge Base** (labelled **Beta**) in separate tabs below the page title when Agent Knowledge Bases are enabled, and SHALL keep the selected view in the page address so that it survives reload and can be shared. Switching views SHALL NOT change or hide Classic Knowledge Bases.
 
 #### Scenario: Open the Agent view from a shared link
 
@@ -25,21 +25,49 @@ The Knowledge page SHALL let a member switch between the **Classic** list and th
 - **WHEN** the member opens the Agent view
 - **THEN** the page states "Agent Knowledge Base is unavailable" and offers no retry and no create action in the content area
 
-### Requirement: Introduce the Agent view with a one-time guide
+### Requirement: Demonstrate how to create and use an Agent Knowledge Base
 
-The first time a browser shows the view switcher, the system SHALL open a "Meet Agent Knowledge Base" guide once. After the member chooses **Got it** the guide SHALL NOT open by itself again in that browser but SHALL stay reachable from the help icon.
+The Agent empty state and list toolbar SHALL offer a quick guide beside the create action when present. Only opening the guide SHALL start the demo. Three short scenes SHALL explain how Agent organizes documents, how to add content and how to verify a Research answer. Members SHALL control navigation and playback. The demo SHALL NOT create resources, upload files or run a model.
 
-#### Scenario: Guide stays dismissed
+#### Scenario: Switch lists without an interruption
 
-- **GIVEN** the member has chosen **Got it** in the guide
-- **WHEN** the member reloads the Knowledge page in the same browser
-- **THEN** the guide does not open automatically
+- **WHEN** a member opens the Classic list and switches to the Agent tab
+- **THEN** both lists open without a guide overlay and the Classic list has no announcement
+- **AND** the Agent list offers a quick guide
 
-#### Scenario: Guide is reopened from the help icon
+#### Scenario: Reopen the guide from the Agent list
 
-- **GIVEN** the member has chosen **Got it** in the guide
-- **WHEN** the member activates the help icon of the view switcher
-- **THEN** the "Meet Agent Knowledge Base" guide opens again
+- **WHEN** a member opens the guide, advances and closes it
+- **THEN** focus returns to the guide button and the list remains unchanged
+- **AND** reopening starts with an explanation of automatic chunking, outlines and summaries compared with Classic
+
+#### Scenario: Match guide captures to the interface language
+
+- **WHEN** the interface language changes while the guide is open
+- **THEN** the guide returns to the first step with the new language
+- **AND** both Chinese locales use the Chinese captures, Japanese uses the Japanese captures and other languages use the English captures
+- **AND** document chunks and Research results use the same real Dify sample in each language
+
+#### Scenario: Explore the guide without changing the workspace
+
+- **GIVEN** a member opens the quick guide
+- **WHEN** a short scene finishes
+- **THEN** the guide stays on that step until the member advances, goes back or closes it
+- **AND** the second step shows where to upload files or connect a data source in the creation form
+- **AND** pausing a scene keeps playback paused when moving between steps
+
+#### Scenario: Check the source of a research answer
+
+- **WHEN** a member reaches the third step
+- **THEN** the scene shows a Research test, its steps and a citation leading to the same document revision and chunk shown in the first step
+- **AND** members allowed to create can open the creation flow from this step, while other members can finish without creating anything
+
+#### Scenario: Watch the guide with reduced motion
+
+- **GIVEN** a member prefers reduced motion
+- **WHEN** the member opens the guide
+- **THEN** each step presents a static result until the member chooses to play the demo
+- **AND** the member can play, pause or change steps
 
 ### Requirement: List the knowledge bases a member can read
 
@@ -132,31 +160,19 @@ The list API SHALL limit the number of creators, the number of tags and the leng
 
 ### Requirement: Guide the first knowledge base
 
-When a member can read no Agent Knowledge Base and no filter is active, the list SHALL show a first-run state instead of an empty grid. Members allowed to create knowledge bases SHALL be offered shortcuts that each open the creation flow in one start mode; members not allowed to create SHALL instead be told to ask a workspace editor. The **Create** button in the list header SHALL be shown only to members allowed to create.
+An empty, unfiltered Agent list SHALL introduce the feature and offer a quick guide without inline playback. Creators SHALL also have one primary action to open the creation flow. Other members SHALL be directed to a workspace member with permission to create Agent Knowledge Bases and SHALL NOT be offered creation.
 
 #### Scenario: Member allowed to create in an empty workspace
 
-- **GIVEN** the member may create knowledge bases and may connect external knowledge
-- **WHEN** the member opens the empty Agent list
-- **THEN** the page shows "Knowledge ready for your agents" with **Connect a source** (marked as recommended), **Upload files** and **Start empty**, each opening the creation flow in that start mode
-
-#### Scenario: Member not allowed to connect external knowledge
-
-- **GIVEN** the member may create knowledge bases but may not connect external knowledge
-- **WHEN** the member opens the empty Agent list
-- **THEN** **Connect a source** is not shown, while **Upload files** and **Start empty** are
+- **WHEN** a member allowed to create opens the empty Agent list
+- **THEN** the page offers creation and the guide side by side without starting a demo
+- **AND** the member can start creation without opening the guide
 
 #### Scenario: Read-only member in an empty workspace
 
 - **GIVEN** the member lacks the permission to create knowledge bases
 - **WHEN** the member opens the empty Agent list
-- **THEN** the page shows "Ask a workspace editor to create the first Agent Knowledge Base." and no creation shortcut or **Create** button
-
-#### Scenario: Direct upload is turned off
-
-- **GIVEN** file upload for Agent Knowledge Bases is not available in this deployment
-- **WHEN** a member allowed to create opens the empty Agent list
-- **THEN** **Upload files** is shown as unavailable and cannot be activated, while the other start modes remain usable
+- **THEN** the page explains who can create a knowledge base and the member can watch the guide without being offered a creation action
 
 ### Requirement: Validate the name and description at creation
 

@@ -47,9 +47,16 @@ export function McpConnectorButton() {
     <Sheet>
       <SheetTrigger
         render={
-          <Button variant="ghost" size="sm" className="overflow-hidden text-text-tertiary">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="overflow-hidden text-text-tertiary"
+            title={t(($) => $['agents.button'])}
+          >
             <span aria-hidden className="i-custom-vender-other-mcp size-3.5 shrink-0" />
-            <span className="system-xs-medium">{t(($) => $['agents.button'])}</span>
+            <span className="system-xs-medium @max-xl/knowledge-header:sr-only">
+              {t(($) => $['agents.button'])}
+            </span>
           </Button>
         }
       />

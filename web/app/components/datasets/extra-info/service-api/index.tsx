@@ -35,6 +35,7 @@ export function ServiceApi({ apiBaseUrl, apiReferenceUrl }: ServiceApiProps) {
             ref={triggerRef}
             render={
               <Button
+                title={t(($) => $['serviceApi.title'], { ns: 'dataset' })}
                 variant="ghost"
                 size="sm"
                 className="text-text-tertiary data-popup-open:bg-components-button-ghost-bg-hover"
@@ -42,7 +43,11 @@ export function ServiceApi({ apiBaseUrl, apiReferenceUrl }: ServiceApiProps) {
             }
           >
             <StatusDot className="shrink-0" status={apiBaseUrl ? 'success' : 'warning'} />
-            <span className="system-xs-medium">
+            <span
+              aria-hidden
+              className="i-ri-code-s-slash-line hidden size-4 @max-xl/knowledge-header:inline-block"
+            />
+            <span className="system-xs-medium @max-xl/knowledge-header:sr-only">
               {t(($) => $['serviceApi.title'], { ns: 'dataset' })}
             </span>
           </PopoverTrigger>
