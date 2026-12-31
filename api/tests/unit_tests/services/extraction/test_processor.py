@@ -104,7 +104,34 @@ class _ImageWriter:
         return ImageReference(preview_url="/files/created-upload-1/preview")
 
 
+def _serve_url_response(monkeypatch: pytest.MonkeyPatch, response: httpx.Response) -> None:
+    def make_request(method: str, url: str, **_kwargs: object) -> httpx.Response:
+        response.request = httpx.Request(method, url)
+        return response
+
+    monkeypatch.setattr(processor_module.remote_fetcher, "make_request", make_request)
+
+
 class TestExtractProcessorLoaders:
+    @pytest.mark.parametrize(("status_code", "return_text"), [(404, True), (302, False)])
+    def test_load_from_url_rejects_non_2xx_before_extraction(
+        self, monkeypatch: pytest.MonkeyPatch, status_code: int, return_text: bool
+    ) -> None:
+        response = httpx.Response(
+            status_code,
+            headers={"Content-Type": "text/plain; charset=utf-8"},
+            content=b"Not Found: resource does not exist",
+        )
+        _serve_url_response(monkeypatch, response)
+        # Fail on any attempt to stage or extract the response body.
+        monkeypatch.delattr(processor_module, "tempfile")
+        monkeypatch.delattr(ExtractProcessor, "extract")
+
+        with pytest.raises(httpx.HTTPStatusError) as exc_info:
+            ExtractProcessor.load_from_url("https://example.test/missing-resource", return_text=return_text)
+
+        assert exc_info.value.response is response
+
     @pytest.mark.parametrize(
         ("url", "headers", "expected_suffix"),
         [
@@ -141,7 +168,7 @@ class TestExtractProcessorLoaders:
         expected_suffix: str,
     ) -> None:
         response = httpx.Response(200, headers=headers, content=b"body")
-        monkeypatch.setattr(processor_module.remote_fetcher, "make_request", lambda *_args, **_kwargs: response)
+        _serve_url_response(monkeypatch, response)
 
         captured: dict[str, str | None] = {}
 
@@ -174,7 +201,7 @@ class TestExtractProcessorLoaders:
     def test_load_from_url_extracts_long_text_without_upload_file(self, monkeypatch: pytest.MonkeyPatch) -> None:
         content = "a" * 100_000
         response = httpx.Response(200, headers={"Content-Type": "text/plain"}, content=content.encode())
-        monkeypatch.setattr(processor_module.remote_fetcher, "make_request", lambda *_args, **_kwargs: response)
+        _serve_url_response(monkeypatch, response)
         apply_config_overrides(monkeypatch, ETL_TYPE="SelfHosted")
 
         text = ExtractProcessor.load_from_url("https://example.com/response.txt", return_text=True)
@@ -183,7 +210,7 @@ class TestExtractProcessorLoaders:
 
     def test_load_from_url_extracts_pdf_without_upload_file(self, monkeypatch: pytest.MonkeyPatch) -> None:
         response = httpx.Response(200, headers={"Content-Type": "application/pdf"}, content=b"%PDF-1.1 body")
-        monkeypatch.setattr(processor_module.remote_fetcher, "make_request", lambda *_args, **_kwargs: response)
+        _serve_url_response(monkeypatch, response)
         factory = _patch_all_extractors(monkeypatch)
         apply_config_overrides(monkeypatch, ETL_TYPE="dify")
 
@@ -203,7 +230,7 @@ class TestExtractProcessorLoaders:
             headers={"Content-Type": "application/pdf; charset=binary"},
             content=b"%PDF-1.1 body",
         )
-        monkeypatch.setattr(processor_module.remote_fetcher, "make_request", lambda *_args, **_kwargs: response)
+        _serve_url_response(monkeypatch, response)
         factory = _patch_all_extractors(monkeypatch)
         apply_config_overrides(monkeypatch, ETL_TYPE="dify")
 
