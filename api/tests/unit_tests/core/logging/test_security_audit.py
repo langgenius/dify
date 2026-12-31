@@ -25,7 +25,8 @@ from core.logging.context import workflow_logging_context
 from core.logging.filters import IdentityContextFilter, TraceContextFilter
 from core.logging.structured_formatter import StructuredJSONFormatter
 from core.model_manager import ModelInstance, ModelManager
-from core.plugin.entities.plugin_daemon import PluginBasicBooleanResponse, PluginDaemonInnerError
+from core.plugin.entities.plugin_daemon import PluginBasicBooleanResponse
+from core.plugin.impl.exc import PluginDaemonUnavailableError
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.rag.datasource.vdb.vector_factory import _LazyEmbeddings
@@ -517,7 +518,7 @@ def test_transport_error_does_not_reach_logs_or_span_events(
 
     with httpx.Client(transport=httpx.MockTransport(disconnect)) as client:
         plugin = PluginModelClient(httpx_client=client, plugin_unique_identifier="org/plugin:1.0@abcdef")
-        with pytest.raises(PluginDaemonInnerError):
+        with pytest.raises(PluginDaemonUnavailableError):
             plugin.validate_provider_credentials("tenant", "user", "org/plugin", "provider", {"api_key": "private-key"})
     (error,) = _events(caplog, "model.dependency_error")
     assert error["error_class"] == "ConnectError"

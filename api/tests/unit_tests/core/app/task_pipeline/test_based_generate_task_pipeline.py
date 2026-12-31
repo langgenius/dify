@@ -197,6 +197,29 @@ class TestHandleError:
             "message": message,
         }
 
+    def test_invoke_wrapper_recovers_plugin_daemon_unavailable(self, sqlite_session: Session) -> None:
+        pipeline = _pipeline()
+        _persist_messages(sqlite_session)
+        unavailable = PluginDaemonUnavailableError("Request to Plugin Daemon Service failed")
+        wrapped = InvokeError(f"[OpenAI] Error: {unavailable}")
+        wrapped.__cause__ = unavailable
+
+        handled = pipeline.handle_error(
+            event=QueueErrorEvent(error=wrapped), session=sqlite_session, message_id="message-1"
+        )
+        sqlite_session.commit()
+
+        assert handled is unavailable
+        assert _message_state(sqlite_session, "message-1") == (
+            MessageStatus.ERROR,
+            "Request to Plugin Daemon Service failed",
+        )
+        assert ChatAppGenerateResponseConverter._error_to_stream_response(handled) == {
+            "code": "plugin_daemon_unavailable",
+            "status": 503,
+            "message": "Request to Plugin Daemon Service failed",
+        }
+
     @pytest.mark.parametrize(
         ("error", "expected_type", "message"),
         [

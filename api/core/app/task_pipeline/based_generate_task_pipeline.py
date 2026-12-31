@@ -22,7 +22,7 @@ from core.app.entities.task_entities import (
 from core.errors.error import QuotaExceededError
 from core.moderation.factory import get_app_moderation
 from core.moderation.output_moderation import ModerationRule, OutputModeration
-from core.plugin.impl.exc import PluginDaemonUnavailableError
+from core.plugin.impl.exc import PluginDaemonUnavailableError, plugin_daemon_unavailable_error
 from extensions.application_services.moderation_policy import platform_owns_openai_moderation
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
 from models.enums import MessageStatus
@@ -63,6 +63,9 @@ class BasedGenerateTaskPipeline[AppGenerateEntityT: AppGenerateEntity]:
         """
         logger.debug("error: %s", event.error)
         e = event.error
+        unavailable = plugin_daemon_unavailable_error(e)
+        if unavailable is not None:
+            e = unavailable
         err: Exception
 
         match e:

@@ -9,7 +9,9 @@ from core.plugin.impl.exc import (
     PluginDaemonUnavailableError,
     PluginInvokeError,
     is_plugin_runtime_unavailable,
+    plugin_daemon_unavailable_error,
 )
+from graphon.model_runtime.errors.invoke import InvokeError
 
 
 class TestPluginImplExceptions:
@@ -69,3 +71,12 @@ class TestPluginRuntimeUnavailableClassification:
     def test_unavailable_error_is_not_a_value_error(self) -> None:
         err = PluginDaemonUnavailableError("no available node, plugin runtime not found")
         assert not isinstance(err, ValueError)
+
+    def test_unavailable_error_is_recovered_from_invoke_wrapper(self) -> None:
+        unavailable = PluginDaemonUnavailableError("Request to Plugin Daemon Service failed")
+        wrapped = InvokeError(f"[OpenAI] Error: {unavailable}")
+        wrapped.__cause__ = unavailable
+
+        assert plugin_daemon_unavailable_error(wrapped) is unavailable
+        assert plugin_daemon_unavailable_error(unavailable) is unavailable
+        assert plugin_daemon_unavailable_error(ValueError("invalid")) is None

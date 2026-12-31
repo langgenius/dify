@@ -35,7 +35,7 @@ from core.logging.structured_formatter import LogDict, StructuredJSONFormatter
 from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance
 from core.plugin.backwards_invocation.model import PluginModelBackwardsInvocation
-from core.plugin.entities.plugin_daemon import PluginDaemonInnerError, TTSAudioChunk
+from core.plugin.entities.plugin_daemon import TTSAudioChunk
 from core.plugin.entities.request import (
     InvokableModelTokenLimits,
     RequestInvokeLLM,
@@ -47,6 +47,7 @@ from core.plugin.entities.request import (
     RequestListModels,
 )
 from core.plugin.impl.agent import PluginAgentClient
+from core.plugin.impl.exc import PluginDaemonUnavailableError
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from enums import DeploymentEdition
 from enums.provider import ProviderQuotaType
@@ -905,7 +906,7 @@ def test_dispatch_error_and_cancellation_are_sanitized(
         first = agent.invoke("tenant-1", "user-1", "org/plugin/provider", "strategy", {})
         first.close()
         second = agent.invoke("tenant-1", "user-1", "org/plugin/provider", "strategy", {})
-        with pytest.raises(PluginDaemonInnerError):
+        with pytest.raises(PluginDaemonUnavailableError):
             next(second)
     events = _plugin_events(caplog)
     assert [event["attributes"]["status"] for event in events] == ["started", "cancelled", "started", "failed"]

@@ -20,7 +20,7 @@ from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import AppBlockingResponse, AppStreamResponse
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
-from core.plugin.impl.exc import PluginDaemonUnavailableError
+from core.plugin.impl.exc import PluginDaemonUnavailableError, plugin_daemon_unavailable_error
 from graphon.model_runtime.errors.invoke import InvokeError, InvokeRateLimitError
 from libs.exception import BaseHTTPException
 
@@ -158,6 +158,9 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
     @classmethod
     def _error_to_stream_response(cls, e: Exception) -> dict[str, JsonValue]:
         """Return a fresh public error body, retaining backend status and logging unexpected causes."""
+        unavailable = plugin_daemon_unavailable_error(e)
+        if unavailable is not None:
+            e = unavailable
         if isinstance(e, AgentBackendRunFailedError) and e.error_type == RunFailureType.AGENT_RUN_LIMIT_EXCEEDED:
             return {
                 "code": RunFailureType.AGENT_RUN_LIMIT_EXCEEDED.value,

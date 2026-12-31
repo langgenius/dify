@@ -415,6 +415,29 @@ class TestModelClientCases:
                     )
                 )
 
+        def test_invoke_llm_preserves_unavailable_error(self, mocker: MockerFixture) -> None:
+            client = PluginModelClient()
+
+            def _boom() -> Iterator[Never]:
+                raise PluginDaemonUnavailableError("Request to Plugin Daemon Service failed")
+                yield  # pragma: no cover
+
+            mocker.patch.object(client, "_request_with_plugin_daemon_response_stream", return_value=_boom())
+
+            with pytest.raises(PluginDaemonUnavailableError, match="Request to Plugin Daemon Service failed"):
+                list(
+                    client.invoke_llm(
+                        tenant_id="tenant-1",
+                        user_id="user-1",
+                        plugin_id="org/plugin",
+                        provider="provider-a",
+                        model="gpt-test",
+                        credentials={},
+                        prompt_messages=[],
+                        plugin_unique_identifier=PLUGIN_IDENTIFIER,
+                    )
+                )
+
         def test_start_llm_polling(self, mocker: MockerFixture) -> None:
             client = PluginModelClient()
             polling_result = LLMPollingResult(

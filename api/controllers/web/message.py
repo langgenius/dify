@@ -25,6 +25,7 @@ from controllers.web.error import (
 )
 from controllers.web.wraps import WebApiResource
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from core.plugin.impl.exc import PluginDaemonUnavailableError
 from extensions.ext_application_services import application_services
 from fields.conversation_fields import ResultResponse
 from fields.message_fields import SuggestedQuestionsResponse, WebMessageInfiniteScrollPagination
@@ -241,7 +242,7 @@ class MessageMoreLikeThisApi(WebApiResource):
             raise ProviderModelCurrentlyNotSupportError() from caught_error
         except InvokeError as e:
             raise CompletionRequestError(e.description) from e
-        except (BaseHTTPException, ValueError):
+        except (BaseHTTPException, ValueError, PluginDaemonUnavailableError):
             raise
         except Exception as caught_error:
             logger.exception("internal server error.")

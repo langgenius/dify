@@ -71,6 +71,24 @@ def is_plugin_runtime_unavailable(message: str) -> bool:
     return any(marker in lowered for marker in _PLUGIN_RUNTIME_UNAVAILABLE_MARKERS)
 
 
+def plugin_daemon_unavailable_error(error: BaseException) -> PluginDaemonUnavailableError | None:
+    """Return the retryable daemon outage in this exception chain, if any.
+
+    Model runtimes wrap unknown provider failures as ``InvokeError`` while
+    retaining the original exception as ``__cause__``. HTTP and SSE mapping must
+    recover that typed outage instead of treating the wrapper as invalid input
+    or a completion-request failure.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        if isinstance(current, PluginDaemonUnavailableError):
+            return current
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return None
+
+
 class PluginDaemonBadRequestError(PluginDaemonClientSideError):
     description: str = "Bad Request"
 

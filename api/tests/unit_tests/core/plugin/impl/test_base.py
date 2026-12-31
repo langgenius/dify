@@ -428,6 +428,46 @@ class TestBasePluginClientImpl:
         with pytest.raises(PluginDaemonUnavailableError):
             client._request_with_plugin_daemon_response("POST", "plugin/tenant/dispatch/llm/invoke", bool)
 
+    def test_stream_http_404_runtime_not_found_is_unavailable(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                404,
+                json={
+                    "code": -500,
+                    "message": json.dumps(
+                        {
+                            "error_type": "PluginDaemonInternalServerError",
+                            "message": "no available node, plugin runtime not found",
+                            "args": None,
+                        }
+                    ),
+                    "data": None,
+                },
+                request=request,
+            )
+
+        client = BasePluginClient(httpx_client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+        with pytest.raises(PluginDaemonUnavailableError):
+            list(client._request_with_plugin_daemon_response_stream("POST", "plugin/tenant/dispatch/llm/invoke", bool))
+
+    def test_stream_http_404_plugin_not_installed_keeps_status_message(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                404,
+                json={
+                    "code": -404,
+                    "message": json.dumps({"error_type": "PluginNotFoundError", "message": "plugin not found"}),
+                    "data": None,
+                },
+                request=request,
+            )
+
+        client = BasePluginClient(httpx_client=httpx.Client(transport=httpx.MockTransport(handler)))
+
+        with pytest.raises(PluginDaemonClientSideError, match="Plugin daemon returned HTTP 404"):
+            list(client._request_with_plugin_daemon_response_stream("POST", "plugin/tenant/dispatch/llm/invoke", bool))
+
     def test_http_404_plugin_not_installed_stays_not_found(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(

@@ -441,13 +441,11 @@ def test_real_provider_failure_persists_worker_error_and_preserves_http_or_sse_c
 ) -> None:
     if failure == "invalid_transport":
         monkeypatch.setattr(plugin_base, "plugin_daemon_inner_api_baseurl", URL("unsupported://plugin-daemon"))
-    # A daemon HTTP rejection is an invocation error; the transport exception
-    # still reaches the legacy invalid-parameter path through PluginModelClient.
-    expected_code = "completion_request_error" if failure == "missing_plugin" else "invalid_param"
+    # A daemon HTTP rejection is an invocation error; a transport outage is retryable.
+    expected_code = "completion_request_error" if failure == "missing_plugin" else "plugin_daemon_unavailable"
+    expected_status = HTTPStatus.BAD_REQUEST if failure == "missing_plugin" else HTTPStatus.SERVICE_UNAVAILABLE
     expected_error = (
-        "Plugin daemon returned HTTP 404"
-        if failure == "missing_plugin"
-        else "Request to Plugin Daemon Service failed-500"
+        "Plugin daemon returned HTTP 404" if failure == "missing_plugin" else "Request to Plugin Daemon Service failed"
     )
     with Session(db.engine) as session:
         config = session.get(AppModelConfig, scenario.historical_config_id)
@@ -488,9 +486,9 @@ def test_real_provider_failure_persists_worker_error_and_preserves_http_or_sse_c
             assert len(errors) == 1
             assert errors[0]["code"] == expected_code
             assert expected_error in errors[0]["message"]
-            assert errors[0]["status"] == HTTPStatus.BAD_REQUEST
+            assert errors[0]["status"] == expected_status
         else:
-            assert response.status_code == HTTPStatus.BAD_REQUEST
+            assert response.status_code == expected_status
             payload = response.get_json()
             assert isinstance(payload, dict)
             assert payload["code"] == expected_code

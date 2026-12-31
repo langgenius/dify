@@ -21,6 +21,7 @@ from core.app.entities.task_entities import (
     WorkflowAppBlockingResponse,
     WorkflowAppStreamResponse,
 )
+from core.plugin.impl.exc import PluginDaemonUnavailableError
 from graphon.enums import WorkflowExecutionStatus
 from graphon.model_runtime.errors.invoke import InvokeError
 
@@ -146,6 +147,20 @@ def test_stream_error_mapping(error: Exception, status: int, code: str) -> None:
     assert data == {"status": status, "code": code, "message": str(error)}
     data["message"] = "changed by caller"
     assert AppGenerateResponseConverter._error_to_stream_response(error)["message"] == str(error)
+
+
+def test_stream_error_mapping_recovers_plugin_daemon_unavailable_from_invoke_wrapper() -> None:
+    unavailable = PluginDaemonUnavailableError("no available node, plugin runtime not found")
+    wrapped = InvokeError(f"[OpenAI] Error: {unavailable}")
+    wrapped.__cause__ = unavailable
+    expected = {
+        "code": "plugin_daemon_unavailable",
+        "status": 503,
+        "message": "no available node, plugin runtime not found",
+    }
+
+    assert AppGenerateResponseConverter._error_to_stream_response(unavailable) == expected
+    assert AppGenerateResponseConverter._error_to_stream_response(wrapped) == expected
 
 
 @pytest.mark.parametrize("has_cause", [False, True])
