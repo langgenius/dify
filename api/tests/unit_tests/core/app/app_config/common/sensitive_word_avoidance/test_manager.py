@@ -69,8 +69,18 @@ class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
             {"sensitive_word_avoidance": {"enabled": None}},
             {"sensitive_word_avoidance": {}},
             {"sensitive_word_avoidance": {"enabled": False, "type": "keywords", "config": {"k": "v"}}},
+            {"sensitive_word_avoidance": {"enabled": None, "type": "", "config": {}}},
+            {"sensitive_word_avoidance": {"enabled": None, "type": "keywords", "config": {"k": "v"}}},
         ],
-        ids=["missing", "false", "none", "empty", "disabled-with-old-settings"],
+        ids=[
+            "missing",
+            "false",
+            "none",
+            "empty",
+            "disabled-with-old-settings",
+            "none-with-empty-settings",
+            "none-with-old-settings",
+        ],
     )
     def test_validate_disables_when_enabled_false_or_missing(self, config: dict[str, object]) -> None:
         result_config, fields = SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(
@@ -79,6 +89,40 @@ class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
 
         assert result_config == {"sensitive_word_avoidance": {"enabled": False}}
         assert fields == ["sensitive_word_avoidance"]
+
+    @pytest.mark.parametrize(
+        "enabled",
+        ["yes", 1],
+        ids=["truthy-string", "truthy-int"],
+    )
+    def test_validate_raises_when_enabled_is_truthy_non_bool(self, enabled: object) -> None:
+        config: dict[str, object] = {"sensitive_word_avoidance": {"enabled": enabled}}
+
+        with pytest.raises(ValidationError):
+            SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(tenant_id="tenant1", config=config)
+
+    @pytest.mark.parametrize(
+        "avoidance",
+        [
+            {"enabled": 0, "type": "keywords", "config": {"k": "v"}},
+            {"enabled": "", "type": "keywords", "config": {"k": "v"}},
+            {"enabled": [], "type": "keywords", "config": {"k": "v"}},
+            {"enabled": ""},
+            {"enabled": []},
+        ],
+        ids=[
+            "falsy-int-with-settings",
+            "empty-string-with-settings",
+            "empty-list-with-settings",
+            "empty-string",
+            "empty-list",
+        ],
+    )
+    def test_validate_raises_when_enabled_is_falsy_non_bool(self, avoidance: dict[str, object]) -> None:
+        config: dict[str, object] = {"sensitive_word_avoidance": avoidance}
+
+        with pytest.raises(ValidationError):
+            SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(tenant_id="tenant1", config=config)
 
     @pytest.mark.parametrize(
         ("settings", "error"),
