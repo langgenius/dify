@@ -8,8 +8,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { IndexingType, ProcessMode } from '@/models/datasets'
 import { consoleQuery } from '@/service/console'
+import { createHttpError } from '@/service/http-error'
+import { createDeferred } from '@/test/deferred'
 import { RETRIEVE_METHOD } from '@/types/app'
 import { DocumentContext } from '../../context'
 import EmbeddingDetail from '../index'
@@ -64,8 +67,24 @@ vi.mock('@/app/notifications', () => ({
   toast: mockToast,
 }))
 
+const indexingActions = [
+  {
+    action: 'pause',
+    initialStatus: 'indexing',
+    nextStatus: 'paused',
+    mockRequest: mockPauseDocIndexing,
+  },
+  {
+    action: 'resume',
+    initialStatus: 'paused',
+    nextStatus: 'indexing',
+    mockRequest: mockResumeDocIndexing,
+  },
+] as const
+
 const createConsoleQueryClient = () => {
   const queryClient = new QueryClient({
+    ...createErrorToastCaches(),
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
       mutations: { retry: false },
@@ -161,45 +180,71 @@ describe('EmbeddingDetail', () => {
   )
 
   describe('Pause/Resume Actions', () => {
-    it('should call pause API when pause button is clicked', async () => {
-      const user = userEvent.setup()
-      mockFetchIndexingStatus.mockResolvedValue(mockIndexingStatus({ indexing_status: 'indexing' }))
-      mockPauseDocIndexing.mockResolvedValue({ result: 'success' })
+    it.each(indexingActions)(
+      'shows the updated status without a success toast after $action',
+      async ({ action, initialStatus, nextStatus, mockRequest }) => {
+        const user = userEvent.setup()
+        const response = createDeferred<{ result: string }>()
+        mockRequest.mockReturnValueOnce(response.promise)
+        mockFetchIndexingStatus.mockResolvedValue(
+          mockIndexingStatus({ indexing_status: initialStatus }),
+        )
 
-      render(<EmbeddingDetail {...defaultProps} />, { wrapper: createWrapper() })
+        render(<EmbeddingDetail {...defaultProps} />, { wrapper: createWrapper() })
 
-      await waitFor(() => {
-        expect(screen.getByText(/embedding\.pause/i)).toBeInTheDocument()
-      })
-
-      await user.click(screen.getByRole('button', { name: /pause/i }))
-
-      await waitFor(() => {
-        expect(mockPauseDocIndexing).toHaveBeenCalledWith({
+        const button = await screen.findByRole('button', { name: new RegExp(action, 'i') })
+        await user.click(button)
+        await waitFor(() => expect(button).toBeDisabled())
+        expect(mockRequest).toHaveBeenCalledWith({
           params: { dataset_id: 'ds1', document_id: 'doc1' },
         })
-      })
-    })
 
-    it('should call resume API when resume button is clicked', async () => {
-      const user = userEvent.setup()
-      mockFetchIndexingStatus.mockResolvedValue(mockIndexingStatus({ indexing_status: 'paused' }))
-      mockResumeDocIndexing.mockResolvedValue({ result: 'success' })
-
-      render(<EmbeddingDetail {...defaultProps} />, { wrapper: createWrapper() })
-
-      await waitFor(() => {
-        expect(screen.getByText(/embedding\.resume/i)).toBeInTheDocument()
-      })
-
-      await user.click(screen.getByRole('button', { name: /resume/i }))
-
-      await waitFor(() => {
-        expect(mockResumeDocIndexing).toHaveBeenCalledWith({
-          params: { dataset_id: 'ds1', document_id: 'doc1' },
+        mockFetchIndexingStatus.mockResolvedValue(
+          mockIndexingStatus({ indexing_status: nextStatus }),
+        )
+        await act(async () => {
+          response.resolve({ result: 'success' })
         })
-      })
-    })
+
+        const status = nextStatus === 'indexing' ? 'processing' : nextStatus
+        expect(
+          await screen.findByText(`datasetDocuments.embedding.${status}`, {}, { timeout: 4000 }),
+        ).toBeInTheDocument()
+        expect(mockToast.success).not.toHaveBeenCalled()
+      },
+    )
+
+    it.each(indexingActions)(
+      'reports a failed $action once and keeps the previous status',
+      async ({ action, initialStatus, mockRequest }) => {
+        const user = userEvent.setup()
+        const response = createDeferred<{ result: string }>()
+        mockRequest.mockReturnValueOnce(response.promise)
+        mockFetchIndexingStatus.mockResolvedValue(
+          mockIndexingStatus({ indexing_status: initialStatus }),
+        )
+
+        render(<EmbeddingDetail {...defaultProps} />, { wrapper: createWrapper() })
+
+        const button = await screen.findByRole('button', { name: new RegExp(action, 'i') })
+        await user.click(button)
+        await waitFor(() => expect(button).toBeDisabled())
+        const message = `Cannot ${action} this document`
+        await act(async () => {
+          response.reject(
+            createHttpError(
+              { status: 400, statusText: '', headers: new Headers() },
+              { code: 'invalid_param', message, status: 400 },
+            ),
+          )
+        })
+
+        await waitFor(() => expect(button).toBeEnabled())
+        const status = initialStatus === 'indexing' ? 'processing' : initialStatus
+        expect(screen.getByText(`datasetDocuments.embedding.${status}`)).toBeInTheDocument()
+        expect(mockToast.error).toHaveBeenCalledExactlyOnceWith(message)
+      },
+    )
   })
 
   it('refreshes document details when indexing reaches completion', async () => {

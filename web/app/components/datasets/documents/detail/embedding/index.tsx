@@ -2,10 +2,7 @@ import type { IndexingType } from '@/models/datasets'
 import type { RETRIEVE_METHOD } from '@/types/app'
 import { useQuery } from '@tanstack/react-query'
 import { memo } from 'react'
-import { useTranslation } from 'react-i18next'
-import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
-import { getErrorMessage } from '@/utils/error-message'
 import { useDocumentContext } from '../context'
 import ProgressBar from './components/progress-bar'
 import RuleDetail from './components/rule-detail'
@@ -32,7 +29,6 @@ const EmbeddingDetail = ({
   indexingType,
   retrievalMethod,
 }: EmbeddingDetailProps) => {
-  const { t } = useTranslation(['common'])
   const { datasetId: contextDatasetId, documentId: contextDocumentId } = useDocumentContext()
   const datasetId = dstId ?? contextDatasetId
   const documentId = docId ?? contextDocumentId
@@ -56,34 +52,20 @@ const EmbeddingDetail = ({
       enabled: !!documentId,
     }),
   )
-  const handleSuccess = () => {
-    toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
-  }
-  const handleError = (error: unknown) => {
-    toast.error(
-      getErrorMessage(error) ?? t(($) => $['actionMsg.modifiedUnsuccessfully'], { ns: 'common' }),
-    )
-  }
   const pauseMutation = usePauseIndexing({
-    meta: { errorToast: false },
     datasetId,
     documentId,
     onSuccess: () => {
-      handleSuccess()
       resetStatus()
     },
-    onError: handleError,
   })
   const resumeMutation = useResumeIndexing({
-    meta: { errorToast: false },
     datasetId,
     documentId,
     onSuccess: () => {
-      handleSuccess()
       invalidate()
       detailUpdate()
     },
-    onError: handleError,
   })
   const handlePause = () => {
     pauseMutation.mutate()
