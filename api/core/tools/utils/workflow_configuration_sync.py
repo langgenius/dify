@@ -2,6 +2,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from core.tools.entities.tool_entities import WorkflowToolParameterConfiguration
+from core.tools.workflow_as_tool.configuration_models import (
+    WorkflowToolEndNodeData,
+    WorkflowToolGraph,
+    WorkflowToolStartNodeData,
+)
 from graphon.nodes.base.entities import OutputVariableEntity
 from graphon.variables.input_entities import VariableEntity
 
@@ -12,27 +17,26 @@ class WorkflowToolConfigurationUtils:
         """
         get workflow graph variables
         """
-        nodes = graph.get("nodes", [])
-        start_node = next(filter(lambda x: x.get("data", {}).get("type") == "start", nodes), None)
-        if not start_node:
-            return []
-        return [VariableEntity.model_validate(variable) for variable in start_node.get("data", {}).get("variables", [])]
+        parsed = WorkflowToolGraph.model_validate(graph)
+        for node in parsed.nodes:
+            if isinstance(node.data, WorkflowToolStartNodeData):
+                return node.data.variables
+        return []
 
     @classmethod
     def get_workflow_graph_output(cls, graph: Mapping[str, Any]) -> Sequence[OutputVariableEntity]:
         """
         get workflow graph output
         """
-        nodes = graph.get("nodes", [])
+        parsed = WorkflowToolGraph.model_validate(graph)
         outputs_by_variable: dict[str, OutputVariableEntity] = {}
         variable_order: list[str] = []
 
-        for node in nodes:
-            if node.get("data", {}).get("type") != "end":
+        for node in parsed.nodes:
+            if not isinstance(node.data, WorkflowToolEndNodeData):
                 continue
 
-            for output in node.get("data", {}).get("outputs", []):
-                entity = OutputVariableEntity.model_validate(output)
+            for entity in node.data.outputs:
                 variable = entity.variable
 
                 if variable not in variable_order:
