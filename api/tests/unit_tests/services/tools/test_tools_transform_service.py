@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import pytest
 from pydantic import JsonValue
 from pytest_mock import MockerFixture
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.mcp.types import Tool as MCPTool
 from core.tools.entities.api_entities import ToolProviderApiEntity
@@ -372,9 +372,16 @@ def test_convert_tool_merges_runtime_parameters(
 
 class TestWorkflowProviderToUserProvider:
     @staticmethod
-    def _controller(provider_id: str, prefix: str, icon_dark: dict[str, str] | None) -> WorkflowToolProviderController:
+    def _controller(
+        provider_id: str,
+        prefix: str,
+        icon_dark: dict[str, str] | None,
+        *,
+        session_maker: sessionmaker[Session],
+    ) -> WorkflowToolProviderController:
         return WorkflowToolProviderController(
             provider_id=provider_id,
+            session_maker=session_maker,
             entity=ToolProviderEntity(
                 # Retain legacy emoji mappings accepted by the API transformation.
                 identity=ToolProviderIdentity.model_construct(
@@ -388,9 +395,14 @@ class TestWorkflowProviderToUserProvider:
             ),
         )
 
-    def test_preserves_all_fields(self) -> None:
+    def test_preserves_all_fields(self, unbound_session_factory: sessionmaker[Session]) -> None:
         result = ToolTransformService.workflow_provider_to_user_provider(
-            provider_controller=self._controller("provider_456", "another", {"type": "emoji", "content": "🔧"}),
+            provider_controller=self._controller(
+                "provider_456",
+                "another",
+                {"type": "emoji", "content": "🔧"},
+                session_maker=unbound_session_factory,
+            ),
             labels=["automation", "workflow"],
             workflow_app_id="app_456",
         )
@@ -414,8 +426,8 @@ class TestWorkflowProviderToUserProvider:
         assert result.plugin_unique_identifier is None
         assert result.tools == []
 
-    def test_optional_arguments(self) -> None:
-        controller = self._controller("provider_123", "test", None)
+    def test_optional_arguments(self, unbound_session_factory: sessionmaker[Session]) -> None:
+        controller = self._controller("provider_123", "test", None, session_maker=unbound_session_factory)
         convert = ToolTransformService.workflow_provider_to_user_provider
 
         results = [

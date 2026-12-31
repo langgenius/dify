@@ -59,6 +59,7 @@ def _workflow_controller(provider_id: str = "wf-1") -> WorkflowToolProviderContr
     return WorkflowToolProviderController(
         entity=_provider_entity(provider_id),
         provider_id=provider_id,
+        session_maker=sessionmaker(),
     )
 
 
