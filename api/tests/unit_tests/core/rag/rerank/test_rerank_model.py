@@ -281,6 +281,26 @@ class TestRerankModelRunnerMultimodal:
             top_n=2,
         )
 
+    def test_run_skips_missing_image_upload_without_shifting_result_mapping(
+        self, rerank_runner: RerankModelRunner, mock_model_instance: MagicMock, sqlite_session: Session
+    ) -> None:
+        _add_query_file(sqlite_session)
+        missing_image_doc = _document("missing-image-content", doc_id="img-missing", doc_type=DocType.IMAGE)
+        text_doc = _document("valid-text-content", doc_id="txt-valid", doc_type=DocType.TEXT)
+        mock_model_instance.invoke_multimodal_rerank.return_value = _rerank_result((0, "valid-text-content", 0.91))
+
+        with patch("core.rag.rerank.rerank_model.storage.load_once", return_value=b"query-image-bytes") as mock_load:
+            result = rerank_runner.run(
+                query=QUERY_FILE_ID,
+                documents=[missing_image_doc, text_doc],
+                query_type=QueryType.IMAGE_QUERY,
+            )
+
+        invoke_kwargs = mock_model_instance.invoke_multimodal_rerank.call_args.kwargs
+        assert invoke_kwargs["docs"] == [{"content": "valid-text-content", "content_type": DocType.TEXT}]
+        assert [(doc.metadata["doc_id"], doc.metadata["score"]) for doc in result] == [("txt-valid", 0.91)]
+        mock_load.assert_called_once_with("query-image-key")
+
     def test_scores_every_dataset_source_for_a_shared_attachment(
         self, rerank_runner: RerankModelRunner, mock_model_instance: MagicMock, sqlite_session: Session
     ) -> None:
