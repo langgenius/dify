@@ -686,12 +686,14 @@ class RetrievalService:
                 attachment_candidate = attachment_candidate_map.get(candidate_key)
                 if attachment_candidate is None:
                     continue
-                attachment_score = attachment_candidate.metadata.get("score", 0.0)
-                with suppress(TypeError, ValueError):
-                    attachment_score_map[attachment["segment_id"]] = max(
-                        attachment_score_map.get(attachment["segment_id"], 0.0),
-                        float(attachment_score),
-                    )
+                attachment_score = attachment_candidate.metadata.get("score")
+                if attachment_score is not None:
+                    with suppress(TypeError, ValueError):
+                        parsed_attachment_score = float(attachment_score)
+                        attachment_score_map[attachment["segment_id"]] = max(
+                            attachment_score_map.get(attachment["segment_id"], parsed_attachment_score),
+                            parsed_attachment_score,
+                        )
                 segment_ids.append(attachment["segment_id"])
                 if attachment["segment_id"] in attachment_map:
                     attachment_map[attachment["segment_id"]].append(attachment["attachment_info"])
@@ -766,15 +768,23 @@ class RetrievalService:
                 if ds_dataset_document and ds_dataset_document.doc_form == IndexStructureType.PARENT_CHILD_INDEX:
                     if segment.id not in include_segment_ids:
                         include_segment_ids.add(segment.id)
-                        # Check if this segment was retrieved via summary
-                        # Use summary score as base score if available, otherwise 0.0
-                        max_score = summary_score_map.get(segment.id, 0.0)
+                        summary_score = summary_score_map.get(segment.id)
 
                         if child_chunks or attachment_infos:
+                            matched_scores: list[float] = []
+                            if summary_score is not None:
+                                matched_scores.append(summary_score)
                             child_chunk_details: list[ChildChunkDetail] = []
                             for child_chunk in child_chunks:
                                 child_document: Document | None = doc_to_document_map.get(child_chunk.index_node_id)
-                                child_score = child_document.metadata.get("score", 0.0) if child_document else 0.0
+                                raw_child_score = child_document.metadata.get("score") if child_document else None
+                                child_score = 0.0
+                                if isinstance(raw_child_score, int | float | str) and not isinstance(
+                                    raw_child_score, bool
+                                ):
+                                    with suppress(ValueError):
+                                        child_score = float(raw_child_score)
+                                        matched_scores.append(child_score)
                                 child_chunk_detail: ChildChunkDetail = {
                                     "id": child_chunk.id,
                                     "content": child_chunk.content,
@@ -782,18 +792,16 @@ class RetrievalService:
                                     "score": child_score,
                                 }
                                 child_chunk_details.append(child_chunk_detail)
-                                max_score = max(max_score, child_score)
-                            if attachment_infos:
-                                max_score = max(max_score, attachment_score_map.get(segment.id, 0.0))
+                            if attachment_infos and segment.id in attachment_score_map:
+                                matched_scores.append(attachment_score_map[segment.id])
 
                             map_detail: SegmentChildMapDetail = {
-                                "max_score": max_score,
+                                "max_score": max(matched_scores, default=0.0),
                                 "child_chunks": child_chunk_details,
                             }
                             segment_child_map[segment.id] = map_detail
                         else:
                             # No child chunks or attachments, use summary score if available
-                            summary_score = summary_score_map.get(segment.id)
                             if summary_score is not None:
                                 segment_child_map[segment.id] = {
                                     "max_score": summary_score,
@@ -806,24 +814,28 @@ class RetrievalService:
                 else:
                     if segment.id not in include_segment_ids:
                         include_segment_ids.add(segment.id)
+                        matched_scores = []
 
-                        # Check if this segment was retrieved via summary
                         # Use summary score if available (summary retrieval takes priority)
-                        max_score = summary_score_map.get(segment.id, 0.0)
-
-                        # If not retrieved via summary, use original segment's score
-                        if segment.id not in summary_score_map:
+                        if segment.id in summary_score_map:
+                            matched_scores.append(summary_score_map[segment.id])
+                        else:
                             segment_document = doc_to_document_map.get(segment.index_node_id)
                             if segment_document:
-                                max_score = max(max_score, segment_document.metadata.get("score", 0.0))
+                                raw_segment_score = segment_document.metadata.get("score")
+                                if isinstance(raw_segment_score, int | float | str) and not isinstance(
+                                    raw_segment_score, bool
+                                ):
+                                    with suppress(ValueError):
+                                        matched_scores.append(float(raw_segment_score))
 
                         # Also consider attachment scores
-                        if attachment_infos:
-                            max_score = max(max_score, attachment_score_map.get(segment.id, 0.0))
+                        if attachment_infos and segment.id in attachment_score_map:
+                            matched_scores.append(attachment_score_map[segment.id])
 
                         another_record: SegmentRecord = {
                             "segment": segment,
-                            "score": max_score,
+                            "score": max(matched_scores, default=0.0),
                         }
                         records.append(another_record)
 
