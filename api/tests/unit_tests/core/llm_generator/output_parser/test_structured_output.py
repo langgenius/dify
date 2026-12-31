@@ -385,7 +385,7 @@ class TestStructuredOutput:
             pytest.param(
                 True,
                 None,
-                {"json_schema": '{"schema": {"type": "object"}, "name": "llm_response"}'},
+                {},
                 id="native-without-rule",
             ),
             pytest.param(False, ["JSON"], {"response_format": "JSON"}, id="prompt-json"),
@@ -464,6 +464,112 @@ class TestStructuredOutput:
         assert result.usage == usage
         assert result.system_fingerprint == "fp1"
         assert result.prompt_messages == [UserPromptMessage(content="hi")]
+
+    def test_invoke_llm_with_structured_output_native_declared_but_plugin_cannot_use(self) -> None:
+        """Regression for #40907: a model whose YAML declares
+        `structured-output` in `features` but whose parameter rules do not
+        list `json_schema` as a `response_format` option must NOT take the
+        native path. Pre-fix the native path set `json_schema` in the
+        request body without setting `response_format`, so the provider
+        plugin (which has no `response_format` concept) silently dropped
+        the schema and the prompt-based fallback was excluded. The
+        result was unconstrained output despite the user enabling
+        structured output in the editor.
+        """
+        # No `response_format` parameter rule at all — the provider plugin
+        # has no `response_format` concept (the `claude-sonnet-4-6` /
+        # `langgenius/anthropic` v0.3.26 instance from #40907).
+        model_schema = make_model_schema("claude-sonnet-4-6", native=True, response_formats=None)
+        model_instance = _ModelInstance(
+            LLMResult(
+                model="claude-sonnet-4-6",
+                message=AssistantPromptMessage(content='{"result": "success"}'),
+                usage=LLMUsage.empty_usage(),
+                system_fingerprint="fp_prompt_fallback",
+                prompt_messages=[UserPromptMessage(content="hi")],
+            )
+        )
+
+        result = invoke_llm_with_structured_output(
+            provider="anthropic",
+            model_schema=model_schema,
+            model_instance=model_instance,
+            prompt_messages=[UserPromptMessage(content="hi")],
+            json_schema={"type": "object"},
+            stream=False,
+        )
+
+        assert isinstance(result, LLMResultWithStructuredOutput)
+        assert result.structured_output == {"result": "success"}
+        # The system fingerprint is the prompt-fallback value because the
+        # model fell through to the prompt-based branch.
+        assert result.system_fingerprint == "fp_prompt_fallback"
+        # The native branch would have called _handle_native_json_schema,
+        # which is the only path that sets `json_schema` in
+        # model_parameters. The prompt-based branch never sets that key.
+        assert "json_schema" not in model_instance.invoked_model_parameters[0]
+        # The prompt-based branch must inject the schema placeholder into
+        # the system prompt. Verify the schema payload made it into
+        # prompt_messages.
+        injected = model_instance.invoked_prompt_messages[0]
+        assert any(
+            isinstance(msg, SystemPromptMessage)
+            and isinstance(msg.content, str)
+            and "{{schema}}" not in msg.content
+            and '"type": "object"' in msg.content
+            for msg in injected
+        )
+
+    def test_invoke_llm_with_structured_output_native_declared_but_response_format_rule_omits_json_schema(
+        self,
+    ) -> None:
+        """Regression for #40907 (variant): the parameter rules contain a
+        `response_format` option, but the option list does not include
+        `json_schema`. Pre-fix the native path was taken and the schema
+        was silently dropped. Post-fix the prompt-based fallback runs.
+        """
+        # The model has a response_format rule, but it only supports plain
+        # `json` — not `json_schema`. The provider plugin therefore
+        # cannot consume the structured output schema.
+        model_schema = make_model_schema(
+            "model-without-json-schema",
+            native=True,
+            response_formats=[ResponseFormat.JSON],
+        )
+        model_instance = _ModelInstance(
+            LLMResult(
+                model="model-without-json-schema",
+                message=AssistantPromptMessage(content='{"result": "success"}'),
+                usage=LLMUsage.empty_usage(),
+                system_fingerprint="fp_prompt_fallback_2",
+                prompt_messages=[UserPromptMessage(content="hi")],
+            )
+        )
+
+        result = invoke_llm_with_structured_output(
+            provider="some-provider",
+            model_schema=model_schema,
+            model_instance=model_instance,
+            prompt_messages=[UserPromptMessage(content="hi")],
+            json_schema={"type": "object"},
+            stream=False,
+        )
+
+        assert isinstance(result, LLMResultWithStructuredOutput)
+        assert result.structured_output == {"result": "success"}
+        assert result.system_fingerprint == "fp_prompt_fallback_2"
+        # Confirm the prompt-based path was used: the schema was injected
+        # into a system prompt and `json_schema` was NOT set in the
+        # request body.
+        assert "json_schema" not in model_instance.invoked_model_parameters[0]
+        injected = model_instance.invoked_prompt_messages[0]
+        assert any(
+            isinstance(msg, SystemPromptMessage)
+            and isinstance(msg.content, str)
+            and "{{schema}}" not in msg.content
+            and '"type": "object"' in msg.content
+            for msg in injected
+        )
 
     @pytest.mark.parametrize("native", [True, False], ids=["native", "prompt-fallback"])
     @pytest.mark.parametrize(
