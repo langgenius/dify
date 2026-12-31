@@ -148,12 +148,18 @@ class TokenBufferMemory:
         *,
         tenant_id: str | None = None,
         end_user_id: str | None = None,
+        session_maker: sessionmaker[Session] | None = None,
     ) -> None:
         """Keep explicit original Web identity only for migration-fenced history.
 
         Supply both tenant_id and end_user_id for fenced reads, or omit both to
         retain the legacy caller-owned session. An incomplete pair raises before
         constructing memory; conversation ownership never supplies the caller ID.
+
+        Unfenced callers whose conversation is already committed, such as workflow
+        nodes, supply ``session_maker``: history is then read in a short session of
+        its own, so no transaction stays open while the node waits on a model.
+        ``None`` keeps the legacy caller-owned session. Fenced reads ignore it.
         """
         if (tenant_id is None) != (end_user_id is None):
             raise ValueError("Fenced history requires both tenant_id and end_user_id.")
@@ -161,6 +167,7 @@ class TokenBufferMemory:
         self.model_instance = model_instance
         self._tenant_id = tenant_id
         self._end_user_id = end_user_id
+        self._session_maker = session_maker
 
     @staticmethod
     def _file_config(
@@ -356,9 +363,19 @@ class TokenBufferMemory:
 
         An enrolled Web actor must still own the conversation. Otherwise raise
         before reading history. Unenrolled callers retain their existing session
-        semantics, including visibility of their own uncommitted App changes.
+        semantics, including visibility of their own uncommitted App changes,
+        unless they supplied a session maker. That session sees committed rows only
+        and is closed before files are restored and tokens are counted.
         """
-        if self._end_user_id is None:
+        if self._end_user_id is None and self._session_maker is not None:
+            with self._session_maker() as session:
+                history = self.load_history(
+                    conversation=self.conversation,
+                    app_record=self.conversation.app(session=session),
+                    session=session,
+                    message_limit=message_limit,
+                )
+        elif self._end_user_id is None:
             session = db.session()
             history = self.load_history(
                 conversation=self.conversation,

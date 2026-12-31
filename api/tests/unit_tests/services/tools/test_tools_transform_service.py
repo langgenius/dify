@@ -2,7 +2,7 @@ import json
 from collections.abc import Callable
 from copy import deepcopy
 from datetime import UTC, datetime
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pytest
 from pydantic import JsonValue
@@ -25,7 +25,6 @@ from models.tools import ApiToolProvider, MCPToolProvider
 from services.tools.tools_transform_service import ToolTransformService
 from tests.tool_fixtures import make_runtime_tool
 
-MODULE = "services.tools.tools_transform_service"
 FORM = ToolParameter.ToolParameterForm.FORM
 LLM = ToolParameter.ToolParameterForm.LLM
 
@@ -573,8 +572,7 @@ def test_api_provider_to_controller_maps_auth_type(
     sqlite_session.add(db_provider)
     sqlite_session.commit()
 
-    with patch(f"{MODULE}.db.session", return_value=sqlite_session):
-        controller = ToolTransformService.api_provider_to_controller(db_provider)
+    controller = ToolTransformService.api_provider_to_controller(db_provider, session=sqlite_session)
 
     assert controller.entity.identity.author == "Test User"
     assert [c.name for c in controller.entity.credentials_schema] == credential_names
