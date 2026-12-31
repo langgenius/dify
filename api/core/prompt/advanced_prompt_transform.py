@@ -157,9 +157,7 @@ class AdvancedPromptTransform(PromptTransform):
         model_instance: ModelInstance | None = None,
         image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
     ) -> list[PromptMessage]:
-        """
-        Get chat model prompt messages.
-        """
+        """Render the chat template. With memory configured, reserve the final user message before adding history."""
         prompt_messages: list[PromptMessage] = []
         for prompt_item in prompt_template:
             raw_prompt = prompt_item.text
@@ -210,23 +208,25 @@ class AdvancedPromptTransform(PromptTransform):
 
         prompt_message_contents: list[PromptMessageContentUnionTypes] = []
         if memory and memory_config:
-            prompt_messages = self._append_chat_histories(
-                memory,
-                memory_config,
-                prompt_messages,
-                model_config=model_config,
-                model_instance=model_instance,
-            )
             if files and query is not None:
                 for file in files:
                     prompt_message_contents.append(
                         file_manager.to_prompt_message_content(file, image_detail_config=image_detail_config)
                     )
                 prompt_message_contents.append(TextPromptMessageContent(data=query))
-
-                prompt_messages.append(UserPromptMessage(content=prompt_message_contents))
+                user_message = UserPromptMessage(content=prompt_message_contents)
             else:
-                prompt_messages.append(UserPromptMessage(content=query))
+                user_message = UserPromptMessage(content=query)
+
+            prompt_messages = self._append_chat_histories(
+                memory,
+                memory_config,
+                prompt_messages,
+                user_message=user_message,
+                model_config=model_config,
+                model_instance=model_instance,
+            )
+            prompt_messages.append(user_message)
         elif files:
             if not query:
                 # get last message

@@ -4,7 +4,7 @@ from core.app.entities.app_invoke_entities import ModelConfigWithCredentialsEnti
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.prompt.entities.advanced_prompt_entities import MemoryConfig
-from graphon.model_runtime.entities.message_entities import PromptMessage
+from graphon.model_runtime.entities.message_entities import PromptMessage, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelPropertyKey
 
 
@@ -42,11 +42,16 @@ class PromptTransform:
         memory_config: MemoryConfig,
         prompt_messages: list[PromptMessage],
         *,
+        user_message: UserPromptMessage,
         model_config: ModelConfigWithCredentialsEntity | None = None,
         model_instance: ModelInstance | None = None,
     ) -> list[PromptMessage]:
+        """Extend the prompt prefix with history, reserving space for the caller's final user message.
+
+        The prefix must exclude user_message. Budget or history errors leave it unchanged.
+        """
         rest_tokens = self._calculate_rest_token(
-            prompt_messages,
+            [*prompt_messages, user_message],
             model_config=model_config,
             model_instance=model_instance,
         )

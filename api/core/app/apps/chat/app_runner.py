@@ -47,6 +47,7 @@ class ChatAppRunner(AppRunner):
     ):
         """Run the application without retaining ``session`` during model I/O.
 
+        Only the moderated turn is budgeted against conversation history.
         Database preparation is committed and the connection is released before
         the provider response is requested or consumed.
 
@@ -99,17 +100,14 @@ class ChatAppRunner(AppRunner):
                 end_user_id=application_generate_entity.user_id if fence_history else None,
             )
 
-        # organize all inputs and template to prompt messages
-        # Include: prompt template, inputs, query(optional), files(optional)
-        #          memory(optional)
-        prompt_messages, stop = self.organize_prompt_messages(
+        # Keep direct replies local. Loading history can send the turn to a token counting plugin.
+        prompt_messages, _ = self.organize_prompt_messages(
             app_record=app_record,
             model_config=application_generate_entity.model_conf,
             prompt_template_entity=app_config.prompt_template,
             inputs=inputs,
             files=files,
             query=query,
-            memory=memory,
             image_detail_config=image_detail_config,
         )
 

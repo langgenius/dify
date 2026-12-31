@@ -193,6 +193,7 @@ class SimplePromptTransform(PromptTransform):
         image_detail_config: ImagePromptMessageContent.DETAIL | None = None,
         context_files: list["File"] | None = None,
     ) -> tuple[list[PromptMessage], list[str] | None]:
+        """Render the query or fallback prompt with its files and keep it last after budgeting history."""
         prompt_messages: list[PromptMessage] = []
 
         # get prompt
@@ -207,6 +208,7 @@ class SimplePromptTransform(PromptTransform):
         if prompt and query:
             prompt_messages.append(SystemPromptMessage(content=prompt))
 
+        user_message = self._get_last_user_message(query or prompt, files, image_detail_config, context_files)
         if memory:
             prompt_messages = self._append_chat_histories(
                 memory=memory,
@@ -216,14 +218,11 @@ class SimplePromptTransform(PromptTransform):
                     )
                 ),
                 prompt_messages=prompt_messages,
+                user_message=user_message,
                 model_config=model_config,
             )
 
-        if query:
-            prompt_messages.append(self._get_last_user_message(query, files, image_detail_config, context_files))
-        else:
-            prompt_messages.append(self._get_last_user_message(prompt, files, image_detail_config, context_files))
-
+        prompt_messages.append(user_message)
         return prompt_messages, None
 
     def _get_completion_model_prompt_messages(

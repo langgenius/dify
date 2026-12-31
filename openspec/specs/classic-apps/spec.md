@@ -57,6 +57,22 @@ Only a debugger run SHALL accept a temporary basic chat model configuration. Inp
 - **THEN** the user gets the moderation reply without a generated answer
 - **AND** when the question is permitted and matches the annotation, the user receives the annotated answer directly
 
+### Requirement: Moderate chat inputs before external token counting
+
+Basic chatbots and legacy Agent Chat SHALL apply input moderation before sending the current turn to a model provider for token counting.
+
+#### Scenario: Keep blocked turns out of token counts
+
+- **GIVEN** a conversation with history and provider-based token counting
+- **WHEN** input moderation blocks the current turn
+- **THEN** the user receives the moderation reply without the provider receiving the turn for token counting
+
+#### Scenario: Count the moderated question
+
+- **GIVEN** a conversation with history and provider-based token counting
+- **WHEN** input moderation replaces the question and generation proceeds
+- **THEN** the history budget accounts for the replacement and the provider never receives the original question for token counting
+
 ### Requirement: Select a supported legacy Agent strategy
 
 Legacy Agent Chat SHALL use function calling when its model advertises single or multiple tool calls. For a chain-of-thought strategy without this capability, it SHALL select the matching chat or completion mode and reject other model modes.
