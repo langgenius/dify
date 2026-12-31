@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from adapters.external_agents.runtime_io import ExternalOutputNormalizer, ExternalRequestPartsBuilder, file_scope
+from adapters.external_agents.types import PartV1
 from services.external_agents.contracts import ConnectionRevision, ConnectionSaver, ExternalOrigin
 from services.external_agents.file_profile import DEFAULT_FILE_LIMITS
 from services.external_agents.io_contracts import (
@@ -75,9 +76,9 @@ def invocation(
 
 class InMemoryRevisions:
     def __init__(self, events: list[str]) -> None:
-        self.events = events
+        self.events: list[str] = events
         self.reads: list[tuple[str, str, str]] = []
-        self.revision = ConnectionRevision(
+        self.revision: ConnectionRevision = ConnectionRevision(
             id="frozen-revision",
             tenant_id="tenant",
             agent_id="agent",
@@ -101,7 +102,7 @@ class InMemoryRevisions:
 
 class InMemoryFiles:
     def __init__(self, events: list[str]) -> None:
-        self.events = events
+        self.events: list[str] = events
         self.reads: list[str] = []
         self.outputs: dict[tuple[str, str, int], bytes] = {}
 
@@ -118,26 +119,29 @@ class InMemoryFiles:
     def materialize(
         self, scope: FileScope, part: JsonObject, *, artifact_id: str, part_index: int, max_bytes: int | None = None
     ) -> StoredFile:
+        """Record a named inline file within budget and return its invocation, artifact and part as the ID."""
         self.events.append("stored")
-        raw, media_type = part["raw"], part["mediaType"]
-        assert isinstance(raw, str)
-        assert isinstance(media_type, str)
-        data = base64.b64decode(raw)
+        file_part = PartV1.model_validate(part)
+        assert file_part.raw is not None
+        assert file_part.mediaType is not None
+        assert file_part.filename is not None
+        data = base64.b64decode(file_part.raw, validate=True)
         assert max_bytes is not None
         assert len(data) <= max_bytes
         self.outputs[(scope.invocation_id, artifact_id, part_index)] = data
+        file_id = f"{scope.invocation_id}:{artifact_id}:{part_index}"
         return StoredFile(
-            file_id="durable-file",
-            value={"upload_file_id": "durable-file"},
+            file_id=file_id,
+            value={"upload_file_id": file_id},
             size=len(data),
-            media_type=media_type,
+            media_type=file_part.mediaType,
         )
 
 
 class InMemoryObservations:
     def __init__(self, events: list[str], *, revoked: bool = False) -> None:
-        self.events = events
-        self.revoked = revoked
+        self.events: list[str] = events
+        self.revoked: bool = revoked
         self.traces: dict[tuple[str, str, str], object] = {}
         self.usages: dict[tuple[str, str], tuple[ReportedCallUsage, int]] = {}
 
@@ -159,7 +163,7 @@ class InMemoryObservations:
 
 class InMemoryDelivery:
     def __init__(self, events: list[str]) -> None:
-        self.events = events
+        self.events: list[str] = events
         self.targets: dict[tuple[str, str], str] = {}
 
     def freeze(self, *, tenant_id: str, invocation_id: str, now: datetime) -> None:
@@ -293,7 +297,7 @@ def test_normalizer_excludes_exact_trace_carrier_then_publishes_only_durable_fil
     outputs = normalizer.normalize(
         invocation(declared_outputs=(OutputField(name="report", kind=OutputFieldKind.FILE),)), completed_receipt()
     )
-    assert outputs == {"report": {"upload_file_id": "durable-file"}}
+    assert outputs == {"report": {"upload_file_id": "invocation:business:0"}}
     assert observations.traces == {("tenant", "invocation", "trace:part:0"): {"trace_id": "t", "steps": []}}
     assert observations.usages == {}
     assert events == ["trace", "enqueue", "stored"]
@@ -309,7 +313,7 @@ def test_default_overview_collects_completed_task_files_without_text() -> None:
 
     outputs = normalizer.normalize(source, completed_receipt())
 
-    assert outputs == {"files": [{"upload_file_id": "durable-file"}]}
+    assert outputs == {"files": [{"upload_file_id": "invocation:business:0"}]}
     assert files.outputs == {(source.id, "business", 0): b"report"}
 
 
@@ -333,7 +337,10 @@ def test_default_overview_preserves_text_and_order_of_multiple_message_files() -
 
     outputs = normalizer.normalize(source, receipt)
 
-    assert outputs == {"text": "Summary", "files": [{"upload_file_id": "durable-file"}] * 2}
+    assert outputs == {
+        "text": "Summary",
+        "files": [{"upload_file_id": "invocation:message:0"}, {"upload_file_id": "invocation:message:2"}],
+    }
     assert list(files.outputs.items()) == [((source.id, "message", 0), b"one"), ((source.id, "message", 2), b"two")]
     limited = ExternalOutputNormalizer(files=files, limits=replace(DEFAULT_FILE_LIMITS, max_files=1), now=lambda: NOW)
     files.events.clear()
@@ -391,7 +398,7 @@ def test_expired_observation_owner_cannot_fail_business_outputs() -> None:
     outputs = normalizer.normalize(
         invocation(declared_outputs=(OutputField(name="report", kind=OutputFieldKind.FILE),)), completed_receipt()
     )
-    assert outputs["report"] == {"upload_file_id": "durable-file"}
+    assert outputs["report"] == {"upload_file_id": "invocation:business:0"}
 
 
 def test_only_internal_explicit_call_proof_can_record_usage_including_zero() -> None:
