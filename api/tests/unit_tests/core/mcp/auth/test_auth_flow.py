@@ -15,6 +15,7 @@ from core.mcp.auth.auth_flow import (
     _create_secure_redis_state,
     _parse_token_response,
     _retrieve_redis_state,
+    _select_effective_grant_type,
     auth,
     build_oauth_authorization_server_metadata_discovery_urls,
     build_protected_resource_metadata_discovery_urls,
@@ -779,12 +780,13 @@ class TestAuthOrchestration:
     def test_auth_new_registration(self, provider: MCPProviderEntity) -> None:
         """Test auth flow for new client registration with injected HTTP and state stores."""
         provider.server_url = "https://api.example.com"
-        metadata = OAuthMetadata(
-            authorization_endpoint="https://auth.example.com/authorize",
-            token_endpoint="https://auth.example.com/token",
-            registration_endpoint="https://auth.example.com/register",
-            response_types_supported=["code"],
-            grant_types_supported=["authorization_code"],
+        metadata = OAuthMetadata.model_validate(
+            {
+                "authorization_endpoint": "https://auth.example.com/authorize",
+                "token_endpoint": "https://auth.example.com/token",
+                "registration_endpoint": "https://auth.example.com/register",
+                "response_types_supported": ["code"],
+            }
         )
         registered = OAuthClientInformationFull(
             client_id="new-client-id",
@@ -1171,6 +1173,51 @@ class TestAuthOrchestration:
         assert get_effective_scope(None, None, asm, "client") == "openid profile"
         # 4. Client configured
         assert get_effective_scope(None, None, None, "client") == "client"
+
+    def test_select_effective_grant_type_defaults_omitted_metadata_to_authorization_code(self) -> None:
+        metadata = OAuthMetadata.model_validate(
+            {
+                "authorization_endpoint": "https://auth.example.com/auth",
+                "token_endpoint": "https://auth.example.com/token",
+                "response_types_supported": ["code"],
+            }
+        )
+
+        assert _select_effective_grant_type(metadata) == "authorization_code"
+
+    @pytest.mark.parametrize(
+        ("grant_types_supported", "expected"),
+        [
+            (["authorization_code"], "authorization_code"),
+            (["client_credentials"], "client_credentials"),
+            (["client_credentials", "authorization_code"], "authorization_code"),
+        ],
+    )
+    def test_select_effective_grant_type_uses_explicit_supported_flow(
+        self, grant_types_supported: list[str], expected: str
+    ) -> None:
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/auth",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            grant_types_supported=grant_types_supported,
+        )
+
+        assert _select_effective_grant_type(metadata) == expected
+
+    @pytest.mark.parametrize("grant_types_supported", [list[str](), ["implicit"], ["Authorization_Code"], None])
+    def test_select_effective_grant_type_rejects_invalid_or_unsupported_explicit_metadata(
+        self, grant_types_supported: list[str] | None
+    ) -> None:
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/auth",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            grant_types_supported=grant_types_supported,
+        )
+
+        with pytest.raises(ValueError, match="does not advertise a supported grant type"):
+            _select_effective_grant_type(metadata)
 
     def test_redis_state_management(self) -> None:
         redis = FakeRedisStateClient()
@@ -1571,6 +1618,35 @@ class TestAuthOrchestration:
         )
         with failing_client, pytest.raises(ValueError, match="Client credentials flow failed"):
             auth(provider, http_get=failing_client.get, http_post=failing_client.post)
+
+    def test_auth_defaults_to_authorization_code_when_metadata_omits_grant_types(
+        self, provider: MCPProviderEntity
+    ) -> None:
+        provider.server_url = "https://api"
+        provider.credentials = {"client_information": {"client_id": "c1"}, "scope": "read"}
+        asm = OAuthMetadata.model_validate(
+            {
+                "authorization_endpoint": "https://auth/auth",
+                "token_endpoint": "https://auth/token",
+                "response_types_supported": ["code"],
+            }
+        )
+        client, requests = _oauth_metadata_client(asm)
+        redis = FakeRedisStateClient()
+
+        with client:
+            result = auth(provider, http_get=client.get, http_post=client.post, redis_state=redis)
+
+        authorization_url = result.response["authorization_url"]
+        assert isinstance(authorization_url, str)
+        assert authorization_url.startswith("https://auth/auth?")
+        assert "client_id=c1" in authorization_url
+        assert "scope=read" in authorization_url
+        assert len(redis.setex_calls) == 1
+        state_key = redis.setex_calls[0][0].removeprefix(OAUTH_STATE_REDIS_KEY_PREFIX)
+        assert f"state={state_key}" in authorization_url
+        assert result.actions[0].action_type == AuthActionType.SAVE_CODE_VERIFIER
+        assert len(requests) == 2
 
     def test_auth_orchestration_authorization_code(self, provider: MCPProviderEntity) -> None:
         provider.server_url = "https://api"
