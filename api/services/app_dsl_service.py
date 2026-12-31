@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import yaml
 from packaging.version import parse as parse_version
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -188,6 +188,40 @@ class PendingData(PendingImportOwner):
 class CheckDependenciesPendingData(BaseModel):
     dependencies: list[PluginDependency]
     app_id: str | None = None
+
+
+class _DslWorkflowSection(BaseModel):
+    graph: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("graph", mode="before")
+    @classmethod
+    def _null_graph(cls, value: object) -> object:
+        return {} if value is None else value
+
+
+class DslDependencySource(BaseModel):
+    """The parts of a parsed DSL document that plugin dependencies are read from."""
+
+    version: str = UNVERSIONED_DSL_VERSION
+    dependencies: list[PluginDependency] = Field(default_factory=list)
+    workflow: _DslWorkflowSection | None = None
+    app_model_config: dict[str, Any] = Field(default_factory=dict, alias="model_config")
+
+    @field_validator("version", mode="before")
+    @classmethod
+    def _default_version(cls, value: object) -> object:
+        return value or UNVERSIONED_DSL_VERSION
+
+    # Only an explicit null means "empty"; other falsy values such as {} stay invalid.
+    @field_validator("dependencies", mode="before")
+    @classmethod
+    def _null_dependencies(cls, value: object) -> object:
+        return [] if value is None else value
+
+    @field_validator("app_model_config", mode="before")
+    @classmethod
+    def _null_model_config(cls, value: object) -> object:
+        return {} if value is None else value
 
 
 class AppDslService:
@@ -485,20 +519,9 @@ class AppDslService:
                 )
 
             # Extract dependencies
-            dependencies = data.get("dependencies", [])
-            check_dependencies_pending_data = None
-            if dependencies:
-                check_dependencies_pending_data = [PluginDependency.model_validate(d) for d in dependencies]
-            elif parse_version(imported_version) <= parse_version("0.1.5"):
-                if "workflow" in data:
-                    graph = data.get("workflow", {}).get("graph", {})
-                    dependencies_list = self._extract_dependencies_from_workflow_graph(graph)
-                else:
-                    dependencies_list = self._extract_dependencies_from_model_config(data.get("model_config", {}))
-
-                check_dependencies_pending_data = DependenciesAnalysisService.generate_latest_dependencies(
-                    dependencies_list
-                )
+            check_dependencies_pending_data = self._extract_import_dependencies(
+                DslDependencySource.model_validate(data)
+            )
 
             # Create or update app
             app_created = app is None
@@ -549,9 +572,27 @@ class AppDslService:
                 error=str(e),
             )
 
-    def confirm_import(self, *, import_id: str, account: Account) -> Import:
+    def _extract_import_dependencies(self, source: DslDependencySource) -> list[PluginDependency] | None:
+        """Return the declared plugin dependencies, or infer them for legacy DSLs (``<= 0.1.5``).
+
+        Inference may call the marketplace, so callers should not hold a database transaction.
         """
-        Confirm an import that requires confirmation
+        if source.dependencies:
+            return source.dependencies
+        if parse_version(source.version) <= parse_version("0.1.5"):
+            if source.workflow is not None:
+                dependencies_list = self._extract_dependencies_from_workflow_graph(source.workflow.graph)
+            else:
+                dependencies_list = self._extract_dependencies_from_model_config(source.app_model_config)
+            return DependenciesAnalysisService.generate_latest_dependencies(dependencies_list)
+        return None
+
+    def confirm_import(self, *, import_id: str, account: Account) -> Import:
+        """Confirm a pending DSL import and apply the same post-import cleanup as direct imports.
+
+        Preconditions: ``import_id`` references a pending import owned by ``account`` in its active tenant.
+        Postconditions: creates or overwrites the app, caches extracted plugin dependencies for
+        ``check_dependencies``, clears stale workflow draft variables, and deletes the pending Redis entry.
         """
         self._warnings = []
         redis_key = f"{IMPORT_INFO_REDIS_KEY_PREFIX}{import_id}"
@@ -585,6 +626,8 @@ class AppDslService:
                 # Workspace usage may have changed since the pending import was staged.
                 self._check_app_quota(account)
             data = yaml.safe_load(pending_data.yaml_content)
+            dependency_source = DslDependencySource.model_validate(data)
+            imported_version = dependency_source.version
             self._warnings = list(pending_data.warnings)
 
             allow_premium_site_settings = True
@@ -593,6 +636,10 @@ class AppDslService:
                 if tenant_id is None:
                     raise ValueError("Current tenant is not set")
                 allow_premium_site_settings = FeatureService.can_import_premium_site_settings(tenant_id)
+
+            # Resolve before loading the overwrite target: that query opens a transaction,
+            # and legacy inference can wait on the marketplace.
+            check_dependencies_pending_data = self._extract_import_dependencies(dependency_source)
 
             app = None
             if pending_data.app_id:
@@ -618,10 +665,14 @@ class AppDslService:
                 icon_type=pending_data.icon_type,
                 icon=pending_data.icon,
                 icon_background=pending_data.icon_background,
+                dependencies=check_dependencies_pending_data,
                 allow_premium_site_settings=allow_premium_site_settings,
                 draft_hash=pending_data.draft_hash,
                 preserve_agent_bindings=pending_data.preserve_agent_bindings,
             )
+
+            draft_var_srv = WorkflowDraftVariableService(session=self._session)
+            draft_var_srv.delete_app_workflow_variables(app_id=app.id)
 
             # Delete import info from Redis
             redis_client.delete(redis_key)
@@ -633,7 +684,7 @@ class AppDslService:
                 app_created=app_created,
                 app_mode=app.mode,
                 current_dsl_version=CURRENT_DSL_VERSION,
-                imported_dsl_version=data.get("version", UNVERSIONED_DSL_VERSION),
+                imported_dsl_version=imported_version,
                 warnings=self._warnings,
             )
 
