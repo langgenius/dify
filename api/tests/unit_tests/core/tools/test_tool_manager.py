@@ -23,6 +23,9 @@ from core.helper.provider_encryption import ProviderConfigEncrypter
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.builtin_tool.provider import BuiltinToolProviderController
+from core.tools.builtin_tool.providers.code.code import CodeToolProvider
+from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolEntity,
@@ -181,11 +184,23 @@ class _SimpleContextVar:
         self._is_set = True
 
 
+def _builtin_user_provider(name: str) -> ToolProviderApiEntity:
+    return ToolProviderApiEntity(
+        id=name,
+        author="langgenius",
+        name=name,
+        description=I18nObject(en_US=name),
+        icon="",
+        label=I18nObject(en_US=name),
+        type=ToolProviderType.BUILT_IN,
+    )
+
+
 def _setup_list_providers_from_api_mocks(
     monkeypatch,
     *,
     tool_database: _ToolDatabase,
-    hardcoded_controller: SimpleNamespace,
+    hardcoded_controller: BuiltinToolProviderController,
     plugin_controller: PluginToolProviderController,
     api_controller: SimpleNamespace,
     workflow_controller: SimpleNamespace,
@@ -202,17 +217,25 @@ def _setup_list_providers_from_api_mocks(
     monkeypatch.setattr(
         ToolManager,
         "list_builtin_providers",
-        Mock(return_value=[hardcoded_controller, plugin_controller]),
+        lambda *args, **kwargs: [hardcoded_controller, plugin_controller],
     )
+    default_providers = [
+        _builtin_provider(
+            provider_id="00000000-0000-0000-0000-000000000008",
+            tenant_id="00000000-0000-0000-0000-000000000001",
+            provider="code",
+            name="Code credentials",
+        )
+    ]
     monkeypatch.setattr(
         ToolManager,
         "list_default_builtin_providers",
-        Mock(return_value=[SimpleNamespace(provider="hardcoded")]),
+        lambda *args, **kwargs: default_providers,
     )
     monkeypatch.setattr("core.tools.tool_manager.is_filtered", lambda *args, **kwargs: False)
     monkeypatch.setattr(
         "core.tools.tool_manager.ToolTransformService.builtin_provider_to_user_provider",
-        lambda **kwargs: SimpleNamespace(name=kwargs["provider_controller"].entity.identity.name),
+        lambda **kwargs: _builtin_user_provider(kwargs["provider_controller"].entity.identity.name),
     )
     monkeypatch.setattr(
         "core.tools.tool_manager.ToolTransformService.api_provider_to_controller",
@@ -1162,7 +1185,7 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
 ):
     tenant_id = "00000000-0000-0000-0000-000000000001"
-    hardcoded_controller = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(name="hardcoded")))
+    hardcoded_controller = CodeToolProvider()
     plugin_controller = _plugin_controller(name="plugin-provider", tenant_id=tenant_id)
 
     api_db_provider_good = _api_provider(
@@ -1211,7 +1234,7 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     providers = ToolManager.list_providers_from_api(user_id="user-1", tenant_id=tenant_id, typ="")
 
     names = {provider.name for provider in providers}
-    assert {"hardcoded", "plugin-provider", "api-provider", "workflow-provider", "mcp-provider"} <= names
+    assert {"code", "plugin-provider", "api-provider", "workflow-provider", "mcp-provider"} <= names
 
 
 @pytest.mark.usefixtures("unbound_session_factory")
