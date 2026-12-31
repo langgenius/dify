@@ -44,7 +44,7 @@ export const Variable = ({ path }: { path: string }) => {
 }
 
 const SelectPreview = ({ label, options }: { label: string; options: string[] }) => {
-  const [value, setValue] = useState(options[0] || label)
+  const [value, setValue] = useState(label)
 
   return (
     <div data-testid="human-input-note-select-preview" className="my-3">
@@ -138,9 +138,12 @@ export const Note = ({
       )
     }
 
+    const defaultValue = input.default_value ?? ''
     const label =
-      input.option_source.value[0] || t(($) => $['variableConfig.select'], { ns: 'appDebug' })
-    return <SelectPreview label={label} options={input.option_source.value} />
+      (defaultValue && input.option_source.value.includes(defaultValue)
+        ? defaultValue
+        : input.option_source.value[0]) || t(($) => $['variableConfig.select'], { ns: 'appDebug' })
+    return <SelectPreview key={label} label={label} options={input.option_source.value} />
   }
 
   if (isFileFormInput(input)) {
