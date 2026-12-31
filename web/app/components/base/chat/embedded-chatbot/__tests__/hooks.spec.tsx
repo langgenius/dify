@@ -11,6 +11,7 @@ import { act, renderHook, waitFor as rtlWaitFor } from '@testing-library/react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { useWebAppStore } from '@/context/web-app-context'
 import { consoleQuery } from '@/service/console'
+import { httpErrorFromResponse } from '@/service/http-error'
 import {
   AppSourceType,
   fetchChatList,
@@ -1208,6 +1209,31 @@ describe('useEmbeddedChatbot', () => {
       await waitFor(() => {
         expect(result.current.currentConversationItem?.id).toBe(convId)
         expect(result.current.currentConversationInputs).toEqual({ key1: 'val1' })
+      })
+    })
+  })
+
+  // Scenario: a stale conversation_id that 404s is cleared only for the current
+  // user; other users' saved selections are preserved (issue #39484).
+  describe('Stale conversation recovery', () => {
+    it('clears only the current user conversationIdInfo when chat list returns 404', async () => {
+      webAppState.embeddedConversationId = null
+      localStorage.setItem(
+        CONVERSATION_ID_INFO,
+        JSON.stringify({
+          'app-1': { 'user-1': 'stale-conversation-id', 'user-2': 'valid-conversation-id' },
+        }),
+      )
+      mockFetchChatList.mockRejectedValue(
+        await httpErrorFromResponse(new Response(null, { status: 404 })),
+      )
+
+      await renderWithClient(() => useEmbeddedChatbot(AppSourceType.webApp))
+
+      await waitFor(() => {
+        const stored = JSON.parse(localStorage.getItem(CONVERSATION_ID_INFO)!)
+        expect(stored['app-1']['user-1']).toBe('')
+        expect(stored['app-1']['user-2']).toBe('valid-conversation-id')
       })
     })
   })

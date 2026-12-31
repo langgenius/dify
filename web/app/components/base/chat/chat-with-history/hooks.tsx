@@ -27,6 +27,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { useAppFavicon } from '@/hooks/use-app-favicon'
 import { changeLanguage } from '@/i18n/client'
+import { isNotFoundError } from '@/service/http-error'
 import {
   beginOptimisticSequence,
   isLatestOptimisticSequence,
@@ -66,6 +67,11 @@ import {
 type ConversationListQueryKey = ReturnType<typeof shareConversationsQueryOptions>['queryKey']
 
 const EMPTY_CHAT_CONFIG = {} as ChatConfig
+
+function isMissingConversationError(error: unknown): boolean {
+  if (error instanceof EnvironmentConversationNotFoundError) return true
+  return resolveWebAppAddress()?.kind !== 'environment' && isNotFoundError(error)
+}
 
 type PendingMembershipAction = {
   id: number
@@ -620,17 +626,20 @@ export const useChatWithHistory = (
   ])
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
+  // When the backend reports the conversation no longer exists (404), reset the
+  // active conversation for the current user so the chatbot falls back to a new
+  // conversation instead of retrying forever (issue #39484). Environment
+  // addresses have their own 404 protocol via EnvironmentConversationNotFoundError.
   const [prevAppChatListError, setPrevAppChatListError] = useState<unknown>(null)
   if (prevAppChatListError !== appChatListError) {
     setPrevAppChatListError(appChatListError)
-    if (appChatListError instanceof EnvironmentConversationNotFoundError) {
+    if (isMissingConversationError(appChatListError)) {
       setNewConversationId('')
       setClearChatList(true)
     }
   }
   useEffect(() => {
-    if (appChatListError instanceof EnvironmentConversationNotFoundError)
-      handleConversationIdInfoChange('')
+    if (isMissingConversationError(appChatListError)) handleConversationIdInfoChange('')
   }, [appChatListError, handleConversationIdInfoChange])
   const appPrevChatTree = useMemo(() => appChatListData?.tree ?? [], [appChatListData])
   const [showNewConversationItemInList, setShowNewConversationItemInList] = useState(false)

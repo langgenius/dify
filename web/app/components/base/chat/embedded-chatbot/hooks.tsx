@@ -14,6 +14,7 @@ import { reportRequestError } from '@/app/query-error-toast'
 import { useWebAppStore } from '@/context/web-app-context'
 import { changeLanguage } from '@/i18n/client'
 import { consoleQuery } from '@/service/console'
+import { isNotFoundError } from '@/service/http-error'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { AppSourceType, updateFeedback } from '@/service/share'
 import {
@@ -35,6 +36,10 @@ import {
 } from '../utils'
 
 const EMPTY_CHAT_CONFIG = {} as ChatConfig
+
+function isMissingConversationError(error: unknown): boolean {
+  return resolveWebAppAddress()?.kind !== 'environment' && isNotFoundError(error)
+}
 
 function getFormattedChatList(messages: any[]) {
   const newChatList: ChatItem[] = []
@@ -172,7 +177,11 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   const { data: appConversationData, isLoading: appConversationDataLoading } = useQuery(
     conversationListQueryOptions,
   )
-  const { data: appChatListData, isLoading: appChatListDataLoading } = useQuery(
+  const {
+    data: appChatListData,
+    error: appChatListError,
+    isLoading: appChatListDataLoading,
+  } = useQuery(
     shareChatListQueryOptions({
       conversationId: chatShouldReloadKey,
       appSourceType,
@@ -185,6 +194,21 @@ export const useEmbeddedChatbot = (appSourceType: AppSourceType, tryAppId?: stri
   }, [queryClient])
   const [clearChatList, setClearChatList] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
+  // When the backend reports the conversation no longer exists (404), reset the
+  // active conversation for the current user so the chatbot falls back to a new
+  // conversation instead of retrying forever (issue #39484). Environment
+  // addresses carry their own 404 protocol and are not handled here.
+  const [prevAppChatListError, setPrevAppChatListError] = useState<unknown>(null)
+  if (prevAppChatListError !== appChatListError) {
+    setPrevAppChatListError(appChatListError)
+    if (isMissingConversationError(appChatListError)) {
+      setNewConversationId('')
+      setClearChatList(true)
+    }
+  }
+  useEffect(() => {
+    if (isMissingConversationError(appChatListError)) handleConversationIdInfoChange('')
+  }, [appChatListError, handleConversationIdInfoChange])
   const appPrevChatList =
     currentConversationId && appChatListData?.data.length
       ? buildChatItemTree(getFormattedChatList(appChatListData.data))

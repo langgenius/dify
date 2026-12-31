@@ -4,6 +4,7 @@ import type { AccessMode } from '@/models/access-control'
 import type { AppConversationData, AppData, AppMeta, ConversationItem } from '@/models/share'
 import { ORPCError } from '@orpc/client'
 import { mutationOptions, queryOptions, skipToken } from '@tanstack/react-query'
+import { isNotFoundError } from './http-error'
 import {
   AppSourceType,
   fetchChatList,
@@ -175,6 +176,14 @@ export const shareChatListQuery = (
     // back to a conversation. This fixes issue where recent messages don't appear
     // until switching away and back again (GitHub issue #30378).
     staleTime: 0,
+    // Do not retry when the conversation no longer exists server-side (either a
+    // plain 404 or the environment-specific not-found error); the hook layer
+    // clears the stale id. Other errors keep the default 3 retries.
+    retry: (failureCount: number, error: unknown) => {
+      if (isNotFoundError(error)) return false
+      if (error instanceof EnvironmentConversationNotFoundError) return false
+      return failureCount < 3
+    },
   }
 }
 
