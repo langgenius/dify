@@ -174,3 +174,36 @@ def test_mcp_tool_provider_controller_uses_title_when_provided() -> None:
     assert controller.entity.tools[0].identity.name == "search_web"
     assert controller.entity.tools[0].identity.label.en_US == "Search the Web"
     assert controller.entity.tools[0].identity.label.zh_Hans == "Search the Web"
+
+
+def test_mcp_tool_llm_schema_keeps_fields_of_ref_arguments() -> None:
+    """A tool argument typed as a Pydantic model ($defs + $ref) reaches the model as an object with its fields."""
+    entity = _build_mcp_entity_with_tools(
+        tools=[
+            {
+                "name": "search_orders",
+                "description": "Search a customer's orders.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {"request": {"$ref": "#/$defs/SearchRequest"}},
+                    "required": ["request"],
+                    "$defs": {
+                        "SearchRequest": {
+                            "type": "object",
+                            "properties": {"customer_id": {"type": "string"}},
+                            "required": ["customer_id"],
+                        }
+                    },
+                },
+            }
+        ]
+    )
+
+    tool = MCPToolProviderController.from_entity(entity).get_tool("search_orders")
+    schema = tool.get_llm_parameters_json_schema()
+
+    assert schema["required"] == ["request"]
+    assert schema["properties"]["request"]["type"] == "object"
+    assert schema["properties"]["request"]["properties"] == {"customer_id": {"type": "string"}}
+    request = {"customer_id": "c-42"}
+    assert tool._transform_tool_parameters_type({"request": request}) == {"request": request}
