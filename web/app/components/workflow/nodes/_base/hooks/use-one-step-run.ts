@@ -819,6 +819,22 @@ const useOneStepRun = <T>({
   const isCompleted =
     runningStatus === NodeRunningStatus.Succeeded || runningStatus === NodeRunningStatus.Failed
 
+  const handleContainerWorkflowPaused = (currentRunResult: NodeTracing | null) => {
+    if (isPausedRef.current) return
+    handleNodeDataUpdate({
+      id,
+      data: {
+        ...data,
+        _isSingleRun: false,
+        _singleRunningStatus: NodeRunningStatus.Paused,
+      },
+    })
+    doSetRunResult({
+      ...currentRunResult,
+      status: NodeRunningStatus.Paused,
+    } as NodeTracing)
+  }
+
   const handleRun = async (submitData: Record<string, any>) => {
     if (externalRun) return externalRun.run(submitData)
     if (isNativeAgent) doSetRunResult(null)
@@ -893,6 +909,7 @@ const useOneStepRun = <T>({
         let _runResult: any = null
         streamEvents(getContainerNodeRunRequest(resource, 'iteration', id, submitData), {
           onWorkflowStarted: noop,
+          onWorkflowPaused: () => handleContainerWorkflowPaused(_runResult),
           onWorkflowFinished: (params) => {
             if (isPausedRef.current) return
             handleNodeDataUpdate({
@@ -991,6 +1008,7 @@ const useOneStepRun = <T>({
         let _runResult: any = null
         streamEvents(getContainerNodeRunRequest(resource, 'loop', id, submitData), {
           onWorkflowStarted: noop,
+          onWorkflowPaused: () => handleContainerWorkflowPaused(_runResult),
           onWorkflowFinished: (params) => {
             if (isPausedRef.current) return
             handleNodeDataUpdate({
