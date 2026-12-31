@@ -464,14 +464,19 @@ def test_search_log_identities_matches_only_visible_logs_in_the_app(harness: _Ha
     other = make_account(account_id=str(uuid4()), name="Support Agent", email="other@example.test")
     with harness.factory.begin() as session:
         for index, (conversation, user_id) in enumerate(zip(conversations, user_ids, strict=True)):
-            session.add(
-                make_end_user(
-                    end_user_id=user_id,
-                    tenant_id=str(uuid4()) if index == 4 else harness.tenant.id,
-                    app_id=conversation.app_id,
-                    session_id="customer-42",
+            # The deleted and debugger logs belong to the same end user as the
+            # visible log: one identity row per tenant/app/session/type.
+            if index in (2, 3):
+                user_id = user_ids[0]
+            else:
+                session.add(
+                    make_end_user(
+                        end_user_id=user_id,
+                        tenant_id=str(uuid4()) if index == 4 else harness.tenant.id,
+                        app_id=conversation.app_id,
+                        session_id="customer-42",
+                    )
                 )
-            )
             stored = session.get_one(Conversation, conversation.id)
             stored.from_end_user_id = user_id
             stored.from_account_id = None
