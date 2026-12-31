@@ -98,6 +98,42 @@ describe('use-credential hooks', () => {
       ).toBeDefined()
     })
 
+    it('keeps the loaded list for another selection but not for another provider', async () => {
+      const list = (id: string) => ({
+        credentials: [
+          { id, name: id, provider: 'owner', credential_type: 'api-key', is_default: true },
+        ],
+        is_oauth_custom_client_enabled: false,
+        supported_credential_types: ['api-key'],
+      })
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+      })
+      queryClient.setQueryData(
+        credentialInfo.queryKey({ input: { params: { provider: toolPayload.provider } } }),
+        list('loaded') as never,
+      )
+      mockRequest.mockReturnValue(new Promise<Response>(() => {}))
+      const { result, rerender } = renderHook(
+        ({ provider, ids }: { provider: string; ids: string[] }) =>
+          useGetPluginCredentialInfoHook({ ...toolPayload, provider }, true, ids),
+        {
+          initialProps: { provider: toolPayload.provider, ids: [] as string[] },
+          wrapper: ({ children }) =>
+            createElement(QueryClientProvider, { client: queryClient }, children),
+        },
+      )
+      expect(result.current.data?.credentials[0]?.id).toBe('loaded')
+      expect(result.current.isPlaceholderData).toBe(false)
+
+      rerender({ provider: toolPayload.provider, ids: ['credential-1'] })
+      expect(result.current.data?.credentials[0]?.id).toBe('loaded')
+      expect(result.current.isPlaceholderData).toBe(true)
+
+      rerender({ provider: 'other-provider', ids: ['credential-1'] })
+      expect(result.current.data).toBeUndefined()
+    })
+
     it('should not request credential info when disabled', () => {
       const { result } = renderWithClient(() => useGetPluginCredentialInfoHook(toolPayload, false))
       expect(result.current.fetchStatus).toBe('idle')
