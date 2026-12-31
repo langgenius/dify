@@ -3,6 +3,7 @@
 import pytest
 
 import commands
+from commands.rbac import turn_off_automatic_include
 from dify_app import DifyApp
 from extensions import ext_commands
 
@@ -40,6 +41,7 @@ def test_data_migrate_keeps_existing_subcommands_and_top_level_rbac_command(migr
         "rbac-migrate-resource-whitelist-scopes": (
             commands.migrate_only_me_resource_whitelist_scopes_to_automatic_include
         ),
+        "rbac-turn-off-automatic-include": turn_off_automatic_include,
     }
     assert (
         migration_app.cli.commands["rbac-migrate-dataset-permissions"] is commands.migrate_dataset_permissions_to_rbac
@@ -51,7 +53,12 @@ def test_data_migrate_keeps_existing_subcommands_and_top_level_rbac_command(migr
     [
         (
             ("data-migrate",),
-            ("legacy-model-types", "rbac-migrate-dataset-permissions", "rbac-migrate-resource-whitelist-scopes"),
+            (
+                "legacy-model-types",
+                "rbac-migrate-dataset-permissions",
+                "rbac-migrate-resource-whitelist-scopes",
+                "rbac-turn-off-automatic-include",
+            ),
         ),
         (
             ("data-migrate", "legacy-model-types"),
@@ -59,11 +66,22 @@ def test_data_migrate_keeps_existing_subcommands_and_top_level_rbac_command(migr
         ),
         (
             ("data-migrate", "rbac-migrate-dataset-permissions"),
-            ("--tenant-id", "--batch-size", "--dry-run"),
+            ("--tenant-id", "--batch-size", "--dry-run", "--keep-automatic-include-off"),
         ),
         (
             ("data-migrate", "rbac-migrate-resource-whitelist-scopes"),
-            ("--tenant-id", "--resource-type", "--batch-size", "--dry-run"),
+            ("--tenant-id", "--resource-type", "--batch-size", "--dry-run", "--keep-automatic-include-off"),
+        ),
+        (
+            ("data-migrate", "rbac-turn-off-automatic-include"),
+            (
+                "--tenant-id",
+                "--resource-type",
+                "--resource-id",
+                "--batch-size",
+                "--dry-run",
+                "--apply",
+            ),
         ),
         (("app-migration-template",), ("--output", "--overwrite")),
         (("export-app-migration",), ("--input", "--output", "--overwrite")),

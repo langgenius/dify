@@ -21,6 +21,7 @@ from commands.rbac import (
     migrate_dataset_permissions_to_rbac,
     migrate_only_me_resource_whitelist_scopes_to_automatic_include,
     migrate_resource_whitelist_scopes_to_automatic_include,  # noqa: F401
+    turn_off_automatic_include,
 )
 from core.db.session_factory import session_factory
 from extensions.ext_database import db
@@ -216,6 +217,7 @@ def legacy_model_types(
 data_migrate.add_command(legacy_model_types)
 data_migrate.add_command(migrate_dataset_permissions_to_rbac)
 data_migrate.add_command(migrate_only_me_resource_whitelist_scopes_to_automatic_include)
+data_migrate.add_command(turn_off_automatic_include)
 
 
 def _scripted_export_template() -> dict[str, Any]:

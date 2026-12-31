@@ -567,7 +567,7 @@ class TestResourceAccess:
             ],
         }
 
-        out = svc._APP_ACCESS.user_access_policies(
+        out = svc.RBACService.AppAccess.user_access_policies(
             "tenant-1",
             "acct-1",
             "app-1",
@@ -596,7 +596,7 @@ class TestResourceAccess:
             "pagination": {"total_count": 0, "per_page": 20, "current_page": 1, "total_pages": 0},
         }
 
-        out = svc._DATASET_ACCESS.user_access_policies(
+        out = svc.RBACService.DatasetAccess.user_access_policies(
             "tenant-1",
             "acct-1",
             "dataset-1",
@@ -718,9 +718,21 @@ class TestResourceAccess:
         assert out.account_ids == ["acct-2"]
 
     @pytest.mark.parametrize("automatic_include", [True, False])
-    @pytest.mark.parametrize("access", [svc._APP_ACCESS, svc._DATASET_ACCESS], ids=["app", "dataset"])
+    @pytest.mark.parametrize(
+        ("access", "segment", "id_param"),
+        [
+            (svc.RBACService.AppAccess, "apps", "app_id"),
+            (svc.RBACService.DatasetAccess, "datasets", "dataset_id"),
+        ],
+        ids=["app", "dataset"],
+    )
     def test_whitelist_config_exposes_only_the_toggle(
-        self, transport: RBACTransport, access: _AccessClient, automatic_include: bool
+        self,
+        transport: RBACTransport,
+        access: type[svc.RBACService.AppAccess] | type[svc.RBACService.DatasetAccess],
+        segment: str,
+        id_param: str,
+        automatic_include: bool,
     ) -> None:
         transport.response = {
             "account_ids": ["acct-1"],
@@ -730,6 +742,7 @@ class TestResourceAccess:
 
         out = access.whitelist_config("tenant-1", "acct-1", "res-1")
 
+        assert transport.only_request == _request("GET", f"/rbac/{segment}/whitelist", params={id_param: "res-1"})
         assert out.model_dump(mode="json") == {"automatic_include_workspace_members": automatic_include}
 
     def test_dataset_legacy_whitelist_config_reads_old_scope(self, transport: RBACTransport) -> None:
