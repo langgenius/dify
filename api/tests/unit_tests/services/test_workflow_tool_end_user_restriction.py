@@ -75,11 +75,8 @@ def test_personal_credential_detection(source: str | None, expected: str | None)
 
 
 @pytest.mark.parametrize("source", ["end_user", "workspace", None])
-def test_convert_published_workflow(
-    source: str | None, sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_convert_published_workflow(source: str | None, sqlite_session: Session) -> None:
     _app_and_workflow(sqlite_session, source)
-    monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
     if source == "end_user":
         with pytest.raises(WorkflowToolEndUserAuthError, match="Node node-1"):
             WorkflowToolManageService.create_workflow_tool(
@@ -135,9 +132,7 @@ def test_publish_personal_credentials_rejected_for_existing_tool(
     assert app.workflow_id == "published"
 
 
-def test_update_tool_cannot_pin_legacy_published_personal_credentials(
-    sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_update_tool_cannot_pin_legacy_published_personal_credentials(sqlite_session: Session) -> None:
     _app_and_workflow(sqlite_session, "end_user")
     provider = WorkflowToolProvider(
         tenant_id="tenant",
@@ -151,7 +146,6 @@ def test_update_tool_cannot_pin_legacy_published_personal_credentials(
     )
     sqlite_session.add(provider)
     sqlite_session.commit()
-    monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
     with pytest.raises(WorkflowToolEndUserAuthError, match="Node node-1"):
         WorkflowToolManageService.update_workflow_tool("user", "tenant", provider.id, "tool", "Changed", {}, "", [])
     sqlite_session.refresh(provider)
