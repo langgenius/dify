@@ -80,10 +80,14 @@ class ASRTool(BuiltinTool):
         parameters.append(
             ToolParameter(
                 name="model",
-                label=I18nObject(en_US="Model", zh_Hans="Model"),
+                label=I18nObject(en_US="Model", zh_Hans="Model", fr_FR="Modèle"),
                 human_description=I18nObject(
                     en_US="All available ASR models. You can config model in the Model Provider of Settings.",
                     zh_Hans="所有可用的 ASR 模型。你可以在设置中的模型供应商里配置。",
+                    fr_FR=(
+                        "Tous les modèles ASR disponibles. "
+                        "Vous pouvez les configurer dans les fournisseurs de modèles des paramètres."
+                    ),
                 ),
                 type=ToolParameter.ToolParameterType.SELECT,
                 form=ToolParameter.ToolParameterForm.FORM,

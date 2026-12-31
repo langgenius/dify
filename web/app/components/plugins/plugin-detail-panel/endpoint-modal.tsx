@@ -37,12 +37,14 @@ const NAME_FIELD = {
     zh_Hans: '端点名称',
     ja_JP: 'エンドポイント名',
     pt_BR: 'Nome do ponto final',
+    fr_FR: 'Nom du point de terminaison',
   },
   placeholder: {
     en_US: 'Endpoint Name',
     zh_Hans: '端点名称',
     ja_JP: 'エンドポイント名',
     pt_BR: 'Nome do ponto final',
+    fr_FR: 'Nom du point de terminaison',
   },
   required: true,
   default: '',
@@ -74,6 +76,7 @@ const toFormLabel = (label: EndpointProviderConfigI18nResponse): TypeWithI18N =>
   zh_Hans: label.zh_Hans ?? label.en_US,
   pt_BR: label.pt_BR ?? label.en_US,
   ja_JP: label.ja_JP ?? label.en_US,
+  fr_FR: label.fr_FR ?? label.en_US,
 })
 
 const toFormSchema = (field: EndpointProviderConfigResponse): CredentialFormSchema => ({

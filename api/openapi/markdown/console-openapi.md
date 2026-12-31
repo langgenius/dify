@@ -19599,7 +19599,7 @@ Recover the current account's active exports and undismissed results in its acti
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
-| language | query | Language used for localized label and description search | No | string, <br>**Available values:** "en_US", "ja_JP", "pt_BR", "zh_Hans", <br>**Default:** en_US |
+| language | query | Language used for localized label and description search | No | string, <br>**Available values:** "en_US", "fr_FR", "ja_JP", "pt_BR", "zh_Hans", <br>**Default:** en_US |
 | page | query | Page number | No | integer, <br>**Default:** 1 |
 | page_size | query | Page size (1-256) | No | integer, <br>**Default:** 256 |
 | query | query | Case-insensitive search query | No | string |
@@ -30790,6 +30790,7 @@ declaration of an endpoint
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | en_US | string |  | Yes |
+| fr_FR | string |  | No |
 | ja_JP | string |  | No |
 | pt_BR | string |  | No |
 | zh_Hans | string |  | No |
@@ -32827,6 +32828,7 @@ Model class for i18n object.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | en_US | string |  | Yes |
+| fr_FR | string |  | No |
 | ja_JP | string |  | No |
 | pt_BR | string |  | No |
 | zh_Hans | string |  | No |
@@ -39995,11 +39997,21 @@ Plaintext secret values are not allowed in Agent config.
 | updated_at | dateTime |  | Yes |
 | version | string |  | Yes |
 
+#### PluginCategoryListLanguage
+
+Plugin locale used to match the search query against localized plugin labels.
+
+A label that is empty in this locale is matched in en_US instead.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| PluginCategoryListLanguage | string | Plugin locale used to match the search query against localized plugin labels.  A label that is empty in this locale is matched in en_US instead. |  |
+
 #### PluginCategoryListQuery
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
-| language | string, <br>**Available values:** "en_US", "ja_JP", "pt_BR", "zh_Hans", <br>**Default:** en_US | Language used for localized label and description search<br>*Enum:* `"en_US"`, `"ja_JP"`, `"pt_BR"`, `"zh_Hans"` | No |
+| language | [PluginCategoryListLanguage](#plugincategorylistlanguage) | Language used for localized label and description search | No |
 | page | integer, <br>**Default:** 1 | Page number | No |
 | page_size | integer, <br>**Default:** 256 | Page size (1-256) | No |
 | query | string | Case-insensitive search query | No |

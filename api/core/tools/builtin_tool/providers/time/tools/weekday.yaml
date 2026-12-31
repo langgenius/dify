@@ -4,10 +4,12 @@ identity:
   label:
     en_US: Weekday Calculator
     zh_Hans: 星期几计算器
+    fr_FR: "Calcul du jour de la semaine"
 description:
   human:
     en_US: A tool for calculating the weekday of a given date.
     zh_Hans: 计算指定日期为星期几的工具。
+    fr_FR: "Un outil pour calculer le jour de la semaine d'une date donnée."
   llm: A tool for calculating the weekday of a given date by year, month and day.
 parameters:
   - name: year
@@ -17,9 +19,11 @@ parameters:
     label:
       en_US: Year
       zh_Hans: 年
+      fr_FR: "Année"
     human_description:
       en_US: Year
       zh_Hans: 年
+      fr_FR: "Année"
   - name: month
     type: number
     required: true
@@ -27,9 +31,11 @@ parameters:
     label:
       en_US: Month
       zh_Hans: 月
+      fr_FR: "Mois"
     human_description:
       en_US: Month
       zh_Hans: 月
+      fr_FR: "Mois"
   - name: day
     type: number
     required: true
@@ -37,6 +43,8 @@ parameters:
     label:
       en_US: day
       zh_Hans: 日
+      fr_FR: "Jour"
     human_description:
       en_US: day
       zh_Hans: 日
+      fr_FR: "Jour"

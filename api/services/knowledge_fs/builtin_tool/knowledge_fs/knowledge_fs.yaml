@@ -4,9 +4,11 @@ identity:
   label:
     en_US: Agent Knowledge Base
     zh_Hans: Agent 知识库
+    fr_FR: "Base de connaissances Agent"
   description:
     en_US: Run explicitly bound Agent Knowledge Base operations from an Agent or Workflow.
     zh_Hans: 从 Agent 或工作流执行显式绑定的 Agent 知识库操作。
+    fr_FR: "Exécute, depuis un agent ou un workflow, des opérations sur une base de connaissances Agent explicitement liée."
   icon: icon.svg
   tags:
     - rag

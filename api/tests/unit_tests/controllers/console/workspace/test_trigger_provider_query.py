@@ -108,7 +108,7 @@ def daemon(harness: _Harness) -> Iterator[_Daemon]:
 
 
 def _localized(text: str) -> dict[str, str]:
-    return dict.fromkeys(("en_US", "zh_Hans", "pt_BR", "ja_JP"), text)
+    return dict.fromkeys(("en_US", "zh_Hans", "pt_BR", "ja_JP", "fr_FR"), text)
 
 
 def _expected_provider(tenant_id: str) -> dict[str, object]:

@@ -1427,6 +1427,7 @@ export const zHumanInputV2UnavailableError = zErrorResponse.and(
  */
 export const zI18nObject = z.object({
   en_US: z.string(),
+  fr_FR: z.string().nullish(),
   ja_JP: z.string().nullish(),
   pt_BR: z.string().nullish(),
   zh_Hans: z.string().nullish(),

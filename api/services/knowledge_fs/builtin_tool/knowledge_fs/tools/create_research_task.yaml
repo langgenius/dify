@@ -4,10 +4,12 @@ identity:
   label:
     en_US: Create Agent Knowledge Base Research Task
     zh_Hans: 创建 Agent 知识库研究任务
+    fr_FR: "Créer une tâche de recherche dans la base de connaissances Agent"
 description:
   human:
     en_US: Create a Research task in an explicitly bound Agent Knowledge Base.
     zh_Hans: 在显式绑定的 Agent 知识库中创建研究任务。
+    fr_FR: "Crée une tâche de recherche dans une base de connaissances Agent explicitement liée."
   llm: Create a durable research task using an explicitly configured Agent Knowledge Base.
 parameters:
   - name: resource
@@ -16,9 +18,11 @@ parameters:
     label:
       en_US: Agent Knowledge Base
       zh_Hans: Agent 知识库
+      fr_FR: "Base de connaissances Agent"
     human_description:
       en_US: A reference to an Agent Knowledge Base configured by the app author.
       zh_Hans: 由应用作者配置的 Agent 知识库引用。
+      fr_FR: "Référence à une base de connaissances Agent configurée par l'auteur de l'application."
     form: form
     input_schema:
       type: object
@@ -39,9 +43,11 @@ parameters:
     label:
       en_US: Research query
       zh_Hans: 研究查询
+      fr_FR: "Requête de recherche"
     human_description:
       en_US: The question the Research task should investigate.
       zh_Hans: 研究任务需要调查的问题。
+      fr_FR: "La question que la tâche de recherche doit étudier."
     llm_description: The question to investigate with the Agent Knowledge Base.
     form: llm
   - name: mode
@@ -50,9 +56,11 @@ parameters:
     label:
       en_US: Mode
       zh_Hans: 模式
+      fr_FR: "Mode"
     human_description:
       en_US: Optional Agent Knowledge Base retrieval mode.
       zh_Hans: 可选的 Agent 知识库检索模式。
+      fr_FR: "Mode de récupération facultatif de la base de connaissances Agent."
     llm_description: Optional retrieval mode. Use auto unless the task needs a specific mode.
     form: llm
     options:
@@ -60,15 +68,19 @@ parameters:
         label:
           en_US: Auto
           zh_Hans: 自动
+          fr_FR: "Auto"
       - value: fast
         label:
           en_US: Fast
           zh_Hans: 快速
+          fr_FR: "Rapide"
       - value: deep
         label:
           en_US: Deep
           zh_Hans: 深度
+          fr_FR: "Approfondi"
       - value: research
         label:
           en_US: Research
           zh_Hans: 研究
+          fr_FR: "Recherche"

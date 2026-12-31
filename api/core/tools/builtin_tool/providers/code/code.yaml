@@ -5,10 +5,12 @@ identity:
     en_US: Code Interpreter
     zh_Hans: 代码解释器
     pt_BR: Interpretador de Código
+    fr_FR: Interpréteur de code
   description:
     en_US: Run a piece of code and get the result back.
     zh_Hans: 运行一段代码并返回结果。
     pt_BR: Execute um trecho de código e obtenha o resultado de volta.
+    fr_FR: Exécute un extrait de code et renvoie le résultat.
   icon: icon.svg
   tags:
     - productivity

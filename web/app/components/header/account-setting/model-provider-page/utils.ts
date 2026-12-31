@@ -94,6 +94,7 @@ export const genModelTypeFormSchema = (
     label: {
       zh_Hans: '模型类型',
       en_US: 'Model Type',
+      fr_FR: 'Type de modèle',
     },
     variable: '__model_type',
     default: modelTypes[0],
@@ -120,6 +121,7 @@ export const genModelNameFormSchema = (
     label: model?.label || {
       zh_Hans: '模型名称',
       en_US: 'Model Name',
+      fr_FR: 'Nom du modèle',
     },
     variable: '__model_name',
     required: true,
@@ -127,6 +129,7 @@ export const genModelNameFormSchema = (
     placeholder: model?.placeholder || {
       zh_Hans: '请输入模型名称',
       en_US: 'Please enter model name',
+      fr_FR: 'Saisissez le nom du modèle',
     },
   }
 }

@@ -319,7 +319,13 @@ def test_call_limit_survives_preparation_on_every_dify_tool_route(
     layer = result.plugin_tools if destination == "plugin" else result.core_tools
     assert layer is not None
     assert layer.tools[0].max_calls_per_run == limit
-    assert result.tool_labels["search"] == {"en_US": "Search", "zh_Hans": "搜索", "pt_BR": "Search", "ja_JP": "Search"}
+    assert result.tool_labels["search"] == {
+        "en_US": "Search",
+        "zh_Hans": "搜索",
+        "pt_BR": "Search",
+        "ja_JP": "Search",
+        "fr_FR": "Search",
+    }
     runtime.entity.identity.label.en_US = "Renamed after preparation"
     assert result.tool_labels["search"]["en_US"] == "Search"
     serialized_tool = layer.model_dump(mode="json")["tools"][0]

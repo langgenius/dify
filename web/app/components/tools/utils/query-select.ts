@@ -42,11 +42,12 @@ const getString = (record: Record<string, unknown>, key: string) => {
 }
 
 // Untranslated locales fall back to en_US, matching renderI18nObject.
-const toLocalizedText = ({ en_US, ja_JP, pt_BR, zh_Hans }: I18nObject): LocalizedText => ({
+const toLocalizedText = ({ en_US, fr_FR, ja_JP, pt_BR, zh_Hans }: I18nObject): LocalizedText => ({
   en_US,
   zh_Hans: zh_Hans ?? en_US,
   ...(ja_JP != null && { ja_JP }),
   ...(pt_BR != null && { pt_BR }),
+  ...(fr_FR != null && { fr_FR }),
 })
 
 const EMPTY_TEXT: LocalizedText = { en_US: '', zh_Hans: '' }

@@ -4,9 +4,11 @@ identity:
   label:
     en_US: Audio
     zh_Hans: 音频
+    fr_FR: "Audio"
   description:
     en_US: A tool for tts and asr.
     zh_Hans: 一个用于文本转语音和语音转文本的工具。
+    fr_FR: "Un outil de synthèse vocale (TTS) et de reconnaissance vocale (ASR)."
   icon: icon.svg
   tags:
     - utilities
