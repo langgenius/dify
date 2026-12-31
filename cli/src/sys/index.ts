@@ -1,6 +1,8 @@
+import { execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 
 export function getEnv(name: string): string | undefined {
   return process.env[name]
@@ -58,6 +60,52 @@ export function arch(): string {
 
 export function pid(): number {
   return Number(process.pid)
+}
+
+export function execPath(): string {
+  return process.execPath
+}
+
+const NO_SUCH_PROCESS = 'ESRCH'
+
+/** Any answer but "no such process" counts as running: it may belong to another user. */
+export function isRunning(id: number): boolean {
+  try {
+    return process.kill(id, 0)
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== NO_SUCH_PROCESS
+  }
+}
+
+export type RunFileOptions = Readonly<{
+  env: NodeJS.ProcessEnv
+  timeoutMs: number
+  signal: AbortSignal
+}>
+
+const execFileAsync = promisify(execFile)
+
+/** Runs `path` to completion; rejects unless it exits 0 within the timeout and before `signal`. */
+export async function runFile(
+  path: string,
+  args: readonly string[],
+  opts: RunFileOptions,
+): Promise<void> {
+  await execFileAsync(path, [...args], {
+    env: opts.env,
+    timeout: opts.timeoutMs,
+    // The child may ignore SIGTERM, and execFile would then wait for it past the timeout.
+    killSignal: 'SIGKILL',
+    signal: opts.signal,
+    windowsHide: true,
+  })
+}
+
+/** Starts `path` in the background and returns at once; nothing waits on it or hears from it. */
+export function spawnDetached(path: string, args: readonly string[]): void {
+  const child = spawn(path, args, { detached: true, stdio: 'ignore', windowsHide: true })
+  child.on('error', () => {})
+  child.unref()
 }
 
 export type Platform = {

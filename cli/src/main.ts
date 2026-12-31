@@ -5,6 +5,7 @@ import { argv } from '@/plugins/argv'
 import { commands } from '@/plugins/commands'
 import { globalFlags } from '@/plugins/global-flags'
 import { io } from '@/plugins/io'
+import { upgradeNotice } from '@/plugins/upgrade-notice'
 
 export async function main(
   args: readonly string[],
@@ -16,6 +17,7 @@ export async function main(
   let verbose = false
   try {
     verbose = (await ctx.get(globalFlags)).flags.verbose
+    ctx.defer(async () => (await ctx.get(upgradeNotice)).announce())
     code = await (await ctx.get(commands)).run()
   } catch (err) {
     code = await printEnvelope(err, ioService, { verbose })

@@ -34,17 +34,28 @@ function flagTokens(name: string, property: JsonSchema | undefined, value: unkno
   return [flag, valueToken(property, value)]
 }
 
+function requiredOf(input: JsonSchema): readonly string[] {
+  return Array.isArray(input.required) ? input.required.map(String) : []
+}
+
 // Positionals keep their declared order, so an example that skips one does not shift the
-// rest along: the one it skipped prints as itself.
+// rest along: the one it skipped prints as itself. Optional ones it skips at the end are left out.
 export function exampleLine(d: ExampleSource, example: Example): string {
   const properties = propertiesOf(d.input)
+  const required = requiredOf(d.input)
   const flags = Object.keys(example.input).filter((name) => !d.positional.includes(name))
+  const shown = d.positional.reduce(
+    (last, name, at) => (name in example.input || required.includes(name) ? at : last),
+    -1,
+  )
   return [
     BINARY,
     d.id,
-    ...d.positional.map((name) =>
-      name in example.input ? valueToken(properties[name], example.input[name]) : argToken(name),
-    ),
+    ...d.positional
+      .slice(0, shown + 1)
+      .map((name) =>
+        name in example.input ? valueToken(properties[name], example.input[name]) : argToken(name),
+      ),
     ...flags.flatMap((name) => flagTokens(name, properties[name], example.input[name])),
   ].join(COMMAND_SEPARATOR)
 }
@@ -56,7 +67,7 @@ export function commandExamples(d: ExampleSource, examples: readonly Example[]):
 // The text view of a command that ships no example still gets a runnable line: the
 // required fields, each standing for itself.
 export function skeletonExample(d: ExampleSource): CommandExample {
-  const required = Array.isArray(d.input.required) ? d.input.required.map(String) : []
+  const required = requiredOf(d.input)
   const example = {
     title: SKELETON_TITLE,
     input: Object.fromEntries(required.map((name) => [name, argToken(name)])),

@@ -71,6 +71,7 @@ difyctl has no built-in business commands. Every operation the server publishes 
 | `refresh cache`            | Refetch the server catalog and replace the local cache |
 | `delete cache`             | Delete the local server catalog cache                  |
 | `install skills <dir>`     | Write the difyctl skill into a skills root (`--from`)  |
+| `upgrade`                  | Replace this binary with the latest released build     |
 
 `login` needs `--server`; there is no default server. It blocks until the browser approval arrives. An agent uses `--no-wait` instead: it gives the user the URL and code, then runs `login --resume` after the user approves. If it sets `DIFY_CONFIG_DIR`, it sets it on every call.
 
@@ -78,6 +79,16 @@ difyctl has no built-in business commands. Every operation the server publishes 
 response in the error envelope instead of dropping it.
 
 `difyctl help` covers local commands and server operations as one tree. Bare, it prints the map. `difyctl help <namespace>` lists one namespace (the bare namespace, `difyctl get`, does the same), `difyctl help <words>` searches by plain words, and `difyctl help <id>` prints one descriptor, the same as `<command> --help`; the id may be dotted or spaced. `--all` adds hidden entries, `--full` on the bare `help` prints every descriptor. Help and errors are text on a terminal and JSON in a pipe; `--json` or `DIFY_OUTPUT=json` forces JSON. Results and streams are always JSON.
+
+## Upgrade
+
+`difyctl upgrade` replaces the running binary with the latest stable release, only when that release is newer. It talks only to the release host, never to a Dify server, and works logged out. `--dry-run` only reports `{from, to, update_available, updated, path}`; it downloads nothing and writes nothing. `difyctl upgrade <v>` installs exactly that version, newer, older or the same one; to undo an upgrade, run `difyctl upgrade <old>` with the `from` it printed.
+
+The download is checked against the release's `-checksums.txt` file and must start before it replaces the binary; on any failure the installed binary is left as it was. A binary in a folder you cannot write to fails with `upgrade_unavailable` before anything is replaced: run it with `sudo`, or reinstall into a folder you own. Only a released build upgrades itself, and an `edge` or `dev` build only to a version you name. After an upgrade, run `difyctl install skills <dir>` again to refresh the skill.
+
+On a terminal, a command ends with one stderr line when a newer stable build is known: `difyctl 1.21.0 is available (this is 1.20.0); run "difyctl upgrade"`. difyctl learns of new builds from a background run of a hidden `difyctl refresh release` it starts at most once a day, so no command waits on the network for it. Pipes, `--json` and `DIFY_OUTPUT=json` never show it; `set config upgrade.notice false` or any non-empty `DIFYCTL_NO_UPDATE_NOTIFIER` turns it off.
+
+Releases come from `https://github.com/langgenius/dify`. `DIFYCTL_RELEASE_BASE` points at another host serving the same `releases/latest` and `releases/download/<v>/` paths, for a mirror or an air-gapped network; it must be `https` unless it is this machine.
 
 ## Agent skills
 
@@ -97,7 +108,7 @@ The same files install through the Vercel skills installer: `npx skills add lang
 | macOS   | `$HOME/.config/difyctl/`                     |
 | Windows | `%APPDATA%\difyctl\`                         |
 
-`get config [key]` prints the whole local config or one key; `set config <key> <value>` and `unset config <key>` change it. The only config key today is `http.timeout` (request timeout in milliseconds).
+`get config [key]` prints the whole local config or one key; `set config <key> <value>` and `unset config <key>` change it. The config keys are `http.timeout` (request timeout in milliseconds) and `upgrade.notice` (`true` by default; `false` turns off the update notice).
 
 Tokens use the OS keychain by default, falling back to `tokens.yml` in the config folder on hosts without one. On Linux without a DBus session (`DBUS_SESSION_BUS_ADDRESS` unset), the keychain would only hold the token until the session ends, so difyctl uses `tokens.yml` there too; `login --no-keyring` chooses the file outright. The catalog cache is kept in the config folder under `catalog/`; `DIFY_CACHE_DIR` is no longer used. Config and cache files are written `0600`, their directory `0700`.
 

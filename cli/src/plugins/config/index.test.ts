@@ -25,7 +25,11 @@ const load = () => new Context([[io, ioService(streams)]]).get(config)
 
 it('returns defaults and the file path when nothing is on disk', async () => {
   const c = await load()
-  expect(await c.get()).toEqual({ http: { timeout: 30_000 }, path: file })
+  expect(await c.get()).toEqual({
+    http: { timeout: 30_000 },
+    upgrade: { notice: true },
+    path: file,
+  })
 })
 
 it('set / get / unset round-trip through yaml', async () => {
@@ -53,14 +57,18 @@ it('loads a difyctl v1 file and drops its defaults and state on the next set', a
   const c = await load()
   expect(await c.get('http.timeout')).toBe(5000)
   await c.set('http.timeout', '6000')
-  expect(readFileSync(file, 'utf8')).toBe('http:\n  timeout: 6000\n')
+  expect(readFileSync(file, 'utf8')).toBe('http:\n  timeout: 6000\nupgrade:\n  notice: true\n')
   expect(streams.errBuf()).toBe('')
 })
 
 it('ignores unknown and future keys without a notice', async () => {
   writeFileSync(file, 'schema_version: 99\nfuture_key: x\nhttp:\n  timeout: 5000\n  later: 1\n')
   const c = await load()
-  expect(await c.get()).toEqual({ http: { timeout: 5000 }, path: file })
+  expect(await c.get()).toEqual({
+    http: { timeout: 5000 },
+    upgrade: { notice: true },
+    path: file,
+  })
   expect(streams.errBuf()).toBe('')
 })
 
@@ -80,7 +88,7 @@ it.each([
   expect(await c.get('http.timeout')).toBe(30_000)
   expect(streams.errBuf()).toMatch(note)
   await c.set('http.timeout', '5000')
-  expect(readFileSync(file, 'utf8')).toBe('http:\n  timeout: 5000\n')
+  expect(readFileSync(file, 'utf8')).toBe('http:\n  timeout: 5000\nupgrade:\n  notice: true\n')
 })
 
 it('reads the latest file, not the one it saw first', async () => {
@@ -98,7 +106,9 @@ it('lets separate processes set and unset in parallel', async () => {
     b.set('http.timeout', '6000'),
   ])
   expect([5000, 6000, 30_000]).toContain(await a.get('http.timeout'))
-  expect(readFileSync(file, 'utf8')).toMatch(/^http:\n {2}timeout: \d+\n$/)
+  expect(readFileSync(file, 'utf8')).toMatch(
+    /^http:\n {2}timeout: \d+\nupgrade:\n {2}notice: true\n$/,
+  )
 })
 
 it('reports a bad value once across reads and a set', async () => {
