@@ -177,6 +177,32 @@ class TestRerankModelRunner:
         assert mock_model_instance.invoke_rerank.call_args.kwargs["docs"] == expected
         assert [doc.page_content for doc in result] == expected
 
+    def test_out_of_range_index_is_rejected(
+        self, rerank_runner: RerankModelRunner, mock_model_instance: MagicMock
+    ) -> None:
+        """A provider index past the documents sent must not be used to index the list."""
+        documents = [_document("doc0", doc_id="doc0"), _document("doc1", doc_id="doc1")]
+        mock_model_instance.invoke_rerank.return_value = _rerank_result(
+            (0, "doc0", 0.9), (len(documents), "out of range", 0.8)
+        )
+
+        with pytest.raises(
+            ValueError,
+            match=f"Rerank response index {len(documents)} is out of range for {len(documents)} documents",
+        ):
+            rerank_runner.run("query", documents)
+
+    def test_negative_index_is_rejected(self, rerank_runner: RerankModelRunner, mock_model_instance: MagicMock) -> None:
+        """A negative index silently wraps to the wrong document in Python; reject it instead."""
+        documents = [_document("doc0", doc_id="doc0"), _document("doc1", doc_id="doc1")]
+        mock_model_instance.invoke_rerank.return_value = _rerank_result((-1, "negative", 0.9))
+
+        with pytest.raises(
+            ValueError,
+            match=f"Rerank response index -1 is out of range for {len(documents)} documents",
+        ):
+            rerank_runner.run("query", documents)
+
 
 class TestRerankModelRunnerMultimodal:
     @pytest.fixture(autouse=True)
