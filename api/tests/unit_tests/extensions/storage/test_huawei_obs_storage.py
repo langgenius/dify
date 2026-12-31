@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from unittest.mock import create_autospec
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
 from obs import ObsClient
@@ -64,3 +64,22 @@ def test_delete_propagates_non_missing_storage_failures(monkeypatch: pytest.Monk
         _make_storage(client, monkeypatch).delete("retry.txt")
 
     assert client.deleted == [("test-bucket", "retry.txt")]
+
+
+def test_init_uses_oidc_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    apply_config_overrides(
+        monkeypatch,
+        HUAWEI_OBS_USE_OIDC=True,
+        HUAWEI_OBS_SERVER="https://obs.example.com",
+        HUAWEI_OBS_PATH_STYLE=False,
+    )
+    obs_client = MagicMock()
+    monkeypatch.setattr("extensions.storage.huawei_obs_storage.ObsClient", obs_client)
+
+    HuaweiObsStorage()
+
+    obs_client.assert_called_once_with(
+        server="https://obs.example.com",
+        path_style=False,
+        security_provider_policy="OIDC",
+    )
