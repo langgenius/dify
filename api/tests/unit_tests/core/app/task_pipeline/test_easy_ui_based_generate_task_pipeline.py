@@ -812,7 +812,7 @@ class TestSaveMessage:
 
         saved = _saved(sqlite_session)
         assert saved.message == [{"role": "user", "text": "question", "files": []}]
-        assert saved.answer == "{name} hello"
+        assert saved.answer == "{{name}} hello"
         assert saved.message_tokens == 3
         assert saved.message_unit_price == Decimal("0.25")
         assert saved.message_price_unit == Decimal("0.01")
