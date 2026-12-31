@@ -740,7 +740,10 @@ async def _wait_for_shellctl_ready(client: ShellctlClientProtocol) -> None:
             if attempt == _SHELLCTL_READY_MAX_ATTEMPTS - 1:
                 raise
         except ShellctlClientError as exc:
-            if not 500 <= exc.status_code < 600 or attempt == _SHELLCTL_READY_MAX_ATTEMPTS - 1:
+            # OpenShell's service proxy can briefly return plain-text HTTP 412
+            # ("Sandbox is not ready") right after StartSandbox/ExposeService.
+            retryable = 500 <= exc.status_code < 600 or exc.status_code == 412
+            if not retryable or attempt == _SHELLCTL_READY_MAX_ATTEMPTS - 1:
                 raise
         await asyncio.sleep(_SHELLCTL_READY_RETRY_INTERVAL_SECONDS)
 
