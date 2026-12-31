@@ -13,12 +13,13 @@ import logging
 import time
 from collections.abc import AsyncIterable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Protocol, cast, runtime_checkable
 from types import ModuleType
+from typing import Protocol, cast, runtime_checkable
 
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai import capture_run_messages
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import (
     ModelAPIError,
     ModelAuthenticationError,
@@ -33,27 +34,21 @@ from pydantic_ai.exceptions import (
     UsageLimitExceeded,
 )
 from pydantic_ai.messages import AgentStreamEvent, PartDeltaEvent, PartStartEvent, TextPart, TextPartDelta
+from pydantic_ai.toolsets import AbstractToolset
 from pydantic_ai.usage import RunUsage, UsageLimits
 
-from dify_agent.protocol.snapshot import SessionSnapshot
-from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
-from dify_agent.runtime.tool_call_limits import InMemoryToolCallLimitStore
-from dify_agent.runtime.context import Services
-from dify_agent.runtime.modules import REGISTRY, load_modules, create_modules, snapshot_modules
-from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.toolsets import AbstractToolset
 from dify_agent.layers import agent_call_child, history as history_module
 from dify_agent.layers.agent_call import layer as agent_call_module
-from dify_agent.layers.prompt import layer as prompt_module
 from dify_agent.layers.dify_plugin import llm_layer as llm_module
-from dify_agent.layers.output import output_layer as output_module
-from dify_agent.layers.user_prompt import layer as user_prompt_module
+from dify_agent.layers.execution_context.configs import ApplicationTracingContext, DifyExecutionContextLayerConfig
 from dify_agent.layers.knowledge import layer as knowledge_module
-from dify_agent.layers.knowledge.client import DifyKnowledgeBaseClientError
 from dify_agent.layers.knowledge_fs import layer as knowledge_fs_module
 from dify_agent.layers.knowledge_fs.history import without_historical_knowledge_evidence
+from dify_agent.layers.output import output_layer as output_module
+from dify_agent.layers.prompt import layer as prompt_module
 from dify_agent.layers.read_media.history import without_historical_read_media_content
 from dify_agent.layers.tool_call_limits import validate_inherited_tool_call_limits
+from dify_agent.layers.user_prompt import layer as user_prompt_module
 from dify_agent.protocol.schemas import (
     AgentCallInputGapReason,
     AgentRunUsage,
@@ -61,9 +56,11 @@ from dify_agent.protocol.schemas import (
     DIFY_AGENT_MODEL_LAYER_ID,
     RunFailureType,
 )
+from dify_agent.protocol.snapshot import SessionSnapshot
+from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from dify_agent.runtime.agent_factory import create_agent, normalize_user_input
 from dify_agent.runtime.compaction import build_compaction_capability
-from dify_agent.runtime_backend import BindingLostError
+from dify_agent.runtime.context import Services
 from dify_agent.runtime.event_coalescer import (
     DEFAULT_TEXT_DELTA_FLUSH_INTERVAL_SECONDS,
     DEFAULT_TEXT_DELTA_MAX_CHARS,
@@ -77,14 +74,63 @@ from dify_agent.runtime.event_sink import (
     emit_run_started,
     emit_run_succeeded,
 )
-from dify_agent.layers.execution_context.configs import ApplicationTracingContext, DifyExecutionContextLayerConfig
+from dify_agent.runtime.modules import REGISTRY, create_modules, load_modules, snapshot_modules
 from dify_agent.runtime.observability import AgentObservability, ApplicationAgentObservability
+from dify_agent.runtime.tool_call_limits import InMemoryToolCallLimitStore
 from dify_agent.runtime.user_prompt_validation import EMPTY_USER_PROMPTS_ERROR, has_non_blank_user_prompt
-
+from dify_agent.runtime_backend import BindingLostError
 
 _AGENT_OUTPUT_ADAPTER = TypeAdapter(object)
 _MAX_AGENT_STEPS_PER_RUN = 500
 DEFAULT_AGENT_RUN_TIMEOUT_SECONDS = 60 * 60
+_MODEL_HTTP_FAILURE_TYPE_BY_ERROR_TYPE: Mapping[str, RunFailureType] = {
+    "InvokeAuthorizationError": RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR,
+    "InvokeBadRequestError": RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR,
+    "CredentialsValidateFailedError": RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR,
+    "InvokeConnectionError": RunFailureType.MODEL_INVOKE_CONNECTION_ERROR,
+    "AgentLLMQuotaExceededError": RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
+    "QuotaExceededError": RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
+    "InvokeRateLimitError": RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+    "InvokeServerUnavailableError": RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR,
+}
+_DELEGATED_MODEL_FAILURE_TYPE_BY_ERROR_TYPE: Mapping[str, RunFailureType] = {
+    **_MODEL_HTTP_FAILURE_TYPE_BY_ERROR_TYPE,
+    "PluginDaemonUnauthorizedError": RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR,
+    "PluginPermissionDeniedError": RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR,
+    # Direct runs preserve InvokeBadRequestError in AgentAppRunner, whereas
+    # delegated child runs classify credential validation as authorization failure.
+    "CredentialsValidateFailedError": RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR,
+    "PoolTimeout": RunFailureType.MODEL_INVOKE_CONNECTION_ERROR,
+    "AgentLLMModelNotFoundError": RunFailureType.MODEL_INVOKE_MODEL_NOT_FOUND_ERROR,
+    "InvokeTimeoutError": RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
+    "ModelRequestTimeout": RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
+    "ModelTimeoutError": RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
+    "APITimeoutError": RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
+    "TimeoutError": RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
+    "TimeoutException": RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
+    "ConnectTimeout": RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
+    "ReadTimeout": RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
+    "WriteTimeout": RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
+}
+_DELEGATED_MODEL_EXCEPTION_TYPES: tuple[tuple[type[ModelAPIError], RunFailureType], ...] = (
+    # ModelTimeoutError subclasses ModelConnectionError, so timeout checks must precede it.
+    (ModelRequestTimeout, RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR),
+    (ModelTimeoutError, RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR),
+    (ModelQuotaExceededError, RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR),
+    (ModelRateLimitError, RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR),
+    (ModelAuthenticationError, RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR),
+    (ModelNotFoundError, RunFailureType.MODEL_INVOKE_MODEL_NOT_FOUND_ERROR),
+    (ModelConnectionError, RunFailureType.MODEL_INVOKE_CONNECTION_ERROR),
+    (ModelUnavailableError, RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR),
+)
+_DELEGATED_MODEL_HTTP_STATUS_FAILURE_TYPES: Mapping[int, RunFailureType] = {
+    401: RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR,
+    403: RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR,
+    408: RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
+    502: RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR,
+    503: RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR,
+    504: RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
+}
 logger = logging.getLogger(__name__)
 
 
@@ -98,68 +144,44 @@ class AgentRunValidationError(ValueError):
     """Raised when a run request is valid JSON but cannot execute."""
 
 
-def _agent_call_model_reason(exc: ModelAPIError, typed_reason: str | None) -> str | None:
-    """Classify only model request failures from typed SDK, gateway or plugin signals."""
-    error_type = typed_reason or exc.provider_error_type
+def _delegated_model_failure_type(exc: ModelAPIError) -> RunFailureType | None:
+    """Classify delegated ``agent_call_child`` model failures from structured adapter signals."""
+    if exc.provider_error_type is not None:
+        mapped = _DELEGATED_MODEL_FAILURE_TYPE_BY_ERROR_TYPE.get(exc.provider_error_type)
+        if mapped is not None:
+            return mapped
     # Acquiring a pooled connection can time out before the request is sent.
-    if error_type == "PoolTimeout" or (isinstance(exc, ModelConnectionError) and exc.phase == "pool"):
-        return "InvokeConnectionError"
-    if error_type in {
-        "InvokeTimeoutError",
-        "ModelRequestTimeout",
-        "ModelTimeoutError",
-        "APITimeoutError",
-        "TimeoutError",
-        "TimeoutException",
-        "ConnectTimeout",
-        "ReadTimeout",
-        "WriteTimeout",
-    }:
-        return "InvokeTimeoutError"
-    if typed_reason is not None:
-        return typed_reason
-    if isinstance(exc, ModelRequestTimeout | ModelTimeoutError):
-        return "InvokeTimeoutError"
-    if isinstance(exc, ModelQuotaExceededError):
-        return "QuotaExceededError"
-    if isinstance(exc, ModelRateLimitError):
-        return "InvokeRateLimitError"
-    if isinstance(exc, ModelAuthenticationError):
-        return "InvokeAuthorizationError"
-    if isinstance(exc, ModelNotFoundError):
-        return "AgentLLMModelNotFoundError"
-    if isinstance(exc, ModelConnectionError):
-        return "InvokeConnectionError"
-    if isinstance(exc, ModelUnavailableError):
-        return "InvokeServerUnavailableError"
+    if isinstance(exc, ModelConnectionError) and exc.phase == "pool":
+        return RunFailureType.MODEL_INVOKE_CONNECTION_ERROR
+    for exc_type, failure_type in _DELEGATED_MODEL_EXCEPTION_TYPES:
+        if isinstance(exc, exc_type):
+            return failure_type
     if isinstance(exc, ModelHTTPError):
-        if exc.status_code == 429 and exc.provider_error_code == "agent_llm_quota_exceeded":
-            return "AgentLLMQuotaExceededError"
         if exc.status_code == 404 and exc.provider_error_code == "model_not_found":
-            return "AgentLLMModelNotFoundError"
-        if exc.status_code in (408, 504):
-            return "InvokeTimeoutError"
-        if exc.status_code in (401, 403):
-            return "InvokeAuthorizationError"
-        if exc.status_code in (502, 503):
-            return "InvokeServerUnavailableError"
+            return RunFailureType.MODEL_INVOKE_MODEL_NOT_FOUND_ERROR
+        return _DELEGATED_MODEL_HTTP_STATUS_FAILURE_TYPES.get(exc.status_code)
     return None
 
 
-def _run_failed_error_payload(
-    exc: Exception, *, agent_call_child: bool = False
-) -> tuple[str, RunFailureType | None, str | None]:
-    """Return the public failed-run error text, type, and structured reason."""
+def _run_failed_error_payload(exc: Exception, *, agent_call_child: bool = False) -> tuple[str, RunFailureType | None]:
+    """Return diagnostic text and a stable category for a runtime exception.
+
+    Direct runs classify only mapped ``ModelHTTPError`` ``body["error_type"]``
+    values and untyped HTTP 429 responses so gateway statuses are not
+    reinterpreted as provider errors. Delegated ``agent_call_child`` runs also
+    normalize structured ``ModelAPIError`` signals; parent waits, tool timeouts,
+    and whole-run budgets stay outside the model boundary.
+    """
     message = str(exc) or type(exc).__name__
-    reason: str | None = None
 
     if isinstance(exc, UsageLimitExceeded):
-        return message, RunFailureType.AGENT_RUN_LIMIT_EXCEEDED, None
+        return message, RunFailureType.AGENT_RUN_LIMIT_EXCEEDED
 
     if isinstance(exc, BindingLostError):
-        return message, None, "binding_lost"
+        return message, RunFailureType.BINDING_LOST
 
     if isinstance(exc, ModelHTTPError):
+        body_error_type: str | None = None
         body = exc.body
         if isinstance(body, Mapping):
             body_message = body.get("message")
@@ -168,19 +190,27 @@ def _run_failed_error_payload(
 
             error_type = body.get("error_type")
             if isinstance(error_type, str) and error_type:
-                reason = error_type
+                body_error_type = error_type
 
-    # Preserve existing typed reasons and direct-run behavior. Parent waits,
-    # tool timeouts and whole-run budgets are outside the model boundary.
+        if body_error_type is not None:
+            failure_types = (
+                _DELEGATED_MODEL_FAILURE_TYPE_BY_ERROR_TYPE
+                if agent_call_child
+                else _MODEL_HTTP_FAILURE_TYPE_BY_ERROR_TYPE
+            )
+            return message, failure_types.get(body_error_type)
+
     if agent_call_child and isinstance(exc, ModelAPIError):
-        reason = _agent_call_model_reason(exc, reason)
-    if reason is None and isinstance(exc, ModelHTTPError) and exc.status_code == 429:
-        reason = "InvokeRateLimitError"
+        delegated_failure = _delegated_model_failure_type(exc)
+        if delegated_failure is not None:
+            return message, delegated_failure
 
-    if isinstance(exc, DifyKnowledgeBaseClientError):
-        reason = exc.error_code or "DifyKnowledgeBaseClientError"
+    if isinstance(exc, ModelHTTPError) and exc.status_code == 429:
+        if exc.provider_error_code == "agent_llm_quota_exceeded":
+            return message, RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR
+        return message, RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR
 
-    return message, None, reason
+    return message, None
 
 
 def _extract_agent_message_delta(event: AgentStreamEvent) -> str | None:
@@ -329,15 +359,15 @@ class AgentRunRunner:
         except Exception as exc:
             if self.is_cancelled():
                 return
-            message, error_type, reason = _run_failed_error_payload(
-                exc, agent_call_child=any(layer.name == "agent_call_child" for layer in self.request.composition.layers)
+            message, error_type = _run_failed_error_payload(
+                exc,
+                agent_call_child=any(layer.name == "agent_call_child" for layer in self.request.composition.layers),
             )
             finalization = await emit_run_failed(
                 self.sink,
                 run_id=self.run_id,
                 error=message,
                 error_type=error_type,
-                reason=reason,
                 session_snapshot=self._terminal_session_snapshot,
                 usage=self._terminal_usage,
                 tool_call_limits=self._tool_call_limit_store.seal(),

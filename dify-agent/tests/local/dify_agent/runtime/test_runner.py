@@ -4,6 +4,7 @@ import asyncio
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import NoReturn
 from uuid import uuid4
 
 import httpx
@@ -23,34 +24,35 @@ from pydantic_ai.exceptions import (
     UsageLimitExceeded,
 )
 from pydantic_ai.messages import (
-    UserPromptPart,
     ModelRequest,
     ModelResponse,
     ToolCallPart,
     ToolReturnPart,
+    UserPromptPart,
 )
 from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pydantic_ai.tools import DeferredToolRequests
 
 from dify_agent.adapters.shell.protocols import ShellCommandResult
+from dify_agent.agent_stub.protocol import file_reference
 from dify_agent.layers import history
 from dify_agent.layers.dify_plugin import llm_layer
-from dify_agent.agent_stub.protocol import file_reference
+from dify_agent.layers.knowledge.client import DifyKnowledgeBaseClientError
 from dify_agent.protocol.schemas import (
     CreateRunRequest,
     PydanticAIStreamRunEvent,
     RunComposition,
     RunFailedEvent,
     RunFailedEventData,
+    RunFailureType,
     RunLayerSpec,
     RunSucceededEvent,
-    RunFailureType,
 )
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.runtime.context import Services
 from dify_agent.runtime.event_sink import InMemoryRunEventSink
 from dify_agent.runtime.runner import AgentRunRunner, _run_failed_error_payload
-from dify_agent.runtime_backend import RuntimeBackendProfile, RuntimeLayout
+from dify_agent.runtime_backend import BindingAcquireError, BindingLostError, RuntimeBackendProfile, RuntimeLayout
 from tests.local.dify_agent.adapters.llm._test_support import build_stream_error
 
 
@@ -290,7 +292,7 @@ async def test_failure_saves_user_history_and_classified_event(monkeypatch):
         terminal = sink.events["test"][-1]
         assert isinstance(terminal, RunFailedEvent)
         assert terminal.data.error == "quota exceeded"
-        assert terminal.data.reason == "InvokeRateLimitError"
+        assert terminal.data.error_type is RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR
         assert terminal.data.session_snapshot is not None
         saved = history.State.model_validate(terminal.data.session_snapshot.layers["history"])
         assert isinstance(saved.messages[0], ModelRequest)
@@ -300,36 +302,272 @@ async def test_failure_saves_user_history_and_classified_event(monkeypatch):
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("failure", "reason", "direct_reason"),
+    ("status_code", "body", "error_type", "expected_error"),
     [
-        (httpx.ReadTimeout("no response"), "InvokeTimeoutError", None),
-        (httpx.PoolTimeout("local pool"), "InvokeConnectionError", None),
-        (httpx.Response(408), "InvokeTimeoutError", None),
-        (httpx.Response(504), "InvokeTimeoutError", None),
-        (httpx.Response(504, json={"error_type": "PoolTimeout"}), "InvokeConnectionError", None),
-        (build_stream_error("ReadTimeout", "opaque"), "InvokeTimeoutError", None),
-        (build_stream_error("PoolTimeout", "opaque"), "InvokeConnectionError", None),
-        (build_stream_error("ModelTimeoutError", "opaque"), "InvokeTimeoutError", None),
-        (build_stream_error("ModelRequestTimeout", "opaque"), "InvokeTimeoutError", None),
-        (build_stream_error("InvokeTimeoutError", "opaque"), "InvokeTimeoutError", None),
-        (build_stream_error("InvokeConnectionError", "timed out"), "InvokeConnectionError", "InvokeConnectionError"),
+        (
+            401,
+            {"error_type": "InvokeAuthorizationError", "message": "authorization failed"},
+            RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR,
+            "authorization failed",
+        ),
+        (
+            400,
+            {"error_type": "InvokeBadRequestError", "message": "invalid model request"},
+            RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR,
+            "invalid model request",
+        ),
+        (
+            400,
+            {"error_type": "CredentialsValidateFailedError", "message": "credentials invalid"},
+            RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR,
+            "credentials invalid",
+        ),
+        (
+            503,
+            {"error_type": "InvokeConnectionError", "message": "connection failed"},
+            RunFailureType.MODEL_INVOKE_CONNECTION_ERROR,
+            "connection failed",
+        ),
+        (
+            429,
+            {"error_type": "InvokeRateLimitError", "message": "model rate limited"},
+            RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+            "model rate limited",
+        ),
+        (
+            429,
+            {"error_type": "AgentLLMQuotaExceededError", "message": "agent quota exceeded"},
+            RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
+            "agent quota exceeded",
+        ),
+        (
+            429,
+            {"error_type": "QuotaExceededError", "message": "provider quota exceeded"},
+            RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
+            "provider quota exceeded",
+        ),
+        (
+            503,
+            {"error_type": "InvokeServerUnavailableError", "message": "model unavailable"},
+            RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR,
+            "model unavailable",
+        ),
+        (429, {"message": "quota exceeded"}, RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR, "quota exceeded"),
+        (
+            429,
+            {"error_type": "", "message": ""},
+            RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+            ("429", "error_type", "message"),
+        ),
+        (
+            429,
+            {"error_type": None, "message": None},
+            RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+            ("429", "error_type", "message"),
+        ),
+        (
+            429,
+            {"error_type": 42, "message": 42},
+            RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+            ("429", "42"),
+        ),
+        (
+            429,
+            "too many requests",
+            RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+            ("429", "too many requests"),
+        ),
+        (
+            429,
+            None,
+            RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+            ("429",),
+        ),
+        (
+            429,
+            {"error_type": "InvokeAuthorizationError"},
+            RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR,
+            ("429", "InvokeAuthorizationError"),
+        ),
+        (
+            500,
+            {"error_type": "InvokeRateLimitError"},
+            RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+            ("500", "InvokeRateLimitError"),
+        ),
+        (429, {"error_type": "PluginDaemonInnerError", "message": "daemon failed"}, None, "daemon failed"),
+        (500, {"error_type": "PluginDaemonInnerError", "message": "daemon failed"}, None, "daemon failed"),
+        (404, {"error_type": "PluginNotFoundError", "message": "plugin missing"}, None, "plugin missing"),
+        (
+            503,
+            "Agent LLM Gateway request failed",
+            None,
+            ("503", "Agent LLM Gateway request failed"),
+        ),
+        (
+            504,
+            "Agent LLM Gateway timed out",
+            None,
+            ("504", "Agent LLM Gateway timed out"),
+        ),
+        (503, {"error_type": None, "message": "gateway unavailable"}, None, "gateway unavailable"),
+    ],
+)
+async def test_model_http_failure_classification_preserves_diagnostics(
+    monkeypatch: pytest.MonkeyPatch,
+    status_code: int,
+    body: object | None,
+    error_type: RunFailureType | None,
+    expected_error: str | tuple[str, ...],
+) -> None:
+    exc = ModelHTTPError(status_code, "demo", body)
+
+    async def stream(messages, info):
+        raise exc
+        yield "unreachable"
+
+    async with httpx.AsyncClient() as client:
+        runner, sink = run_runner(request(), Services(client, client), monkeypatch, stream)
+        with pytest.raises(ModelHTTPError):
+            await runner.run()
+
+    terminal = sink.events["test"][-1]
+    assert isinstance(terminal, RunFailedEvent)
+    if isinstance(expected_error, str):
+        assert terminal.data.error == expected_error
+    else:
+        assert terminal.data.error
+        assert all(fragment in terminal.data.error for fragment in expected_error)
+    assert terminal.data.error_type is error_type
+    assert sink.error_types["test"] is error_type
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("exc", "error_type", "expected_error"),
+    [
+        (
+            UsageLimitExceeded("model request budget exceeded"),
+            RunFailureType.AGENT_RUN_LIMIT_EXCEEDED,
+            "model request budget exceeded",
+        ),
+        (
+            DifyKnowledgeBaseClientError(
+                "Knowledge retrieval failed (HTTP 403, dataset_tenant_mismatch)",
+                status_code=403,
+                error_code="dataset_tenant_mismatch",
+                retryable=False,
+            ),
+            None,
+            "Knowledge retrieval failed (HTTP 403, dataset_tenant_mismatch)",
+        ),
+        (DifyKnowledgeBaseClientError("invalid response", retryable=False), None, "invalid response"),
+        (ModelAPIError("demo", "unrecognized model failure"), None, "unrecognized model failure"),
+        (RuntimeError("unhandled failure"), None, "unhandled failure"),
+        (RuntimeError(), None, "RuntimeError"),
+    ],
+)
+async def test_runtime_failure_classification_preserves_diagnostics(
+    monkeypatch: pytest.MonkeyPatch, exc: Exception, error_type: RunFailureType | None, expected_error: str
+) -> None:
+    async def stream(messages, info):
+        raise exc
+        yield "unreachable"
+
+    async with httpx.AsyncClient() as client:
+        runner, sink = run_runner(request(), Services(client, client), monkeypatch, stream)
+        with pytest.raises(type(exc)):
+            await runner.run()
+
+    terminal = sink.events["test"][-1]
+    assert isinstance(terminal, RunFailedEvent)
+    if isinstance(exc, UsageLimitExceeded):
+        assert terminal.data.error
+        assert expected_error in terminal.data.error
+    else:
+        assert terminal.data.error == expected_error
+    assert terminal.data.error_type is error_type
+    assert sink.error_types["test"] is error_type
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("failure", "error_type", "direct_error_type"),
+    [
+        (httpx.ReadTimeout("no response"), RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR, None),
+        (httpx.PoolTimeout("local pool"), RunFailureType.MODEL_INVOKE_CONNECTION_ERROR, None),
+        (httpx.Response(408), RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR, None),
+        (httpx.Response(504), RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR, None),
+        (httpx.Response(504, json={"error_type": "PoolTimeout"}), RunFailureType.MODEL_INVOKE_CONNECTION_ERROR, None),
+        (build_stream_error("ReadTimeout", "opaque"), RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR, None),
+        (build_stream_error("PoolTimeout", "opaque"), RunFailureType.MODEL_INVOKE_CONNECTION_ERROR, None),
+        (build_stream_error("ModelTimeoutError", "opaque"), RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR, None),
+        (build_stream_error("ModelRequestTimeout", "opaque"), RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR, None),
+        (build_stream_error("InvokeTimeoutError", "opaque"), RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR, None),
+        (
+            build_stream_error("InvokeConnectionError", "timed out"),
+            RunFailureType.MODEL_INVOKE_CONNECTION_ERROR,
+            RunFailureType.MODEL_INVOKE_CONNECTION_ERROR,
+        ),
+        (
+            build_stream_error("CredentialsValidateFailedError", "invalid credentials"),
+            RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR,
+            RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR,
+        ),
+        (
+            build_stream_error("PluginDaemonUnauthorizedError", "unauthorized"),
+            RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR,
+            None,
+        ),
+        (
+            build_stream_error("PluginPermissionDeniedError", "denied"),
+            RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR,
+            None,
+        ),
+        (
+            build_stream_error("AgentLLMModelNotFoundError", "missing model"),
+            RunFailureType.MODEL_INVOKE_MODEL_NOT_FOUND_ERROR,
+            None,
+        ),
+        (
+            build_stream_error("AgentLLMQuotaExceededError", "agent quota exceeded"),
+            RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
+            RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
+        ),
+        (
+            build_stream_error("QuotaExceededError", "provider quota exceeded"),
+            RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
+            RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
+        ),
         (build_stream_error("Unknown", "ReadTimeout: timed out"), None, None),
-        (httpx.Response(401), "InvokeAuthorizationError", None),
-        (httpx.Response(403), "InvokeAuthorizationError", None),
-        (httpx.Response(429), "InvokeRateLimitError", "InvokeRateLimitError"),
+        (httpx.Response(401), RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR, None),
+        (httpx.Response(403), RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR, None),
+        (
+            httpx.Response(429),
+            RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+            RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR,
+        ),
         (
             httpx.Response(429, json={"code": "agent_llm_quota_exceeded"}),
-            "AgentLLMQuotaExceededError",
-            "InvokeRateLimitError",
+            RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
+            RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR,
         ),
-        (httpx.Response(404, json={"code": "model_not_found"}), "AgentLLMModelNotFoundError", None),
+        (
+            httpx.Response(404, json={"code": "model_not_found"}),
+            RunFailureType.MODEL_INVOKE_MODEL_NOT_FOUND_ERROR,
+            None,
+        ),
         (httpx.Response(404, json={"code": "app_not_found"}), None, None),
-        (httpx.Response(502), "InvokeServerUnavailableError", None),
-        (httpx.Response(503, text="timeout"), "InvokeServerUnavailableError", None),
+        (httpx.Response(502), RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR, None),
+        (httpx.Response(503, text="timeout"), RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR, None),
     ],
 )
 # spec: agent-v2-backend-run/identify-a-model-request-timeout
-async def test_agent_call_classifies_model_failures_without_reinterpreting_direct_runs(failure, reason, direct_reason):
+async def test_agent_call_classifies_model_failures_without_reinterpreting_direct_runs(
+    failure: Exception | httpx.Response,
+    error_type: RunFailureType | None,
+    direct_error_type: RunFailureType | None,
+) -> None:
     async def handler(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/inner/api/agent-call/child-runtime":
             return httpx.Response(200, json={"kind": "ready", "messages": [], "has_more": False, "next_sequence": 0})
@@ -347,52 +585,54 @@ async def test_agent_call_classifies_model_failures_without_reinterpreting_direc
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         services = Services(client, client, inner_api_url="http://dify-api", inner_api_key="test-key")
-        for incoming, expected in ((request(child), reason), (request(), direct_reason)):
+        for incoming, expected in ((request(child), error_type), (request(), direct_error_type)):
             sink = InMemoryRunEventSink()
             runner = AgentRunRunner(sink=sink, request=incoming, run_id="test", services=services)
             with pytest.raises(ModelAPIError):
                 await runner.run()
             terminal = sink.events["test"][-1]
             assert isinstance(terminal, RunFailedEvent)
-            assert terminal.data.reason == expected
-            assert terminal.data.error_type is None
+            assert terminal.data.error_type is expected
+            assert sink.error_types["test"] is expected
 
 
 @pytest.mark.parametrize(
-    ("failure", "reason"),
+    ("failure", "error_type"),
     [
-        (ModelRequestTimeout("demo", 1), "InvokeTimeoutError"),
-        (ModelTimeoutError("demo", "opaque"), "InvokeTimeoutError"),
-        (ModelTimeoutError("demo", "opaque", phase="pool"), "InvokeConnectionError"),
-        (ModelQuotaExceededError("demo", "opaque"), "QuotaExceededError"),
-        (ModelRateLimitError("demo", "opaque"), "InvokeRateLimitError"),
-        (ModelConnectionError("demo", "opaque"), "InvokeConnectionError"),
-        (ModelAuthenticationError("demo", "opaque"), "InvokeAuthorizationError"),
-        (ModelNotFoundError("demo", "opaque"), "AgentLLMModelNotFoundError"),
-        (ModelUnavailableError("demo", "opaque"), "InvokeServerUnavailableError"),
+        (ModelRequestTimeout("demo", 1), RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR),
+        (ModelTimeoutError("demo", "opaque"), RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR),
+        (ModelTimeoutError("demo", "opaque", phase="pool"), RunFailureType.MODEL_INVOKE_CONNECTION_ERROR),
+        (ModelQuotaExceededError("demo", "opaque"), RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR),
+        (ModelRateLimitError("demo", "opaque"), RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR),
+        (ModelConnectionError("demo", "opaque"), RunFailureType.MODEL_INVOKE_CONNECTION_ERROR),
+        (ModelAuthenticationError("demo", "opaque"), RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR),
+        (ModelNotFoundError("demo", "opaque"), RunFailureType.MODEL_INVOKE_MODEL_NOT_FOUND_ERROR),
+        (ModelUnavailableError("demo", "opaque"), RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR),
         (ModelAPIError("demo", "HTTP 504: timed out"), None),
         (TimeoutError("waiting for a Call"), None),
         (httpx.ReadTimeout("not from the model adapter"), None),
     ],
 )
-def test_child_model_reasons_require_a_structured_model_signal(failure, reason):
-    assert _run_failed_error_payload(failure, agent_call_child=True)[1:] == (None, reason)
-    assert _run_failed_error_payload(failure)[1:] == (None, None)
+def test_child_model_failure_types_require_a_structured_model_signal(
+    failure: Exception, error_type: RunFailureType | None
+) -> None:
+    assert _run_failed_error_payload(failure, agent_call_child=True)[1] is error_type
+    assert _run_failed_error_payload(failure)[1] is None
 
 
 @pytest.mark.parametrize("alias", ["ReadTimeout", "ModelTimeoutError", "ModelRequestTimeout"])
-def test_model_http_timeout_aliases_are_normalized_only_for_delegated_runs(alias):
+def test_model_http_timeout_aliases_are_normalized_only_for_delegated_runs(alias: str) -> None:
     failure = ModelHTTPError(504, "demo", {"error_type": alias, "message": "opaque"})
-    assert _run_failed_error_payload(failure, agent_call_child=True) == ("opaque", None, "InvokeTimeoutError")
-    assert _run_failed_error_payload(failure) == ("opaque", None, alias)
-
-
-def test_child_run_limit_does_not_become_a_model_request_timeout():
-    failure = UsageLimitExceeded("Agent run exceeded the configured limit of 60 seconds")
-    assert _run_failed_error_payload(failure, agent_call_child=True)[1:] == (
-        RunFailureType.AGENT_RUN_LIMIT_EXCEEDED,
-        None,
+    assert _run_failed_error_payload(failure, agent_call_child=True) == (
+        "opaque",
+        RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR,
     )
+    assert _run_failed_error_payload(failure) == ("opaque", None)
+
+
+def test_child_run_limit_does_not_become_a_model_request_timeout() -> None:
+    failure = UsageLimitExceeded("Agent run exceeded the configured limit of 60 seconds")
+    assert _run_failed_error_payload(failure, agent_call_child=True)[1] is RunFailureType.AGENT_RUN_LIMIT_EXCEEDED
 
 
 class FailingAppendSink(InMemoryRunEventSink):
@@ -733,6 +973,43 @@ def runtime_specs(*, bootstrap=False):
         RunLayerSpec(name="shell", config=config),
         RunLayerSpec(name="runtime", config={"backend_binding_ref": "binding"}),
     ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("exc", "error_type"),
+    [
+        pytest.param(
+            BindingLostError("Binding 'binding' no longer exists"), RunFailureType.BINDING_LOST, id="binding-lost"
+        ),
+        pytest.param(BindingAcquireError("Binding gateway returned HTTP 502"), None, id="binding-acquire-error"),
+    ],
+)
+async def test_binding_acquisition_failure_classification(
+    monkeypatch: pytest.MonkeyPatch, exc: BindingLostError | BindingAcquireError, error_type: RunFailureType | None
+) -> None:
+    backend = Backend(Commands())
+
+    async def acquire(binding_ref: str) -> NoReturn:
+        assert binding_ref == "binding"
+        raise exc
+
+    async def stream(_messages, _info):
+        pytest.fail("binding acquisition failure must not reach the model")
+        yield "unreachable"
+
+    monkeypatch.setattr(backend, "acquire", acquire)
+    async with httpx.AsyncClient() as client:
+        services = Services(client, client, runtime_backend_profile=RuntimeBackendProfile(None, backend))
+        runner, sink = run_runner(request(*runtime_specs()), services, monkeypatch, stream)
+        with pytest.raises(type(exc)):
+            await runner.run()
+
+    terminal = sink.events["test"][-1]
+    assert isinstance(terminal, RunFailedEvent)
+    assert terminal.data.error == sink.errors["test"] == str(exc)
+    assert terminal.data.error_type is error_type
+    assert sink.error_types["test"] is error_type
 
 
 @pytest.mark.anyio

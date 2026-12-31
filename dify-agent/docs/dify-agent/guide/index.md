@@ -649,17 +649,42 @@ terminal event may contain a `SessionSnapshot` for resumption.
 `run_succeeded` always contains it; `run_failed` and `run_cancelled` contain it
 when the runner produced State after native capability cleanup. A successful run
 contains JSON-safe `output`, which may be null.
-Failed event payloads contain the diagnostic `error`, optional source-specific
-`reason`, optional stable `error_type`, and optional `session_snapshot`.
-Cancelled payloads likewise may contain `session_snapshot`. Pydantic AI request/step budget
-exhaustion enforced by Dify Agent is reported as
-`error_type: "agent_run_limit_exceeded"`; consumers should branch on that value
-rather than parsing the error text. The Dify Agent-owned wall-clock run deadline
-uses the same error type; provider and connection timeouts do not. The matching
-failed run record and terminal event are committed atomically with the same error
-type. For independently deployed Agent backend and API services, deploy consumers
-that accept the optional field before producers begin emitting it because the
-public protocol models reject unknown fields.
+Failed event payloads contain the diagnostic `error`, optional stable
+`error_type: RunFailureType`, optional `session_snapshot`, and optional `usage`.
+Consumers branch on `error_type` rather than parsing diagnostic text. The
+supported categories are:
+
+| `error_type` | Meaning |
+| --- | --- |
+| `agent_run_limit_exceeded` | Dify Agent's Pydantic AI request/step budget or wall-clock run deadline was exceeded. Provider and connection timeouts do not use this category. |
+| `binding_lost` | The retained execution Binding is no longer available. |
+| `model_invoke_authorization_error` | Model invocation authorization failed (including delegated plugin permission/authorization and credential-validation errors, or untyped delegated HTTP `401`/`403`). |
+| `model_invoke_bad_request_error` | Model invocation rejected the request (including `CredentialsValidateFailedError` on direct runs). |
+| `model_invoke_connection_error` | The model runtime reported an upstream connection or connection-pool failure (including delegated `PoolTimeout` and `ModelConnectionError` in `pool` phase). |
+| `model_invoke_model_not_found_error` | The configured model could not be found during a delegated `agent_call_child` run (such as `AgentLLMModelNotFoundError`, `ModelNotFoundError`, or untyped HTTP `404` with `model_not_found`). |
+| `model_invoke_quota_exceeded_error` | Model or Agent LLM metering quota was exceeded (including `AgentLLMQuotaExceededError`, `QuotaExceededError`, untyped HTTP `429` with `agent_llm_quota_exceeded`, and delegated `ModelQuotaExceededError`). |
+| `model_invoke_rate_limit_error` | Model rate limiting was reached (including `InvokeRateLimitError`, other untyped HTTP `429` responses, and delegated `ModelRateLimitError`). |
+| `model_invoke_server_unavailable_error` | The model runtime reported upstream unavailability (including delegated `ModelUnavailableError` and untyped HTTP `502`/`503`). |
+| `model_invoke_timeout_error` | A model request timed out during a delegated `agent_call_child` run (distinct from `agent_run_limit_exceeded`, connection-pool timeouts, and unrelated non-model timeouts). |
+
+Direct runs classify only mapped `ModelHTTPError` `body["error_type"]` payloads
+and untyped HTTP `429` responses so gateway transport or tenant/auth statuses
+(`401`/`403`/`404`/`408`/`502`/`503`/`504`) are not reinterpreted as provider
+model errors. Delegated `agent_call_child` runs additionally normalize
+structured `ModelAPIError` adapter signals into the categories above so call
+consumers never parse diagnostic text.
+
+Unrecognized model/provider failures, knowledge retrieval errors, scheduler
+shutdown/observer failures, non-model timeouts, and other runtime exceptions use
+`error_type: null`; their diagnostic details remain in `error`. The matching
+failed run record and terminal event are committed atomically with the same
+error type.
+
+`run_failed` has no `reason` field. Cancellation remains a separate contract:
+`run_cancelled` retains its optional `reason`, `message`, `session_snapshot`, and
+`usage`. Independently deployed Agent backend and API services must coordinate
+this failed-run schema change: the public protocol rejects removed fields and
+unknown enum values, including when replaying retained events.
 
 ## Examples
 

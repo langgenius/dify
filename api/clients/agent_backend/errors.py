@@ -9,7 +9,7 @@ classes.
 from __future__ import annotations
 
 from http import HTTPStatus
-from typing import Any
+from typing import TypedDict
 
 from dify_agent.client import DifyAgentHTTPError
 from dify_agent.protocol import RunFailureType
@@ -80,29 +80,42 @@ class AgentBackendStreamError(AgentBackendError):
     """Raised when an Agent backend event stream is malformed or exhausted."""
 
 
+class AgentBackendRunFailedDetail(TypedDict):
+    """Structured failure context retained on ``AgentBackendRunFailedError``."""
+
+    error: str
+    error_type: RunFailureType | None
+    source_event_id: str | None
+
+
 class AgentBackendRunFailedError(AgentBackendError):
     """Raised by callers that choose to translate a terminal failed run into an exception."""
 
     run_id: str
-    detail: Any
+    detail: AgentBackendRunFailedDetail
     error_type: RunFailureType | None
-    reason: str | None
     source_event_id: str | None
 
     def __init__(
         self,
         run_id: str,
-        detail: Any,
+        detail: AgentBackendRunFailedDetail,
         *,
         message: str | None = None,
         error_type: RunFailureType | None = None,
-        reason: str | None = None,
         source_event_id: str | None = None,
     ) -> None:
+        """Retain failed-run context and format its diagnostic message.
+
+        Preconditions: ``detail`` conforms to ``AgentBackendRunFailedDetail``
+        and ``error_type`` is a validated ``RunFailureType`` or ``None``.
+        Postconditions: preserves ``run_id``, ``detail``, ``error_type``, and
+        ``source_event_id`` and formats the diagnostic message without I/O or
+        error inference.
+        """
         self.run_id = run_id
         self.detail = detail
         self.error_type = error_type
-        self.reason = reason
         self.source_event_id = source_event_id
         display_message = message or f"Agent backend run failed: {run_id}"
         super().__init__(f"{display_message} (agent_run_id={run_id})")

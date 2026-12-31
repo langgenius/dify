@@ -1,6 +1,6 @@
 """Start one fenced Native child and observe it in bounded worker turns."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Protocol
@@ -10,6 +10,7 @@ from dify_agent.protocol import (
     RunCancelledEvent,
     RunEventsResponse,
     RunFailedEvent,
+    RunFailureType,
     RunSucceededEvent,
 )
 
@@ -32,21 +33,18 @@ type NativeTerminal = RunSucceededEvent | RunFailedEvent | RunCancelledEvent
 _UNCERTAIN = (CallStatus.OUTCOME_UNKNOWN, CallStatus.STOP_UNCONFIRMED)
 _OBSERVABLE = (CallStatus.RUNNING, *_UNCERTAIN)
 
-# Only normalized runtime codes can enter the durable reason and the Parent's delivery.
-_NATIVE_FAILURE_REASONS = {
-    "InvokeTimeoutError": "native_model_provider_timeout",
-    "InvokeRateLimitError": "native_model_rate_limited",
-    "AgentLLMQuotaExceededError": "native_model_quota_exceeded",
-    "QuotaExceededError": "native_model_quota_exceeded",
-    "InvokeAuthorizationError": "native_model_authorization_failed",
-    "PluginDaemonUnauthorizedError": "native_model_authorization_failed",
-    "PluginPermissionDeniedError": "native_model_authorization_failed",
-    "CredentialsValidateFailedError": "native_model_authorization_failed",
-    "InvokeServerUnavailableError": "native_model_unavailable",
-    "AgentLLMModelNotFoundError": "native_model_not_found",
-    "InvokeConnectionError": "native_model_connection_failed",
-    "InvokeBadRequestError": "native_model_request_invalid",
-    "binding_lost": "native_binding_lost",
+# Only structured RunFailureType categories map to durable native failure reasons.
+_NATIVE_FAILURE_REASONS: Mapping[RunFailureType, str] = {
+    RunFailureType.AGENT_RUN_LIMIT_EXCEEDED: "native_agent_run_limit_exceeded",
+    RunFailureType.BINDING_LOST: "native_binding_lost",
+    RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR: "native_model_authorization_failed",
+    RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR: "native_model_request_invalid",
+    RunFailureType.MODEL_INVOKE_CONNECTION_ERROR: "native_model_connection_failed",
+    RunFailureType.MODEL_INVOKE_MODEL_NOT_FOUND_ERROR: "native_model_not_found",
+    RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR: "native_model_quota_exceeded",
+    RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR: "native_model_rate_limited",
+    RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR: "native_model_unavailable",
+    RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR: "native_model_provider_timeout",
 }
 
 
@@ -309,7 +307,15 @@ class NativeAgentCallWorker:
 
 
 def _terminal(event: NativeTerminal, *, expected_output_format: OutputFormat | None = None) -> TerminalResult:
-    """Project an authoritative backend terminal without exposing transport details."""
+    """Project an authoritative backend terminal without exposing transport details.
+
+    Preconditions: ``event`` is a validated ``RunSucceededEvent``,
+    ``RunFailedEvent``, or ``RunCancelledEvent``.
+    Postconditions: returns a ``TerminalResult`` whose failure reason is derived
+    strictly from ``event.data.error_type`` via ``_NATIVE_FAILURE_REASONS``
+    (defaulting to ``"native_execution_failed"`` when unclassified) without
+    inspecting or exposing diagnostic ``error`` text.
+    """
     key = f"native:{event.id or event.type}"
     if isinstance(event, RunSucceededEvent):
         output = coerce_structured_output(event.data.output, expected_output_format)
@@ -325,8 +331,8 @@ def _terminal(event: NativeTerminal, *, expected_output_format: OutputFormat | N
             execution_state="cancelled",
         )
     reason = (
-        f"native_{event.data.error_type.value}"
+        _NATIVE_FAILURE_REASONS.get(event.data.error_type, "native_execution_failed")
         if event.data.error_type is not None
-        else _NATIVE_FAILURE_REASONS.get(event.data.reason or "", "native_execution_failed")
+        else "native_execution_failed"
     )
     return TerminalResult(key, CallStatus.FAILED, reason=reason)

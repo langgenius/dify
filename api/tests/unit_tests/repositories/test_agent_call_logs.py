@@ -265,25 +265,24 @@ def test_display_follows_published_visible_dependencies_only(logs: _Logs, config
     assert external.target_icon is None
 
 
-@pytest.mark.parametrize(
-    ("reason", "expected", "phrase"),
-    [
-        ("InvokeTimeoutError", "native_model_provider_timeout", "timed out"),
-        ("InvokeRateLimitError", "native_model_rate_limited", "rate limit"),
-        ("AgentLLMQuotaExceededError", "native_model_quota_exceeded", "quota"),
-        ("InvokeAuthorizationError", "native_model_authorization_failed", "not authorized"),
-        ("InvokeServerUnavailableError", "native_model_unavailable", "unavailable"),
-        ("AgentLLMModelNotFoundError", "native_model_not_found", "not be found"),
-        ("InvokeConnectionError", "native_model_connection_failed", "connect"),
-        ("InvokeBadRequestError", "native_model_request_invalid", "invalid"),
-        ("binding_lost", "native_binding_lost", "workspace"),
-        ("InvokeTimeoutError: private-marker", "native_execution_failed", None),
-        ("external_task_failed", "native_execution_failed", None),
-        (None, "native_execution_failed", None),
-    ],
-)
+_NATIVE_FAILURE_LOG_CASES: list[tuple[RunFailureType | None, str, str | None]] = [
+    (RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR, "native_model_provider_timeout", "timed out"),
+    (RunFailureType.MODEL_INVOKE_RATE_LIMIT_ERROR, "native_model_rate_limited", "rate limit"),
+    (RunFailureType.MODEL_INVOKE_QUOTA_EXCEEDED_ERROR, "native_model_quota_exceeded", "quota"),
+    (RunFailureType.MODEL_INVOKE_AUTHORIZATION_ERROR, "native_model_authorization_failed", "not authorized"),
+    (RunFailureType.MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR, "native_model_unavailable", "unavailable"),
+    (RunFailureType.MODEL_INVOKE_MODEL_NOT_FOUND_ERROR, "native_model_not_found", "not be found"),
+    (RunFailureType.MODEL_INVOKE_CONNECTION_ERROR, "native_model_connection_failed", "connect"),
+    (RunFailureType.MODEL_INVOKE_BAD_REQUEST_ERROR, "native_model_request_invalid", "invalid"),
+    (RunFailureType.AGENT_RUN_LIMIT_EXCEEDED, "native_agent_run_limit_exceeded", "execution limit"),
+    (RunFailureType.BINDING_LOST, "native_binding_lost", "workspace"),
+    (None, "native_execution_failed", None),
+]
+
+
+@pytest.mark.parametrize(("error_type", "expected", "phrase"), _NATIVE_FAILURE_LOG_CASES)
 def test_readable_failure_uses_only_known_native_codes(
-    logs: _Logs, reason: str | None, expected: str, phrase: str | None
+    logs: _Logs, error_type: RunFailureType | None, expected: str, phrase: str | None
 ) -> None:
     """A diagnostic that looks like a timeout cannot supply a public reason or error message."""
     call_id = logs.start()
@@ -294,7 +293,7 @@ def test_readable_failure_uses_only_known_native_codes(
     event = RunFailedEvent(
         id="1-0",
         run_id=run_id,
-        data=RunFailedEventData(error="TimeoutError: Bearer private-marker\nTraceback: /secret", reason=reason),
+        data=RunFailedEventData(error="TimeoutError: Bearer private-marker\nTraceback: /secret", error_type=error_type),
     )
     logs.writer.finish_call(logs.scope, call_id, permit.dispatch_token, _terminal(event))
     detail = logs.reader.detail(logs.scope, call_id)
@@ -597,7 +596,7 @@ def test_wait_end_and_run_budget_are_not_model_timeouts(logs: _Logs) -> None:
         id="1-0",
         run_id=run_id,
         data=RunFailedEventData(
-            error="private-marker", error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED, reason="InvokeTimeoutError"
+            error="TimeoutError: private-marker", error_type=RunFailureType.AGENT_RUN_LIMIT_EXCEEDED
         ),
     )
     logs.writer.finish_call(logs.scope, call_id, permit.dispatch_token, _terminal(event))

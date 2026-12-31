@@ -48,10 +48,25 @@ class RunFailureType(StrEnum):
     """Stable machine-readable categories for failed Dify Agent runs.
 
     Run-limit failures cover Dify Agent's model-request budget and run wall-clock
-    deadline. Provider and connection timeouts retain their own error categories.
+    deadline; provider and model-request timeouts retain their own error category.
+    ``BINDING_LOST`` identifies an unavailable retained execution environment.
+    ``MODEL_INVOKE_*`` groups closed model-runtime failures across direct and
+    delegated ``agent_call_child`` runs, including distinct model-not-found,
+    quota-exceeded, rate-limit, and model-timeout categories. Open-ended
+    provider, knowledge retrieval, and internal scheduler failures remain
+    unclassified (``None``), with diagnostics in ``error``.
     """
 
     AGENT_RUN_LIMIT_EXCEEDED = "agent_run_limit_exceeded"
+    BINDING_LOST = "binding_lost"
+    MODEL_INVOKE_AUTHORIZATION_ERROR = "model_invoke_authorization_error"
+    MODEL_INVOKE_BAD_REQUEST_ERROR = "model_invoke_bad_request_error"
+    MODEL_INVOKE_CONNECTION_ERROR = "model_invoke_connection_error"
+    MODEL_INVOKE_MODEL_NOT_FOUND_ERROR = "model_invoke_model_not_found_error"
+    MODEL_INVOKE_QUOTA_EXCEEDED_ERROR = "model_invoke_quota_exceeded_error"
+    MODEL_INVOKE_RATE_LIMIT_ERROR = "model_invoke_rate_limit_error"
+    MODEL_INVOKE_SERVER_UNAVAILABLE_ERROR = "model_invoke_server_unavailable_error"
+    MODEL_INVOKE_TIMEOUT_ERROR = "model_invoke_timeout_error"
 
 
 def utc_now() -> datetime:
@@ -217,11 +232,14 @@ class RunSucceededEventData(BaseModel):
 
 
 class RunFailedEventData(BaseModel):
-    """Terminal failure payload shown to polling and SSE consumers."""
+    """Terminal failure payload shown to polling and SSE consumers.
+
+    ``error_type=None`` leaves a failure unclassified; diagnostic details remain
+    in ``error`` and must not be interpreted as machine-readable categories.
+    """
 
     error: str
     error_type: RunFailureType | None = None
-    reason: str | None = None
     session_snapshot: SessionSnapshot | None = None
     usage: AgentRunUsage | None = None
 

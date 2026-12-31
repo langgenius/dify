@@ -12,6 +12,7 @@ from dify_agent.protocol.schemas import (
     RunCancelledEvent,
     RunFailedEvent,
     RunFailedEventData,
+    RunFailureType,
     RunSucceededEvent,
     RunSucceededEventData,
 )
@@ -158,7 +159,9 @@ def test_replayed_larger_native_page_appends_only_new_deltas(
     backend.pages[poll.cursor] = RunEventsResponse(run_id=backend.run_id, events=deltas[:1], next_cursor="9-0")
     assert worker.observe(poll) == NativePoll(harness.call_id, "9-0")
     terminal = RunFailedEvent(
-        id="11-0", run_id=backend.run_id, data=RunFailedEventData(error="failed", reason="InvokeTimeoutError")
+        id="11-0",
+        run_id=backend.run_id,
+        data=RunFailedEventData(error="failed", error_type=RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR),
     )
     backend.pages[poll.cursor] = RunEventsResponse(
         run_id=backend.run_id, events=[*deltas, terminal], next_cursor=terminal.id
@@ -169,6 +172,7 @@ def test_replayed_larger_native_page_appends_only_new_deltas(
     assert worker.observe(poll) is None
 
     detail = AgentCallLogs(SQLAlchemyAgentCallLogs(sqlite_session_factory)).detail(harness.scope, harness.call_id)
+    assert detail.status_details.reason == "native_model_provider_timeout"
     assert [message.payload for message in detail.messages] == [
         {"text": "First part "},
         {"text": "part "},
@@ -468,17 +472,30 @@ def test_missing_work_and_wrong_known_runner_cannot_create_or_rebind(harness: _H
     assert len(harness.backend.starts) == 1
 
 
-def test_native_failure_remains_a_failed_fact_without_success_output(harness: _Harness) -> None:
+@pytest.mark.parametrize(
+    ("error_type", "expected_reason"),
+    [
+        (RunFailureType.MODEL_INVOKE_TIMEOUT_ERROR, "native_model_provider_timeout"),
+        (None, "native_execution_failed"),
+    ],
+)
+def test_native_failure_remains_a_failed_fact_without_success_output(
+    harness: _Harness, error_type: RunFailureType | None, expected_reason: str
+) -> None:
     poll = harness.worker.start(harness.call_id)
     assert poll is not None
-    terminal = RunFailedEvent(id="1-0", run_id=harness.backend.run_id, data=RunFailedEventData(error="provider failed"))
+    terminal = RunFailedEvent(
+        id="1-0",
+        run_id=harness.backend.run_id,
+        data=RunFailedEventData(error="provider failed", error_type=error_type),
+    )
     harness.backend.pages[poll.cursor] = RunEventsResponse(run_id=harness.backend.run_id, events=[terminal])
 
     assert harness.worker.observe(poll) is None
 
     view = harness.calls.get_call(harness.scope, harness.call_id)
     assert view.status == CallStatus.FAILED
-    assert view.terminal_reason == "native_execution_failed"
+    assert view.terminal_reason == expected_reason
     assert view.output_data is None
 
 
