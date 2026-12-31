@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from core.db.session_factory import session_factory
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.index_processor.constant.built_in_field import BuiltInField
@@ -337,13 +338,19 @@ def migrate_knowledge_vector_database():
 @click.command("add-qdrant-index", help="Add Qdrant index.")
 @click.option("--field", default="metadata.doc_id", prompt=False, help="Index field , default is metadata.doc_id.")
 def add_qdrant_index(field: str):
+    """Index the requested field for each binding using the configured database and Qdrant.
+
+    Release the read session before contacting Qdrant. Report failed collections
+    and count only successful index creations.
+    """
     click.echo(click.style("Starting Qdrant index creation.", fg="green"))
 
     create_count = 0
 
     try:
-        bindings = db.session.scalars(select(DatasetCollectionBinding)).all()
-        if not bindings:
+        with session_factory.create_session() as session:
+            collection_names = session.scalars(select(DatasetCollectionBinding.collection_name)).all()
+        if not collection_names:
             click.echo(click.style("No dataset collection bindings found.", fg="red"))
             return
         import qdrant_client
@@ -351,7 +358,7 @@ def add_qdrant_index(field: str):
         from qdrant_client.http.exceptions import UnexpectedResponse
         from qdrant_client.http.models import PayloadSchemaType
 
-        for binding in bindings:
+        for collection_name in collection_names:
             if dify_config.QDRANT_URL is None:
                 raise ValueError("Qdrant URL is required.")
             qdrant_config = QdrantConfig(
@@ -379,19 +386,17 @@ def add_qdrant_index(field: str):
                         prefer_grpc=params.prefer_grpc,
                     )
                 # create payload index
-                client.create_payload_index(binding.collection_name, field, field_schema=PayloadSchemaType.KEYWORD)
+                client.create_payload_index(collection_name, field, field_schema=PayloadSchemaType.KEYWORD)
                 create_count += 1
             except UnexpectedResponse as e:
                 # Collection does not exist, so return
                 if e.status_code == 404:
-                    click.echo(click.style(f"Collection not found: {binding.collection_name}.", fg="red"))
+                    click.echo(click.style(f"Collection not found: {collection_name}.", fg="red"))
                     continue
                 # Some other error occurred, so re-raise the exception
                 else:
                     click.echo(
-                        click.style(
-                            f"Failed to create Qdrant index for collection: {binding.collection_name}.", fg="red"
-                        )
+                        click.style(f"Failed to create Qdrant index for collection: {collection_name}.", fg="red")
                     )
 
     except Exception:
