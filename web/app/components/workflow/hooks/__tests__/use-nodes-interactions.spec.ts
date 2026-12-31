@@ -836,3 +836,136 @@ it('remaps iteration children and their internal references while the HITL gate 
     target: copiedTarget.id,
   })
 })
+
+type ContainerData = (container: string, child: string) => { container?: object; child: object }
+type ContainerCase = [name: string, type: BlockEnum, childType: BlockEnum, getData: ContainerData]
+
+it.each<ContainerCase>([
+  [
+    'an iteration output and a document extractor',
+    BlockEnum.Iteration,
+    BlockEnum.DocExtractor,
+    (container, child) => ({
+      container: { iterator_selector: ['outside', 'files'], output_selector: [child, 'text'] },
+      child: { variable_selector: [container, 'item'] },
+    }),
+  ],
+  [
+    'a grouped variable aggregator',
+    BlockEnum.Iteration,
+    BlockEnum.VariableAggregator,
+    (container) => {
+      const variables = [
+        [container, 'item'],
+        ['outside', 'name'],
+      ]
+      return { child: { advanced_settings: { group_enabled: true, groups: [{ variables }] } } }
+    },
+  ],
+  [
+    'the image input and Jinja variables of an LLM',
+    BlockEnum.Iteration,
+    BlockEnum.LLM,
+    (container) => ({
+      child: {
+        vision: { enabled: true, configs: { variable_selector: [container, 'item'] } },
+        prompt_config: {
+          jinja2_variables: [{ variable: 'item', value_selector: [container, 'item'] }],
+        },
+      },
+    }),
+  ],
+  [
+    'a file in an HTTP request body',
+    BlockEnum.Iteration,
+    BlockEnum.HttpRequest,
+    (container) => ({
+      child: { body: { type: 'binary', data: [{ type: 'file', file: [container, 'item'] }] } },
+    }),
+  ],
+  [
+    'agent parameters, including those of its tools',
+    BlockEnum.Iteration,
+    BlockEnum.Agent,
+    (container) => {
+      const value = { type: 'variable', value: [container, 'item'] }
+      const tools = { type: 'constant', value: [{ parameters: { query: { auto: 0, value } } }] }
+      return { child: { agent_parameters: { query: value, tools } } }
+    },
+  ],
+  [
+    'compared values in a loop and an IF/ELSE',
+    BlockEnum.Loop,
+    BlockEnum.IfElse,
+    (container) => {
+      const conditions = [
+        { variable_selector: [container, 'total'], value: `{{#${container}.limit#}}` },
+        { variable_selector: ['outside', 'n'], value: '{{#outside.limit#}}' },
+      ]
+      return { container: { break_conditions: conditions }, child: { cases: [{ conditions }] } }
+    },
+  ],
+  [
+    'a variable assigner',
+    BlockEnum.Loop,
+    BlockEnum.Assigner,
+    (container) => ({
+      child: {
+        version: '2',
+        items: [
+          { input_type: 'variable', variable_selector: [container, 'a'], value: ['outside', 'n'] },
+          { input_type: 'variable', variable_selector: ['outside', 'n'], value: [container, 'a'] },
+          {
+            input_type: 'constant',
+            variable_selector: [container, 'b'],
+            value: ['container', 'a'],
+          },
+        ],
+      },
+    }),
+  ],
+  [
+    'a version 1 variable assigner',
+    BlockEnum.Loop,
+    BlockEnum.Assigner,
+    (container) => ({
+      child: {
+        version: '1',
+        assigned_variable_selector: [container, 'total'],
+        input_variable_selector: ['outside', 'n'],
+      },
+    }),
+  ],
+])('points %s at the copied nodes', async (_name, type, childType, getData) => {
+  const data = getData('container', 'child')
+  const container = workflowNode(type, 'container', { data: data.container as Node['data'] })
+  const child = workflowNode(childType, 'child', {
+    parentId: container.id,
+    data: data.child as Node['data'],
+  })
+  const { result } = setup({ nodes: [container, child] })
+  await act(async () => result.current.handleNodesDuplicate(container.id))
+
+  const { nodes } = result.current
+  const copiedContainer = nodes.find((node) => node.id !== 'container' && node.data.type === type)!
+  const copiedChild = nodes.find(
+    (node) => node.parentId === copiedContainer.id && node.data.type === childType,
+  )!
+  const copiedData = getData(copiedContainer.id, copiedChild.id)
+  expect(copiedContainer.data).toMatchObject(copiedData.container ?? {})
+  expect(copiedChild.data).toMatchObject(copiedData.child)
+  expect(nodes.find((node) => node.id === 'container')!.data).toMatchObject(data.container ?? {})
+  expect(nodes.find((node) => node.id === 'child')!.data).toMatchObject(data.child)
+})
+
+it('keeps plain word lists that match the id of a copied node', async () => {
+  const child = workflowNode(BlockEnum.ParameterExtractor, 'answer', {
+    data: { parameters: [{ name: 'kind', options: ['answer', 'question'] }] } as Partial<
+      Node['data']
+    >,
+  })
+  const { result } = setup({ nodes: [child] })
+  await act(async () => result.current.handleNodesDuplicate('answer'))
+  const copy = result.current.nodes.find((node) => node.id !== 'answer')!
+  expect(copy.data).toMatchObject({ parameters: [{ options: ['answer', 'question'] }] })
+})
