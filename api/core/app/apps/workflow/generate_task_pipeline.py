@@ -247,6 +247,16 @@ class WorkflowAppGenerateTaskPipeline(GraphRuntimeStateSupport):
         raise RuntimeError(f"TTS publisher returned an unknown status: {audio_msg.status}")
 
     def _wrapper_process_stream_response(self) -> Generator[StreamResponse]:
+        """Yield the run's responses, interleaved with automatic TTS audio when it is enabled.
+
+        ``stream_topic_events`` closes the client stream at the first workflow finish or pause event,
+        so with TTS enabled nothing the client needs may follow one. That event and everything after
+        it are held back until the audio is complete. The source generator is still consumed without
+        delay, because it persists the pause only after yielding it.
+
+        Audio left over from a failed or stopped run is discarded. Every path that ends normally
+        emits exactly one audio end event, ahead of the held responses, and cancels the publisher.
+        """
         tts_publisher = None
         task_id = self._application_generate_entity.task_id
         tenant_id = self._application_generate_entity.app_config.tenant_id
@@ -265,6 +275,8 @@ class WorkflowAppGenerateTaskPipeline(GraphRuntimeStateSupport):
                 get_credit_usage_app_type(self._application_generate_entity.app_config.app_mode),
             )
 
+        held_responses: list[StreamResponse] = []
+        discard_audio = False
         try:
             for response in self._process_stream_response(tts_publisher=tts_publisher):
                 while audio_response := self._listen_audio_msg(publisher=tts_publisher, task_id=task_id):
@@ -272,11 +284,29 @@ class WorkflowAppGenerateTaskPipeline(GraphRuntimeStateSupport):
                 if tts_publisher and isinstance(response, ErrorStreamResponse):
                     tts_publisher.cancel()
                     yield MessageAudioEndStreamResponse(audio="", task_id=task_id)
+                    yield from held_responses
                     yield response
                     return
-                yield response
+                if tts_publisher and (
+                    held_responses or isinstance(response, WorkflowFinishStreamResponse | WorkflowPauseStreamResponse)
+                ):
+                    if isinstance(response, WorkflowFinishStreamResponse):
+                        discard_audio = response.data.status in {
+                            WorkflowExecutionStatus.FAILED,
+                            WorkflowExecutionStatus.STOPPED,
+                        }
+                    held_responses.append(response)
+                else:
+                    yield response
 
             if tts_publisher is None:
+                return
+
+            if discard_audio:
+                # A cancelled publisher never reports a terminal trunk, so it must not be drained.
+                tts_publisher.cancel()
+                yield MessageAudioEndStreamResponse(audio="", task_id=task_id)
+                yield from held_responses
                 return
 
             tts_publisher.publish(None)
@@ -292,6 +322,7 @@ class WorkflowAppGenerateTaskPipeline(GraphRuntimeStateSupport):
                     raise RuntimeError(f"TTS publisher returned an unknown status: {audio_trunk.status}")
 
                 yield MessageAudioEndStreamResponse(audio="", task_id=task_id)
+                yield from held_responses
                 if audio_trunk.status == "error":
                     if audio_trunk.error is None:
                         raise RuntimeError("TTS publisher returned an error terminal without an exception")

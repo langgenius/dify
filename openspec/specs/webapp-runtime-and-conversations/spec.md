@@ -149,7 +149,13 @@ End users SHALL be able to upload one file per request (rejecting missing, multi
 
 ### Requirement: Enforce published speech settings and message ownership
 
-Published speech features MUST use the application's own published settings. A requested voice may override the configured voice only when text-to-speech is enabled. A message must belong to the caller's live conversation, including valid transferred guest history.
+Published speech features MUST use the application's own published settings. A requested voice may override the configured voice only when text-to-speech is enabled. A message must belong to the caller's live conversation, including valid transferred guest history. When a workflow-based run speaks its reply automatically, the remaining audio SHALL be delivered before the event that finishes or pauses the run; a failed or stopped run SHALL discard it.
+
+#### Scenario: Automatic speech is complete before the run closes
+
+- **GIVEN** a Chatflow or Workflow app with automatic text-to-speech enabled
+- **WHEN** the run succeeds or pauses while audio is still being synthesized
+- **THEN** the client receives all remaining audio and the audio end event before the finish or pause event
 
 #### Scenario: Speech recognition accepts common audio media types
 
