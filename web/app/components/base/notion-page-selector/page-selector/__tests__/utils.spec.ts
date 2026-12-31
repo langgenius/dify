@@ -90,6 +90,36 @@ describe('page-selector utils', () => {
     ])
   })
 
+  it('should match page names case-insensitively when searching', () => {
+    const treeMap = buildNotionPageTree(list, pagesMap)
+
+    const rows = getVisiblePageRows({
+      list,
+      pagesMap,
+      searchValue: 'GRANDCHILD',
+      treeMap,
+      rootPageIds: ['root-1'],
+      expandedIds: new Set<string>(),
+    })
+
+    expect(rows.map((row) => row.page.page_id)).toEqual(['grandchild-1'])
+  })
+
+  it('should match a Greek prefix ending in sigma when searching', () => {
+    const greekList = [buildPage({ page_id: 'greek-1', page_name: 'ΚΟΣΜΟΣ' })]
+
+    const rows = getVisiblePageRows({
+      list: greekList,
+      pagesMap: {},
+      searchValue: 'ΚΟΣ',
+      treeMap: {},
+      rootPageIds: ['greek-1'],
+      expandedIds: new Set<string>(),
+    })
+
+    expect(rows.map((row) => row.page.page_id)).toEqual(['greek-1'])
+  })
+
   it('should toggle selected ids correctly in single and multiple mode', () => {
     const treeMap = buildNotionPageTree(list, pagesMap)
 

@@ -68,6 +68,8 @@ export const getRootPageIds = (list: DataSourceNotionPage[], pagesMap: DataSourc
     .map((item) => item.page_id)
 }
 
+const normalizeForSearch = (value: string) => value.toLowerCase().replaceAll('ς', 'σ')
+
 export const getVisiblePageRows = ({
   list,
   pagesMap,
@@ -84,8 +86,10 @@ export const getVisiblePageRows = ({
   expandedIds: Set<string>
 }): NotionPageRow[] => {
   if (searchValue) {
+    const keyword = normalizeForSearch(searchValue)
+
     return list
-      .filter((item) => item.page_name.includes(searchValue))
+      .filter((item) => normalizeForSearch(item.page_name).includes(keyword))
       .map((item) => ({
         page: item,
         parentExists: item.parent_id !== 'root' && Boolean(pagesMap[item.parent_id]),
