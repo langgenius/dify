@@ -311,7 +311,7 @@ class AdvancedChatAppGenerateEntity(ConversationAppGenerateEntity):
     connection_context: ConnectionExecutionContext | None = None
 
     # app config
-    app_config: WorkflowUIBasedAppConfig = None  # type: ignore
+    app_config: WorkflowUIBasedAppConfig | None = None
 
     workflow_run_id: str | None = None
     workflow_execution_timing: WorkflowExecutionTiming = Field(
@@ -348,7 +348,7 @@ class WorkflowAppGenerateEntity(AppGenerateEntity):
     connection_context: ConnectionExecutionContext | None = None
 
     # app config
-    app_config: WorkflowUIBasedAppConfig = None  # type: ignore
+    app_config: WorkflowUIBasedAppConfig | None = None
     # Every new execution supplies its actual role. Legacy snapshots are normalized when loaded.
     user_from: UserFrom
     workflow_execution_id: str
