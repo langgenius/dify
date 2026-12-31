@@ -266,8 +266,8 @@ class SSETransport:
 def sse_client(
     url: str,
     headers: dict[str, Any] | None = None,
-    timeout: float = 5.0,
-    sse_read_timeout: float = 1 * 60,
+    timeout: float | None = 5.0,
+    sse_read_timeout: float | None = 1 * 60,
 ) -> Generator[tuple[ReadQueue, WriteQueue]]:
     """
     Client transport for SSE.
@@ -283,16 +283,23 @@ def sse_client(
     Yields:
         Tuple of (read_queue, write_queue) for message communication.
     """
-    transport = SSETransport(url, headers, timeout, sse_read_timeout)
+    effective_timeout = 5.0 if timeout is None else timeout
+    effective_sse_read_timeout = 1 * 60 if sse_read_timeout is None else sse_read_timeout
+    transport = SSETransport(url, headers, effective_timeout, effective_sse_read_timeout)
 
     read_queue: ReadQueue | None = None
     write_queue: WriteQueue | None = None
 
     executor = ThreadPoolExecutor()
     try:
-        with create_ssrf_proxy_mcp_http_client(headers=transport.headers) as client:
+        with create_ssrf_proxy_mcp_http_client(
+            headers=transport.headers,
+            timeout=httpx.Timeout(transport.timeout),
+        ) as client:
             with ssrf_proxy_sse_connect(
-                url, timeout=httpx.Timeout(timeout, read=sse_read_timeout), client=client
+                url,
+                timeout=httpx.Timeout(transport.timeout, read=transport.sse_read_timeout),
+                client=client,
             ) as event_source:
                 event_source.response.raise_for_status()
 

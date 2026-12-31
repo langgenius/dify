@@ -23,40 +23,41 @@ def create_ssrf_proxy_mcp_http_client(
 
     Args:
         headers: Optional headers to include in the client
-        timeout: Optional timeout configuration
+        timeout: Optional timeout configuration. When omitted, uses httpx's
+            default timeout instead of disabling timeouts.
 
     Returns:
         Configured httpx.Client with proxy settings
     """
+    proxy: str | None = None
+    mounts: dict[str, httpx.BaseTransport] | None = None
     if dify_config.SSRF_PROXY_ALL_URL:
-        return httpx.Client(
-            verify=HTTP_REQUEST_NODE_SSL_VERIFY,
-            headers=headers or {},
-            timeout=timeout,
-            follow_redirects=True,
-            proxy=dify_config.SSRF_PROXY_ALL_URL,
-        )
+        proxy = dify_config.SSRF_PROXY_ALL_URL
     elif dify_config.SSRF_PROXY_HTTP_URL and dify_config.SSRF_PROXY_HTTPS_URL:
-        proxy_mounts = {
+        mounts = {
             "http://": httpx.HTTPTransport(proxy=dify_config.SSRF_PROXY_HTTP_URL, verify=HTTP_REQUEST_NODE_SSL_VERIFY),
             "https://": httpx.HTTPTransport(
                 proxy=dify_config.SSRF_PROXY_HTTPS_URL, verify=HTTP_REQUEST_NODE_SSL_VERIFY
             ),
         }
+
+    if timeout is None:
         return httpx.Client(
             verify=HTTP_REQUEST_NODE_SSL_VERIFY,
             headers=headers or {},
-            timeout=timeout,
             follow_redirects=True,
-            mounts=proxy_mounts,
+            proxy=proxy,
+            mounts=mounts,
         )
-    else:
-        return httpx.Client(
-            verify=HTTP_REQUEST_NODE_SSL_VERIFY,
-            headers=headers or {},
-            timeout=timeout,
-            follow_redirects=True,
-        )
+
+    return httpx.Client(
+        verify=HTTP_REQUEST_NODE_SSL_VERIFY,
+        headers=headers or {},
+        timeout=timeout,
+        follow_redirects=True,
+        proxy=proxy,
+        mounts=mounts,
+    )
 
 
 def ssrf_proxy_sse_connect(url: str, **kwargs) -> AbstractContextManager[httpx_sse.EventSource]:
