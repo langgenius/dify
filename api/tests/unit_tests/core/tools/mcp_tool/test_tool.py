@@ -372,6 +372,21 @@ class TestMcpToolCasesTools:
             yield session
 
     class TestMCPToolInvoke:
+        def test_invoke_passes_application_and_conversation(self, orm_session: Session) -> None:
+            tool = _make_mcp_tool()
+            with patch.object(tool, "invoke_remote_mcp_tool", return_value=CallToolResult(content=[])) as invoke:
+                list(
+                    tool._invoke(
+                        session=orm_session,
+                        user_id="user-1",
+                        tool_parameters={},
+                        app_id="app-1",
+                        conversation_id="conversation-1",
+                    )
+                )
+
+            invoke.assert_called_once_with({}, user_id="user-1", app_id="app-1", conversation_id="conversation-1")
+
         @pytest.mark.parametrize(
             ("content_factory", "mime_type"),
             [

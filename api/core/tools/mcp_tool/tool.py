@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.entities.mcp_provider import IdentityMode
-from core.mcp.auth_client import MCPClientWithAuthRetry
 from core.mcp.error import MCPConnectionError
 from core.mcp.types import (
     AudioContent,
@@ -93,7 +92,9 @@ class MCPTool(Tool):
         app_id: str | None = None,
         message_id: str | None = None,
     ) -> Generator[ToolInvokeMessage]:
-        result = self.invoke_remote_mcp_tool(tool_parameters, user_id=user_id, app_id=app_id)
+        result = self.invoke_remote_mcp_tool(
+            tool_parameters, user_id=user_id, app_id=app_id, conversation_id=conversation_id
+        )
 
         # Extract usage metadata from MCP protocol's _meta field
         self._latest_usage = self._derive_usage_from_result(result)
@@ -313,7 +314,14 @@ class MCPTool(Tool):
         tool_parameters: dict[str, Any],
         user_id: str | None = None,
         app_id: str | None = None,
+        conversation_id: str | None = None,
     ) -> CallToolResult:
+        """Load the configured provider, then invoke the tool within its execution scope.
+
+        The optional application and conversation IDs come from the tool caller.
+        The provider lookup is tenant-scoped, and the database session ends
+        before the remote invocation.
+        """
         # Fail closed: forwarding requires user_id (refuse before any DB I/O).
         if self._forwarding_requested and not user_id:
             raise ToolInvokeError(
@@ -355,18 +363,26 @@ class MCPTool(Tool):
             self._inject_forwarded_identity(headers, user_id=user_id, app_id=app_id, audience=server_url)
             forward_identity_active = True
 
-        # Step 2: Session is now closed, perform network operations without holding database connection
-        # MCPClientWithAuthRetry will create a new session lazily only if auth retry is needed
+        # Step 2: Session is now closed, perform network operations without holding database connection.
+        # Stateful MCP servers keep context between calls in the same scope.
+        from core.mcp.client_manager import get_mcp_client_manager
+
         try:
-            with MCPClientWithAuthRetry(
+            return get_mcp_client_manager().invoke_tool(
+                tenant_id=self.tenant_id,
+                user_id=user_id,
+                app_id=app_id,
+                conversation_id=conversation_id,
                 server_url=server_url,
+                provider_id=provider_entity.id,
                 headers=headers,
                 timeout=self.timeout,
                 sse_read_timeout=self.sse_read_timeout,
                 provider_entity=provider_entity,
                 forward_identity_active=forward_identity_active,
-            ) as mcp_client:
-                return mcp_client.invoke_tool(tool_name=self.entity.identity.name, tool_args=tool_parameters)
+                tool_name=self.entity.identity.name,
+                tool_args=tool_parameters,
+            )
         except MCPConnectionError as e:
             raise ToolInvokeError(f"Failed to connect to MCP server: {e}") from e
         except Exception as e:

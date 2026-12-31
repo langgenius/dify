@@ -290,9 +290,16 @@ class TestHandleInvokeAction:
         produced_files = iter([files])
 
         def agent_invoke(
-            *, tool: Tool, tool_parameters: str | dict[str, int], **_kwargs: object
+            *,
+            tool: Tool,
+            tool_parameters: str | dict[str, int],
+            app_id: str | None = None,
+            conversation_id: str | None = None,
+            **_kwargs: object,
         ) -> tuple[str, list[str], ToolInvokeMeta]:
             assert tool is runtime_tool
+            assert app_id == runner.app_config.app_id
+            assert conversation_id == runner.conversation.id
             return f"result for {tool_parameters!r}", next(produced_files), invoke_meta
 
         monkeypatch.setattr(ToolEngine, "agent_invoke", agent_invoke)
