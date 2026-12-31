@@ -19,6 +19,7 @@ from celery import current_app as celery_app
 from celery.signals import worker_process_shutdown
 from dify_trace_sdk.emitter import TraceEmitter, TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.helper.encrypter import batch_decrypt_token, encrypt_token, obfuscated_token
 from enterprise.telemetry.enterprise_trace import EnterpriseOtelTrace
@@ -169,5 +170,5 @@ def schedule_agent_trace_export(run_id: str) -> None:
     celery_app.send_task(AGENT_TRACE_EXPORT_TASK, args=(run_id,))
 
 
-def send_to_enterprise_telemetry(record: BaseTraceInfo) -> None:
-    EnterpriseOtelTrace().trace(record)
+def send_to_enterprise_telemetry(record: BaseTraceInfo, *, session_factory: sessionmaker[Session]) -> None:
+    EnterpriseOtelTrace(session_factory=session_factory).trace(record)

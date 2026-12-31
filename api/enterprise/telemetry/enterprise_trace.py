@@ -34,6 +34,7 @@ import logging
 from typing import Any, cast
 
 from opentelemetry.util.types import AttributeValue
+from sqlalchemy.orm import Session, sessionmaker
 
 from enterprise.telemetry.entities import (
     EnterpriseTelemetryCounter,
@@ -68,13 +69,14 @@ class EnterpriseOtelTrace:
     (all other events), plus metrics at 100 % accuracy.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         from extensions.ext_enterprise_telemetry import get_enterprise_exporter
 
         exporter = get_enterprise_exporter()
         if exporter is None:
             raise RuntimeError("EnterpriseOtelTrace instantiated but exporter is not initialized")
         self._exporter = exporter
+        self._session_factory = session_factory
 
     def trace(self, trace_info: BaseTraceInfo) -> None:
         match trace_info:
@@ -300,9 +302,6 @@ class EnterpriseOtelTrace:
         """Query node executions from the DB and emit child spans under the workflow run."""
         from collections.abc import Mapping as MappingABC
 
-        from sqlalchemy.orm import sessionmaker
-
-        from extensions.ext_database import db
         from graphon.enums import WorkflowNodeExecutionMetadataKey
         from repositories.workflow.factory import WorkflowRepositoryFactory
 
@@ -310,9 +309,7 @@ class EnterpriseOtelTrace:
         tenant_id, app_id, user_id = self._context_ids(workflow_info, metadata)
 
         try:
-            repository = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
-                sessionmaker(bind=db.engine, expire_on_commit=False)
-            )
+            repository = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(self._session_factory)
             rows = repository.get_executions_by_workflow_run(
                 tenant_id=tenant_id or "",
                 app_id=app_id or "",

@@ -11,9 +11,13 @@ from unittest.mock import patch
 
 import pytest
 from opentelemetry.util.types import AttributeValue
+from sqlalchemy.orm import Session, sessionmaker
 
 from enterprise.telemetry.enterprise_trace import EnterpriseOtelTrace
 from enterprise.telemetry.entities import EnterpriseTelemetryCounter, EnterpriseTelemetryHistogram
+from graphon.enums import WorkflowNodeExecutionStatus
+from models.enums import CreatorUserRole
+from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
 from services.tracing.records import (
     BaseTraceInfo,
     DatasetRetrievalTraceInfo,
@@ -131,10 +135,10 @@ class _Telemetry:
 
 
 @pytest.fixture
-def telemetry(caplog: pytest.LogCaptureFixture) -> _Telemetry:
+def telemetry(caplog: pytest.LogCaptureFixture, sqlite_session_factory: sessionmaker[Session]) -> _Telemetry:
     exporter = _RecordingExporter()
     with patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter", return_value=exporter):
-        handler = EnterpriseOtelTrace()
+        handler = EnterpriseOtelTrace(session_factory=sqlite_session_factory)
     return _Telemetry(handler, exporter, caplog)
 
 
@@ -421,10 +425,10 @@ _COMMON_ATTRIBUTES = {
 # ---------------------------------------------------------------------------
 
 
-def test_init_raises_when_exporter_is_none():
+def test_init_raises_when_exporter_is_none(sqlite_session_factory: sessionmaker[Session]) -> None:
     with patch("extensions.ext_enterprise_telemetry.get_enterprise_exporter", return_value=None):
         with pytest.raises(RuntimeError, match="exporter is not initialized"):
-            EnterpriseOtelTrace()
+            EnterpriseOtelTrace(session_factory=sqlite_session_factory)
 
 
 @pytest.mark.parametrize(
@@ -1174,3 +1178,50 @@ def test_error_text_follows_include_content(
     for attributes in (log.attributes, *(span.attributes for span in telemetry.exporter.spans)):
         assert attributes[f"dify.{name}.error"] == expected
         assert f"dify.{name}.status" in attributes
+
+
+def _add_node_execution(session: Session) -> None:
+    created_at = datetime(2024, 1, 10, 12, 0, 0, tzinfo=UTC)
+    execution = WorkflowNodeExecutionModel(
+        id="node-exec-db-1",
+        tenant_id="tenant-abc",
+        app_id="app-001",
+        workflow_id="wf-001",
+        triggered_from=WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN,
+        workflow_run_id="run-001",
+        index=1,
+        predecessor_node_id=None,
+        node_execution_id="ne-db-1",
+        node_id="node-1",
+        node_type="start",
+        title="Start",
+        agent_workspace_binding_id=None,
+        inputs='{"query": "hello"}',
+        process_data='{"step": "prepared"}',
+        outputs='{"answer": "world"}',
+        status=WorkflowNodeExecutionStatus.SUCCEEDED,
+        error=None,
+        elapsed_time=1.0,
+        execution_metadata='{"total_tokens": 0}',
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="account-1",
+        finished_at=created_at,
+    )
+    execution.created_at = created_at
+    execution.offload_data = []
+    session.add(execution)
+    session.commit()
+
+
+def test_workflow_node_executions_are_read_through_shared_session_factory(
+    telemetry: _Telemetry, sqlite_session: Session
+) -> None:
+    _add_node_execution(sqlite_session)
+
+    telemetry.handler._emit_node_executions_for_workflow(make_workflow_info())
+
+    assert len(telemetry.exporter.spans) == 1
+    span = telemetry.exporter.spans[0]
+    assert span.name == "dify.node.execution"
+    assert span.attributes["dify.node.id"] == "node-1"
+    assert span.attributes["dify.workflow.run_id"] == "run-001"

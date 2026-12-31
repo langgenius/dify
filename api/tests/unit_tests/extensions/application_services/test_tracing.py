@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from functools import partial
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
@@ -79,7 +80,12 @@ def test_enterprise_telemetry_receives_records_with_its_dimensions_only_when_ena
 
     delivery = build_tracing_services(database_client=sqlite_session_factory).delivery
 
-    assert (delivery._enterprise_sink is send_to_enterprise_telemetry) is enterprise
+    if enterprise:
+        assert isinstance(delivery._enterprise_sink, partial)
+        assert delivery._enterprise_sink.func is send_to_enterprise_telemetry
+        assert delivery._enterprise_sink.keywords == {"session_factory": sqlite_session_factory}
+    else:
+        assert delivery._enterprise_sink is None
     assert isinstance(delivery._records, TraceRecordRepository)
     assert delivery._records._enterprise_details is enterprise
     assert delivery._max_export_attempts == 4
