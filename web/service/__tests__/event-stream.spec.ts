@@ -268,6 +268,55 @@ describe('streamEvents', () => {
     expect(onNodeStarted).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { rejected: 'an error event', sent: { event: 'error', message: 'Run failed' } },
+    { rejected: 'an error status', sent: { status: 500, message: 'Run failed' } },
+    { rejected: 'a non-object frame', sent: 'oops' },
+    { rejected: 'an unsupported event', sent: { event: 'custom' } },
+  ])('closes a response that stays open after $rejected', async ({ sent }) => {
+    const cancel = vi.fn()
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(sent)
+      },
+      cancel,
+    })
+    let signal: AbortSignal | undefined
+    const onCompleted = run(
+      (options) => {
+        signal = options.signal
+        return Promise.resolve(stream)
+      },
+      {
+        onNotifyError: vi.fn(),
+        onUnhandledEvent: () => ({ errorMessage: 'Unsupported' }),
+      },
+    )
+
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce())
+    expect(signal?.aborted).toBe(true)
+    expect(onCompleted).toHaveBeenCalledExactlyOnceWith(true, expect.any(String))
+  })
+
+  it('leaves the response open when a callback throws', async () => {
+    const cancel = vi.fn()
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue({ event: 'node_started' })
+      },
+      cancel,
+    })
+    const onCompleted = run(() => Promise.resolve(stream), {
+      onNotifyError: vi.fn(),
+      onNodeStarted: () => {
+        throw new Error('Render failed')
+      },
+    })
+
+    await vi.waitFor(() => expect(onCompleted).toHaveBeenCalledOnce())
+    expect(cancel).not.toHaveBeenCalled()
+  })
+
   it('treats error statuses and frames without an event as errors', async () => {
     const onNotifyError = vi.fn()
     const onCompleted = run(() => Promise.resolve(framesOf({ status: 500, message: 'Boom' })), {
