@@ -9,6 +9,7 @@ from typing import Any, NewType, TypedDict
 from sqlalchemy import select
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
+from core.app.apps.common.user_snapshot import UserSnapshot
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     NodeExecutionSnapshot,
@@ -157,7 +158,7 @@ class WorkflowResponseConverter:
         self,
         *,
         application_generate_entity: AdvancedChatAppGenerateEntity | WorkflowAppGenerateEntity,
-        user: Account | EndUser,
+        user: Account | EndUser | UserSnapshot,
         system_variables: Sequence[Variable],
     ):
         self._application_generate_entity = application_generate_entity
@@ -335,18 +336,29 @@ class WorkflowResponseConverter:
 
         created_by: CreatedByDict | dict[str, object] = {}
         user = self._user
-        match user:
-            case Account():
+        if isinstance(user, UserSnapshot):
+            if user.is_account:
                 created_by = AccountCreatedByDict(
                     id=user.id,
                     name=user.name,
                     email=user.email,
                 )
-            case EndUser():
+            else:
                 created_by = EndUserCreatedByDict(
                     id=user.id,
                     user=user.session_id,
                 )
+        elif isinstance(user, Account):
+            created_by = AccountCreatedByDict(
+                id=user.id,
+                name=user.name,
+                email=user.email,
+            )
+        else:
+            created_by = EndUserCreatedByDict(
+                id=user.id,
+                user=user.session_id,
+            )
 
         return WorkflowFinishStreamResponse(
             task_id=task_id,

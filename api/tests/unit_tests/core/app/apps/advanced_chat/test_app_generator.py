@@ -35,6 +35,7 @@ from core.app.apps.advanced_chat.generate_task_pipeline import (
 )
 from core.app.apps.base_app_generator import noop_restore_file_access
 from core.app.apps.base_app_queue_manager import PublishFrom
+from core.app.apps.common.user_snapshot import UserSnapshot
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.apps.workflow import app_generator as wf_app_gen_module
@@ -779,6 +780,10 @@ class TestAdvancedChatAppGeneratorInternals:
         assert commit_count == 1
         assert json.loads(conversation.override_model_configs) == {"feature": True}
         assert captured["draft_var_saver_factory"] == "draft-factory"
+        assert isinstance(captured["user"], UserSnapshot)
+        assert captured["user"].id == "user"
+        assert captured["user"].is_account is False
+        assert captured["user"].session_id == "session-id"
         assert isinstance(captured["workflow"], WorkflowSnapshot)
         assert isinstance(captured["conversation"], ConversationSnapshot)
         assert isinstance(captured["message"], MessageSnapshot)

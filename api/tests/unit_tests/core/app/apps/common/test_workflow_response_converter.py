@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.common import workflow_response_converter
+from core.app.apps.common.user_snapshot import UserSnapshot
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
@@ -43,7 +44,12 @@ from core.workflow.system_variables import build_system_variables
 from graphon.engine_events import GraphRunPausedEvent
 from graphon.entities import WorkflowStartReason
 from graphon.entities.pause_reason import HitlRequired
-from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
+from graphon.enums import (
+    BuiltinNodeTypes,
+    WorkflowExecutionStatus,
+    WorkflowNodeExecutionMetadataKey,
+    WorkflowNodeExecutionStatus,
+)
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import SecretSegment, SecretVariable, SegmentGroup
@@ -174,7 +180,9 @@ class TestFetchFilesFromVariableValue:
         assert file_dict["size"] == 1024
 
 
-def _workflow_response_converter_human_input_build_converter() -> WorkflowResponseConverter:
+def _workflow_response_converter_human_input_build_converter(
+    *, user: Account | UserSnapshot | None = None
+) -> WorkflowResponseConverter:
     system_variables = build_system_variables(
         files=[],
         user_id="user-1",
@@ -196,16 +204,75 @@ def _workflow_response_converter_human_input_build_converter() -> WorkflowRespon
         user_id="user-1",
         stream=True,
     )
-    account = Account(name="tester", email="tester@example.com")
-    account.id = "acc-1"
+    if user is None:
+        user = Account(name="tester", email="tester@example.com")
+        user.id = "acc-1"
     return WorkflowResponseConverter(
         application_generate_entity=app_entity,
-        user=account,
+        user=user,
         system_variables=system_variables,
     )
 
 
 class TestWorkflowResponseConverterHumanInputCases:
+    @staticmethod
+    def test_workflow_finish_serializes_account_snapshot() -> None:
+        converter = _workflow_response_converter_human_input_build_converter(
+            user=UserSnapshot(
+                id="account-id",
+                is_account=True,
+                name="Snapshot Account",
+                email="snapshot@example.com",
+            )
+        )
+        converter.workflow_start_to_stream_response(
+            task_id="task-1",
+            workflow_run_id="run-1",
+            workflow_id="wf-1",
+            reason=WorkflowStartReason.INITIAL,
+        )
+
+        response = converter.workflow_finish_to_stream_response(
+            task_id="task-1",
+            workflow_id="wf-1",
+            status=WorkflowExecutionStatus.SUCCEEDED,
+            graph_runtime_state=RuntimeState(workflow_id="wf-1", variable_pool=VariablePool(), start_at=0.0),
+        )
+
+        assert response.data.created_by == {
+            "id": "account-id",
+            "name": "Snapshot Account",
+            "email": "snapshot@example.com",
+        }
+
+    @staticmethod
+    def test_workflow_finish_serializes_end_user_snapshot() -> None:
+        converter = _workflow_response_converter_human_input_build_converter(
+            user=UserSnapshot(
+                id="end-user-id",
+                is_account=False,
+                session_id="end-user-session",
+            )
+        )
+        converter.workflow_start_to_stream_response(
+            task_id="task-1",
+            workflow_run_id="run-1",
+            workflow_id="wf-1",
+            reason=WorkflowStartReason.INITIAL,
+        )
+
+        response = converter.workflow_finish_to_stream_response(
+            task_id="task-1",
+            workflow_id="wf-1",
+            status=WorkflowExecutionStatus.SUCCEEDED,
+            graph_runtime_state=RuntimeState(workflow_id="wf-1", variable_pool=VariablePool(), start_at=0.0),
+        )
+
+        assert response.data.created_by == {
+            "id": "end-user-id",
+            "user": "end-user-session",
+        }
+
     @staticmethod
     @pytest.mark.parametrize(
         ("submitted_fields", "expected_submitted_data"),
