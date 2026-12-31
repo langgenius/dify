@@ -45,6 +45,7 @@
   "settings.settings": "Impostazioni",
   "settings.swaggerAPIAsTool": "API Swagger come strumento",
   "settings.trigger": "Trigger",
+  "settings.usageLimits": "Utilizzo e limiti",
   "settings.workspace": "SPAZIO DI LAVORO",
   "toolsPage.description": "Tutti gli strumenti disponibili nel tuo workspace — strumenti integrati e integrazione installati da Marketplace.",
   "toolsPage.toolPlugin": "Plugin di strumenti"

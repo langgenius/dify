@@ -9,6 +9,7 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 
 from tests.helpers.builder_migration import (
+    AGENT_DIFYCTL_PAT_REVISION,
     BUILDER_MAIN_REVISION,
     BUILDER_MERGE_REVISION,
     BUILDER_REVISION,
@@ -18,6 +19,9 @@ from tests.helpers.builder_migration import (
     FINAL_MERGE_REVISION,
     KNOWLEDGE_AGENT_REVISION,
     MIGRATIONS_DIR,
+    WORKSPACE_LIMITS_BUILDER_MERGE_REVISION,
+    WORKSPACE_LIMITS_DIFYCTL_MERGE_REVISION,
+    WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION,
     resolve_single_head_after_final_merge,
 )
 
@@ -48,8 +52,8 @@ def _scripts() -> ScriptDirectory:
     return ScriptDirectory(str(MIGRATIONS_DIR))
 
 
-def _upgrade_steps(directory: ScriptDirectory, starting: str, target: str) -> list[RevisionStep]:
-    """Return Alembic's ordered upgrade steps between the supplied checkpoints."""
+def _upgrade_steps(directory: ScriptDirectory, starting: str | tuple[str, ...], target: str) -> list[RevisionStep]:
+    """Return the ordered steps from one or more applied checkpoints to a target revision."""
     revisions = directory.iterate_revisions(target, starting, implicit_base=True)
     return [
         RevisionStep.upgrade_from_script(directory.revision_map, revision) for revision in reversed(list(revisions))
@@ -98,6 +102,54 @@ def test_current_main_and_builder_checkpoints_upgrade_to_same_head(starting: str
     assert sorted(planned) == sorted([*pending, *remaining])
     context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
     maintainer = HeadMaintainer(context, (starting,))
+    for step in steps:
+        maintainer.update_to_step(step)
+    assert maintainer.heads == {head_revision}
+
+
+@pytest.mark.parametrize(
+    "starting",
+    [
+        (FINAL_MERGE_REVISION,),
+        (WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION,),
+        (FINAL_MERGE_REVISION, WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION),
+    ],
+)
+def test_workspace_limits_and_builder_checkpoints_upgrade_to_their_merge(starting: tuple[str, ...]) -> None:
+    """Apply each missing parent before recording the workspace and Builder merge."""
+    scripts = _scripts()
+    steps = _upgrade_steps(scripts, starting, WORKSPACE_LIMITS_BUILDER_MERGE_REVISION)
+    assert steps[-1].revision.revision == WORKSPACE_LIMITS_BUILDER_MERGE_REVISION
+    parents = {FINAL_MERGE_REVISION, WORKSPACE_LIMITS_FILE_TRANSFER_MERGE_REVISION}
+    assert {step.revision.revision for step in steps} & parents == parents.difference(starting)
+
+    context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
+    maintainer = HeadMaintainer(context, starting)
+    for step in steps:
+        maintainer.update_to_step(step)
+    assert maintainer.heads == {WORKSPACE_LIMITS_BUILDER_MERGE_REVISION}
+
+
+@pytest.mark.parametrize(
+    "starting",
+    [
+        (WORKSPACE_LIMITS_BUILDER_MERGE_REVISION,),
+        (AGENT_DIFYCTL_PAT_REVISION,),
+        (WORKSPACE_LIMITS_BUILDER_MERGE_REVISION, AGENT_DIFYCTL_PAT_REVISION),
+    ],
+)
+def test_workspace_limits_and_difyctl_checkpoints_upgrade_to_single_head(starting: tuple[str, ...]) -> None:
+    """Upgrade either parent or both applied parents to the single current head."""
+    scripts = _scripts()
+    head_revision, _ = resolve_single_head_after_final_merge(scripts)
+    steps = _upgrade_steps(scripts, starting, head_revision)
+    applied = {step.revision.revision for step in steps}
+    parents = {WORKSPACE_LIMITS_BUILDER_MERGE_REVISION, AGENT_DIFYCTL_PAT_REVISION}
+    assert WORKSPACE_LIMITS_DIFYCTL_MERGE_REVISION in applied
+    assert applied & parents == parents.difference(starting)
+
+    context = MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": StringIO()})
+    maintainer = HeadMaintainer(context, starting)
     for step in steps:
         maintainer.update_to_step(step)
     assert maintainer.heads == {head_revision}

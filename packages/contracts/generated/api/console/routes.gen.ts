@@ -2674,6 +2674,7 @@ export const consoleRoutes: ConsoleRoutes = {
           },
         },
       },
+      settings: { post: 'POST /workspaces/current/settings' },
       skills: {
         get: 'GET /workspaces/current/skills',
         post: 'POST /workspaces/current/skills',

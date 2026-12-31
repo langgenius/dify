@@ -45,6 +45,7 @@
   "settings.settings": "Cài đặt",
   "settings.swaggerAPIAsTool": "Swagger API dưới dạng công cụ",
   "settings.trigger": "Trigger",
+  "settings.usageLimits": "Mức sử dụng và giới hạn",
   "settings.workspace": "KHÔNG GIAN LÀM VIỆC",
   "toolsPage.description": "Tất cả công cụ có trong workspace của bạn — công cụ tích hợp sẵn và tích hợp được cài đặt từ Marketplace.",
   "toolsPage.toolPlugin": "Plugin công cụ"

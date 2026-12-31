@@ -45,6 +45,7 @@
   "settings.settings": "Pengaturan",
   "settings.swaggerAPIAsTool": "Swagger API sebagai Alat",
   "settings.trigger": "Pemicu",
+  "settings.usageLimits": "Penggunaan dan batas",
   "settings.workspace": "RUANG KERJA",
   "toolsPage.description": "Semua alat yang tersedia di workspace Anda — alat bawaan dan integrasi yang diinstal dari Marketplace.",
   "toolsPage.toolPlugin": "Plugin Alat"

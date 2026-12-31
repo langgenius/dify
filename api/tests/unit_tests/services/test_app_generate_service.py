@@ -19,14 +19,14 @@ from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_generator import MessageGenerator
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import rate_limit as rate_limit_module
-from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
+from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitLeaseGenerator
 from core.errors.error import AppInvokeQuotaExceededError
 from core.logging.context import LoggingContext, get_logging_context, set_identity_context, task_logging_context
 from core.logging.filters import TraceContextFilter
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.ext_database import db
 from libs.broadcast_channel.redis.streams_channel import StreamsBroadcastChannel
-from models.account import Account
+from models.account import Account, Tenant
 from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
@@ -100,7 +100,7 @@ class _DummyRateLimit:
         return "dummy-request-id"
 
     def enter(self, request_id: str | None = None) -> str:
-        return request_id or "dummy-request-id"
+        return request_id or f"{self.client_id}-request-id"
 
     def exit(self, request_id: str) -> None:
         self._exited.append(request_id)
@@ -109,9 +109,9 @@ class _DummyRateLimit:
         return generator
 
 
-def _make_app(mode: AppMode | str, *, max_active_requests: int = 0) -> App:
+def _make_app(mode: AppMode | str, *, max_active_requests: int = 0, app_id: str = "app-id") -> App:
     app = App(
-        id="app-id",
+        id=app_id,
         tenant_id="tenant-id",
         name="App",
         description="",
@@ -137,8 +137,10 @@ def _make_user() -> Account:
 
 class _RealSessionTest:
     @pytest.fixture(autouse=True)
-    def _bind_unbound_session(self, unbound_session: Session) -> None:
+    def _bind_unbound_session(self, unbound_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Bind the supplied real session and restore the workspace-read override after each test."""
         self.session = unbound_session
+        monkeypatch.setattr(AppGenerateService, "_get_workspace_max_active_requests", lambda *_args, **_kwargs: 0)
         self.knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
 
 
@@ -910,14 +912,28 @@ class TestAppGenerateServiceCases:
             assert "connection_context" in forwarded
 
     class TestStreamingRateLimit(_RealSessionTest):
-        @pytest.mark.parametrize("app_mode", [AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-        @pytest.mark.parametrize("termination", ["finish", "error", "close"])
+        # With two workspace slots, the second request enters the workspace before the app rejects it.
+        @pytest.mark.parametrize(
+            ("app_mode", "termination", "workspace_limit"),
+            [
+                (AppMode.ADVANCED_CHAT, "finish", 0),
+                (AppMode.WORKFLOW, "error", 0),
+                (AppMode.ADVANCED_CHAT, "close", 0),
+                (AppMode.WORKFLOW, "finish", 1),
+                (AppMode.ADVANCED_CHAT, "error", 1),
+                (AppMode.WORKFLOW, "close", 1),
+                (AppMode.ADVANCED_CHAT, "finish", 2),
+                (AppMode.WORKFLOW, "error", 2),
+                (AppMode.ADVANCED_CHAT, "close", 2),
+            ],
+        )
         def test_single_slot_is_held_until_stream_ends(
             self,
             monkeypatch: pytest.MonkeyPatch,
             config_overrides: Callable[..., None],
             app_mode: AppMode,
             termination: str,
+            workspace_limit: int,
         ) -> None:
             config_overrides(
                 DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
@@ -928,6 +944,9 @@ class TestAppGenerateServiceCases:
             redis = _RateLimitRedis()
             monkeypatch.setattr(rate_limit_module, "redis_client", redis)
             monkeypatch.setattr(RateLimit, "_instance_dict", {})
+            monkeypatch.setattr(
+                AppGenerateService, "_get_workspace_max_active_requests", lambda *_args, **_kwargs: workspace_limit
+            )
             workflow = _make_workflow()
             monkeypatch.setattr(AppGenerateService, "_get_workflow", lambda *_args, **_kwargs: workflow)
 
@@ -938,26 +957,35 @@ class TestAppGenerateServiceCases:
 
             monkeypatch.setattr(MessageBasedAppGenerator, "retrieve_events", retrieve_events)
             app = _make_app(app_mode, max_active_requests=1)
+            # A different app has a free slot, so only the shared workspace can reject it.
+            contender = _make_app(app_mode, max_active_requests=1, app_id="other-app") if workspace_limit == 1 else app
 
-            def generate() -> RateLimitGenerator:
+            def generate(target: App) -> RateLimitLeaseGenerator:
                 response = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
-                    app_model=app,
+                    app_model=target,
                     user=_make_user(),
                     args={"inputs": {}, "query": "hi"},
                     invoke_from=InvokeFrom.DEBUGGER,
                     streaming=True,
                     session=self.session,
                 )
-                assert isinstance(response, RateLimitGenerator)
+                assert isinstance(response, RateLimitLeaseGenerator)
                 return response
 
-            first = generate()
-            active_key = first.rate_limit.active_requests_key
-            assert set(redis.hgetall(active_key)) == {first.request_id}
+            def active_ids(target: App) -> dict[str, set[str]]:
+                slots = {"app": set(redis.hgetall(RateLimit(target.id, 1).active_requests_key))}
+                if workspace_limit:
+                    workspace = RateLimit(f"workspace:{target.tenant_id}", workspace_limit)
+                    slots["workspace"] = set(redis.hgetall(workspace.active_requests_key))
+                return slots
+
+            first = generate(app)
+            first_ids = active_ids(app)
+            assert all(len(request_ids) == 1 for request_ids in first_ids.values())
 
             with pytest.raises(AppInvokeQuotaExceededError, match="maximum concurrent requests allowed"):
-                generate()
-            assert set(redis.hgetall(active_key)) == {first.request_id}
+                generate(contender)
+            assert active_ids(app) == first_ids
 
             assert next(first) == "event: ping\n\n"
             if termination == "finish":
@@ -968,13 +996,14 @@ class TestAppGenerateServiceCases:
             else:
                 first.close()
                 first.close()
-            assert redis.hlen(active_key) == 0
+            assert not any(active_ids(app).values())
 
-            following = generate()
-            assert following.request_id != first.request_id
-            assert set(redis.hgetall(active_key)) == {following.request_id}
+            following = generate(contender)
+            following_ids = active_ids(contender)
+            assert all(len(request_ids) == 1 for request_ids in following_ids.values())
+            assert all(following_ids[key] != first_ids[key] for key in first_ids)
             following.close()
-            assert redis.hlen(active_key) == 0
+            assert not any(active_ids(contender).values())
 
     # ---------------------------------------------------------------------------
     # generate – billing / quota
@@ -1131,7 +1160,7 @@ class TestAppGenerateServiceCases:
                 session=self.session,
             )
             # exit is called in finally block for non-streaming
-            assert exit_calls == ["dummy-request-id"]
+            assert exit_calls == ["app-id-request-id", "workspace:tenant-id-request-id"]
 
         def test_blocking_failure_exits_rate_limit_once(
             self, mocker: MockerFixture, config_overrides: Callable[..., None]
@@ -1166,7 +1195,7 @@ class TestAppGenerateServiceCases:
                 )
 
             quota_charge.refund.assert_called_once()
-            assert exit_calls == ["dummy-request-id"]
+            assert exit_calls == ["app-id-request-id", "workspace:tenant-id-request-id"]
 
         def test_streaming_failure_exits_rate_limit_once(
             self, mocker: MockerFixture, config_overrides: Callable[..., None]
@@ -1201,7 +1230,7 @@ class TestAppGenerateServiceCases:
                 )
 
             quota_charge.refund.assert_called_once()
-            assert exit_calls == ["dummy-request-id"]
+            assert exit_calls == ["app-id-request-id", "workspace:tenant-id-request-id"]
 
     # ---------------------------------------------------------------------------
     # _get_workflow
@@ -1404,6 +1433,24 @@ class TestAppGenerateServiceCases:
     # ---------------------------------------------------------------------------
     # generate_more_like_this
     # ---------------------------------------------------------------------------
+
+    class TestGetWorkspaceMaxActiveRequests:
+        def test_reads_limit_from_current_workspace(self, mocker: MockerFixture) -> None:
+            app = _make_app(AppMode.CHAT)
+            tenant = Tenant(name="Workspace")
+            tenant.max_active_requests = 9
+            with Session() as session:
+                get_tenant = mocker.patch.object(session, "get", return_value=tenant)
+
+                assert AppGenerateService._get_workspace_max_active_requests(app, session=session) == 9
+                get_tenant.assert_called_once_with(Tenant, "tenant-id")
+
+        def test_missing_workspace_is_unlimited(self, mocker: MockerFixture) -> None:
+            app = _make_app(AppMode.CHAT)
+            with Session() as session:
+                mocker.patch.object(session, "get", return_value=None)
+
+                assert AppGenerateService._get_workspace_max_active_requests(app, session=session) == 0
 
 
 # ------------------------------------

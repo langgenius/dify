@@ -9,6 +9,9 @@ import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ACCOUNT_SETTING_TAB as TAB } from '../constants'
 import { settingsQueryParamName, settingsQueryParser } from '../query-params'
 import { SettingsModal } from '../settings-modal'
+// Transform both real dialog modules during collection, before the lazy routes open.
+import '@/app/components/header/account-setting'
+import '@/app/components/integrations/modal'
 
 const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
@@ -133,14 +136,6 @@ const expectMembers = async () =>
     await screen.findByRole('region', { name: 'navigation.settings.members', busy: false }),
   ).getByRole('columnheader', { name: 'workspaceMembers.members.name' })
 
-beforeAll(async () => {
-  // Load the real dialogs before the tests so cold module transforms run during suite setup.
-  await Promise.all([
-    import('@/app/components/header/account-setting'),
-    import('@/app/components/integrations/modal'),
-  ])
-})
-
 it('exposes the Members content title as a heading', async () => {
   renderSettings()
   const dialog = await findSettings()
@@ -233,6 +228,25 @@ it('opens preferences from the URL control, switches real pages, and closes with
   expect(update?.searchParams.has('settings')).toBe(false)
   expect(update?.searchParams.get('keep')).toBe('value')
   expect(update?.options).toMatchObject({ history: 'replace', shallow: true })
+})
+
+it('opens workspace usage limits from the settings navigation', async () => {
+  const user = userEvent.setup()
+  const { onUrlUpdate } = renderSettings(TAB.MEMBERS, {
+    currentWorkspace: { max_active_requests: 5 },
+  })
+  const dialog = await findSettings()
+
+  await user.click(within(dialog).getByRole('button', { name: 'navigation.settings.usageLimits' }))
+
+  expect(
+    await within(dialog).findByRole('spinbutton', {
+      name: 'common.usageLimits.maxActiveRequests.label',
+    }),
+  ).toHaveValue(5)
+  await waitFor(() =>
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get('settings')).toBe(TAB.USAGE_LIMITS),
+  )
 })
 
 it('opens a permission set link on its tab of the roles page and links the roles tab back', async () => {

@@ -208,13 +208,15 @@ def test_sqlite_upgrade_downgrade_reupgrade_preserves_native_rows_and_indexes(tm
 
 
 def test_revision_is_one_nonempty_child_of_the_existing_main_head() -> None:
-    """Unreleased development merge nodes do not enter the public revision graph."""
+    """The single public head includes the BYOA migration and excludes development revisions."""
     scripts = ScriptDirectory(str(API / "migrations"))
     assert len(scripts.get_heads()) == 1
+    revisions = {revision.revision for revision in scripts.walk_revisions()}
+    assert REVISION in revisions
     current = scripts.get_revision(REVISION)
     assert current is not None
     assert current.down_revision == UPSTREAM_HEAD
-    assert not DEVELOPMENT_REVISIONS.intersection(revision.revision for revision in scripts.walk_revisions())
+    assert DEVELOPMENT_REVISIONS.isdisjoint(revisions)
     # Upstream's existing merge history remains untouched.
     upstream_merge = scripts.get_revision("f8b6e2c4a901")
     assert upstream_merge is not None

@@ -45,6 +45,7 @@
   "settings.settings": "설정",
   "settings.swaggerAPIAsTool": "Swagger API를 도구로",
   "settings.trigger": "트리거",
+  "settings.usageLimits": "사용량 및 제한",
   "settings.workspace": "워크스페이스",
   "toolsPage.description": "워크스페이스에서 사용할 수 있는 모든 도구 — 내장 도구와 Marketplace에서 설치한 통합입니다.",
   "toolsPage.toolPlugin": "도구 플러그인"

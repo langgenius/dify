@@ -547,6 +547,8 @@ import {
   zPostWorkspacesCurrentRbacRolesByRoleIdCopyResponse,
   zPostWorkspacesCurrentRbacRolesQuery,
   zPostWorkspacesCurrentRbacRolesResponse,
+  zPostWorkspacesCurrentSettingsBody,
+  zPostWorkspacesCurrentSettingsResponse,
   zPostWorkspacesCurrentSkillsBody,
   zPostWorkspacesCurrentSkillsBySkillIdAssistMessagesBody,
   zPostWorkspacesCurrentSkillsBySkillIdAssistMessagesPath,
@@ -4918,6 +4920,21 @@ export const post63 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
+    operationId: 'postWorkspacesCurrentSettings',
+    path: '/workspaces/current/settings',
+    tags: ['console'],
+  })
+  .input(z.object({ body: zPostWorkspacesCurrentSettingsBody }))
+  .output(zPostWorkspacesCurrentSettingsResponse)
+
+export const settings = {
+  post: post63,
+}
+
+export const post64 = oc
+  .route({
+    inputStructure: 'detailed',
+    method: 'POST',
     operationId: 'postWorkspacesCurrentSkillsFilesUpload',
     path: '/workspaces/current/skills/files/upload',
     successStatus: 201,
@@ -4931,7 +4948,7 @@ export const post63 = oc
   })
 
 export const upload2 = {
-  post: post63,
+  post: post64,
 }
 
 export const files = {
@@ -4941,7 +4958,7 @@ export const files = {
 /**
  * Import a Skill zip package from multipart form field `file`.
  */
-export const post64 = oc
+export const post65 = oc
   .route({
     description: 'Import a Skill zip package from multipart form field `file`.',
     inputStructure: 'detailed',
@@ -4956,7 +4973,7 @@ export const post64 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const import_ = {
-  post: post64,
+  post: post65,
 }
 
 export const get97 = oc
@@ -4973,7 +4990,7 @@ export const tags = {
   get: get97,
 }
 
-export const post65 = oc
+export const post66 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -4991,14 +5008,14 @@ export const post65 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const messages = {
-  post: post65,
+  post: post66,
 }
 
 export const assist = {
   messages,
 }
 
-export const post66 = oc
+export const post67 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5011,7 +5028,7 @@ export const post66 = oc
   .output(zPostWorkspacesCurrentSkillsBySkillIdDuplicateResponse)
 
 export const duplicate = {
-  post: post66,
+  post: post67,
 }
 
 export const get98 = oc
@@ -5029,7 +5046,7 @@ export const export2 = {
   get: get98,
 }
 
-export const post67 = oc
+export const post68 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5047,7 +5064,7 @@ export const post67 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const check = {
-  post: post67,
+  post: post68,
 }
 
 export const get99 = oc
@@ -5134,7 +5151,7 @@ export const files2 = {
   preview,
 }
 
-export const post68 = oc
+export const post69 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5152,7 +5169,7 @@ export const post68 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const publish = {
-  post: post68,
+  post: post69,
 }
 
 export const get101 = oc
@@ -5170,7 +5187,7 @@ export const references = {
   get: get101,
 }
 
-export const post69 = oc
+export const post70 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5188,7 +5205,7 @@ export const post69 = oc
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
 export const restore = {
-  post: post69,
+  post: post70,
 }
 
 export const delete20 = oc
@@ -5322,7 +5339,7 @@ export const get105 = oc
   .input(z.object({ query: zGetWorkspacesCurrentSkillsQuery.optional() }).optional())
   .output(zGetWorkspacesCurrentSkillsResponse)
 
-export const post70 = oc
+export const post71 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5337,7 +5354,7 @@ export const post70 = oc
 
 export const skills2 = {
   get: get105,
-  post: post70,
+  post: post71,
   files,
   import: import_,
   tags,
@@ -5373,7 +5390,7 @@ export const toolLabels = {
   get: get107,
 }
 
-export const post71 = oc
+export const post72 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5385,10 +5402,10 @@ export const post71 = oc
   .output(zPostWorkspacesCurrentToolProviderApiAddResponse)
 
 export const add = {
-  post: post71,
+  post: post72,
 }
 
-export const post72 = oc
+export const post73 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5400,7 +5417,7 @@ export const post72 = oc
   .output(zPostWorkspacesCurrentToolProviderApiDeleteResponse)
 
 export const delete22 = {
-  post: post72,
+  post: post73,
 }
 
 export const get108 = oc
@@ -5433,7 +5450,7 @@ export const remote = {
   get: get110,
 }
 
-export const post73 = oc
+export const post74 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5445,10 +5462,10 @@ export const post73 = oc
   .output(zPostWorkspacesCurrentToolProviderApiSchemaResponse)
 
 export const schema = {
-  post: post73,
+  post: post74,
 }
 
-export const post74 = oc
+export const post75 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5460,7 +5477,7 @@ export const post74 = oc
   .output(zPostWorkspacesCurrentToolProviderApiTestPreResponse)
 
 export const pre = {
-  post: post74,
+  post: post75,
 }
 
 export const test5 = {
@@ -5482,7 +5499,7 @@ export const tools = {
   get: get111,
 }
 
-export const post75 = oc
+export const post76 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5494,7 +5511,7 @@ export const post75 = oc
   .output(zPostWorkspacesCurrentToolProviderApiUpdateResponse)
 
 export const update2 = {
-  post: post75,
+  post: post76,
 }
 
 export const api = {
@@ -5515,7 +5532,7 @@ export const api = {
  * preserves the result field and exposes the created credential as a Connection;
  * creation failures propagate without returning an ID or credential secrets.
  */
-export const post76 = oc
+export const post77 = oc
   .route({
     description:
       'Requires validated credentials and Workspace creation permission. Success\npreserves the result field and exposes the created credential as a Connection;\ncreation failures propagate without returning an ID or credential secrets.',
@@ -5535,7 +5552,7 @@ export const post76 = oc
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderAddResponse)
 
 export const add2 = {
-  post: post76,
+  post: post77,
 }
 
 export const get112 = oc
@@ -5610,7 +5627,7 @@ export const credentials3 = {
   get: get114,
 }
 
-export const post77 = oc
+export const post78 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5627,10 +5644,10 @@ export const post77 = oc
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderDefaultCredentialResponse)
 
 export const defaultCredential = {
-  post: post77,
+  post: post78,
 }
 
-export const post78 = oc
+export const post79 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5647,7 +5664,7 @@ export const post78 = oc
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderDeleteResponse)
 
 export const delete23 = {
-  post: post78,
+  post: post79,
 }
 
 export const get115 = oc
@@ -5725,7 +5742,7 @@ export const get118 = oc
   )
   .output(zGetWorkspacesCurrentToolProviderBuiltinByProviderOauthCustomClientResponse)
 
-export const post79 = oc
+export const post80 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5744,7 +5761,7 @@ export const post79 = oc
 export const customClient = {
   delete: delete24,
   get: get118,
-  post: post79,
+  post: post80,
 }
 
 export const oauth = {
@@ -5767,7 +5784,7 @@ export const tools2 = {
   get: get119,
 }
 
-export const post80 = oc
+export const post81 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5784,7 +5801,7 @@ export const post80 = oc
   .output(zPostWorkspacesCurrentToolProviderBuiltinByProviderUpdateResponse)
 
 export const update3 = {
-  post: post80,
+  post: post81,
 }
 
 export const byProvider2 = {
@@ -5804,7 +5821,7 @@ export const builtin = {
   byProvider: byProvider2,
 }
 
-export const post81 = oc
+export const post82 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5816,7 +5833,7 @@ export const post81 = oc
   .output(zPostWorkspacesCurrentToolProviderMcpAuthResponse)
 
 export const auth = {
-  post: post81,
+  post: post82,
 }
 
 export const get120 = oc
@@ -5868,7 +5885,7 @@ export const delete25 = oc
   .input(z.object({ body: zDeleteWorkspacesCurrentToolProviderMcpBody }))
   .output(zDeleteWorkspacesCurrentToolProviderMcpResponse)
 
-export const post82 = oc
+export const post83 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5892,14 +5909,14 @@ export const put25 = oc
 
 export const mcp = {
   delete: delete25,
-  post: post82,
+  post: post83,
   put: put25,
   auth,
   tools: tools3,
   update: update4,
 }
 
-export const post83 = oc
+export const post84 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5911,10 +5928,10 @@ export const post83 = oc
   .output(zPostWorkspacesCurrentToolProviderWorkflowCreateResponse)
 
 export const create2 = {
-  post: post83,
+  post: post84,
 }
 
-export const post84 = oc
+export const post85 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5926,7 +5943,7 @@ export const post84 = oc
   .output(zPostWorkspacesCurrentToolProviderWorkflowDeleteResponse)
 
 export const delete26 = {
-  post: post84,
+  post: post85,
 }
 
 export const get122 = oc
@@ -5961,7 +5978,7 @@ export const tools4 = {
   get: get124,
 }
 
-export const post85 = oc
+export const post86 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -5973,7 +5990,7 @@ export const post85 = oc
   .output(zPostWorkspacesCurrentToolProviderWorkflowUpdateResponse)
 
 export const update5 = {
-  post: post85,
+  post: post86,
 }
 
 export const workflow = {
@@ -6142,7 +6159,7 @@ export const get132 = oc
 /**
  * Configure the workspace's custom OAuth client for a provider
  */
-export const post86 = oc
+export const post87 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6169,7 +6186,7 @@ export const post86 = oc
 export const client = {
   delete: delete27,
   get: get132,
-  post: post86,
+  post: post87,
 }
 
 export const oauth2 = {
@@ -6179,7 +6196,7 @@ export const oauth2 = {
 /**
  * Build the admitted workspace draft; keep provider rejection details out of the response
  */
-export const post87 = oc
+export const post88 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6213,7 +6230,7 @@ export const post87 = oc
   })
 
 export const bySubscriptionBuilderId = {
-  post: post87,
+  post: post88,
 }
 
 export const build = {
@@ -6223,7 +6240,7 @@ export const build = {
 /**
  * Add a new subscription instance for a trigger provider
  */
-export const post88 = oc
+export const post89 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6241,7 +6258,7 @@ export const post88 = oc
   .output(zPostWorkspacesCurrentTriggerProviderByProviderSubscriptionsBuilderCreateResponse)
 
 export const create3 = {
-  post: post88,
+  post: post89,
 }
 
 /**
@@ -6278,7 +6295,7 @@ export const logs = {
 /**
  * Update a subscription instance for a trigger provider
  */
-export const post89 = oc
+export const post90 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6300,7 +6317,7 @@ export const post89 = oc
   )
 
 export const bySubscriptionBuilderId3 = {
-  post: post89,
+  post: post90,
 }
 
 export const update6 = {
@@ -6310,7 +6327,7 @@ export const update6 = {
 /**
  * Verify and update a subscription instance for a trigger provider
  */
-export const post90 = oc
+export const post91 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6332,7 +6349,7 @@ export const post90 = oc
   )
 
 export const bySubscriptionBuilderId4 = {
-  post: post90,
+  post: post91,
 }
 
 export const verifyAndUpdate = {
@@ -6431,7 +6448,7 @@ export const oauth3 = {
 /**
  * Verify credentials against the subscription's own provider without updating it
  */
-export const post91 = oc
+export const post92 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6458,7 +6475,7 @@ export const post91 = oc
   })
 
 export const bySubscriptionId = {
-  post: post91,
+  post: post92,
 }
 
 export const verify = {
@@ -6482,7 +6499,7 @@ export const byProvider3 = {
 /**
  * Delete the subscription and its workflow trigger bindings
  */
-export const post92 = oc
+export const post93 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6504,13 +6521,13 @@ export const post92 = oc
   })
 
 export const delete28 = {
-  post: post92,
+  post: post93,
 }
 
 /**
  * Rename a subscription or rebuild its provider configuration
  */
-export const post93 = oc
+export const post94 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6537,7 +6554,7 @@ export const post93 = oc
   })
 
 export const update7 = {
-  post: post93,
+  post: post94,
 }
 
 export const subscriptions2 = {
@@ -6591,6 +6608,7 @@ export const current = {
   permission,
   plugin: plugin2,
   rbac,
+  settings,
   skills: skills2,
   summary: summary2,
   toolLabels,
@@ -6601,7 +6619,7 @@ export const current = {
   triggers,
 }
 
-export const post94 = oc
+export const post95 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6621,7 +6639,7 @@ export const post94 = oc
   })
 
 export const upload3 = {
-  post: post94,
+  post: post95,
 }
 
 export const webappLogo = {
@@ -6638,7 +6656,7 @@ export const get138 = oc
   })
   .output(zGetWorkspacesCustomConfigResponse)
 
-export const post95 = oc
+export const post96 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6651,11 +6669,11 @@ export const post95 = oc
 
 export const customConfig = {
   get: get138,
-  post: post95,
+  post: post96,
   webappLogo,
 }
 
-export const post96 = oc
+export const post97 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6667,10 +6685,10 @@ export const post96 = oc
   .output(zPostWorkspacesInfoResponse)
 
 export const info4 = {
-  post: post96,
+  post: post97,
 }
 
-export const post97 = oc
+export const post98 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6683,7 +6701,7 @@ export const post97 = oc
   .errors({ account_not_link_tenant: { status: 403, data: zAccountNotLinkTenantError } })
 
 export const switch3 = {
-  post: post97,
+  post: post98,
 }
 
 /**
@@ -6727,7 +6745,7 @@ export const byTenantId = {
 /**
  * Revoke an email's invitation: links stop working, a pending member is removed, the seat is freed
  */
-export const post98 = oc
+export const post99 = oc
   .route({
     inputStructure: 'detailed',
     method: 'POST',
@@ -6750,7 +6768,7 @@ export const post98 = oc
   })
 
 export const revoke = {
-  post: post98,
+  post: post99,
 }
 
 /**
