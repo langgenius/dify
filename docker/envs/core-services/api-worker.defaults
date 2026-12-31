@@ -370,6 +370,8 @@ AGENT_CALL_RECOVERY_INTERVAL_SECONDS=${AGENT_CALL_RECOVERY_INTERVAL_SECONDS-5}
 # HTTP_REQUEST_MAX_CONNECT_TIMEOUT=10
 # HTTP_REQUEST_MAX_READ_TIMEOUT=600
 # HTTP_REQUEST_MAX_WRITE_TIMEOUT=600
+# Squid SSRF proxy timeouts (seconds) default to HTTP_REQUEST_MAX_* when set in docker/.env;
+# override SSRF_PROXY_*_TIMEOUT directly in ../infrastructure/ssrf-proxy.env or docker/.env.
 # DSL_EXPORT_ENCRYPT_DATASET_ID=true
 # DATASET_MAX_SEGMENTS_PER_REQUEST=0
 # Set WORKFLOW_POINT_AND_TALK_ENABLED=false to disable Point and Talk canvas editing.
