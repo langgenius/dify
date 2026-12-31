@@ -96,6 +96,12 @@ For `sse` operations the CLI SHALL either print each event as one JSON line with
 - **WHEN** the fold finishes
 - **THEN** unknown events have no event-specific effect on the fold but can supply `workflow_run_id`; they are printed in streaming mode when selected. An interrupted stream with no terminal or suspension state reports an `incomplete` folded result and an early-end notice rather than failing as a network error
 
+#### Scenario: Interrupt buffered events
+
+- **GIVEN** a streaming call with a message and a later `message_end` in the same response chunk
+- **WHEN** the caller interrupts the stream as the first message is written
+- **THEN** stdout retains that message, no later buffered events are printed, and the CLI reports an early end on stderr
+
 ### Requirement: Report failures with stable machine fields
 
 A CLI error SHALL print one error envelope to stderr in JSON mode (or its human-readable rendering in text mode) with a stable machine `code`, preserving the server's canonical error body under `server` when a server error is present, and SHALL exit with a stable code.
