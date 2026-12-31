@@ -1,5 +1,6 @@
 import logging
 
+from core.db.session_factory import session_factory
 from core.tools.entities.api_entities import ToolProviderTypeApiLiteral
 from core.tools.tool_manager import ToolManager
 from services.tools.tools_transform_service import ToolTransformService
@@ -15,7 +16,9 @@ class ToolCommonService:
 
         :return: the list of tool providers
         """
-        providers = ToolManager.list_providers_from_api(user_id, tenant_id, typ)
+        providers = ToolManager.list_providers_from_api(
+            user_id, tenant_id, typ, session_factory=session_factory.get_session_maker()
+        )
 
         # add icon
         for provider in providers:

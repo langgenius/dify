@@ -1,6 +1,6 @@
 import logging
 import mimetypes
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from os import listdir, path
 from threading import Lock
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, cast
@@ -125,11 +125,11 @@ class ToolCredentialResolver(Protocol):
 
 
 class ToolManager:
-    _builtin_provider_lock = Lock()
-    _hardcoded_providers: dict[str, BuiltinToolProviderController] = {}
-    _external_hardcoded_provider_classes: list[type[BuiltinToolProviderController]] = []
-    _builtin_providers_loaded = False
-    _builtin_tools_labels: dict[str, I18nObject | None] = {}
+    _builtin_provider_lock: ClassVar[Lock] = Lock()
+    _hardcoded_providers: ClassVar[dict[str, BuiltinToolProviderController]] = {}
+    _external_hardcoded_provider_classes: ClassVar[list[type[BuiltinToolProviderController]]] = []
+    _builtin_providers_loaded: ClassVar[bool] = False
+    _builtin_tools_labels: ClassVar[dict[str, I18nObject | None]] = {}
     _credential_resolver: ClassVar[ToolCredentialResolver | None] = None
 
     @classmethod
@@ -717,8 +717,20 @@ class ToolManager:
 
     @classmethod
     def list_providers_from_api(
-        cls, user_id: str, tenant_id: str, typ: ToolProviderTypeApiLiteral
+        cls,
+        user_id: str,
+        tenant_id: str,
+        typ: ToolProviderTypeApiLiteral,
+        *,
+        session_factory: Callable[[], Session],
     ) -> list[ToolProviderApiEntity]:
+        """List tool providers from the database and registered provider sources.
+
+        Preconditions: the caller supplies a user, tenant, optional provider-type filter, and
+        a factory that creates a context-managed SQLAlchemy session.
+        Postconditions: each result is built from the provider sources selected by the filter;
+        the session created by the supplied factory is closed on exit.
+        """
         result_providers: dict[str, ToolProviderApiEntity] = {}
 
         filters = []
@@ -727,8 +739,8 @@ class ToolManager:
         else:
             filters.append(typ)
 
-        # Use a single session for all database operations to reduce connection overhead
-        with Session(db.engine) as session:
+        # Use one bounded session for all database operations to reduce connection overhead.
+        with session_factory() as session:
             if "builtin" in filters:
                 builtin_providers = list(cls.list_builtin_providers(tenant_id))
 
