@@ -19,6 +19,7 @@ from core.mcp.types import (
     CallToolResult,
     EmbeddedResource,
     ImageContent,
+    ResourceLink,
     TextContent,
     TextResourceContents,
 )
@@ -52,6 +53,25 @@ def schema_accepts_multiple_types(schema: Mapping[str, Any]) -> bool:
             if isinstance(type_name, str) and type_name != "null":
                 type_names.add("number" if type_name in ("integer", "float") else type_name)
     return len(type_names) > 1
+
+
+def _resource_link_payload(link: ResourceLink) -> dict[str, Any]:
+    """Expose a parsed link's public fields without opening the URI or forwarding server-private data."""
+    # Both ResourceLink and its annotations accept arbitrary protocol extensions.
+    return link.model_dump(
+        mode="json",
+        exclude_none=True,
+        include={
+            "type": True,
+            "uri": True,
+            "name": True,
+            "title": True,
+            "description": True,
+            "mimeType": True,
+            "size": True,
+            "annotations": {"audience", "priority", "lastModified"},
+        },
+    )
 
 
 class MCPTool(Tool):
@@ -103,6 +123,8 @@ class MCPTool(Tool):
             match content:
                 case TextContent():
                     yield from self._process_text_content(content)
+                case ResourceLink():
+                    yield self.create_json_message(_resource_link_payload(content))
                 case ImageContent() | AudioContent():
                     yield self.create_blob_message(
                         blob=base64.b64decode(content.data), meta={"mime_type": content.mimeType}

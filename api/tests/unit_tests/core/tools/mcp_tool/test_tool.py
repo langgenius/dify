@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 from collections.abc import Callable, Iterator
 from decimal import Decimal
 from typing import Any
@@ -27,6 +28,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage, ToolProviderType
 from core.tools.errors import ToolInvokeError
 from core.tools.mcp_tool.tool import MCPTool
+from core.tools.tool_engine import ToolEngine
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from services.tools.tools_transform_service import ToolTransformService
@@ -156,6 +158,58 @@ class TestMcpToolCases:
         result_without_usage = CallToolResult(content=[], _meta=None)
         derived = MCPTool._derive_usage_from_result(result_without_usage)
         assert derived.total_tokens == 0
+
+    # spec: mcp-client/mcp-resource-links-in-tool-results
+    @staticmethod
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    def test_resource_link_is_visible_in_the_tool_observation(sqlite_session: Session) -> None:
+        """A link-only result exposes public metadata without leaking protocol extensions."""
+        tool = _build_mcp_tool(with_output_schema=False)
+        annotations = {"audience": ["user"], "priority": 0.5, "lastModified": "2025-01-12T15:00:58Z"}
+        link = {
+            "type": "resource_link",
+            "uri": "https://example.com/report.txt",
+            "name": "report",
+            "title": "Report",
+            "description": "Generated report",
+            "mimeType": "text/plain",
+            "size": 0,
+            "annotations": annotations,
+        }
+        private = {"_meta": {"private": "hidden"}, "extension": "hidden"}
+        result = CallToolResult.model_validate({"content": [link | private | {"annotations": annotations | private}]})
+
+        with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
+            messages = list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={}))
+
+        assert [message.type for message in messages] == [ToolInvokeMessage.MessageType.JSON]
+        assert json.loads(ToolEngine.tool_response_to_str(messages)) == link
+
+    # spec: mcp-client/mcp-resource-links-in-tool-results
+    @staticmethod
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    def test_resource_link_keeps_its_place_among_text_blocks(sqlite_session: Session) -> None:
+        """Mixed content keeps its message order and the observation includes both text and link."""
+        tool = _build_mcp_tool(with_output_schema=False)
+        link = {"type": "resource_link", "uri": "docs://reports/42", "name": "report"}
+        result = CallToolResult.model_validate(
+            {"content": [{"type": "text", "text": "Before"}, link, {"type": "text", "text": "After"}]}
+        )
+
+        with patch.object(tool, "invoke_remote_mcp_tool", return_value=result):
+            messages = list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={}))
+
+        assert [message.type for message in messages] == [
+            ToolInvokeMessage.MessageType.TEXT,
+            ToolInvokeMessage.MessageType.JSON,
+            ToolInvokeMessage.MessageType.TEXT,
+        ]
+        assert isinstance(messages[1].message, ToolInvokeMessage.JsonMessage)
+        assert messages[1].message.json_object == link
+        observation = ToolEngine.tool_response_to_str(messages)
+        assert "Before" in observation
+        assert "docs://reports/42" in observation
+        assert "After" in observation
 
     # spec: mcp-client/mcp-textcontent-json-parsing-and-structuredcontent-mapping
     @staticmethod
