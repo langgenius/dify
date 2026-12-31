@@ -19,6 +19,7 @@ type UseModalStateReturn = {
   currSegment: CurrSegmentType
   onClickCard: (detail: SegmentResponse, isEditMode?: boolean) => void
   onCloseSegmentDetail: () => void
+  onCloseSegmentDetailIfCurrent: (expectedSegmentId: string) => void
   onSegmentDetailOpenChangeComplete: (open: boolean) => void
   currChildChunk: CurrChildChunkType
   currChunkId: string
@@ -53,6 +54,14 @@ export const useModalState = (options: UseModalStateOptions): UseModalStateRetur
 
   const onCloseSegmentDetail = () => {
     setCurrSegment((prev) => ({ ...prev, showModal: false }))
+  }
+
+  const onCloseSegmentDetailIfCurrent = (expectedSegmentId: string) => {
+    setCurrSegment((prev) =>
+      prev.showModal && prev.segInfo?.id === expectedSegmentId
+        ? { ...prev, showModal: false }
+        : prev,
+    )
   }
 
   const onSegmentDetailOpenChangeComplete = (open: boolean) => {
@@ -96,6 +105,7 @@ export const useModalState = (options: UseModalStateOptions): UseModalStateRetur
     currSegment,
     onClickCard,
     onCloseSegmentDetail,
+    onCloseSegmentDetailIfCurrent,
     onSegmentDetailOpenChangeComplete,
     currChildChunk,
     currChunkId,

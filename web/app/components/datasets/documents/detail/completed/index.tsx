@@ -78,7 +78,7 @@ const Completed = ({
     importStatus,
     currentPage,
     limit,
-    onCloseSegmentDetail: modalState.onCloseSegmentDetail,
+    onCloseSegmentDetailIfCurrent: modalState.onCloseSegmentDetailIfCurrent,
     clearSelection: selectionState.clearSelection,
   })
 
