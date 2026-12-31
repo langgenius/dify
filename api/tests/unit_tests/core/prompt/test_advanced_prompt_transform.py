@@ -317,6 +317,29 @@ def test_chat_prompt_with_variable_template_and_context() -> None:
     assert messages[0].content == "sys=john ctx=context-text"
 
 
+def test_chat_prompt_context_cannot_introduce_workflow_templates() -> None:
+    transform = AdvancedPromptTransform(with_variable_tmpl=True)
+    model_config = make_model_config(provider="openai", model="gpt-4", mode="chat")
+    prompt_template = [ChatModelMessage(text="sys={{#node.name#}} ctx={{#context#}}", role=PromptMessageRole.SYSTEM)]
+
+    messages = transform._get_chat_model_prompt_messages(
+        prompt_template=prompt_template,
+        inputs={"#node.name#": "john"},
+        query=None,
+        files=[],
+        context="chunk mentioning {{#node.name#}}, {{{#node.name#}}} and {{#context#}}",
+        memory_config=None,
+        memory=None,
+        model_config=model_config,
+    )
+
+    assert len(messages) == 1
+    assert isinstance(messages[0], SystemPromptMessage)
+    # The template's own reference resolves; references inside the retrieved
+    # context are neutralized instead of resolving a second time.
+    assert messages[0].content == "sys=john ctx=chunk mentioning {#node.name#}, {#node.name#} and {#context#}"
+
+
 def test_chat_prompt_jinja2_branch() -> None:
     transform = AdvancedPromptTransform()
     model_config = make_model_config(provider="openai", model="gpt-4", mode="chat")

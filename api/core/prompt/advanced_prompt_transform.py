@@ -171,7 +171,16 @@ class AdvancedPromptTransform(PromptTransform):
                         for k, v in inputs.items():
                             if k.startswith("#"):
                                 vp.add(k[1:-1].split("."), v)
-                        raw_prompt = raw_prompt.replace("{{#context#}}", context or "")
+                        # Context is retrieved document text, not template source:
+                        # neutralize workflow references inside it (as
+                        # PromptTemplateParser.format does for values) so a chunk
+                        # cannot resolve variables into the prompt.
+                        safe_context = context or ""
+                        while (
+                            neutralized := PromptTemplateParser.remove_template_variables(safe_context, True)
+                        ) != safe_context:
+                            safe_context = neutralized
+                        raw_prompt = raw_prompt.replace("{{#context#}}", safe_context)
                         prompt = convert_template(vp, raw_prompt).text
                     else:
                         parser = PromptTemplateParser(template=raw_prompt, with_variable_tmpl=self.with_variable_tmpl)
