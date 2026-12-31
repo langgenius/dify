@@ -61,6 +61,7 @@ from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRu
 from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData as DifyHumanInputNodeData
+from core.workflow.nodes.human_input.session_binding import paused_v1_form_ids_by_node
 from core.workflow.nodes.human_input_v2.node import HumanInputNode as HumanInputV2Node
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.system_variables import SystemVariableKey, get_system_text, system_variable_selector
@@ -70,6 +71,7 @@ from domain.workflow.agent_node import is_dify_agent_node_data
 from extensions.application_services.data_sources import build_data_source_credentials
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
+from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType
 from graphon.file.file_manager import file_manager
 from graphon.graph.graph import NodeFactory
@@ -85,6 +87,7 @@ from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from graphon.nodes.tool.entities import ToolProviderType
+from graphon.runtime import RuntimeState
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from models.model import Conversation
 from services.file_service import UploadFileCreator
@@ -100,7 +103,7 @@ if TYPE_CHECKING:
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from core.tools.workflow_as_tool.tool import WorkflowTool
     from core.workflow.nodes.agent_v2.output_file_access import WorkflowOutputFileAuthority
-    from graphon.runtime import InitParams, RuntimeState
+    from graphon.runtime import InitParams
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 LATEST_VERSION = "latest"
@@ -352,6 +355,25 @@ class _AgentCallPorts:
     output_files: "WorkflowOutputFileAuthority | None" = None
 
 
+def _paused_v1_form_ids_from_runtime_state(runtime_state: "RuntimeState") -> Mapping[str, str]:
+    """Read the paused v1 form ids a resumed run still has to adopt.
+
+    The engine clears ``graph_execution.pause_reasons`` when a resumed run starts,
+    before Loop / Iteration / Workflow Tool child frames build their nodes, so the
+    mapping is captured while the restored state still carries the reasons. Test
+    doubles that stand in for a runtime state carry no execution and map to nothing.
+    """
+    if not isinstance(runtime_state, RuntimeState):
+        return {}
+    return paused_v1_form_ids_by_node(
+        [
+            (reason.node_id, reason.session_id)
+            for reason in runtime_state.graph_execution.pause_reasons
+            if isinstance(reason, HitlRequired)  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
+        ]
+    )
+
+
 @final
 class DifyNodeFactory(NodeFactory):
     """
@@ -394,6 +416,7 @@ class DifyNodeFactory(NodeFactory):
         agent_call_ports: _AgentCallPorts | None = None,
         root_runtime_state: "RuntimeState | None" = None,
         root_graph_config: Mapping[str, Any] | None = None,
+        paused_v1_form_ids: Mapping[str, str] | None = None,
     ) -> None:
         """Compose frame-local nodes while retaining root lineage and captured ports.
 
@@ -409,6 +432,11 @@ class DifyNodeFactory(NodeFactory):
         self._knowledge_index_files = knowledge_index_files
         self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
         self._root_graph_config = root_graph_config if root_graph_config is not None else init_params.graph_config
+        self._paused_v1_form_ids = (
+            dict(paused_v1_form_ids)
+            if paused_v1_form_ids is not None
+            else _paused_v1_form_ids_from_runtime_state(self._root_runtime_state)
+        )
         self._dify_context = self._resolve_dify_context(init_params.run_context)
         self._use_workflow_tool_containers = use_workflow_tool_containers
         self._execution_driver = execution_driver
@@ -566,6 +594,7 @@ class DifyNodeFactory(NodeFactory):
             agent_call_ports=self._agent_call_ports,
             root_runtime_state=self._root_runtime_state,
             root_graph_config=self._root_graph_config,
+            paused_v1_form_ids=self._paused_v1_form_ids,
         )
 
     @override
@@ -954,6 +983,7 @@ class DifyNodeFactory(NodeFactory):
             display_in_ui=self._human_input_runtime._display_in_ui(node_data=node_data),
             file_reference_factory=self._file_reference_factory,
             execution_id_getter=execution_id_getter,
+            paused_form_id_getter=self._paused_v1_form_ids.get,
         )
 
     def _build_llm_compatible_node_init_kwargs(

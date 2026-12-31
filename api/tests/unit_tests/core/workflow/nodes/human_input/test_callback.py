@@ -22,7 +22,7 @@ from core.workflow.nodes.human_input.entities import (
     UserActionConfig,
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
-from core.workflow.nodes.human_input.session_binding import SessionBinding
+from core.workflow.nodes.human_input.session_binding import SessionBinding, paused_v1_form_ids_by_node
 from graphon.nodes.human_input.entities import Completed, Expired, HITLContext, PauseRequested
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
@@ -356,3 +356,100 @@ def test_dify_hitl_callback_rejects_waiting_form_past_global_deadline_as_invalid
 
     with pytest.raises(AssertionError, match="global timeout"):
         callback(_ctx("run-1", "node-1"))
+
+
+def test_dify_hitl_callback_resumes_the_form_a_legacy_pause_recorded(
+    repository: HumanInputFormRepositoryImpl, sqlite_session: Session
+) -> None:
+    form = HumanInputForm(
+        id="root-form",
+        rendered_content="<p>Please approve</p>",
+        selected_action_id="source",
+        submitted_data=json.dumps({"answer": "yes"}),
+        status=HumanInputFormStatus.SUBMITTED,
+        expiration_time=naive_utc_now() + timedelta(hours=1),
+        submitted_at=naive_utc_now(),
+        created_at=naive_utc_now(),
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workflow_run_id="run-1",
+        node_id="node-1",
+        form_definition="{}",
+    )
+    sqlite_session.add(form)
+    sqlite_session.commit()
+    callback = DifyHITLCallback(
+        form_repository=repository,
+        node_data=HumanInputNodeData(
+            title="Approval",
+            form_content="Please approve",
+            inputs=[ParagraphInputConfig(output_variable_name="answer")],
+            user_actions=[UserActionConfig(id="source", title="Source")],
+        ),
+        execution_id_getter=lambda: "execution-1",
+        paused_form_id_getter=lambda node_id: "root-form" if node_id == "node-1" else None,
+    )
+
+    decision = callback(_ctx("run-1", "node-1"))
+
+    assert isinstance(decision, Completed)
+    assert decision.selected_handle == "source"
+    assert sqlite_session.query(HumanInputForm).count() == 1
+
+
+def test_dify_hitl_callback_keeps_execution_scoped_lookup_without_a_paused_form(
+    repository: HumanInputFormRepositoryImpl, sqlite_session: Session, mocker: MockerFixture
+) -> None:
+    legacy_form = HumanInputForm(
+        id="root-form",
+        rendered_content="<p>Please approve</p>",
+        selected_action_id="source",
+        submitted_data=json.dumps({"answer": "yes"}),
+        status=HumanInputFormStatus.SUBMITTED,
+        expiration_time=naive_utc_now() + timedelta(hours=1),
+        submitted_at=naive_utc_now(),
+        created_at=naive_utc_now(),
+        tenant_id="tenant-1",
+        app_id="app-1",
+        workflow_run_id="run-1",
+        node_id="node-1",
+        form_definition="{}",
+    )
+    sqlite_session.add(legacy_form)
+    sqlite_session.commit()
+    create = mocker.spy(repository, "create_form")
+    lookup = mocker.spy(repository, "get_form")
+    callback = DifyHITLCallback(
+        form_repository=repository,
+        node_data=HumanInputNodeData(title="Approval", form_content="Please approve"),
+        execution_id_getter=lambda: "execution-1",
+        paused_form_id_getter=lambda _node_id: None,
+    )
+
+    decision = callback(_ctx("run-1", "node-1"))
+
+    # Without a recorded legacy form id the callback must not adopt an unrelated
+    # form on the same node; it stays on the execution-scoped lookup and pauses again.
+    assert isinstance(decision, PauseRequested)
+    lookup.assert_called_once_with("node-1", form_id="execution-1")
+    params: FormCreateParams = create.call_args.args[0]
+    assert params.form_id == "execution-1"
+    sqlite_session.expire_all()
+    assert decision.session_id == "execution-1"
+    persisted = sqlite_session.get(HumanInputForm, decision.session_id)
+    assert persisted is not None
+    assert persisted.node_id == "node-1"
+    legacy_persisted = sqlite_session.get(HumanInputForm, "root-form")
+    assert legacy_persisted is not None
+    assert legacy_persisted.status == HumanInputFormStatus.SUBMITTED.value
+    assert sqlite_session.query(HumanInputForm).count() == 2
+
+
+def test_paused_v1_form_ids_by_node_reads_the_session_form_id() -> None:
+    assert paused_v1_form_ids_by_node([("node-1", "root-form"), ("node-2", "hitlv2:form-2")]) == {"node-1": "root-form"}
+
+
+def test_paused_v1_form_ids_by_node_skips_nodes_with_several_pending_forms() -> None:
+    assert paused_v1_form_ids_by_node([("node-1", "form-a"), ("node-1", "form-b"), ("node-2", "form-c")]) == {
+        "node-2": "form-c"
+    }

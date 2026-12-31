@@ -1,3 +1,6 @@
+from collections.abc import Mapping, Sequence
+
+
 class SessionBinding:
     """Translate between graphon session ids and Dify form ids.
 
@@ -24,3 +27,29 @@ class SessionBinding:
 
 
 default_session_binding = SessionBinding()
+
+
+def paused_v1_form_ids_by_node(pending_sessions: Sequence[tuple[str, str]]) -> Mapping[str, str]:
+    """Map each paused v1 node to the form it is waiting on.
+
+    ``pending_sessions`` holds the ``(node_id, session_id)`` of every pause the run
+    is resuming. A v1 pause records its form id only in the session id, and Dify 1.15
+    allocated that id separately from the node execution id, so reading it back here
+    keeps the resumed execution on the form the user already submitted.
+
+    Nodes with more than one pending v1 form (Loop or Iteration) stay out of the map:
+    the session does not say which execution a given form belongs to, so the caller
+    keeps its execution-scoped lookup instead of guessing.
+    """
+    form_ids: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    for node_id, session_id in pending_sessions:
+        node_version, form_id = default_session_binding.resolve_form_id_from_session_id(session_id)
+        if node_version != "1":
+            continue
+        if node_id in form_ids and form_ids[node_id] != form_id:
+            ambiguous.add(node_id)
+        form_ids[node_id] = form_id
+    for node_id in ambiguous:
+        form_ids.pop(node_id, None)
+    return form_ids
