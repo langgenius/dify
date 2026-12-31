@@ -1,5 +1,6 @@
 """Shared SQL predicates for persisted document metadata."""
 
+import math
 from collections.abc import Sequence
 from decimal import Decimal
 from typing import Protocol
@@ -22,6 +23,21 @@ class MetadataFilterCondition(Protocol):
     def value(self) -> object: ...
 
 
+def _parse_number(value: str) -> int | float | None:
+    """Return the finite number written in ``value``, or ``None`` when there is none."""
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    if not math.isfinite(number):
+        return None
+    try:
+        # Integers above 2**53 lose precision as floats.
+        return int(value)
+    except ValueError:
+        return number
+
+
 def process_metadata_filter_func(
     sequence: int,
     condition: str,
@@ -35,6 +51,10 @@ def process_metadata_filter_func(
 
     The query owner supplies ``dialect_name``. Unknown dialects fail closed
     instead of applying unsafe JSON coercions.
+
+    ``value`` may be a string even for a number field, because apps substitute
+    variables as text. Equality operators therefore compare a string with JSON
+    strings as text and with JSON numbers by numeric value.
     """
     if value is None and condition not in ("empty", "not empty"):
         return filters
@@ -60,10 +80,14 @@ def process_metadata_filter_func(
             is_json_string = literal(False)
             numeric_value = literal(None, type_=Numeric())
     numeric_field = case((is_json_number, numeric_value), else_=None)
+    parsed_number = _parse_number(value) if isinstance(value, str) else None
+    comparison_value = value if parsed_number is None else parsed_number
     numeric_comparison_value = (
-        cast(literal(Decimal(str(value))), Numeric())
-        if dialect_name == "postgresql" and isinstance(value, (int, float)) and not isinstance(value, bool)
-        else value
+        cast(literal(Decimal(str(comparison_value))), Numeric())
+        if dialect_name == "postgresql"
+        and isinstance(comparison_value, (int, float))
+        and not isinstance(comparison_value, bool)
+        else comparison_value
     )
 
     from libs.helper import escape_like_pattern
@@ -93,14 +117,22 @@ def process_metadata_filter_func(
         case "is" | "=":
             match value:
                 case str():
-                    filters.append(and_(is_json_string, json_field == value))
+                    string_matches = and_(is_json_string, json_field == value)
+                    filters.append(
+                        string_matches
+                        if parsed_number is None
+                        else or_(string_matches, numeric_field == numeric_comparison_value)
+                    )
                 case int() | float():
                     filters.append(numeric_field == numeric_comparison_value)
 
         case "is not" | "≠":
             match value:
                 case str():
-                    filters.append(or_(json_field.is_(None), and_(is_json_string, json_field != value)))
+                    number_differs = (
+                        is_json_number if parsed_number is None else numeric_field != numeric_comparison_value
+                    )
+                    filters.append(or_(json_field.is_(None), and_(is_json_string, json_field != value), number_differs))
                 case int() | float():
                     filters.append(or_(json_field.is_(None), numeric_field != numeric_comparison_value))
 
