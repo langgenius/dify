@@ -1,15 +1,10 @@
-import json
-from http import HTTPStatus
-from typing import Never
-
 import httpx
 
 from core.helper.http_client_pooling import get_pooled_http_client
 from services.auth.errors import (
-    DataSourceApiKeyAuthCredentialValidationError,
-    DataSourceApiKeyAuthProviderUnavailableError,
     InvalidDataSourceApiKeyAuthCredentialsError,
 )
+from services.data_source.auth._api_key_validation import raise_for_api_key_validation_error
 from services.data_source.entities.api_key_auth import DataSourceApiKeyAuthCredentials
 
 _http_client: httpx.Client = get_pooled_http_client(
@@ -38,48 +33,10 @@ class JinaAuth:
         response = self._post_request("https://r.jina.ai", options, headers)
         if response.status_code == 200:
             return True
-        else:
-            self._handle_error(response)
+        raise_for_api_key_validation_error(response, provider="jinareader")
 
     def _prepare_headers(self):
         return {"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"}
 
     def _post_request(self, url, data, headers):
         return _http_client.post(url, headers=headers, json=data)
-
-    def _handle_error(self, response) -> Never:
-        if (
-            response.status_code == HTTPStatus.TOO_MANY_REQUESTS
-            or response.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR
-        ):
-            raise DataSourceApiKeyAuthProviderUnavailableError("jinareader", response.status_code)
-
-        if response.status_code in {402, 409}:
-            error_message = _error_field(response.text)
-            if error_message is None:
-                error_message = response.text or "Unknown error occurred"
-            raise DataSourceApiKeyAuthCredentialValidationError(
-                f"Failed to authorize. Status code: {response.status_code}. Error: {error_message}"
-            )
-        else:
-            if response.text:
-                error_message = _error_field(response.text)
-                if error_message is None:
-                    error_message = response.text
-                raise DataSourceApiKeyAuthCredentialValidationError(
-                    f"Failed to authorize. Status code: {response.status_code}. Error: {error_message}"
-                )
-            raise DataSourceApiKeyAuthCredentialValidationError(
-                f"Unexpected error occurred while trying to authorize. Status code: {response.status_code}"
-            )
-
-
-def _error_field(body: str) -> str | None:
-    """The `error` field of a JSON object body, or None when the body is not a JSON object."""
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(payload, dict):
-        return None
-    return payload.get("error", "Unknown error occurred")
