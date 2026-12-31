@@ -56,7 +56,7 @@
   "stepOne.website.options": "選項",
   "stepOne.website.preview": "預覽",
   "stepOne.website.resetAll": "全部重設",
-  "stepOne.website.run": "跑",
+  "stepOne.website.run": "執行",
   "stepOne.website.running": "流動的",
   "stepOne.website.scrapTimeInfo": "在 {{time}} 秒內總共抓取了 {{total}} 個頁面",
   "stepOne.website.selectAll": "全選",
