@@ -13,12 +13,27 @@ import { conversation, createChatHistoryTestEnvironment } from './chat-history-t
 const other = { ...conversation, id: 'conversation-2', name: 'Other chat' }
 const first = { id: 'first', query: 'Where should I go?', answer: 'Visit Tokyo.' }
 const latest = { id: 'latest', parent_message_id: first.id, query: 'When?', answer: 'In spring.' }
+const second = { id: 'second', parent_message_id: first.id, query: 'By train?', answer: 'Yes.' }
+const edited = { id: 'edited', query: 'Where should we go?', answer: 'Visit Osaka.' }
 const workflow = {
   workflow_run_id: 'review-run',
   message_id: latest.id,
   conversation_id: conversation.id,
 }
 const eventsPath = '/workflow/review-run/events'
+
+const pausedMessage = (message: typeof first) => ({
+  ...message,
+  answer: '',
+  extra_contents: [
+    {
+      type: 'human_input',
+      submitted: false,
+      workflow_run_id: workflow.workflow_run_id,
+      form_definition: pendingForm,
+    },
+  ],
+})
 
 async function renderConversation(history = [first], ...routes: FakeRoute[]) {
   await page.viewport(960, 700)
@@ -139,20 +154,8 @@ it('continues from the cached answer while a slower history request is pending',
 
 // spec: webapp-runtime-and-conversations/switching-back-after-a-resumed-answer-completes
 it('shows the resumed answer without reopening the finished workflow on return', async () => {
-  const paused = {
-    ...latest,
-    answer: '',
-    extra_contents: [
-      {
-        type: 'human_input',
-        submitted: false,
-        workflow_run_id: workflow.workflow_run_id,
-        form_definition: pendingForm,
-      },
-    ],
-  }
   const { screen, switchAwayAndBack, fake } = await renderConversation(
-    [first, paused],
+    [first, pausedMessage(latest)],
     route('GET', 'public', eventsPath, () =>
       sseResponse([
         { event: 'human_input_form_filled', ...workflow, data: filledForm },
@@ -168,6 +171,57 @@ it('shows the resumed answer without reopening the finished workflow on return',
   await expect.element(screen.getByText(latest.answer)).toBeVisible()
   await expect.element(screen.getByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
   expect(events).toHaveBeenCalledOnce()
+})
+
+it('returns to the branch that got the last reply and keeps a new draft there', async () => {
+  const { screen, input, switchAwayAndBack, send } = await renderConversation([
+    first,
+    edited,
+    second,
+  ])
+  await input.fill(latest.query)
+  await userEvent.keyboard('{Enter}')
+  await expectCompletedAnswer(latest.answer)
+
+  const history = await switchAwayAndBack()
+  await expect.element(screen.getByText(latest.answer)).toBeVisible()
+  await input.fill('Which month?')
+  history.resolve({
+    data: [
+      first,
+      edited,
+      second,
+      { ...latest, parent_message_id: second.id, answer: 'In early spring.' },
+    ],
+  })
+  await expect.element(screen.getByText('In early spring.')).toBeVisible()
+
+  const followUp = hold(send)
+  await userEvent.keyboard('{Enter}')
+  expect((await followUp.arrived).body).toMatchObject({
+    query: 'Which month?',
+    parent_message_id: latest.id,
+  })
+})
+
+it('returns to the newest message after an older paused answer completes', async () => {
+  const { screen, switchAwayAndBack } = await renderConversation(
+    [first, pausedMessage(edited), latest],
+    route('GET', 'public', eventsPath, () =>
+      sseResponse([
+        { event: 'human_input_form_filled', ...workflow, message_id: edited.id, data: filledForm },
+        { event: 'message', ...workflow, message_id: edited.id, ...edited },
+        { event: 'workflow_finished', ...workflow, data: { status: 'succeeded' } },
+      ]),
+    ),
+  )
+  await expect.element(screen.getByText(latest.answer)).toBeVisible()
+  await screen.getByRole('button', { name: 'Next' }).click()
+  await expectCompletedAnswer(edited.answer)
+
+  await switchAwayAndBack()
+  await expect.element(screen.getByText(latest.answer)).toBeVisible()
+  await expect.element(screen.getByText(edited.answer)).not.toBeInTheDocument()
 })
 
 // spec: webapp-runtime-and-conversations/editing-a-paused-question-keeps-the-new-branch-visible

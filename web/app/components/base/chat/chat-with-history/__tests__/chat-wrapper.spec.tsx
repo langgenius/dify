@@ -767,6 +767,128 @@ it('switches the visible answer branch using the real history tree', async () =>
   expect(await screen.findByText('Revised answer')).toBeVisible()
 })
 
+const branchedHistory = (newest: ChatItemInTree) => {
+  const second = question('q2', 'red two', 'a2', 'You said: red two')
+  second.parentMessageId = 'a1'
+  second.children![0]!.children = [{ ...newest, parentMessageId: 'a2' }]
+  const first = question('q1', 'red one', 'a1', 'You said: red one')
+  first.children![0]!.children = [second]
+  return [first, question('q1-edited', 'red EDITED', 'a1-edited', 'You said: red EDITED', 1)]
+}
+
+it('reopens on the branch with the newest message and continues that branch', async () => {
+  const user = userEvent.setup()
+  renderChat({
+    appPrevChatTree: branchedHistory(
+      question('q3', 'red three on first branch', 'a3', 'You said: red three'),
+    ),
+    appPrevChatTargetMessageId: 'a3',
+  })
+
+  expect(screen.getByText('You said: red three')).toBeVisible()
+  expect(screen.queryByText('You said: red EDITED')).not.toBeInTheDocument()
+
+  await sendMessage(user, 'red four')
+  expect(ssePost).toHaveBeenCalledWith(
+    'chat-messages',
+    { body: expect.objectContaining({ query: 'red four', parent_message_id: 'a3' }) },
+    expect.any(Object),
+  )
+})
+
+it('keeps a draft on the open branch when a refresh brings a newer message on another branch', async () => {
+  const user = userEvent.setup()
+  const { updateContext } = renderChat({
+    appPrevChatTree: [
+      question('q1', 'red one', 'a1', 'You said: red one'),
+      question('q1-edited', 'red EDITED', 'a1-edited', 'You said: red EDITED', 1),
+    ],
+    appPrevChatTargetMessageId: 'a1-edited',
+  })
+  await user.type(chatInput(), 'Explain the edited answer')
+
+  updateContext({
+    appPrevChatTree: branchedHistory(question('q3', 'red three', 'a3', 'You said: red three')),
+    appPrevChatTargetMessageId: 'a3',
+  })
+  expect(screen.getByText('You said: red EDITED')).toBeVisible()
+  expect(screen.queryByText('You said: red three')).not.toBeInTheDocument()
+
+  await user.click(chatInput())
+  await user.keyboard('{Enter}')
+  await waitFor(() =>
+    expect(ssePost).toHaveBeenCalledWith(
+      'chat-messages',
+      {
+        body: expect.objectContaining({
+          query: 'Explain the edited answer',
+          parent_message_id: 'a1-edited',
+        }),
+      },
+      expect.any(Object),
+    ),
+  )
+})
+
+it('shows the newest branch when a refresh no longer includes the open one', () => {
+  const { updateContext } = renderChat({
+    appPrevChatTree: [question('q1', 'red one', 'a1', 'You said: red one')],
+    appPrevChatTargetMessageId: 'a1',
+  })
+  updateContext({
+    appPrevChatTree: [
+      question('q21', 'red later', 'a21', 'You said: red later'),
+      question('q22', 'blue later', 'a22', 'You said: blue later', 1),
+    ],
+    appPrevChatTargetMessageId: 'a21',
+  })
+  expect(screen.getByText('You said: red later')).toBeVisible()
+})
+
+it('keeps the newest branch open while its paused workflow resumes', async () => {
+  renderChat({
+    appPrevChatTree: branchedHistory({
+      id: 'q3',
+      isAnswer: false,
+      content: 'red three',
+      children: [pausedAnswer()],
+    }),
+    appPrevChatTargetMessageId: 'paused-answer',
+  })
+  expect(sseGet).toHaveBeenCalledOnce()
+
+  await act(async () => {
+    events().onWorkflowStarted?.({
+      event: 'workflow_started',
+      task_id: 'task-1',
+      workflow_run_id: 'workflow-1',
+      data: { id: 'workflow-1', workflow_id: 'workflow', created_at: 1 },
+      message_id: 'paused-answer',
+    })
+    events().onWorkflowPaused?.(pausedEvent())
+  })
+
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeVisible()
+  expect(screen.queryByText('You said: red EDITED')).not.toBeInTheDocument()
+  expect(chatInput()).toBeDisabled()
+})
+
+it('shows an edited first question after reopening on the newest branch', async () => {
+  const user = userEvent.setup()
+  renderChat({
+    appPrevChatTree: branchedHistory(question('q3', 'red three', 'a3', 'You said: red three')),
+    appPrevChatTargetMessageId: 'a3',
+  })
+  await user.click(screen.getAllByRole('button', { name: 'common.operation.edit' })[0]!)
+  const edited = await screen.findByDisplayValue('red one')
+  await user.clear(edited)
+  await user.type(edited, 'red edited again')
+  await user.click(screen.getByRole('button', { name: 'common.operation.save' }))
+
+  expect(await screen.findByText('red edited again')).toBeVisible()
+  expect(screen.queryByText('You said: red three')).not.toBeInTheDocument()
+})
+
 it('resumes the deepest paused descendant, leaving the ancestor subscription unopened', () => {
   const descendant = pausedAnswer('descendant', 'descendant-run')
   const ancestor: ChatItemInTree = {

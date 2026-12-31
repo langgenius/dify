@@ -54,6 +54,7 @@ const ChatWrapper = () => {
   const {
     appParams,
     appPrevChatTree,
+    appPrevChatTargetMessageId,
     currentConversationId,
     currentConversationItem,
     currentConversationInputs,
@@ -126,7 +127,7 @@ const ChatWrapper = () => {
     clearChatList,
     setClearChatList,
     undefined,
-    { isNewAgent, timezone },
+    { isNewAgent, timezone, initialTargetMessageId: appPrevChatTargetMessageId },
   )
   const inputsFormValue = currentConversationId ? currentConversationInputs : newConversationInputs
   const inputDisabled = useMemo(() => {
@@ -194,7 +195,7 @@ const ChatWrapper = () => {
       onGetSuggestedQuestions: (responseItemId: string) =>
         fetchSuggestedQuestions(responseItemId, appSourceType, appId),
       onConversationComplete: isHistoryConversation ? undefined : handleNewConversationCompleted,
-      onAnswerComplete: async (id: string, tree: ChatItemInTree[]) => {
+      onAnswerComplete: async (id: string, tree: ChatItemInTree[], latestMessageId?: string) => {
         const conversationId = currentConversationId || id
         if (!conversationId) return
         const { queryKey } = chatHistoryQueryOptions(
@@ -202,7 +203,7 @@ const ChatWrapper = () => {
           !!isNewAgent,
         )
         await queryClient.cancelQueries({ queryKey, exact: true })
-        queryClient.setQueryData(queryKey, { tree, inputs })
+        queryClient.setQueryData(queryKey, { tree, inputs, latestMessageId })
       },
       isPublicAPI: appSourceType === AppSourceType.webApp,
     }),

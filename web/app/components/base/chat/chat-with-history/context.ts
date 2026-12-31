@@ -14,6 +14,7 @@ export type ChatWithHistoryContextValue = {
   currentConversationId: string
   currentConversationItem?: ConversationItem
   appPrevChatTree: ChatItemInTree[]
+  appPrevChatTargetMessageId?: string
   pinnedConversationList: AppConversationData['data']
   conversationList: AppConversationData['data']
   newConversationInputs: Record<string, any>
