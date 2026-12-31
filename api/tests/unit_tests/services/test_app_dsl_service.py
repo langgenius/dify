@@ -10,7 +10,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
@@ -47,7 +47,7 @@ from services.errors.app import AppImportListModeMismatchError, DraftChangedErro
 from services.errors.base import NoPermissionError
 from services.workflow.graph_diff import draft_token
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
+from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_upload_file, make_workflow
 
 _OVERWRITE_APP_ID = "11111111-1111-4111-8111-111111111111"
 _TENANT_ID = "22222222-2222-4222-8222-222222222222"
@@ -1062,6 +1062,71 @@ def test_import_app_reraises_permission_denial_instead_of_failed_result(
         )
 
     assert not unbound_session.in_transaction()
+
+
+# spec: agent-v2-lifecycle/reject-oversized-roster-agent-details
+def test_import_agent_yaml_validates_identity_before_creating_app(unbound_session: Session) -> None:
+    """Reject oversized package fields and App overrides before opening a write transaction."""
+    service = AppDslService(unbound_session)
+    for field_name in ("role", "name", "icon", "icon_background"):
+        oversized = "界" * 256
+        data = {
+            "version": CURRENT_APP_DSL_VERSION,
+            "kind": "app",
+            "app": {"mode": "agent", "name": "New Agent"},
+            "agent": {"package_ref": "a"},
+            "agent_packages": {
+                "a": {
+                    "metadata": {"name": "New Agent", "role": oversized if field_name == "role" else ""},
+                    "soul": {"config_note": "Imported"},
+                }
+            },
+        }
+        result = service.import_app(
+            account=_account(),
+            import_mode="yaml-content",
+            yaml_content=yaml.safe_dump(data),
+            name=oversized if field_name == "name" else None,
+            icon=oversized if field_name == "icon" else None,
+            icon_background=oversized if field_name == "icon_background" else None,
+        )
+        assert result.status == ImportStatus.FAILED
+        assert result.error is not None
+        assert field_name in result.error
+        assert "255" in result.error
+        assert not unbound_session.in_transaction()
+
+
+def test_agent_yaml_rejects_oversized_override_before_locking_owned_icon(sqlite_session: Session) -> None:
+    """A valid uploaded image must not be locked for an invalid Agent identity."""
+    file_id = str(uuid4())
+    sqlite_session.add(make_upload_file(file_id=file_id))
+    sqlite_session.commit()
+    queries: list[str] = []
+
+    def observe(state: ORMExecuteState) -> None:
+        """Capture the statements before SQLite removes row-lock clauses."""
+        if state.is_select:
+            queries.append(str(state.statement))
+
+    event.listen(sqlite_session, "do_orm_execute", observe)
+    try:
+        with pytest.raises(ValidationError, match="icon_background"):
+            AppDslService(sqlite_session)._create_or_update_app(
+                app=None,
+                account=_account(),
+                data={
+                    "app": {"mode": "agent", "name": "Agent", "icon_type": "image", "icon": file_id},
+                    "agent": {"package_ref": "a"},
+                    "agent_packages": {"a": {"metadata": {"name": "Agent"}, "soul": {"config_note": "Imported"}}},
+                },
+                icon_background="x" * 256,
+            )
+    finally:
+        event.remove(sqlite_session, "do_orm_execute", observe)
+    assert any("upload_files" in query for query in queries)
+    assert all("FOR UPDATE" not in query for query in queries)
+    assert not sqlite_session.new
 
 
 def test_append_workflow_export_data_reports_missing_selected_workflow(

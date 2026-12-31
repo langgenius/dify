@@ -2,7 +2,9 @@
 
 from datetime import datetime
 
+from psycopg2.errors import StringDataRightTruncation
 from sqlalchemy import Select, and_, case, func, or_, select
+from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session
 
 from constants.model_template import default_app_templates
@@ -30,6 +32,31 @@ from repositories.file.upload_file_repository import (
     lock_added_upload_file_references,
     lock_and_validate_owned_upload_files_in_session,
 )
+from services.errors.app import AgentAppMetadataTooLongError
+
+
+def raise_for_agent_identity_truncation(error: DataError) -> None:
+    """Translate a rejected Agent identity write only for a narrower deployed column.
+
+    Leave other data errors for the caller to re-raise. The driver does not
+    identify the offending field and its exception includes submitted values.
+    """
+    if isinstance(error.orig, StringDataRightTruncation):
+        raise AgentAppMetadataTooLongError(
+            "An Agent field is too long. Shorten the name, role, icon or icon background."
+        ) from None
+
+
+def flush_agent_identity(session: Session) -> None:
+    """Flush a staged identity in the caller's transaction, translating only truncation.
+
+    The caller retains commit and rollback ownership, including after a failed flush.
+    """
+    try:
+        session.flush()
+    except DataError as exc:
+        raise_for_agent_identity_truncation(exc)
+        raise
 
 
 def create_hidden_backing_app(
@@ -136,7 +163,7 @@ def create_workflow_only_agent(
         updated_by=account_id,
     )
     session.add(agent)
-    session.flush()
+    flush_agent_identity(session)
     lock_added_upload_file_references(
         session=session,
         tenant_id=tenant_id,
@@ -355,7 +382,7 @@ def create_backing_agent_for_app(
         updated_by=account_id,
     )
     session.add(agent)
-    session.flush()
+    flush_agent_identity(session)
 
     lock_added_upload_file_references(
         session=session,

@@ -4709,11 +4709,6 @@
       "count": 1
     }
   },
-  "web/features/new-rag/documents/detail/state/workflow.ts": {
-    "no-restricted-properties": {
-      "count": 4
-    }
-  },
   "web/features/new-rag/documents/results/surface.tsx": {
     "typescript/no-misused-promises": {
       "count": 1
