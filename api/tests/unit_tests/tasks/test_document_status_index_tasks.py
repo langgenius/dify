@@ -3,6 +3,7 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from types import ModuleType
 from typing import Protocol
 from unittest.mock import patch
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.db import session_factory as session_factory_module
 from core.rag.index_processor.constant.index_type import IndexStructureType
-from models.dataset import Dataset, Document, DocumentSegment
+from models.dataset import Dataset, DatasetAutoDisableLog, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLeaseLostError,
@@ -29,7 +30,7 @@ from tasks import remove_document_from_index_task as remove_task_module
 
 pytestmark = pytest.mark.parametrize(
     "sqlite_session",
-    [(Dataset, Document, DocumentSegment)],
+    [(Dataset, DatasetAutoDisableLog, Document, DocumentSegment)],
     indirect=True,
 )
 
@@ -241,6 +242,69 @@ def test_late_remove_task_preserves_disabled_segment_on_active_document(
     assert redis.deleted == [f"document_{document.id}_indexing"]
     sqlite_session.expire_all()
     assert sqlite_session.get_one(DocumentSegment, segment.id).enabled is False
+
+
+class NoOpIndexProcessor:
+    def load(self, *_args: object, **_kwargs: object) -> None:
+        pass
+
+    def clean(self, *_args: object, **_kwargs: object) -> None:
+        pass
+
+
+class NoOpIndexProcessorFactory:
+    def __init__(self, *_args: object, **_kwargs: object) -> None:
+        pass
+
+    def init_index_processor(self) -> NoOpIndexProcessor:
+        return NoOpIndexProcessor()
+
+
+@pytest.mark.parametrize(
+    ("module", "task", "document_enabled", "segment_enabled", "summary_method"),
+    [
+        (add_task_module, add_task_module.add_document_to_index_task, True, False, "enable_summaries_for_segments"),
+        (
+            remove_task_module,
+            remove_task_module.remove_document_from_index_task,
+            False,
+            True,
+            "disable_summaries_for_segments",
+        ),
+    ],
+)
+def test_document_status_task_keeps_segment_updated_at(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    module: ModuleType,
+    task: StatusTask,
+    document_enabled: bool,
+    segment_enabled: bool,
+    summary_method: str,
+) -> None:
+    # The console marks a chunk as edited when updated_at > created_at, so
+    # toggling the whole document must not touch updated_at.
+    document, segment = _persist_document(
+        sqlite_session,
+        enabled=document_enabled,
+        archived=False,
+        segment_enabled=segment_enabled,
+    )
+    created_at = datetime(2026, 1, 1, 12, 0, 0)
+    segment.created_at = created_at
+    segment.updated_at = created_at
+    sqlite_session.commit()
+    monkeypatch.setattr(module, "RedisKnowledgeIndexingLock", lambda **_kwargs: RecordingLocks())
+    monkeypatch.setattr(module, "redis_client", RecordingRedis())
+    monkeypatch.setattr(module, "IndexProcessorFactory", NoOpIndexProcessorFactory)
+    monkeypatch.setattr(SummaryIndexAdapter, summary_method, lambda **_kwargs: None)
+
+    task.run(document.id)
+
+    sqlite_session.expire_all()
+    persisted = sqlite_session.get_one(DocumentSegment, segment.id)
+    assert persisted.enabled is document_enabled
+    assert persisted.updated_at == created_at
 
 
 @pytest.mark.parametrize(

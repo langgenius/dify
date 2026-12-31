@@ -158,7 +158,6 @@ def _remove_document_from_index(document_id: str, *, lease: KnowledgeIndexingLea
                     enabled=False,
                     disabled_at=naive_utc_now(),
                     disabled_by=document.disabled_by,
-                    updated_at=naive_utc_now(),
                 )
             )
             session.commit()
