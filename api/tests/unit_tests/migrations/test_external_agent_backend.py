@@ -336,3 +336,34 @@ def test_model_default_is_the_same_portable_json_expression(dialect: Dialect) ->
     assert column.server_default is not None
     assert "DEFAULT ('{}')" in str(sa.schema.CreateColumn(column).compile(dialect=dialect))
     assert WorkflowAgentNodeBinding.__dataclass_fields__["external_job_config"].default_factory is dict
+
+
+@pytest.mark.parametrize(
+    ("version_info", "expect_default"),
+    [
+        ((5, 7, 25), False),
+        ((8, 0, 12), False),
+        ((8, 0, 13), True),
+        (None, True),
+    ],
+)
+def test_mysql_json_default_gated_by_server_version(
+    version_info: tuple[int, int, int] | None,
+    expect_default: bool,
+) -> None:
+    """MySQL < 8.0.13 (and OceanBase 5.7 compat) omits JSON expression defaults (#49216)."""
+    dialect = mysql.dialect()
+    dialect.server_version_info = version_info
+    output = io.StringIO()
+    with Operations.context(
+        MigrationContext.configure(dialect=dialect, opts={"as_sql": True, "output_buffer": output})
+    ):
+        migration().upgrade()
+    rendered = output.getvalue()
+    assert "UPDATE workflow_agent_node_bindings SET external_job_config = '{}'" in rendered
+    if expect_default:
+        assert "DEFAULT ('{}')" in rendered
+        assert "MODIFY external_job_config JSON NOT NULL DEFAULT ('{}')" in rendered
+    else:
+        assert "DEFAULT ('{}')" not in rendered
+        assert "MODIFY external_job_config JSON NOT NULL;" in rendered
