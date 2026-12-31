@@ -1,3 +1,7 @@
+import agentLoopDefault, {
+  agentLoopEndDefault,
+  agentLoopStartDefault,
+} from '@/app/components/workflow/nodes/agent-loop/default'
 import agentV2Default from '@/app/components/workflow/nodes/agent-v2/default'
 import agentDefault from '@/app/components/workflow/nodes/agent/default'
 import assignerDefault from '@/app/components/workflow/nodes/assigner/default'
@@ -7,6 +11,7 @@ import httpRequestDefault from '@/app/components/workflow/nodes/http/default'
 import humanInputV2Default from '@/app/components/workflow/nodes/human-input-v2/default'
 import humanInputDefault from '@/app/components/workflow/nodes/human-input/default'
 import ifElseDefault from '@/app/components/workflow/nodes/if-else/default'
+import intentExecutorDefault from '@/app/components/workflow/nodes/intent-executor/default'
 import iterationStartDefault from '@/app/components/workflow/nodes/iteration-start/default'
 import iterationDefault from '@/app/components/workflow/nodes/iteration/default'
 import knowledgeRetrievalV2Default from '@/app/components/workflow/nodes/knowledge-retrieval-v2/default'
@@ -28,6 +33,10 @@ export const WORKFLOW_COMMON_NODES = [
   knowledgeRetrievalV2Default,
   agentDefault,
   agentV2Default,
+  agentLoopDefault,
+  agentLoopStartDefault,
+  agentLoopEndDefault,
+  intentExecutorDefault,
   questionClassifierDefault,
   ifElseDefault,
   iterationDefault,

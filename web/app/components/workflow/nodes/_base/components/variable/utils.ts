@@ -292,6 +292,15 @@ const formatItem = (
 
     case BlockEnum.LLM: {
       res.vars = [...LLM_OUTPUT_STRUCT]
+      if ((data as LLMNodeType).use_loop_context || (data as LLMNodeType).use_loop_tools) {
+        res.vars.push(
+          { variable: 'tool_calls', type: VarType.arrayObject },
+          { variable: 'tool_calls_summary', type: VarType.string },
+          { variable: 'has_tool_calls', type: VarType.boolean },
+          { variable: 'requires_approval', type: VarType.boolean },
+          { variable: 'finish_reason', type: VarType.string },
+        )
+      }
       if (
         data.structured_output_enabled &&
         data.structured_output?.schema?.properties &&
@@ -442,6 +451,33 @@ const formatItem = (
           }
         }) || []
 
+      break
+    }
+
+    case BlockEnum.AgentLoop: {
+      res.isLoop = true
+      res.vars = [
+        { variable: 'text', type: VarType.string },
+        { variable: 'steps', type: VarType.number },
+        { variable: 'messages', type: VarType.arrayObject },
+        { variable: 'estimated_tokens', type: VarType.number },
+        { variable: 'context_epoch', type: VarType.number },
+        { variable: 'step_index', type: VarType.number },
+        { variable: 'token_utilization', type: VarType.number },
+        { variable: 'last_assistant_text', type: VarType.string },
+        { variable: 'pending_tool_calls', type: VarType.arrayObject },
+      ]
+      break
+    }
+
+    case BlockEnum.IntentExecutor: {
+      res.vars = [
+        { variable: 'results', type: VarType.arrayObject },
+        { variable: 'files', type: VarType.arrayFile },
+        { variable: 'all_succeeded', type: VarType.boolean },
+        { variable: 'executed_count', type: VarType.number },
+        { variable: 'tool_messages', type: VarType.arrayObject },
+      ]
       break
     }
 
@@ -947,7 +983,8 @@ export const getVarType = ({
     if (valueSelector[1] === 'index') return VarType.number
   }
 
-  const isLoopInnerVar = parentNode?.data.type === BlockEnum.Loop
+  const isLoopInnerVar =
+    parentNode?.data.type === BlockEnum.Loop || parentNode?.data.type === BlockEnum.AgentLoop
   if (isLoopItem) {
     return getLoopItemType({
       valueSelector,

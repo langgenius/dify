@@ -4,6 +4,7 @@ import { createElement } from 'react'
 import { ExternalAgentWorkflowPreviewNode } from '@/features/agent-v2/external-agent/workflow-preview/node'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { BlockEnum } from '../types'
+import AgentLoopNode from './agent-loop/node'
 import { AgentV2Node } from './agent-v2/node'
 import { isAgentV2NodeData } from './agent-v2/types'
 import AgentNode from './agent/node'
@@ -17,6 +18,7 @@ import HttpNode from './http/node'
 import { WorkflowHumanInputNode } from './human-input-router'
 import { HumanInputV2Node } from './human-input-v2/node'
 import IfElseNode from './if-else/node'
+import IntentExecutorNode from './intent-executor/node'
 import IterationNode from './iteration/node'
 import KnowledgeBaseNode from './knowledge-base/node'
 import KnowledgeRetrievalV2Node from './knowledge-retrieval-v2/node'
@@ -68,6 +70,8 @@ export const NodeComponentMap = {
   [BlockEnum.ParameterExtractor]: ParameterExtractorNode,
   [BlockEnum.Iteration]: IterationNode,
   [BlockEnum.Loop]: LoopNode,
+  [BlockEnum.AgentLoop]: AgentLoopNode,
+  [BlockEnum.IntentExecutor]: IntentExecutorNode,
   [BlockEnum.DocExtractor]: DocExtractorNode,
   [BlockEnum.ListFilter]: ListFilterNode,
   [BlockEnum.Agent]: WorkflowAgentNode,

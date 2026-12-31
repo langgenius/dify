@@ -28,6 +28,7 @@ from models.dataset import AppDatasetJoin, SegmentAttachmentBinding
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import UploadFile
 from models.workflow import Workflow, WorkflowRun
+from repositories.app_runtime.agent_contexts import SQLAgentContextStore
 from repositories.app_runtime.conversations import AnnotationLookup, _ChatTurnBuilder
 from repositories.app_runtime.pauses import SQLWorkflowPauseStore
 from repositories.app_runtime.publications import SQLWorkflowPublicationStore
@@ -271,6 +272,7 @@ def build_runtime_server(
         stream_agent_node=agent_fn,
         evaluation_cancelled=evaluation_cancelled,
         pipeline_handler=build_pipeline_handler(sessions, pipeline_app),
+        agent_contexts=SQLAgentContextStore(sessions),
     )
     engine = sessions.kw.get("bind")
     if dify_config.APP_RUNNER_AUDIT_PERCENT and isinstance(engine, Engine):

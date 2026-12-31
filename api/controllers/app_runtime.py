@@ -157,6 +157,7 @@ def _runner_owner(raw: rt.RunnerOwner | None) -> RunnerOwner | None:
 
 
 if TYPE_CHECKING:
+    from repositories.app_runtime.agent_contexts import SQLAgentContextStore
     from repositories.app_runtime.pauses import SQLWorkflowPauseStore
     from repositories.app_runtime.publications import SQLWorkflowPublicationStore
     from repositories.app_runtime.runs import SQLWorkflowRunStore
@@ -213,6 +214,7 @@ class RuntimeHost(
         stream_agent_node: StreamAgentNodeFn | None = None,
         evaluation_cancelled: Callable[[str], bool] | None = None,
         pipeline_handler: Callable[[Run, str, str, dict], Iterator[bytes]] | None = None,
+        agent_contexts: "SQLAgentContextStore | None" = None,
     ) -> None:
         """Fail closed on a missing key or characters invalid for gRPC metadata."""
         if not key or not key.isascii() or not key.isprintable() or " " in key:
@@ -234,6 +236,7 @@ class RuntimeHost(
         self._stream_agent_node = stream_agent_node
         self._evaluation_cancelled = evaluation_cancelled
         self._pipeline_handler = pipeline_handler
+        self._agent_contexts = agent_contexts
         self._allow_approval = allow_approval
         self._execute_code = execute_code
         self._render_template = render_template
@@ -440,7 +443,17 @@ class RuntimeHost(
                 if len(request.parameters_json) > 1 << 20:
                     raise ValueError("Model parameters too large")
                 runtime_options = _object.validate_json(request.parameters_json)
-                allowed_option_keys = frozenset({"model_parameters", "stop", "tools", "json_schema"})
+                allowed_option_keys = frozenset(
+                    {
+                        "model_parameters",
+                        "stop",
+                        "tools",
+                        "json_schema",
+                        "tool_choice",
+                        "parallel_tool_calls",
+                        "prompt_cache_key",
+                    }
+                )
                 if not runtime_options.keys() <= allowed_option_keys:
                     raise UnsupportedWorkflowError("Unsupported model runtime options")
                 model = model.model_copy(update={"runtime_options": runtime_options})
@@ -466,6 +479,10 @@ class RuntimeHost(
                             redact_secrets_in_json_to_handles(call, dict.fromkeys(plaintexts, "***"))
                             for call in item.tool_calls
                         ]
+                    if item.opaque_body is not None:
+                        delta["opaque_body"] = redact_secrets_in_json_to_handles(
+                            item.opaque_body, dict.fromkeys(plaintexts, "***")
+                        )
                     yield rt.ModelChunk(
                         delta_json=json.dumps(delta, ensure_ascii=False).encode(),
                         usage_json=json.dumps(item.usage, ensure_ascii=False).encode() if item.usage else b"",
@@ -519,6 +536,59 @@ class RuntimeHost(
             )
 
     @override
+    def LoadAgentContext(
+        self, request: rt.LoadAgentContextRequest, context: grpc.ServicerContext
+    ) -> rt.AgentContextSnapshot:
+        """Load the latest persisted AgentLoop context ledger for a Chatflow conversation."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if self._agent_contexts is None or not request.conversation_id or not request.context_id:
+                return rt.AgentContextSnapshot(found=False)
+            record = self._agent_contexts.load(
+                run=run,
+                conversation_id=request.conversation_id,
+                context_id=request.context_id,
+            )
+            if record is None:
+                return rt.AgentContextSnapshot(found=False)
+            return rt.AgentContextSnapshot(
+                found=True,
+                context_id=record.context_id,
+                epoch=record.epoch,
+                system_prompt_sha256=record.system_prompt_sha256,
+                canonical_tools_digest=record.canonical_tools_digest,
+                entries_json=record.entries_json,
+                committed_entry_count=record.committed_entry_count,
+                estimated_tokens=record.estimated_tokens,
+            )
+
+    @override
+    def SaveAgentContext(self, request: rt.SaveAgentContextRequest, context: grpc.ServicerContext) -> rt.Empty:
+        """Persist updated append-only entries or compaction epoch for a Chatflow AgentLoop context."""
+        with _boundary(context):
+            run = self._run(context, request.run_id, request.identity)
+            if self._agent_contexts is None:
+                raise UnsupportedWorkflowError("Agent context persistence disabled")
+            if len(request.entries_json) > 4 << 20:
+                raise ValueError("Agent context entries too large")
+            # Validate JSON array shape before persistence.
+            parsed_entries = TypeAdapter(list[JsonValue]).validate_json(request.entries_json or b"[]")
+            self._agent_contexts.save(
+                run=run,
+                conversation_id=request.conversation_id,
+                context_id=request.context_id,
+                epoch=int(request.epoch),
+                expected_epoch=int(request.expected_epoch),
+                system_prompt_sha256=request.system_prompt_sha256,
+                canonical_tools_digest=request.canonical_tools_digest,
+                entries_json=json.dumps(parsed_entries, ensure_ascii=False).encode("utf-8"),
+                committed_entry_count=int(request.committed_entry_count),
+                estimated_tokens=int(request.estimated_tokens),
+                message_id=request.message_id or None,
+            )
+            return rt.Empty()
+
+    @override
     def InvokeTool(self, request: rt.InvokeToolRequest, context: grpc.ServicerContext) -> Iterator[rt.ToolEvent]:
         """Require exact snapshot selectors before dispatch; support text and structured tool events."""
         with _boundary(context):
@@ -528,7 +598,12 @@ class RuntimeHost(
             path = tuple(request.workflow_tool_path)
             if len(path) > min(32, self._max_depth) or any(not node or len(node) > 256 for node in path):
                 raise ValueError("Invalid Workflow Tool path")
-            spec, bound_parameters = self._publications.active_tool(run, path, request.node_id)
+            spec, bound_parameters = self._publications.active_tool(
+                run,
+                path,
+                request.node_id,
+                tool_binding_id=request.tool_binding_id,
+            )
             run_env = self._runs.active_run_env(run)
             handle_to_plain, plain_to_handle, _ = self._secret_maps(run, run_env)
             if (request.node_id, request.provider_type, request.provider, request.tool_name) != (
@@ -546,8 +621,16 @@ class RuntimeHost(
                 parameters = (
                     {k: expand_secret_handles_in_json(v, handle_to_plain) for k, v in raw_params.items()}
                     if handle_to_plain
-                    else raw_params
+                    else dict(raw_params)
                 )
+                # Enforce host-bound parameters for pinned IntentExecutor tool bindings so
+                # model-generated arguments can never override fixed or secret parameters.
+                if request.tool_binding_id and bound_parameters:
+                    for b_key, b_val in bound_parameters.items():
+                        if not (isinstance(b_val, str) and "{{" in b_val):
+                            parameters[b_key] = (
+                                expand_secret_handles_in_json(b_val, handle_to_plain) if handle_to_plain else b_val
+                            )
             else:
                 if (
                     len(request.parameters_json) > 65536

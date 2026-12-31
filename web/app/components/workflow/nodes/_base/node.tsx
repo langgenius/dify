@@ -128,6 +128,9 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
     return null
   }, [data._loopIndex, data._runningStatus, t])
 
+  const isExpandedContainer =
+    isContainerNode(data.type) && !(data as { _collapsed?: boolean })._collapsed
+
   const nodeContent = (
     <div
       className={cn(
@@ -140,8 +143,8 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
       )}
       ref={nodeRef}
       style={{
-        width: isContainerNode(data.type) ? data.width : 'auto',
-        height: isContainerNode(data.type) ? data.height : 'auto',
+        width: isExpandedContainer ? data.width : 'auto',
+        height: isExpandedContainer ? data.height : 'auto',
       }}
     >
       {pluginInstallLocked && (
@@ -170,8 +173,8 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
           'group relative pb-1 shadow-xs',
           'rounded-[15px] border border-transparent',
           controlMode === ControlMode.Comment && 'hover:cursor-none',
-          !isContainerNode(data.type) && 'w-60 bg-workflow-block-bg',
-          isContainerNode(data.type) &&
+          !isExpandedContainer && 'w-60 bg-workflow-block-bg',
+          isExpandedContainer &&
             'flex size-full flex-col border-workflow-block-border bg-workflow-block-bg-transparent',
           !data._runningStatus && 'hover:shadow-lg',
           showRunningBorder && 'border-state-accent-solid!',
@@ -183,7 +186,10 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
       >
         {data._showAddVariablePopup && <AddVariablePopupWithPosition nodeId={id} />}
         {data.type === BlockEnum.Iteration && <NodeResizer nodeId={id} nodeData={data} />}
-        {data.type === BlockEnum.Loop && <NodeResizer nodeId={id} nodeData={data} />}
+        {(data.type === BlockEnum.Loop ||
+          (data.type === BlockEnum.AgentLoop && isExpandedContainer)) && (
+          <NodeResizer nodeId={id} nodeData={data} />
+        )}
         {!data._runningStatus && !nodesReadOnly && !data._isCandidate && (
           <NodeControl id={id} data={data} pluginInstallLocked={pluginInstallLocked} />
         )}

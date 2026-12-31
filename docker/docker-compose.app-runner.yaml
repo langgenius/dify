@@ -68,12 +68,6 @@ services:
       context: ..
       dockerfile: dify-runner/Dockerfile
 
-  agent_backend:
-    image: dify-agent-backend:app-runner-local
-    build:
-      context: ..
-      dockerfile: dify-agent/Dockerfile
-
   # Avoid colliding with local middleware-dev plugin debugging port 5003.
   plugin_daemon:
     ports: !override []

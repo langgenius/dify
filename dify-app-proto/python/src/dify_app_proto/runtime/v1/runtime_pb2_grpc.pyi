@@ -145,6 +145,16 @@ class ExecutionStateServiceStub:
         dify_app_proto.runtime.v1.runtime_pb2.Empty,
     ]
 
+    LoadAgentContext: grpc.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.LoadAgentContextRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.AgentContextSnapshot,
+    ]
+
+    SaveAgentContext: grpc.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.SaveAgentContextRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.Empty,
+    ]
+
 class ExecutionStateServiceAsyncStub:
     PublishReplay: grpc.aio.UnaryUnaryMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.ReplayUpdate,
@@ -223,6 +233,16 @@ class ExecutionStateServiceAsyncStub:
 
     SaveAppLog: grpc.aio.UnaryUnaryMultiCallable[
         dify_app_proto.runtime.v1.runtime_pb2.SaveAppLogRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.Empty,
+    ]
+
+    LoadAgentContext: grpc.aio.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.LoadAgentContextRequest,
+        dify_app_proto.runtime.v1.runtime_pb2.AgentContextSnapshot,
+    ]
+
+    SaveAgentContext: grpc.aio.UnaryUnaryMultiCallable[
+        dify_app_proto.runtime.v1.runtime_pb2.SaveAgentContextRequest,
         dify_app_proto.runtime.v1.runtime_pb2.Empty,
     ]
 
@@ -336,6 +356,20 @@ class ExecutionStateServiceServicer(metaclass=abc.ABCMeta):
     def SaveAppLog(
         self,
         request: dify_app_proto.runtime.v1.runtime_pb2.SaveAppLogRequest,
+        context: _ServicerContext,
+    ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.Empty, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.Empty]]: ...
+
+    @abc.abstractmethod
+    def LoadAgentContext(
+        self,
+        request: dify_app_proto.runtime.v1.runtime_pb2.LoadAgentContextRequest,
+        context: _ServicerContext,
+    ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.AgentContextSnapshot, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.AgentContextSnapshot]]: ...
+
+    @abc.abstractmethod
+    def SaveAgentContext(
+        self,
+        request: dify_app_proto.runtime.v1.runtime_pb2.SaveAgentContextRequest,
         context: _ServicerContext,
     ) -> typing.Union[dify_app_proto.runtime.v1.runtime_pb2.Empty, collections.abc.Awaitable[dify_app_proto.runtime.v1.runtime_pb2.Empty]]: ...
 

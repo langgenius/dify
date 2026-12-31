@@ -27,8 +27,6 @@ RUN apt-get update \
 # Install Python dependencies (workspace members under providers/vdb/)
 COPY api/pyproject.toml api/uv.lock ./
 COPY api/providers ./providers
-COPY dify-agent/pyproject.toml dify-agent/README.md /app/dify-agent/
-COPY dify-agent/src /app/dify-agent/src
 COPY dify-app-proto/python /app/dify-app-proto/python
 COPY dify-runner/python /app/dify-runner/python
 # Trust the checked-in lock during image builds; local path sources are copied from the repository context.

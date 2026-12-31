@@ -1,10 +1,12 @@
+import type { AgentLoopNodeType } from '../nodes/agent-loop/types'
 import type { IterationNodeType } from '../nodes/iteration/types'
 import type { LoopNodeType } from '../nodes/loop/types'
-import type { CommonNodeType, Node } from '../types'
+import type { CommonNodeType, Edge, Node } from '../types'
 import { Position } from 'reactflow'
 import { CUSTOM_SIMPLE_NODE } from '@/app/components/workflow/simple-node/constants'
 import { isExternalAgentWorkflowPreviewData } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { CUSTOM_NODE } from '../constants'
+import { createDefaultAgentLoopScaffold } from '../nodes/agent-loop/scaffold'
 import { isAgentV2NodeData } from '../nodes/agent-v2/types'
 import { isHumanInputV2NodeData } from '../nodes/human-input-v2/types'
 import { BlockEnum } from '../types'
@@ -29,11 +31,14 @@ export function generateNewNode({
   id,
   zIndex,
   type,
+  isChatflow,
   ...rest
-}: Omit<Node, 'id'> & { id?: string }): {
+}: Omit<Node, 'id'> & { id?: string; isChatflow?: boolean }): {
   newNode: Node
   newIterationStartNode?: Node
   newLoopStartNode?: Node
+  newChildNodes?: Node[]
+  newChildEdges?: Edge[]
 } {
   const newNode = {
     id: id || `${Date.now()}`,
@@ -42,7 +47,12 @@ export function generateNewNode({
     position,
     targetPosition: Position.Left,
     sourcePosition: Position.Right,
-    zIndex: data.type === BlockEnum.Iteration || data.type === BlockEnum.Loop ? 0 : zIndex,
+    zIndex:
+      data.type === BlockEnum.Iteration ||
+      data.type === BlockEnum.Loop ||
+      data.type === BlockEnum.AgentLoop
+        ? 0
+        : zIndex,
     ...rest,
   } as Node
 
@@ -67,6 +77,35 @@ export function generateNewNode({
     return {
       newNode,
       newLoopStartNode,
+    }
+  }
+
+  if (data.type === BlockEnum.AgentLoop) {
+    const scaffold = createDefaultAgentLoopScaffold({
+      agentLoopId: newNode.id,
+      isChatflow,
+    })
+    const loopData = newNode.data as AgentLoopNodeType
+    loopData.start_node_id = scaffold.startNodeId
+    loopData._children = scaffold.childrenMeta
+    if (isChatflow) {
+      loopData.persist_in_conversation = true
+    }
+    loopData.sandbox = {
+      enabled: loopData.sandbox?.enabled ?? true,
+      mode: isChatflow ? 'persistent' : 'ephemeral',
+      idle_hibernate_seconds: loopData.sandbox?.idle_hibernate_seconds ?? 300,
+      command_timeout_seconds: loopData.sandbox?.command_timeout_seconds ?? 60,
+      requires_approval: Boolean(loopData.sandbox?.requires_approval),
+    }
+    loopData.width = scaffold.width
+    loopData.height = scaffold.height
+    newNode.width = scaffold.width
+    newNode.height = scaffold.height
+    return {
+      newNode,
+      newChildNodes: scaffold.childNodes,
+      newChildEdges: scaffold.childEdges,
     }
   }
 
@@ -145,5 +184,6 @@ export const hasRetryNode = (nodeType?: BlockEnum) => {
 }
 
 export const getNodeCustomTypeByNodeDataType = (nodeType: BlockEnum) => {
-  if (nodeType === BlockEnum.LoopEnd) return CUSTOM_SIMPLE_NODE
+  if (nodeType === BlockEnum.LoopEnd || nodeType === BlockEnum.AgentLoopEnd)
+    return CUSTOM_SIMPLE_NODE
 }

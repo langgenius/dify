@@ -53,7 +53,10 @@ export const NodeHeaderMeta = ({ data, hasVarValue, isLoading, loopIndex, t }: H
           /{data._iterationLength}
         </div>
       )}
-      {!!(data.type === BlockEnum.Loop && data._loopIndex) && loopIndex}
+      {!!(
+        (data.type === BlockEnum.Loop || data.type === BlockEnum.AgentLoop) &&
+        data._loopIndex
+      ) && loopIndex}
       {isLoading && <span className="i-ri-loader-2-line size-3.5 animate-spin text-text-accent" />}
       {!isLoading && data._runningStatus === NodeRunningStatus.Failed && (
         <span className="i-ri-error-warning-fill size-3.5 text-text-destructive" />
@@ -88,7 +91,11 @@ type NodeBodyProps = {
 }
 
 export const NodeBody = ({ data, child }: NodeBodyProps) => {
-  if (data.type === BlockEnum.Iteration || data.type === BlockEnum.Loop) {
+  if (
+    data.type === BlockEnum.Iteration ||
+    data.type === BlockEnum.Loop ||
+    (data.type === BlockEnum.AgentLoop && !(data as { _collapsed?: boolean })._collapsed)
+  ) {
     return <div className="grow px-1 pb-1">{child}</div>
   }
 
@@ -100,6 +107,7 @@ export const NodeDescription = ({ data }: { data: NodeProps['data'] }) => {
     !data.desc ||
     data.type === BlockEnum.Iteration ||
     data.type === BlockEnum.Loop ||
+    data.type === BlockEnum.AgentLoop ||
     data.type === BlockEnum.StartPlaceholder
   )
     return null

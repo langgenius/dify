@@ -31,5 +31,5 @@ export const isEntryWorkflowNode = (type: NodeProps['data']['type']) => {
 }
 
 export const isContainerNode = (type: NodeProps['data']['type']) => {
-  return type === BlockEnum.Iteration || type === BlockEnum.Loop
+  return type === BlockEnum.Iteration || type === BlockEnum.Loop || type === BlockEnum.AgentLoop
 }

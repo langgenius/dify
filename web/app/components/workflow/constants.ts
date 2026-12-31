@@ -117,6 +117,8 @@ export const SUPPORT_OUTPUT_VARS_NODE: BlockEnum[] = [
   BlockEnum.ParameterExtractor,
   BlockEnum.Iteration,
   BlockEnum.Loop,
+  BlockEnum.AgentLoop,
+  BlockEnum.IntentExecutor,
   BlockEnum.DocExtractor,
   BlockEnum.ListFilter,
   BlockEnum.Agent,

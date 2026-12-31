@@ -927,6 +927,122 @@ class SaveAppLogRequest(google.protobuf.message.Message):
 global___SaveAppLogRequest = SaveAppLogRequest
 
 @typing.final
+class LoadAgentContextRequest(google.protobuf.message.Message):
+    """Loads a conversation-scoped, prefix-cache-ordered AgentLoop context snapshot."""
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    CONVERSATION_ID_FIELD_NUMBER: builtins.int
+    CONTEXT_ID_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    conversation_id: builtins.str
+    context_id: builtins.str
+    run_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
+    def __init__(
+        self,
+        *,
+        conversation_id: builtins.str = ...,
+        context_id: builtins.str = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["context_id", b"context_id", "conversation_id", b"conversation_id", "identity", b"identity", "run_id", b"run_id"]) -> None: ...
+
+global___LoadAgentContextRequest = LoadAgentContextRequest
+
+@typing.final
+class AgentContextSnapshot(google.protobuf.message.Message):
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    FOUND_FIELD_NUMBER: builtins.int
+    CONTEXT_ID_FIELD_NUMBER: builtins.int
+    EPOCH_FIELD_NUMBER: builtins.int
+    SYSTEM_PROMPT_SHA256_FIELD_NUMBER: builtins.int
+    CANONICAL_TOOLS_DIGEST_FIELD_NUMBER: builtins.int
+    ENTRIES_JSON_FIELD_NUMBER: builtins.int
+    COMMITTED_ENTRY_COUNT_FIELD_NUMBER: builtins.int
+    ESTIMATED_TOKENS_FIELD_NUMBER: builtins.int
+    found: builtins.bool
+    context_id: builtins.str
+    epoch: builtins.int
+    system_prompt_sha256: builtins.str
+    canonical_tools_digest: builtins.str
+    entries_json: builtins.bytes
+    committed_entry_count: builtins.int
+    estimated_tokens: builtins.int
+    def __init__(
+        self,
+        *,
+        found: builtins.bool = ...,
+        context_id: builtins.str = ...,
+        epoch: builtins.int = ...,
+        system_prompt_sha256: builtins.str = ...,
+        canonical_tools_digest: builtins.str = ...,
+        entries_json: builtins.bytes = ...,
+        committed_entry_count: builtins.int = ...,
+        estimated_tokens: builtins.int = ...,
+    ) -> None: ...
+    def ClearField(self, field_name: typing.Literal["canonical_tools_digest", b"canonical_tools_digest", "committed_entry_count", b"committed_entry_count", "context_id", b"context_id", "entries_json", b"entries_json", "epoch", b"epoch", "estimated_tokens", b"estimated_tokens", "found", b"found", "system_prompt_sha256", b"system_prompt_sha256"]) -> None: ...
+
+global___AgentContextSnapshot = AgentContextSnapshot
+
+@typing.final
+class SaveAgentContextRequest(google.protobuf.message.Message):
+    """Persists append-only delta entries or a new compaction epoch for an AgentLoop context."""
+
+    DESCRIPTOR: google.protobuf.descriptor.Descriptor
+
+    CONVERSATION_ID_FIELD_NUMBER: builtins.int
+    CONTEXT_ID_FIELD_NUMBER: builtins.int
+    EPOCH_FIELD_NUMBER: builtins.int
+    EXPECTED_EPOCH_FIELD_NUMBER: builtins.int
+    SYSTEM_PROMPT_SHA256_FIELD_NUMBER: builtins.int
+    CANONICAL_TOOLS_DIGEST_FIELD_NUMBER: builtins.int
+    ENTRIES_JSON_FIELD_NUMBER: builtins.int
+    COMMITTED_ENTRY_COUNT_FIELD_NUMBER: builtins.int
+    ESTIMATED_TOKENS_FIELD_NUMBER: builtins.int
+    MESSAGE_ID_FIELD_NUMBER: builtins.int
+    RUN_ID_FIELD_NUMBER: builtins.int
+    IDENTITY_FIELD_NUMBER: builtins.int
+    conversation_id: builtins.str
+    context_id: builtins.str
+    epoch: builtins.int
+    expected_epoch: builtins.int
+    system_prompt_sha256: builtins.str
+    canonical_tools_digest: builtins.str
+    entries_json: builtins.bytes
+    committed_entry_count: builtins.int
+    estimated_tokens: builtins.int
+    message_id: builtins.str
+    run_id: builtins.str
+    @property
+    def identity(self) -> global___RunIdentity: ...
+    def __init__(
+        self,
+        *,
+        conversation_id: builtins.str = ...,
+        context_id: builtins.str = ...,
+        epoch: builtins.int = ...,
+        expected_epoch: builtins.int = ...,
+        system_prompt_sha256: builtins.str = ...,
+        canonical_tools_digest: builtins.str = ...,
+        entries_json: builtins.bytes = ...,
+        committed_entry_count: builtins.int = ...,
+        estimated_tokens: builtins.int = ...,
+        message_id: builtins.str = ...,
+        run_id: builtins.str = ...,
+        identity: global___RunIdentity | None = ...,
+    ) -> None: ...
+    def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
+    def ClearField(self, field_name: typing.Literal["canonical_tools_digest", b"canonical_tools_digest", "committed_entry_count", b"committed_entry_count", "context_id", b"context_id", "conversation_id", b"conversation_id", "entries_json", b"entries_json", "epoch", b"epoch", "estimated_tokens", b"estimated_tokens", "expected_epoch", b"expected_epoch", "identity", b"identity", "message_id", b"message_id", "run_id", b"run_id", "system_prompt_sha256", b"system_prompt_sha256"]) -> None: ...
+
+global___SaveAgentContextRequest = SaveAgentContextRequest
+
+@typing.final
 class PauseRunRequest(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
 
@@ -1878,12 +1994,15 @@ class InvokeToolRequest(google.protobuf.message.Message):
     IDENTITY_FIELD_NUMBER: builtins.int
     PROVIDER_TYPE_FIELD_NUMBER: builtins.int
     WORKFLOW_TOOL_PATH_FIELD_NUMBER: builtins.int
+    TOOL_BINDING_ID_FIELD_NUMBER: builtins.int
     provider: builtins.str
     tool_name: builtins.str
     parameters_json: builtins.bytes
     node_id: builtins.str
     run_id: builtins.str
     provider_type: builtins.str
+    tool_binding_id: builtins.str
+    """Optional pinned tool binding ID for intent-executor / agent-loop toolsets."""
     @property
     def identity(self) -> global___RunIdentity: ...
     @property
@@ -1901,9 +2020,10 @@ class InvokeToolRequest(google.protobuf.message.Message):
         identity: global___RunIdentity | None = ...,
         provider_type: builtins.str = ...,
         workflow_tool_path: collections.abc.Iterable[builtins.str] | None = ...,
+        tool_binding_id: builtins.str = ...,
     ) -> None: ...
     def HasField(self, field_name: typing.Literal["identity", b"identity"]) -> builtins.bool: ...
-    def ClearField(self, field_name: typing.Literal["identity", b"identity", "node_id", b"node_id", "parameters_json", b"parameters_json", "provider", b"provider", "provider_type", b"provider_type", "run_id", b"run_id", "tool_name", b"tool_name", "workflow_tool_path", b"workflow_tool_path"]) -> None: ...
+    def ClearField(self, field_name: typing.Literal["identity", b"identity", "node_id", b"node_id", "parameters_json", b"parameters_json", "provider", b"provider", "provider_type", b"provider_type", "run_id", b"run_id", "tool_binding_id", b"tool_binding_id", "tool_name", b"tool_name", "workflow_tool_path", b"workflow_tool_path"]) -> None: ...
 
 global___InvokeToolRequest = InvokeToolRequest
 

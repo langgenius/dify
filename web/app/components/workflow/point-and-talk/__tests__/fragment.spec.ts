@@ -282,7 +282,17 @@ it('ranks a targeted child before its container using canvas coordinates', () =>
 it.each(
   catalog
     .map((item) => item.metaData.type)
-    .filter((type) => !['loop-start', 'iteration-start', 'loop-end', 'tool'].includes(type)),
+    .filter(
+      (type) =>
+        ![
+          'loop-start',
+          'iteration-start',
+          'agent-loop-start',
+          'loop-end',
+          'agent-loop-end',
+          'tool',
+        ].includes(type),
+    ),
 )('uses editor defaults for %s and updates in place', (type) => {
   const graph = stageFragment(
     { nodes: [], edges: [] },
@@ -304,14 +314,21 @@ it.each(
 })
 
 // spec: workflow-point-and-talk/edit-the-full-node-catalog
-it.each(['loop', 'iteration'])('creates an entry and connected children inside %s', (type) => {
-  const graph = stageFragment(
-    { nodes: [], edges: [] },
-    response(
-      { kind: 'node', node_type: type, id: 'group' },
-      {
-        kind: 'node',
-        node_type: type === 'loop' ? 'loop-end' : 'template-transform',
+it.each(['loop', 'iteration', 'agent-loop'])(
+  'creates an entry and connected children inside %s',
+  (type) => {
+    const graph = stageFragment(
+      { nodes: [], edges: [] },
+      response(
+        { kind: 'node', node_type: type, id: 'group' },
+        {
+          kind: 'node',
+          node_type:
+            type === 'loop'
+              ? 'loop-end'
+              : type === 'agent-loop'
+                ? 'agent-loop-end'
+                : 'template-transform',
         id: 'child',
         parent: 'group',
       },
@@ -1378,4 +1395,82 @@ it('sends outputs declared by the workspace catalog for existing tool nodes', ()
   ]
   const draft = privateDraft({ nodes: [node], edges: [] }, context.defaults, undefined, tools)
   expect(draft.nodes[0]?.outputs).toEqual(['text', 'json', 'answer'])
+})
+
+it('renders server-authored agent-loop containers with start, inner llm, intent-executor, and agent-loop-end', () => {
+  const start = createStartNode()
+  const baseline = { nodes: [start], edges: [] }
+  const changes = {
+    nodes: [
+      {
+        id: 'al-1',
+        parent: '',
+        data: {
+          type: 'agent-loop',
+          title: 'Research Agent',
+          start_node_id: 'al-1start',
+          max_steps: 12,
+          system_prompt: 'Use sandbox tools.',
+          sandbox: { enabled: true, mode: 'ephemeral' },
+        },
+      },
+      {
+        id: 'al-1start',
+        parent: 'al-1',
+        data: { type: 'agent-loop-start', title: '', container_id: 'al-1' },
+      },
+      {
+        id: 'al-llm',
+        parent: 'al-1',
+        data: {
+          type: 'llm',
+          title: 'Agent LLM',
+          use_loop_context: true,
+          use_loop_tools: true,
+        },
+      },
+      {
+        id: 'al-exec',
+        parent: 'al-1',
+        data: { type: 'intent-executor', title: 'Execute Tools', execution_mode: 'execute' },
+      },
+      {
+        id: 'al-end',
+        parent: 'al-1',
+        data: { type: 'agent-loop-end', title: 'Exit Agent Loop' },
+      },
+    ],
+    links: [
+      { source: start.id, target: 'al-1', handle: 'source' },
+      { source: 'al-1start', target: 'al-llm', handle: 'source' },
+      { source: 'al-llm', target: 'al-exec', handle: 'source' },
+      { source: 'al-exec', target: 'al-end', handle: 'source' },
+    ],
+    unlinked: [],
+    removed: [],
+    placements: [],
+  }
+
+  const next = renderChanges(baseline, baseline, changes, { x: 400, y: 120 }, editor.defaults)
+  const container = next.nodes.find((n) => n.id === 'al-1')
+  const entry = next.nodes.find((n) => n.id === 'al-1start')
+  const llm = next.nodes.find((n) => n.id === 'al-llm')
+
+  expect(container).toBeDefined()
+  expect((container!.data as { start_node_id?: string }).start_node_id).toBe('al-1start')
+  expect(container!.data._children?.map((c) => c.nodeId)).toEqual([
+    'al-1start',
+    'al-llm',
+    'al-exec',
+    'al-end',
+  ])
+  expect(entry?.parentId).toBe('al-1')
+  expect(llm?.data.isInLoop).toBe(true)
+  expect(llm?.data.loop_id).toBe('al-1')
+  expect((llm?.data as { container_id?: string }).container_id).toBe('al-1')
+
+  const described = describeNodes(next.nodes)
+  expect(described.find((n) => n.id === 'al-1')?.outputs).toContain('text')
+  expect(described.find((n) => n.id === 'al-llm')?.outputs).toContain('tool_calls_summary')
+  expect(described.find((n) => n.id === 'al-exec')?.outputs).toContain('tool_results')
 })

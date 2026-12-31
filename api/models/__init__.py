@@ -32,6 +32,7 @@ from .agent import (
     WorkflowAgentNodeBinding,
 )
 from .agent_call import AgentCall, AgentCallContext, AgentCallMessage, AgentCallParentRun
+from .agent_context import ConversationAgentContext
 from .agent_sandbox_usage import AgentSandboxExecution, AgentSandboxUsageEvent
 from .api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from .application_trace import ApplicationTraceBatch, ApplicationTraceInvocation, ApplicationTraceRun

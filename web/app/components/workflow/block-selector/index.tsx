@@ -273,6 +273,7 @@ export function BlockSelectorContent({
         BlockEnum.Tool,
         BlockEnum.IterationStart,
         BlockEnum.LoopStart,
+        BlockEnum.AgentLoopStart,
         BlockEnum.DataSourceEmpty,
       ]
 

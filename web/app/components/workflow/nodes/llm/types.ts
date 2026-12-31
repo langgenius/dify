@@ -27,6 +27,10 @@ export type LLMNodeType = CommonNodeType & {
   structured_output_enabled?: boolean
   structured_output?: StructuredOutput
   reasoning_format?: 'tagged' | 'separated'
+  use_loop_context?: boolean
+  use_loop_tools?: boolean
+  tool_choice?: string | null
+  parallel_tool_calls?: boolean | null
 }
 
 export const Type = {

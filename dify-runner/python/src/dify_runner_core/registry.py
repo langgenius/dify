@@ -15,7 +15,13 @@ type Versions = Mapping[str, type[Node]]
 @lru_cache(maxsize=1)
 def register_nodes() -> None:
     import_node_package("graphon.nodes")
-    for name in ("trigger_webhook", "trigger_schedule", "trigger_plugin"):
+    for name in (
+        "trigger_webhook",
+        "trigger_schedule",
+        "trigger_plugin",
+        "agent_loop",
+        "intent_executor",
+    ):
         import_node_package(f"dify_runner_core.nodes.{name}")
 
 

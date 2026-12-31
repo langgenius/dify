@@ -41,6 +41,12 @@ HUMAN_INPUT_V2 = "human-input-v2"
 KNOWLEDGE_INDEX = "knowledge-index"
 TRIGGER_PREFIX = "trigger-"
 
+# Pure-workflow AgentLoop node types (defined in dify_runner_core).
+AGENT_LOOP = "agent-loop"
+AGENT_LOOP_START = "agent-loop-start"
+AGENT_LOOP_END = "agent-loop-end"
+INTENT_EXECUTOR = "intent-executor"
+
 # Catalog `*-v2` entries map to a native type stored with `version="2"`.
 V2_VERSION = "2"
 TOOL_NODE_VERSION = V2_VERSION
@@ -49,10 +55,11 @@ V2_CATALOG_TYPES: dict[str, str] = {
     HUMAN_INPUT_V2: BuiltinNodeTypes.HUMAN_INPUT,
 }
 
-CONTAINER_TYPES = frozenset({BuiltinNodeTypes.LOOP, BuiltinNodeTypes.ITERATION})
+CONTAINER_TYPES = frozenset({BuiltinNodeTypes.LOOP, BuiltinNodeTypes.ITERATION, AGENT_LOOP})
 CONTAINER_ENTRY_TYPES: dict[str, str] = {
     BuiltinNodeTypes.LOOP: BuiltinNodeTypes.LOOP_START,
     BuiltinNodeTypes.ITERATION: BuiltinNodeTypes.ITERATION_START,
+    AGENT_LOOP: AGENT_LOOP_START,
 }
 ENTRY_TYPES = frozenset(CONTAINER_ENTRY_TYPES.values())
 START_TYPES = frozenset({BuiltinNodeTypes.START, START_PLACEHOLDER})
@@ -67,6 +74,7 @@ UNSUPPORTED_EDITOR_NODE_TYPES = frozenset(
     {
         BuiltinNodeTypes.LOOP_START,
         BuiltinNodeTypes.ITERATION_START,
+        AGENT_LOOP_START,
         BuiltinNodeTypes.DATASOURCE,
         KNOWLEDGE_INDEX,
     }

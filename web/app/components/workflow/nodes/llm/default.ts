@@ -96,7 +96,7 @@ const nodeDefault: NodeDefault<LLMNodeType> = {
         field: t(($) => $[`${i18nPrefix}.fields.model`], { ns: 'workflow' }),
       })
 
-    if (!errorMessages && !payload.memory) {
+    if (!errorMessages && !payload.memory && !payload.use_loop_context) {
       const isChatModel = model?.mode === 'chat'
       const isPromptEmpty = isChatModel
         ? !(payload.prompt_template as PromptItem[]).some((t) => {

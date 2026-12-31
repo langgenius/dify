@@ -258,6 +258,16 @@ class ExecutionStateServiceStub(object):
                 request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.SaveAppLogRequest.SerializeToString,
                 response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.FromString,
                 _registered_method=True)
+        self.LoadAgentContext = channel.unary_unary(
+                '/dify.runtime.v1.ExecutionStateService/LoadAgentContext',
+                request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.LoadAgentContextRequest.SerializeToString,
+                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.AgentContextSnapshot.FromString,
+                _registered_method=True)
+        self.SaveAgentContext = channel.unary_unary(
+                '/dify.runtime.v1.ExecutionStateService/SaveAgentContext',
+                request_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.SaveAgentContextRequest.SerializeToString,
+                response_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.FromString,
+                _registered_method=True)
 
 
 class ExecutionStateServiceServicer(object):
@@ -359,6 +369,18 @@ class ExecutionStateServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def LoadAgentContext(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SaveAgentContext(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_ExecutionStateServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -440,6 +462,16 @@ def add_ExecutionStateServiceServicer_to_server(servicer, server):
             'SaveAppLog': grpc.unary_unary_rpc_method_handler(
                     servicer.SaveAppLog,
                     request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.SaveAppLogRequest.FromString,
+                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.SerializeToString,
+            ),
+            'LoadAgentContext': grpc.unary_unary_rpc_method_handler(
+                    servicer.LoadAgentContext,
+                    request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.LoadAgentContextRequest.FromString,
+                    response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.AgentContextSnapshot.SerializeToString,
+            ),
+            'SaveAgentContext': grpc.unary_unary_rpc_method_handler(
+                    servicer.SaveAgentContext,
+                    request_deserializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.SaveAgentContextRequest.FromString,
                     response_serializer=dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.SerializeToString,
             ),
     }
@@ -874,6 +906,60 @@ class ExecutionStateService(object):
             target,
             '/dify.runtime.v1.ExecutionStateService/SaveAppLog',
             dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.SaveAppLogRequest.SerializeToString,
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def LoadAgentContext(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dify.runtime.v1.ExecutionStateService/LoadAgentContext',
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.LoadAgentContextRequest.SerializeToString,
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.AgentContextSnapshot.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SaveAgentContext(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dify.runtime.v1.ExecutionStateService/SaveAgentContext',
+            dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.SaveAgentContextRequest.SerializeToString,
             dify__app__proto_dot_runtime_dot_v1_dot_runtime__pb2.Empty.FromString,
             options,
             channel_credentials,

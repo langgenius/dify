@@ -11,9 +11,12 @@ import { useNodesInteractions } from './hooks/use-nodes-interactions'
 import { useNodesSyncDraft } from './hooks/use-nodes-sync-draft'
 import { useWorkflowHistory, WorkflowHistoryEvent } from './hooks/use-workflow-history'
 import CustomNode from './nodes'
+import { createDefaultAgentLoopScaffold } from './nodes/agent-loop/scaffold'
 import { useCreateInlineAgentBinding } from './nodes/agent-v2/hooks'
 import { isAgentV2NodeData, needsInlineAgentBindingCreation } from './nodes/agent-v2/types'
 import CustomNoteNode from './note-node'
+import { useAtomValue } from 'jotai'
+import { isChatflowAtom } from './editor-resource/state'
 import { CUSTOM_NOTE_NODE } from './note-node/constants'
 import { useStore, useWorkflowStore } from './store/workflow'
 import { BlockEnum } from './types'
@@ -25,6 +28,7 @@ type Props = {
 const CandidateNodeMain = ({ candidateNode }: Props) => {
   const reactflow = useReactFlow()
   const workflowStore = useWorkflowStore()
+  const isChatflow = useAtomValue(isChatflowAtom)
   const mousePosition = useStore((s) => s.mousePosition)
   const { zoom } = useViewport()
   const { handleNodeSelect } = useNodesInteractions()
@@ -65,7 +69,38 @@ const CandidateNodeMain = ({ candidateNode }: Props) => {
 
       if (candidateNode.data.type === BlockEnum.Loop) draft.push(getLoopStartNode(candidateNode.id))
     })
-    setNodes(newNodes)
+    if (candidateNode.data.type === BlockEnum.AgentLoop) {
+      const isChatflowCanvas = isChatflow || nodes.some((n) => n.data.type === BlockEnum.Answer)
+      const scaffold = createDefaultAgentLoopScaffold({
+        agentLoopId: candidateNode.id,
+        isChatflow: isChatflowCanvas,
+      })
+      const placedNodes = produce(newNodes, (draft) => {
+        const container = draft.find((n) => n.id === candidateNode.id)
+        if (container) {
+          container.width = scaffold.width
+          container.height = scaffold.height
+          container.data = {
+            ...container.data,
+            width: scaffold.width,
+            height: scaffold.height,
+            start_node_id: scaffold.startNodeId,
+            _children: scaffold.childrenMeta,
+            ...(isChatflowCanvas
+              ? {
+                  persist_in_conversation: true,
+                }
+              : {}),
+          }
+        }
+        draft.push(...scaffold.childNodes)
+      })
+      const { edges, setEdges } = collaborativeWorkflow.getState()
+      setNodes(placedNodes)
+      setEdges([...edges, ...scaffold.childEdges])
+    } else {
+      setNodes(newNodes)
+    }
     if (candidateNode.type === CUSTOM_NOTE_NODE)
       saveStateToHistory(WorkflowHistoryEvent.NoteAdd, { nodeId: candidateNode.id })
     else saveStateToHistory(WorkflowHistoryEvent.NodeAdd, { nodeId: candidateNode.id })

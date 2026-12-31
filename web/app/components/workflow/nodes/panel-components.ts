@@ -6,6 +6,7 @@ import { isAgentV2NodeData } from './agent-v2/types'
 import { isHumanInputV2NodeData } from './human-input-v2/types'
 import { lazyPanel } from './lazy-panel'
 
+const AgentLoopPanel = lazyPanel(() => import('./agent-loop/panel'))
 const AgentV2Panel = lazyPanel(async () => {
   const { AgentV2Panel } = await import('./agent-v2/panel')
   return { default: AgentV2Panel }
@@ -24,6 +25,7 @@ const HumanInputV2Panel = lazyPanel(async () => {
   return { default: HumanInputV2Panel }
 })
 const IfElsePanel = lazyPanel(() => import('./if-else/panel'))
+const IntentExecutorPanel = lazyPanel(() => import('./intent-executor/panel'))
 const IterationPanel = lazyPanel(() => import('./iteration/panel'))
 const KnowledgeBasePanel = lazyPanel(() => import('./knowledge-base/panel'))
 const KnowledgeRetrievalPanel = lazyPanel(() => import('./knowledge-retrieval/panel'))
@@ -80,6 +82,8 @@ export const PanelComponentMap = {
   [BlockEnum.ParameterExtractor]: ParameterExtractorPanel,
   [BlockEnum.Iteration]: IterationPanel,
   [BlockEnum.Loop]: LoopPanel,
+  [BlockEnum.AgentLoop]: AgentLoopPanel,
+  [BlockEnum.IntentExecutor]: IntentExecutorPanel,
   [BlockEnum.DocExtractor]: DocExtractorPanel,
   [BlockEnum.ListFilter]: ListFilterPanel,
   [BlockEnum.Agent]: WorkflowAgentPanel,

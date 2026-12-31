@@ -46,6 +46,7 @@ from services.workflow.node_defaults import complete_sub_models, node_data_type
 from services.workflow.node_schemas import LATEST_VERSION, get_node_type_classes_mapping
 from services.workflow_generation.editor import DraftEditor, DraftGraph, EditError, GraphChanges
 from services.workflow_generation.vocabulary import (
+    AGENT_LOOP,
     ASSIGNER_NATIVE_OVERWRITE,
     ASSIGNER_OVERWRITE,
     CONTAINER_TYPES,
@@ -248,6 +249,8 @@ Create containers before children. Link from id=alias.start with default handle 
 Automatic entries cannot be deleted separately. Inside, use the container
 as parent; outside, connect through the container and consume its outputs. Iteration maps an array
 via iterator_selector and output_selector; item/index are local. Loops expose loop variables.
+Use agent-loop (with inner llm, if-else, intent-executor, agent-loop-end; read /workflow/agent-loop.md)
+for autonomous multi-step agents with tools, sandbox, skills, or user-orchestrated HITL.
 On scope failures inspect references and unused branches."""
 
 _GUIDES_DIR = Path(__file__).with_name("guides")
@@ -260,6 +263,7 @@ _GUIDES = {
     "/workflow/connections.md": "Placement, rewiring, deletion and scope",
     "/workflow/iteration.md": "Mapping arrays and collecting outputs",
     "/workflow/loop.md": "Loop variables, exits and collect_via repairs",
+    "/workflow/agent-loop.md": "Autonomous multi-step Agent Loop container (LLM, tools, sandbox, skills, HITL)",
     "/workflow/branching.md": "Conditions, classification and failure paths",
     "/workflow/node-configuration.md": "Node updates, Python, models and plugins",
 }
@@ -1408,6 +1412,7 @@ def generate_fragment(
                                     OperationKind.CODE,
                                     BuiltinNodeTypes.ITERATION,
                                     BuiltinNodeTypes.LOOP,
+                                    AGENT_LOOP,
                                     OperationKind.END,
                                     OperationKind.ANSWER,
                                 }

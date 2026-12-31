@@ -97,8 +97,8 @@ const Blocks = ({
   const renderGroup = useCallback(
     (classification: BlockClassification) => {
       const list = [...groups[classification]!].sort((a, b) => {
-        if (a.metaData.type === BlockEnum.AgentV2) return -1
-        if (b.metaData.type === BlockEnum.AgentV2) return 1
+        if (a.metaData.type === BlockEnum.AgentLoop) return -1
+        if (b.metaData.type === BlockEnum.AgentLoop) return 1
         return (a.metaData.sort || 0) - (b.metaData.sort || 0)
       })
       const { getNodes } = store.getState()
@@ -124,25 +124,6 @@ const Blocks = ({
                   key={block.metaData.type}
                   block={block}
                   onOpenChange={closeMigrationCardOnOpen}
-                  onSelect={(agent) =>
-                    onSelect(BlockEnum.AgentV2, {
-                      agent_binding: {
-                        binding_type: 'roster_agent',
-                        agent_id: agent.id,
-                      },
-                      agent_node_kind: 'dify_agent',
-                      version: '2',
-                    })
-                  }
-                  onStartFromScratch={() =>
-                    onSelect(BlockEnum.AgentV2, {
-                      agent_binding: {
-                        binding_type: 'inline_agent',
-                      },
-                      agent_node_kind: 'dify_agent',
-                      version: '2',
-                    })
-                  }
                   onSelectExternal={(agent) =>
                     onSelect(BlockEnum.AgentV2, createExternalAgentWorkflowPreviewData(agent))
                   }

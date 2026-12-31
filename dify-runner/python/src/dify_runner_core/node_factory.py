@@ -51,8 +51,12 @@ from graphon.runtime.init_params import InitParams
 
 from .capabilities import HostCapabilities, ModelStream
 from .constants import (
+    AGENT_LOOP_END_NODE_TYPE,
+    AGENT_LOOP_NODE_TYPE,
+    AGENT_LOOP_START_NODE_TYPE,
     AGENT_V2_EDITOR_NODE_TYPE,
     EXTERNAL_TOOL_PROVIDER_TYPES,
+    INTENT_EXECUTOR_NODE_TYPE,
     KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE,
     ToolProviderKind,
 )
@@ -74,7 +78,17 @@ from .host_compute import (
     RenderTemplateCallback,
 )
 from .host_tool import HostTool, ToolStream
-from .nodes.llm import DifyLLMNode
+from .nodes.agent_loop import (
+    AgentLoopContainerHandler,
+    AgentLoopEndNode,
+    AgentLoopEndNodeData,
+    AgentLoopNode,
+    AgentLoopNodeData,
+    AgentLoopStartNode,
+    AgentLoopStartNodeData,
+)
+from .nodes.intent_executor import IntentExecutorNode, IntentExecutorNodeData
+from .nodes.llm import DifyLLMNode, DifyLLMNodeData
 from .nodes.trigger_plugin import TriggerEventNode, TriggerEventNodeData
 from .nodes.trigger_schedule import TriggerScheduleNode, TriggerScheduleNodeData
 from .nodes.trigger_webhook.entities import WebhookData
@@ -393,9 +407,21 @@ class RunnerNodeFactory(SlimDslNodeFactory):
         if req.node_type == TRIGGER_PLUGIN_NODE_TYPE:
             TriggerEventNodeData.model_validate(req.data_payload)
             return TriggerEventNode.execution_type
+        if req.node_type == AGENT_LOOP_NODE_TYPE:
+            AgentLoopNodeData.model_validate(req.data_payload)
+            return AgentLoopNode.execution_type
+        if req.node_type == AGENT_LOOP_START_NODE_TYPE:
+            AgentLoopStartNodeData.model_validate(req.data_payload)
+            return AgentLoopStartNode.execution_type
+        if req.node_type == AGENT_LOOP_END_NODE_TYPE:
+            AgentLoopEndNodeData.model_validate(req.data_payload)
+            return AgentLoopEndNode.execution_type
+        if req.node_type == INTENT_EXECUTOR_NODE_TYPE:
+            IntentExecutorNodeData.model_validate(req.data_payload)
+            return IntentExecutorNode.execution_type
         if req.node_type != BuiltinNodeTypes.LLM:
             return super().validate_node(node_config)
-        LLMNodeData.model_validate(req.data_payload)
+        DifyLLMNodeData.model_validate(req.data_payload)
         return DifyLLMNode.execution_type
 
     def create_node(self, node_config):
@@ -710,9 +736,41 @@ class RunnerNodeFactory(SlimDslNodeFactory):
                 init_params=self.init_params,
                 runtime_state=self.runtime_state,
             )
+        if req.node_type == AGENT_LOOP_NODE_TYPE:
+            return AgentLoopNode(
+                node_id=req.node_id,
+                data=AgentLoopNodeData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+            )
+        if req.node_type == AGENT_LOOP_START_NODE_TYPE:
+            return AgentLoopStartNode(
+                node_id=req.node_id,
+                data=AgentLoopStartNodeData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+            )
+        if req.node_type == AGENT_LOOP_END_NODE_TYPE:
+            return AgentLoopEndNode(
+                node_id=req.node_id,
+                data=AgentLoopEndNodeData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+            )
+        if req.node_type == INTENT_EXECUTOR_NODE_TYPE:
+            return IntentExecutorNode(
+                node_id=req.node_id,
+                data=IntentExecutorNodeData.model_validate(req.data_payload),
+                init_params=self.init_params,
+                runtime_state=self.runtime_state,
+                tool_stream=self.tool_stream,
+                path=self.path,
+                file_runtime=self._file_runtime,
+                file_reference_factory=self._file_ref_factory,
+            )
         if req.node_type != BuiltinNodeTypes.LLM:
             return super().create_node(node_config)
-        data = LLMNodeData.model_validate(req.data_payload)
+        data = DifyLLMNodeData.model_validate(req.data_payload)
         if self.invoke is None:
             raise ValueError("Missing host model stream")
         host_chat = HostChat(
@@ -734,6 +792,7 @@ class RunnerNodeFactory(SlimDslNodeFactory):
         return DifyLLMNode(
             node_id=req.node_id,
             data=data.model_dump(mode="python", by_alias=True),
+            agent_options=data,
             init_params=self.init_params,
             runtime_state=self.runtime_state,
             model_instance=host_chat,
@@ -780,14 +839,16 @@ def restore_engine(
         credentials=DslCredentials(),
         dependencies=[],
     )
-    container_factories: tuple[Any, ...] = ()
-    if caps.workflow_tools:
-        from functools import partial
+    from functools import partial
 
+    container_factories_list: list[Any] = [
+        partial(AgentLoopContainerHandler, capabilities=caps)
+    ]
+    if caps.workflow_tools:
         from .bundled_tools import UnifiedWorkflowToolHandler
 
         file_rt = HostWorkflowFileRuntime.from_capabilities(caps)
-        container_factories = (
+        container_factories_list.append(
             partial(
                 UnifiedWorkflowToolHandler,
                 providers=dict(caps.workflow_tools),
@@ -799,8 +860,9 @@ def restore_engine(
                     for fid, g in caps.file_grants.items()
                 },
                 file_ref_factory=HostFileReferenceFactory(file_rt),
-            ),
+            )
         )
+    container_factories = tuple(container_factories_list)
     return Engine(
         graph=Graph.init(graph_config=graph, node_factory=factory, root_node_id=root),
         runtime_state=state,
@@ -832,7 +894,7 @@ def single_step_graph(graph: Mapping[str, Any], target: str) -> dict[str, Any]:
         raise ValueError("Expected exactly one single_step target")
     node = dict(matches[0])
     data = dict(node["data"])
-    if data["type"] in {"iteration", "loop"}:
+    if data["type"] in {"iteration", "loop", AGENT_LOOP_NODE_TYPE}:
         raise ValueError("Use single container execution for iteration and loop nodes")
     node.pop("parentId", None)
     for key in ("container_id", "loop_id", "iteration_id"):
@@ -964,13 +1026,15 @@ def chat_engine(
         dependencies=[],
         capabilities=capabilities,
     )
-    container_factories: tuple[Any, ...] = ()
-    if capabilities.workflow_tools:
-        from functools import partial
+    from functools import partial
 
+    container_factories_list: list[Any] = [
+        partial(AgentLoopContainerHandler, capabilities=capabilities)
+    ]
+    if capabilities.workflow_tools:
         from .bundled_tools import UnifiedWorkflowToolHandler
 
-        container_factories = (
+        container_factories_list.append(
             partial(
                 UnifiedWorkflowToolHandler,
                 providers=dict(capabilities.workflow_tools),
@@ -982,8 +1046,9 @@ def chat_engine(
                     for fid, g in capabilities.file_grants.items()
                 },
                 file_ref_factory=file_ref_factory,
-            ),
+            )
         )
+    container_factories = tuple(container_factories_list)
     return Engine(
         graph=Graph.init(
             graph_config=graph,

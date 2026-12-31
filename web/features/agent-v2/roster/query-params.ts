@@ -47,7 +47,7 @@ export const rosterSortByQueryParser = parseAsStringLiteral(
 ).withDefault(zGetAgentQuery.shape.sort_by.parse(undefined))
 
 export const rosterTabQueryParsers = {
-  [rosterQueryParamNames.type]: parseAsStringLiteral(['dify', 'external']).withDefault('dify'),
+  [rosterQueryParamNames.type]: parseAsStringLiteral(['dify', 'external']).withDefault('external'),
   [rosterQueryParamNames.keyword]: rosterKeywordQueryParser,
   [rosterQueryParamNames.filter]: rosterFilterQueryParser,
   [rosterQueryParamNames.tagIds]: rosterTagIdsQueryParser,

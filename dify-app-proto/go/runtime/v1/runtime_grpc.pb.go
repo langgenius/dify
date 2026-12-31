@@ -243,6 +243,8 @@ const (
 	ExecutionStateService_LoadDraftVariables_FullMethodName         = "/dify.runtime.v1.ExecutionStateService/LoadDraftVariables"
 	ExecutionStateService_SaveDraftVariables_FullMethodName         = "/dify.runtime.v1.ExecutionStateService/SaveDraftVariables"
 	ExecutionStateService_SaveAppLog_FullMethodName                 = "/dify.runtime.v1.ExecutionStateService/SaveAppLog"
+	ExecutionStateService_LoadAgentContext_FullMethodName           = "/dify.runtime.v1.ExecutionStateService/LoadAgentContext"
+	ExecutionStateService_SaveAgentContext_FullMethodName           = "/dify.runtime.v1.ExecutionStateService/SaveAgentContext"
 )
 
 // ExecutionStateServiceClient is the client API for ExecutionStateService service.
@@ -265,6 +267,8 @@ type ExecutionStateServiceClient interface {
 	LoadDraftVariables(ctx context.Context, in *LoadDraftVarsRequest, opts ...grpc.CallOption) (*DraftVariables, error)
 	SaveDraftVariables(ctx context.Context, in *SaveDraftVarsRequest, opts ...grpc.CallOption) (*Empty, error)
 	SaveAppLog(ctx context.Context, in *SaveAppLogRequest, opts ...grpc.CallOption) (*Empty, error)
+	LoadAgentContext(ctx context.Context, in *LoadAgentContextRequest, opts ...grpc.CallOption) (*AgentContextSnapshot, error)
+	SaveAgentContext(ctx context.Context, in *SaveAgentContextRequest, opts ...grpc.CallOption) (*Empty, error)
 }
 
 type executionStateServiceClient struct {
@@ -435,6 +439,26 @@ func (c *executionStateServiceClient) SaveAppLog(ctx context.Context, in *SaveAp
 	return out, nil
 }
 
+func (c *executionStateServiceClient) LoadAgentContext(ctx context.Context, in *LoadAgentContextRequest, opts ...grpc.CallOption) (*AgentContextSnapshot, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AgentContextSnapshot)
+	err := c.cc.Invoke(ctx, ExecutionStateService_LoadAgentContext_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *executionStateServiceClient) SaveAgentContext(ctx context.Context, in *SaveAgentContextRequest, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, ExecutionStateService_SaveAgentContext_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ExecutionStateServiceServer is the server API for ExecutionStateService service.
 // All implementations must embed UnimplementedExecutionStateServiceServer
 // for forward compatibility.
@@ -455,6 +479,8 @@ type ExecutionStateServiceServer interface {
 	LoadDraftVariables(context.Context, *LoadDraftVarsRequest) (*DraftVariables, error)
 	SaveDraftVariables(context.Context, *SaveDraftVarsRequest) (*Empty, error)
 	SaveAppLog(context.Context, *SaveAppLogRequest) (*Empty, error)
+	LoadAgentContext(context.Context, *LoadAgentContextRequest) (*AgentContextSnapshot, error)
+	SaveAgentContext(context.Context, *SaveAgentContextRequest) (*Empty, error)
 	mustEmbedUnimplementedExecutionStateServiceServer()
 }
 
@@ -512,6 +538,12 @@ func (UnimplementedExecutionStateServiceServer) SaveDraftVariables(context.Conte
 }
 func (UnimplementedExecutionStateServiceServer) SaveAppLog(context.Context, *SaveAppLogRequest) (*Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SaveAppLog not implemented")
+}
+func (UnimplementedExecutionStateServiceServer) LoadAgentContext(context.Context, *LoadAgentContextRequest) (*AgentContextSnapshot, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method LoadAgentContext not implemented")
+}
+func (UnimplementedExecutionStateServiceServer) SaveAgentContext(context.Context, *SaveAgentContextRequest) (*Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SaveAgentContext not implemented")
 }
 func (UnimplementedExecutionStateServiceServer) mustEmbedUnimplementedExecutionStateServiceServer() {}
 func (UnimplementedExecutionStateServiceServer) testEmbeddedByValue()                               {}
@@ -822,6 +854,42 @@ func _ExecutionStateService_SaveAppLog_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ExecutionStateService_LoadAgentContext_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(LoadAgentContextRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ExecutionStateServiceServer).LoadAgentContext(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ExecutionStateService_LoadAgentContext_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ExecutionStateServiceServer).LoadAgentContext(ctx, req.(*LoadAgentContextRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ExecutionStateService_SaveAgentContext_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SaveAgentContextRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ExecutionStateServiceServer).SaveAgentContext(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ExecutionStateService_SaveAgentContext_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ExecutionStateServiceServer).SaveAgentContext(ctx, req.(*SaveAgentContextRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ExecutionStateService_ServiceDesc is the grpc.ServiceDesc for ExecutionStateService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -892,6 +960,14 @@ var ExecutionStateService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SaveAppLog",
 			Handler:    _ExecutionStateService_SaveAppLog_Handler,
+		},
+		{
+			MethodName: "LoadAgentContext",
+			Handler:    _ExecutionStateService_LoadAgentContext_Handler,
+		},
+		{
+			MethodName: "SaveAgentContext",
+			Handler:    _ExecutionStateService_SaveAgentContext_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

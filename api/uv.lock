@@ -1465,67 +1465,6 @@ wheels = [
 ]
 
 [[package]]
-name = "dify-agent"
-version = "1.21.1"
-source = { editable = "../dify-agent" }
-dependencies = [
-    { name = "httpx" },
-    { name = "httpx2" },
-    { name = "pydantic" },
-    { name = "pydantic-ai-harness" },
-    { name = "pydantic-ai-slim" },
-    { name = "typing-extensions" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "e2b", marker = "extra == 'server'", specifier = ">=2.55.1,<3.0.0" },
-    { name = "fastapi", marker = "extra == 'server'", specifier = "==0.136.0" },
-    { name = "graphon", marker = "extra == 'server'", specifier = "==0.10.0" },
-    { name = "grpcio", marker = "extra == 'server'", specifier = ">=1.60.0,<2.0.0" },
-    { name = "h2", marker = "extra == 'server'", specifier = ">=4.0.0,<5.0.0" },
-    { name = "httpx", specifier = "==0.28.1" },
-    { name = "httpx2", specifier = ">=2.5.0,<3.0.0" },
-    { name = "jsonschema", marker = "extra == 'server'", specifier = ">=4.23.0,<5.0.0" },
-    { name = "jwcrypto", marker = "extra == 'server'", specifier = ">=1.5.6,<2" },
-    { name = "logfire", extras = ["fastapi", "httpx", "redis"], marker = "extra == 'server'", specifier = ">=5.2.0,<6.0.0" },
-    { name = "meteorjson", extras = ["orjson"], marker = "extra == 'server'", specifier = ">=3.13.0,<4" },
-    { name = "openshell", marker = "extra == 'server'", specifier = ">=0.1.3,<0.2.0" },
-    { name = "pillow", marker = "extra == 'server'", specifier = ">=13.0.0,<14" },
-    { name = "pydantic", marker = "python_full_version < '3.15'", specifier = ">=2.12.5,<2.13" },
-    { name = "pydantic", marker = "python_full_version >= '3.15'", specifier = ">=2.14,<2.15" },
-    { name = "pydantic-ai-harness", specifier = ">=0.78.0,<0.79.0" },
-    { name = "pydantic-ai-slim", specifier = "==2.78.0" },
-    { name = "pydantic-ai-slim", extras = ["anthropic", "google", "openai"], marker = "extra == 'server'", specifier = "==2.78.0" },
-    { name = "pydantic-settings", marker = "extra == 'server'", specifier = ">=2.12.0,<3.0.0" },
-    { name = "redis", marker = "extra == 'server'", specifier = ">=7.4.0,<8.0.0" },
-    { name = "referencing", marker = "extra == 'server'", specifier = ">=0.37.0,<0.38.0" },
-    { name = "typing-extensions", specifier = ">=4.12.2,<5.0.0" },
-    { name = "uvicorn", extras = ["standard"], marker = "extra == 'server'", specifier = "==0.46.0" },
-    { name = "websockets", marker = "extra == 'server'", specifier = ">=15.0,<17.0" },
-]
-provides-extras = ["server"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "coverage", extras = ["toml"], specifier = ">=7.10.7" },
-    { name = "fakeredis", extras = ["lua"], specifier = ">=2.31.0" },
-    { name = "pyrefly", specifier = ">=1.2.0" },
-    { name = "pytest", specifier = ">=9.0.3" },
-    { name = "pytest-examples", specifier = ">=0.0.18" },
-    { name = "pytest-mock", specifier = ">=3.14.0" },
-    { name = "ruff", specifier = ">=0.15.11" },
-    { name = "types-grpcio", specifier = ">=1.60.0" },
-    { name = "types-protobuf", specifier = ">=4.25.0" },
-]
-docs = [
-    { name = "mkdocs", specifier = ">=1.6.1,<2" },
-    { name = "mkdocs-glightbox", specifier = ">=0.4.0" },
-    { name = "mkdocs-material", specifier = ">=9.7.0" },
-    { name = "mkdocstrings-python", specifier = ">=2.0.0" },
-]
-
-[[package]]
 name = "dify-api"
 version = "1.21.1"
 source = { virtual = "." }
@@ -1556,7 +1495,6 @@ dependencies = [
     { name = "darabonba-core" },
     { name = "defusedxml" },
     { name = "deprecated" },
-    { name = "dify-agent" },
     { name = "dify-app-proto" },
     { name = "dify-runner-core" },
     { name = "dify-trace-sdk" },
@@ -1940,7 +1878,6 @@ requires-dist = [
     { name = "darabonba-core", specifier = ">=1.0.5,<2.0.0" },
     { name = "defusedxml", specifier = ">=0.7.1,<1.0.0" },
     { name = "deprecated", specifier = ">=1.3.1,<2.0.0" },
-    { name = "dify-agent", editable = "../dify-agent" },
     { name = "dify-app-proto", editable = "../dify-app-proto/python" },
     { name = "dify-runner-core", editable = "../dify-runner/python" },
     { name = "dify-trace-sdk", editable = "providers/trace/trace-sdk" },
@@ -5940,20 +5877,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/69/44/36f1a6e523abc58ae5f928898e4aca2e0ea509b5aa6f6f392a5d882be928/pydantic-2.12.5.tar.gz", hash = "sha256:4d351024c75c0f085a9febbb665ce8c0c6ec5d30e903bdb6394b7ede26aebb49", size = 821591, upload-time = "2025-11-26T15:11:46.471Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/5a/87/b70ad306ebb6f9b585f114d0ac2137d792b48be34d732d60e597c2f8465a/pydantic-2.12.5-py3-none-any.whl", hash = "sha256:e561593fccf61e8a20fc46dfc2dfe075b8be7d0188df33f221ad1f0139180f9d", size = 463580, upload-time = "2025-11-26T15:11:44.605Z" },
-]
-
-[[package]]
-name = "pydantic-ai-harness"
-version = "0.78.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "genai-prices" },
-    { name = "httpx2" },
-    { name = "pydantic-ai-slim" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/2b/91/276e70fd674c06d3296e717346383d10f87de7f2b193dc12d6ca481bc8cd/pydantic_ai_harness-0.78.0.tar.gz", hash = "sha256:dd60279796aaa42c93b93da0ef278599d810c6a1fadf73c8c605ce78bf5ddf2e", size = 2030366, upload-time = "2026-12-02T17:49:52.08Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/eb/ef/e103abfe38bba3614cf1d7dd11fda6c34a2179caad7a4f85c36ec6f24aa2/pydantic_ai_harness-0.78.0-py3-none-any.whl", hash = "sha256:ea809f849181466ad02a513fac4249db78b0c060041eb8ca3b47c0db94a792dd", size = 2446173, upload-time = "2026-12-02T17:49:39.791Z" },
 ]
 
 [[package]]

@@ -159,7 +159,9 @@ export const preprocessNodesAndEdges = (nodes: Node[], edges: Edge[]) => {
 
     const parentNode = nodes.find((node) => node.id === startNode!.parentId) || null
     const isInIteration = !!parentNode && parentNode.data.type === BlockEnum.Iteration
-    const isInLoop = !!parentNode && parentNode.data.type === BlockEnum.Loop
+    const isInLoop =
+      !!parentNode &&
+      (parentNode.data.type === BlockEnum.Loop || parentNode.data.type === BlockEnum.AgentLoop)
 
     return {
       id: `${source}-${sourceHandle}-${target}-${targetHandle}`,
@@ -223,7 +225,9 @@ export const initialNodes = (originNodes: Node[], originEdges: Edge[]) => {
   return nodes.map((node) => {
     const parentNode = node.parentId ? nodesById.get(node.parentId) : undefined
     const isNested =
-      parentNode?.data.type === BlockEnum.Iteration || parentNode?.data.type === BlockEnum.Loop
+      parentNode?.data.type === BlockEnum.Iteration ||
+      parentNode?.data.type === BlockEnum.Loop ||
+      parentNode?.data.type === BlockEnum.AgentLoop
 
     node.zIndex = isNested ? NESTED_ELEMENT_Z_INDEX : 0
 
@@ -305,6 +309,11 @@ export const initialNodes = (originNodes: Node[], originEdges: Edge[]) => {
       const loopNodeData = node.data as LoopNodeType
       loopNodeData._children = iterationOrLoopNodeMap[node.id] || []
       loopNodeData.error_handle_mode = loopNodeData.error_handle_mode || ErrorHandleMode.Terminated
+    }
+
+    if (node.data.type === BlockEnum.AgentLoop) {
+      const agentLoopNodeData = node.data as { _children?: { nodeId: string; nodeType: BlockEnum }[] }
+      agentLoopNodeData._children = iterationOrLoopNodeMap[node.id] || []
     }
 
     if (
@@ -429,10 +438,15 @@ export const initialEdges = (originEdges: Edge[], originNodes: Node[]) => {
       const sourceParentNode = sourceNode?.parentId ? nodesMap[sourceNode.parentId] : undefined
       const targetParentNode = targetNode?.parentId ? nodesMap[targetNode.parentId] : undefined
       const nestedParentNode = [sourceParentNode, targetParentNode].find(
-        (node) => node?.data.type === BlockEnum.Iteration || node?.data.type === BlockEnum.Loop,
+        (node) =>
+          node?.data.type === BlockEnum.Iteration ||
+          node?.data.type === BlockEnum.Loop ||
+          node?.data.type === BlockEnum.AgentLoop,
       )
       const isInIteration = nestedParentNode?.data.type === BlockEnum.Iteration
-      const isInLoop = nestedParentNode?.data.type === BlockEnum.Loop
+      const isInLoop =
+        nestedParentNode?.data.type === BlockEnum.Loop ||
+        nestedParentNode?.data.type === BlockEnum.AgentLoop
       edge.data = {
         ...edge.data,
         isInIteration,

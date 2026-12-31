@@ -869,7 +869,7 @@ def test_task_files_are_bounded_and_isolated() -> None:
     assert first.write_file("/scratch/plan", "private") == "Saved"
     assert first.read_file("/scratch/plan") == "private"
     guides = [path for path in second.list_files() if path.startswith("/workflow/")]
-    assert len(guides) == 7
+    assert len(guides) == 8
     for guide in guides:
         assert guide in second.read_file("/dsl.md")
         assert second.read_file(guide).startswith("# ")

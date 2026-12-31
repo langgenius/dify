@@ -101,9 +101,10 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "test-sandbox-token",
         )
         self.assertEqual(
-            services["agent_backend"]["environment"]["DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN"],
+            services["app_runtime"]["environment"]["AGENT_SANDBOX_LOCAL_AUTH_TOKEN"],
             "test-sandbox-token",
         )
+        self.assertNotIn("agent_backend", services)
         self.assertFalse((DOCKER_DIR / ".env.custom.example").exists())
         self.assertEqual(services["elasticsearch"]["environment"]["xpack.security.enabled"], "true")
         self.assertEqual(services["elasticsearch"]["environment"]["discovery.type"], "single-node")
@@ -306,14 +307,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
         self.assertIn("max_connections=121", postgres["command"])
 
     def test_agent_sandbox_token_is_a_root_input_for_both_consumers(self):
-        template = (DOCKER_DIR / "envs/core-services/dify-agent.defaults").read_text()
-        self.assertNotRegex(template, r"(?m)^DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN=")
-        self.copy_template(
-            "envs/core-services/dify-agent.defaults",
-            "envs/core-services/dify-agent.env",
-        )
-        local = self.project / "envs/core-services/dify-agent.env"
-        local.write_text(local.read_text() + "\nDIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN=service-only-token\n")
         root = self.project / ".env"
         original = root.read_text()
         for setting, expected in (
@@ -335,7 +328,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
                 )
                 services = self.render()
                 self.assertEqual(
-                    services["agent_backend"]["environment"]["DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN"],
+                    services["app_runtime"]["environment"]["AGENT_SANDBOX_LOCAL_AUTH_TOKEN"],
                     expected,
                 )
                 self.assertEqual(
@@ -344,18 +337,18 @@ class ComposeEnvironmentTests(unittest.TestCase):
                 )
 
     def test_legacy_agent_names_and_canonical_overrides(self):
-        self.override_root({"DIFY_AGENT_SHELLCTL_ENTRYPOINT": "http://legacy-sandbox:5004", "ENABLE_AGENT_V2": "false"})
+        self.override_root({"DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT": "http://legacy-sandbox:5004", "ENABLE_AGENT_V2": "false"})
         services = self.render()
         self.assertEqual(
-            services["agent_backend"]["environment"]["DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT"], "http://legacy-sandbox:5004"
+            services["app_runtime"]["environment"]["AGENT_SANDBOX_LOCAL_ENDPOINT"], "http://legacy-sandbox:5004"
         )
         self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_ENABLE_AGENT_V2"], "true")
         self.override_root(
-            {"DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT": "http://current-sandbox:5004", "NEXT_PUBLIC_ENABLE_AGENT_V2": "false"}
+            {"AGENT_SANDBOX_LOCAL_ENDPOINT": "http://current-sandbox:5004", "NEXT_PUBLIC_ENABLE_AGENT_V2": "false"}
         )
         services = self.render()
         self.assertEqual(
-            services["agent_backend"]["environment"]["DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT"], "http://current-sandbox:5004"
+            services["app_runtime"]["environment"]["AGENT_SANDBOX_LOCAL_ENDPOINT"], "http://current-sandbox:5004"
         )
         self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_ENABLE_AGENT_V2"], "false")
         self.override_root({"NEXT_PUBLIC_ENABLE_AGENT_V2": ""})
@@ -1051,7 +1044,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "worker",
             "worker-beat",
             "plugin-daemon",
-            "dify-agent",
         ):
             self.copy_template(f"envs/core-services/{name}.defaults", f"envs/core-services/{name}.env")
         self.copy_template(
@@ -1087,10 +1079,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
         )
         self.assertEqual(services["plugin_daemon"]["environment"]["DB_DATABASE"], "dify_plugin")
         self.assertEqual(services["redis"]["environment"]["REDISCLI_AUTH"], "test-redis-password")
-        self.assertEqual(
-            services["agent_backend"]["environment"]["DIFY_AGENT_REDIS_URL"],
-            "redis://:test-redis-password@redis:6379/2",
-        )
         # Execute the command with a harmless stand-in for the image entrypoint.
         executable = self.project / "docker-entrypoint.sh"
         executable.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
@@ -1128,7 +1116,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
             self.assertFalse((self.project / "should-not-exist").exists())
 
     def test_root_plugin_credentials_reach_every_consumer(self):
-        for name in ("api-worker", "api", "worker", "worker-beat", "plugin-daemon", "dify-agent"):
+        for name in ("api-worker", "api", "worker", "worker-beat", "plugin-daemon"):
             self.copy_template(f"envs/core-services/{name}.defaults", f"envs/core-services/{name}.env")
         api_services = (
             "api",
@@ -1139,12 +1127,10 @@ class ComposeEnvironmentTests(unittest.TestCase):
             "PLUGIN_DAEMON_KEY": {
                 **dict.fromkeys((*api_services, "worker_beat"), "PLUGIN_DAEMON_KEY"),
                 "plugin_daemon": "SERVER_KEY",
-                "agent_backend": "DIFY_AGENT_PLUGIN_DAEMON_API_KEY",
             },
             "PLUGIN_DIFY_INNER_API_KEY": {
                 **dict.fromkeys(api_services, "INNER_API_KEY_FOR_PLUGIN"),
                 "plugin_daemon": "DIFY_INNER_API_KEY",
-                "agent_backend": "DIFY_AGENT_INNER_API_KEY",
             },
         }
         for key, consumers in cases.items():
@@ -1172,23 +1158,6 @@ class ComposeEnvironmentTests(unittest.TestCase):
             check=True,
         )
         self.assertEqual(result.stdout, "3")
-
-    def test_e2b_overlay_preserves_service_credentials(self):
-        self.copy_template("docker-compose.e2b.yaml", "docker-compose.e2b.yaml")
-        self.copy_template(
-            "envs/core-services/dify-agent.defaults",
-            "envs/core-services/dify-agent.env",
-            {
-                "DIFY_AGENT_E2B_API_KEY": "service-api-key",
-                "DIFY_AGENT_E2B_TEMPLATE": "custom-template",
-            },
-        )
-        values = self.render("-f", "docker-compose.yaml", "-f", "docker-compose.e2b.yaml")["agent_backend"][
-            "environment"
-        ]
-        self.assertEqual(values["DIFY_AGENT_RUNTIME_BACKEND"], "e2b")
-        self.assertEqual(values["DIFY_AGENT_E2B_API_KEY"], "service-api-key")
-        self.assertEqual(values["DIFY_AGENT_E2B_TEMPLATE"], "custom-template")
 
     def test_generator_creates_only_root_env_and_preserves_edits(self):
         for source in (
@@ -1254,7 +1223,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
         services = self.render()
         self.assertEqual(services["web"]["environment"]["NEXT_PUBLIC_ENABLE_HITL_IM"], "true")
         self.assertEqual(services["api"]["environment"]["PASSWORD_PEPPER"], "api-only-test-secret")
-        for name in ("web", "plugin_daemon", "nginx", "db_postgres", "agent_backend", "app_runner"):
+        for name in ("web", "plugin_daemon", "nginx", "db_postgres", "app_runner"):
             self.assertNotIn("PASSWORD_PEPPER", services[name]["environment"], name)
 
     def test_app_runner_default_and_overlay(self):
@@ -1277,7 +1246,7 @@ class ComposeEnvironmentTests(unittest.TestCase):
         self.assertNotIn("network_mode", profile_services["app_runtime"])
         self.assertEqual(
             set(profile_services["app_runtime"]["networks"]),
-            {"app_runner_network", "ssrf_proxy_network", "default"},
+            {"app_runner_network", "agent_sandbox_network", "ssrf_proxy_network", "default"},
         )
         self.assertEqual(
             profile_services["app_runtime"]["environment"]["MIGRATION_ENABLED"], "false"

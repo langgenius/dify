@@ -52,6 +52,7 @@ from services.app_runtime import (
     SecretHandleFn,
     TextTool,
     UnsupportedWorkflowError,
+    intent_executor_tool_spec,
     is_standalone_pausable_graph,
     knowledge_graph,
     knowledge_node_spec,
@@ -284,7 +285,14 @@ class SQLWorkflowPublicationStore:
             spec, _ = self._check_search(session, row.tenant_id, row.app_id, row.graph)
             return spec, spec.query(row.inputs)
 
-    def active_tool(self, run: Run, path: tuple[str, ...], node_id: str = "") -> tuple[TextTool, dict[str, str] | None]:
+    def active_tool(
+        self,
+        run: Run,
+        path: tuple[str, ...],
+        node_id: str = "",
+        *,
+        tool_binding_id: str = "",
+    ) -> tuple[TextTool, dict[str, JsonValue] | None]:
         """Recheck actor and running task before resolving tool metadata from its immutable snapshot."""
         with self._sessions() as session:
             row = active_snapshot(session, run)
@@ -298,17 +306,23 @@ class SQLWorkflowPublicationStore:
                     if not node_id:
                         raise
                     child_graph = resolve_tool_graph(session, run.revision, graph, path)
+                    if tool_binding_id:
+                        return intent_executor_tool_spec(child_graph, node_id, tool_binding_id, app_id)
                     return tool_node_spec(child_graph, node_id, app_id), None
                 if node_id:
+                    if tool_binding_id:
+                        return intent_executor_tool_spec(graph, node_id, tool_binding_id, app_id)
                     try:
                         spec, _ = text_tool(graph, self._policy.read_only_tools, app_id)
-                        return spec, spec.arguments(inputs)
+                        return spec, dict(spec.arguments(inputs))
                     except (UnsupportedWorkflowError, ValueError):
                         return tool_node_spec(graph, node_id, app_id), None
             elif self._policy.allow_tools and node_id:
+                if tool_binding_id:
+                    return intent_executor_tool_spec(graph, node_id, tool_binding_id, app_id)
                 return tool_node_spec(graph, node_id, app_id), None
             spec, _ = text_tool(graph, self._policy.read_only_tools, app_id)
-            return spec, spec.arguments(inputs)
+            return spec, dict(spec.arguments(inputs))
 
     def publication(
         self, revision: Revision, *, evaluation_account_id: str = "", internal_source: str = ""

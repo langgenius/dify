@@ -504,7 +504,9 @@ export const useNodesInteractions = () => {
 
     const parendNode = nodes.find((node) => node.id === targetNode?.parentId)
     const isInIteration = parendNode && parendNode.data.type === BlockEnum.Iteration
-    const isInLoop = !!parendNode && parendNode.data.type === BlockEnum.Loop
+    const isInLoop =
+      !!parendNode &&
+      (parendNode.data.type === BlockEnum.Loop || parendNode.data.type === BlockEnum.AgentLoop)
 
     const newEdge = {
       id: `${source}-${sourceHandle}-${target}-${targetHandle}`,
@@ -696,7 +698,7 @@ export const useNodesInteractions = () => {
       }
     }
 
-    if (currentNode.data.type === BlockEnum.Loop) {
+    if (currentNode.data.type === BlockEnum.Loop || currentNode.data.type === BlockEnum.AgentLoop) {
       const loopChildren = nodes.filter((node) => node.parentId === currentNode.id)
 
       if (loopChildren.length) {
@@ -808,9 +810,11 @@ export const useNodesInteractions = () => {
     const shouldCreateInlineAgentBinding =
       nodeType === BlockEnum.AgentV2 &&
       agentV2NodeDefaultsNeedInlineBinding(defaultValue, pluginDefaultValue)
-    const { newNode, newIterationStartNode, newLoopStartNode } = generateNewNode({
-      type: getNodeCustomTypeByNodeDataType(nodeType),
-      data: {
+    const { newNode, newIterationStartNode, newLoopStartNode, newChildNodes, newChildEdges } =
+      generateNewNode({
+        type: getNodeCustomTypeByNodeDataType(nodeType),
+        isChatflow: isChatflow || nodes.some((n) => n.data.type === BlockEnum.Answer),
+        data: {
         ...(defaultValue as Node['data']),
         title:
           nodesWithSameType.length > 0
@@ -853,7 +857,9 @@ export const useNodesInteractions = () => {
 
       const parentNode = nodes.find((node) => node.id === prevNode!.parentId) || null
       const isInIteration = !!parentNode && parentNode.data.type === BlockEnum.Iteration
-      const isInLoop = !!parentNode && parentNode.data.type === BlockEnum.Loop
+      const isInLoop =
+        !!parentNode &&
+        (parentNode.data.type === BlockEnum.Loop || parentNode.data.type === BlockEnum.AgentLoop)
 
       if (prevNode!.parentId) {
         newNode.data.isInIteration = isInIteration
@@ -942,6 +948,7 @@ export const useNodesInteractions = () => {
         if (newIterationStartNode) draft.push(newIterationStartNode)
 
         if (newLoopStartNode) draft.push(newLoopStartNode)
+        if (newChildNodes?.length) draft.push(...newChildNodes)
       })
 
       if (
@@ -969,6 +976,7 @@ export const useNodesInteractions = () => {
           }
         })
         if (newEdge) draft.push(newEdge)
+        if (newChildEdges?.length) draft.push(...newChildEdges)
       })
 
       setNodes(newNodes)
@@ -996,7 +1004,9 @@ export const useNodesInteractions = () => {
 
       const parentNode = nodes.find((node) => node.id === nextNode.parentId) || null
       const isInIteration = !!parentNode && parentNode.data.type === BlockEnum.Iteration
-      const isInLoop = !!parentNode && parentNode.data.type === BlockEnum.Loop
+      const isInLoop =
+        !!parentNode &&
+        (parentNode.data.type === BlockEnum.Loop || parentNode.data.type === BlockEnum.AgentLoop)
 
       if (parentNode && nextNode.parentId) {
         newNode.data.isInIteration = isInIteration
@@ -1093,6 +1103,7 @@ export const useNodesInteractions = () => {
         draft.push(newNode)
         if (newIterationStartNode) draft.push(newIterationStartNode)
         if (newLoopStartNode) draft.push(newLoopStartNode)
+        if (newChildNodes?.length) draft.push(...newChildNodes)
       })
       if (newEdge) {
         const newEdges = produce(edges, (draft) => {
@@ -1127,7 +1138,9 @@ export const useNodesInteractions = () => {
 
       const parentNode = nodes.find((node) => node.id === prevNode.parentId) || null
       const isInIteration = !!parentNode && parentNode.data.type === BlockEnum.Iteration
-      const isInLoop = !!parentNode && parentNode.data.type === BlockEnum.Loop
+      const isInLoop =
+        !!parentNode &&
+        (parentNode.data.type === BlockEnum.Loop || parentNode.data.type === BlockEnum.AgentLoop)
 
       if (parentNode && prevNode.parentId) {
         newNode.data.isInIteration = isInIteration
@@ -1174,7 +1187,9 @@ export const useNodesInteractions = () => {
       const isNextNodeInIteration =
         !!nextNodeParentNode && nextNodeParentNode.data.type === BlockEnum.Iteration
       const isNextNodeInLoop =
-        !!nextNodeParentNode && nextNodeParentNode.data.type === BlockEnum.Loop
+        !!nextNodeParentNode &&
+        (nextNodeParentNode.data.type === BlockEnum.Loop ||
+          nextNodeParentNode.data.type === BlockEnum.AgentLoop)
 
       if (
         nodeType !== BlockEnum.IfElse &&
@@ -1242,6 +1257,7 @@ export const useNodesInteractions = () => {
         draft.push(newNode)
         if (newIterationStartNode) draft.push(newIterationStartNode)
         if (newLoopStartNode) draft.push(newLoopStartNode)
+        if (newChildNodes?.length) draft.push(...newChildNodes)
       })
       setNodes(newNodes)
       if (
@@ -1272,6 +1288,7 @@ export const useNodesInteractions = () => {
         if (newPrevEdge) draft.push(newPrevEdge)
 
         if (newNextEdge) draft.push(newNextEdge)
+        if (newChildEdges?.length) draft.push(...newChildEdges)
       })
       setEdges(newEdges)
     }
@@ -1349,7 +1366,9 @@ export const useNodesInteractions = () => {
     })
     const parentNode = nodes.find((node) => node.id === currentNode.parentId)
     const newNodeIsInIteration = !!parentNode && parentNode.data.type === BlockEnum.Iteration
-    const newNodeIsInLoop = !!parentNode && parentNode.data.type === BlockEnum.Loop
+    const newNodeIsInLoop =
+      !!parentNode &&
+      (parentNode.data.type === BlockEnum.Loop || parentNode.data.type === BlockEnum.AgentLoop)
     const outgoingEdges = connectedEdges.filter((edge) => edge.source === currentNodeId)
     const normalizedSourceHandle = sourceHandle || 'source'
     const outgoingHandles = new Set(outgoingEdges.map((edge) => edge.sourceHandle || 'source'))
@@ -1382,7 +1401,10 @@ export const useNodesInteractions = () => {
             : nodes.find((node) => node.id === targetNodeForEdge.parentId) || null
         const isInIteration =
           !!targetParentNode && targetParentNode.data.type === BlockEnum.Iteration
-        const isInLoop = !!targetParentNode && targetParentNode.data.type === BlockEnum.Loop
+        const isInLoop =
+          !!targetParentNode &&
+          (targetParentNode.data.type === BlockEnum.Loop ||
+            targetParentNode.data.type === BlockEnum.AgentLoop)
 
         acc.push({
           ...edge,
@@ -2062,7 +2084,8 @@ export const useNodesInteractions = () => {
               nodes.find((n) => n.id === sourceNode.parentId))
             : null
         const isInIteration = parentNode?.data.type === BlockEnum.Iteration
-        const isInLoop = parentNode?.data.type === BlockEnum.Loop
+        const isInLoop =
+          parentNode?.data.type === BlockEnum.Loop || parentNode?.data.type === BlockEnum.AgentLoop
         const newEdge: Edge = {
           ...edge,
           id: `${sourceId}-${edge.sourceHandle}-${targetId}-${edge.targetHandle}`,

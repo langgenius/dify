@@ -9,7 +9,14 @@ from typing import Any
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from graphon.enums import BuiltinNodeTypes
 
-from .constants import KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE, MODEL_NODE_TYPES
+from .constants import (
+    AGENT_LOOP_END_NODE_TYPE,
+    AGENT_LOOP_NODE_TYPE,
+    AGENT_LOOP_START_NODE_TYPE,
+    INTENT_EXECUTOR_NODE_TYPE,
+    KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE,
+    MODEL_NODE_TYPES,
+)
 from .host_compute import (
     ExecuteCodeCallback,
     HttpProxyCallback,
@@ -36,6 +43,8 @@ SaveChatMessage = Callable[[rt.SaveChatMessageRequest], rt.Empty]
 LoadHistory = Callable[[rt.LoadHistoryRequest], rt.ConversationHistory]
 LoadDraftVars = Callable[[rt.LoadDraftVarsRequest], rt.DraftVariables]
 SaveDraftVars = Callable[[rt.SaveDraftVarsRequest], rt.Empty]
+LoadAgentContext = Callable[[rt.LoadAgentContextRequest], rt.AgentContextSnapshot]
+SaveAgentContext = Callable[[rt.SaveAgentContextRequest], rt.Empty]
 
 # Pure Graphon node types that require no host callback or external adapter.
 # Shared between the API publisher/selector and the standalone runner worker so
@@ -56,6 +65,9 @@ LOCAL_NODES: frozenset[str] = (
             BuiltinNodeTypes.LOOP_START,
             BuiltinNodeTypes.LOOP_END,
             BuiltinNodeTypes.VARIABLE_ASSIGNER,
+            AGENT_LOOP_NODE_TYPE,
+            AGENT_LOOP_START_NODE_TYPE,
+            AGENT_LOOP_END_NODE_TYPE,
         }
     )
     | TRIGGER_NODE_TYPES
@@ -94,8 +106,11 @@ class HostCapabilities:
     load_history: LoadHistory | None = None
     load_draft_vars: LoadDraftVars | None = None
     save_draft_vars: SaveDraftVars | None = None
+    load_agent_context: LoadAgentContext | None = None
+    save_agent_context: SaveAgentContext | None = None
     initial_history: tuple[rt.ChatMessage, ...] = ()
     conversation_id: str = ""
+    message_id: str = ""
     workflow_tools: Mapping[str, Any] = field(default_factory=dict)
 
     def hosted_node_types(
@@ -113,6 +128,7 @@ class HostCapabilities:
             return hosted
         if self.tool_stream is not None:
             hosted.add(BuiltinNodeTypes.TOOL)
+            hosted.add(INTENT_EXECUTOR_NODE_TYPE)
         if self.retrieve is not None:
             hosted.add(BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL)
         if self.retrieve_v2 is not None:

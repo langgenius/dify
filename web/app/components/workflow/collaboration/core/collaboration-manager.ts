@@ -906,7 +906,38 @@ export class CollaborationManager {
   }
 
   getEdges(): Edge[] {
-    return this.edgesMap ? (Array.from(this.edgesMap.values()) as Edge[]) : []
+    if (!this.edgesMap) return []
+    const rawEdges = Array.from(this.edgesMap.values()) as Edge[]
+    if (!this.nodesMap || rawEdges.length === 0) return rawEdges
+    const nodesById = new Map(this.getNodes().map((n) => [n.id, n]))
+    return rawEdges.map((edge) => {
+      const sourceNode = nodesById.get(edge.source)
+      const targetNode = nodesById.get(edge.target)
+      const parentId = sourceNode?.parentId || targetNode?.parentId
+      if (!parentId) return edge
+      const parentNode = nodesById.get(parentId)
+      const parentType = parentNode?.data?.type
+      const isInIteration = parentType === 'iteration'
+      const isInLoop = parentType === 'loop' || parentType === 'agent-loop'
+      if (!isInIteration && !isInLoop) return edge
+      if (
+        edge.zIndex === 1001 &&
+        Boolean(edge.data?.isInIteration) === isInIteration &&
+        Boolean(edge.data?.isInLoop) === isInLoop
+      )
+        return edge
+      return {
+        ...edge,
+        zIndex: 1001,
+        data: {
+          ...edge.data,
+          isInIteration,
+          iteration_id: isInIteration ? parentId : undefined,
+          isInLoop,
+          loop_id: isInLoop ? parentId : undefined,
+        } as Edge['data'],
+      }
+    })
   }
 
   canRestoreGraphFromCrdt(): boolean {

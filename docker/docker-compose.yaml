@@ -276,8 +276,6 @@ services:
         required: false
       redis:
         condition: service_started
-      agent_backend:
-        condition: service_started
     volumes:
       # Mount the storage directory to the container, for storing user files.
       - ./volumes/app/storage:/app/api/storage
@@ -354,8 +352,6 @@ services:
         condition: service_healthy
         required: false
       redis:
-        condition: service_started
-      agent_backend:
         condition: service_started
     volumes:
       # Mount the storage directory to the container, for storing user files.
@@ -450,6 +446,11 @@ services:
       APP_RUNNER_ENDPOINT: ${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}
       APP_RUNNER_RESUME_ENDPOINT: ${APP_RUNNER_RESUME_ENDPOINT:-${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}}
       APP_RUNNER_ALLOW_INSECURE_CHANNEL: ${APP_RUNNER_ALLOW_INSECURE_CHANNEL:-true}
+      AGENT_SANDBOX_BACKEND: ${AGENT_SANDBOX_BACKEND:-${DIFY_AGENT_RUNTIME_BACKEND:-local}}
+      AGENT_SANDBOX_LOCAL_ENDPOINT: ${AGENT_SANDBOX_LOCAL_ENDPOINT:-${DIFY_AGENT_LOCAL_SANDBOX_ENDPOINT:-http://local_sandbox:5004}}
+      AGENT_SANDBOX_LOCAL_AUTH_TOKEN: ${AGENT_SANDBOX_LOCAL_AUTH_TOKEN:-${DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN:-${DIFY_AGENT_SHELLCTL_AUTH_TOKEN:-}}}
+      AGENT_SANDBOX_ENTERPRISE_GATEWAY_ENDPOINT: ${AGENT_SANDBOX_ENTERPRISE_GATEWAY_ENDPOINT:-${DIFY_AGENT_ENTERPRISE_SANDBOX_GATEWAY_ENDPOINT:-}}
+      AGENT_SANDBOX_ENTERPRISE_GATEWAY_AUTH_TOKEN: ${AGENT_SANDBOX_ENTERPRISE_GATEWAY_AUTH_TOKEN:-${DIFY_AGENT_ENTERPRISE_SANDBOX_GATEWAY_AUTH_TOKEN:-}}
     entrypoint:
       - python
       - app_runtime_server.py
@@ -477,6 +478,7 @@ services:
       start_period: 15s
     networks:
       - app_runner_network
+      - agent_sandbox_network
       - ssrf_proxy_network
       - default
 
@@ -642,13 +644,12 @@ services:
 
   # Local sandbox for Dify Agent shell workspaces.
   # Network isolation: local_sandbox has NO direct route to `api`. Its only
-  # networks are `agent_sandbox_network` (so agent_backend can reach it on 5004
-  # for shellctl, and it can reach agent_backend directly) and
-  # `local_sandbox_proxy_network` (so its egress is forced through
-  # agent_ssrf_proxy).
-  # All non-agent_backend/localhost traffic goes through the Squid forward proxy
-  # on port 3128, which only allows agent_backend /agent-stub/ and the Dify API
-  # /files/* endpoints (see ssrf_proxy/squid-agent.conf.template).
+  # networks are `agent_sandbox_network` (so app_runtime can reach it on 5004
+  # for shellctl) and `local_sandbox_proxy_network` (so its egress is forced
+  # through agent_ssrf_proxy).
+  # All non-localhost traffic goes through the Squid forward proxy on port 3128,
+  # which only allows the Dify API /files/* endpoints (see
+  # ssrf_proxy/squid-agent.conf.template).
   local_sandbox:
     image: langgenius/dify-agent-local-sandbox:1.21.1
     command: ["shellctl", "serve", "--listen", "0.0.0.0:5004", "--require-auth-token"]
@@ -719,33 +720,7 @@ services:
         condition: service_healthy
         required: false
 
-  # Dify Agent backend service.
-  agent_backend:
-    image: langgenius/dify-agent-backend:1.21.1
-    restart: always
-    env_file:
-      - path: ./envs/security.env
-        required: false
-      - path: ./envs/databases/redis.env
-        required: false
-      - path: ./envs/core-services/dify-agent.env
-        required: false
-      - ./.env
-      - ./envs/core-services/dify-agent.defaults
-    environment:
-      DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN: ${DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN:-${DIFY_AGENT_SHELLCTL_AUTH_TOKEN:-}}
-    depends_on:
-      redis:
-        condition: service_started
-      plugin_daemon:
-        condition: service_started
-    networks:
-      - default
-      # Shared internal network with local_sandbox so agent_backend can reach it
-      # on port 5004 (shellctl entrypoint) while local_sandbox stays off `default`.
-      - agent_sandbox_network
-
-  # Dedicated SSRF proxy for the dify-agent local_sandbox.
+  # Dedicated SSRF proxy for local_sandbox.
   agent_ssrf_proxy:
     image: ubuntu/squid:latest
     restart: always
@@ -764,7 +739,7 @@ services:
         required: false
       - ./envs/infrastructure/ssrf-proxy.defaults
     networks:
-      # Needs to reach api and agent_backend as forward-proxy destinations.
+      # Needs to reach api as a forward-proxy destination.
       - default
       # Only agent_ssrf_proxy and local_sandbox share this internal network, so
       # the local_sandbox can reach Squid without gaining a direct route to `api`.
@@ -1344,12 +1319,9 @@ networks:
   local_sandbox_proxy_network:
     driver: bridge
     internal: true
-  # shellctl control channel (agent_backend -> local_sandbox:5004).
-  # sandbox can access agent backend through this network, this is
-  # a known limitation.
-  #
-  # The agent runtime respects HTTP(S)_PROXY, but arbitrary code execution
-  # is still possible through the shellctl channel.
+  # shellctl control channel (app_runtime -> local_sandbox:5004).
+  # The agent runtime respects HTTP(S)_PROXY, while arbitrary code execution
+  # stays isolated inside local_sandbox.
   agent_sandbox_network:
     driver: bridge
     internal: true

@@ -13,6 +13,16 @@ DEFAULT_ENVIRONMENT_ID = "default"
 ENV_VARIABLE_NAMESPACE = "env"
 KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE = "knowledge-retrieval-v2"
 AGENT_V2_EDITOR_NODE_TYPE = "agent-v2"
+AGENT_LOOP_NODE_TYPE = "agent-loop"
+AGENT_LOOP_START_NODE_TYPE = "agent-loop-start"
+AGENT_LOOP_END_NODE_TYPE = "agent-loop-end"
+INTENT_EXECUTOR_NODE_TYPE = "intent-executor"
+
+# Reserved variable keys scoped under an enclosing AgentLoop node ID.
+AGENT_CONTEXT_VAR_KEY = "__agent_context__"
+AGENT_TOOLSET_VAR_KEY = "__agent_toolset__"
+AGENT_LOOP_OWNER_VAR_KEY = "__agent_loop_id__"
+AGENT_SANDBOX_PROVIDER_ID = "agent_loop_sandbox"
 
 # gRPC transport metadata headers & values
 INNER_API_KEY_HEADER = "x-inner-api-key"
@@ -74,6 +84,7 @@ class ToolProviderKind(StrEnum):
     API = "api"
     MCP = "mcp"
     WORKFLOW = "workflow"
+    SANDBOX = "sandbox"
 
 
 EXTERNAL_TOOL_PROVIDER_TYPES: frozenset[str] = frozenset(
@@ -82,6 +93,7 @@ EXTERNAL_TOOL_PROVIDER_TYPES: frozenset[str] = frozenset(
         ToolProviderKind.PLUGIN,
         ToolProviderKind.API,
         ToolProviderKind.MCP,
+        ToolProviderKind.SANDBOX,
     }
 )
 ALL_TOOL_PROVIDER_TYPES: frozenset[str] = EXTERNAL_TOOL_PROVIDER_TYPES | {

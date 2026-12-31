@@ -9,13 +9,15 @@ const availableBlocksFilter = (nodeType: BlockEnum, inContainer?: boolean) => {
     inContainer &&
     (nodeType === BlockEnum.Iteration ||
       nodeType === BlockEnum.Loop ||
+      nodeType === BlockEnum.AgentLoop ||
       nodeType === BlockEnum.End ||
       nodeType === BlockEnum.DataSource ||
       nodeType === BlockEnum.KnowledgeBase)
   )
     return false
 
-  if (!inContainer && nodeType === BlockEnum.LoopEnd) return false
+  if (!inContainer && (nodeType === BlockEnum.LoopEnd || nodeType === BlockEnum.AgentLoopEnd))
+    return false
 
   return true
 }
@@ -43,6 +45,7 @@ export const useAvailableBlocks = (nodeType?: BlockEnum, inContainer?: boolean) 
       !nodeType ||
       nodeType === BlockEnum.StartPlaceholder ||
       nodeType === BlockEnum.LoopEnd ||
+      nodeType === BlockEnum.AgentLoopEnd ||
       nodeType === BlockEnum.KnowledgeBase
     )
       return []
@@ -69,6 +72,7 @@ export const useAvailableBlocks = (nodeType?: BlockEnum, inContainer?: boolean) 
         !nodeType ||
         nodeType === BlockEnum.StartPlaceholder ||
         nodeType === BlockEnum.LoopEnd ||
+        nodeType === BlockEnum.AgentLoopEnd ||
         nodeType === BlockEnum.KnowledgeBase
       )
         availableNextBlocks = []

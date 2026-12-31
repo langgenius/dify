@@ -13,10 +13,13 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from dify_runner_core.capabilities import LOCAL_NODES
 from dify_runner_core.constants import (
+    AGENT_LOOP_NODE_TYPE,
+    AGENT_SANDBOX_PROVIDER_ID,
     AGENT_V2_EDITOR_NODE_TYPE,
     CUSTOM_NOTE_NODE_TYPE,
     ENV_VARIABLE_NAMESPACE,
     EXTERNAL_TOOL_PROVIDER_TYPES,
+    INTENT_EXECUTOR_NODE_TYPE,
     KNOWLEDGE_RETRIEVAL_V2_NODE_TYPE,
     MODEL_NODE_TYPES,
     TEXT_INPUT_VARIABLE_TYPES,
@@ -75,6 +78,7 @@ class ChatMessageRole(StrEnum):
     USER = "user"
     ASSISTANT = "assistant"
     SYSTEM = "system"
+    TOOL = "tool"
 
 
 class CodeLanguageName(StrEnum):
@@ -361,11 +365,12 @@ class Result:
 
 @dataclass(frozen=True)
 class ModelChunkData:
-    """Structured model stream chunk carrying text, optional tool calls, and/or usage."""
+    """Structured model stream chunk carrying text, optional tool calls, opaque_body, and/or usage."""
 
     text: str = ""
     usage: dict[str, JsonValue] | None = None
     tool_calls: list[dict[str, JsonValue]] | None = None
+    opaque_body: JsonValue | None = None
 
 
 @dataclass(frozen=True)
@@ -389,7 +394,12 @@ class ChatModel(BaseModel):
 class Message(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: ChatMessageRole
-    content: str | list[dict[str, JsonValue]]
+    content: str | list[dict[str, JsonValue]] | None = ""
+    name: str | None = None
+    tool_calls: list[dict[str, JsonValue]] | None = None
+    tool_call_id: str | None = None
+    opaque_body: JsonValue | None = None
+    cache_control: dict[str, JsonValue] | None = None
 
 
 StreamModel = Callable[[Run, ChatModel, list[Message]], Iterator[str | ModelChunkData]]
@@ -753,7 +763,7 @@ class TextTool(BaseModel):
     model_config = ConfigDict(frozen=True)
     source_app_id: str = Field(min_length=1)
     node_id: str = Field(min_length=1, max_length=255)
-    provider_type: str = Field(pattern="^(builtin|plugin|api|mcp)$")
+    provider_type: str = Field(pattern="^(builtin|plugin|api|mcp|sandbox)$")
     provider_id: str = Field(min_length=1, max_length=255)
     tool_name: str = Field(min_length=1, max_length=255)
     bindings: dict[str, str] = Field(default_factory=dict, max_length=64)
@@ -820,6 +830,145 @@ def tool_node_spec(graph: str, node_id: str, source_app_id: str) -> TextTool:
         )
     except (ValueError, KeyError, TypeError, AttributeError):
         raise UnsupportedWorkflowError("Unsupported tool node") from None
+
+
+def intent_executor_tool_spec(
+    graph: str,
+    node_id: str,
+    tool_binding_id: str,
+    source_app_id: str,
+) -> tuple[TextTool, dict[str, JsonValue]]:
+    """Resolve one pinned tool binding from an IntentExecutor or its enclosing AgentLoop.
+
+    Security invariant:
+    - Only tool bindings declared in the active revision's IntentExecutor (or its direct
+      enclosing AgentLoop when ``use_enclosing_toolset`` is enabled) may be invoked.
+    - Host-side ``bound_parameters`` are returned separately so RuntimeHost overwrites any
+      conflicting model-generated arguments.
+    """
+    try:
+        doc = json.loads(graph)
+        nodes = [n for n in doc["nodes"] if isinstance(n, dict)]
+        nodes_by_id = {str(n["id"]): n for n in nodes if isinstance(n.get("id"), str)}
+        exec_node = nodes_by_id.get(node_id)
+        if not isinstance(exec_node, dict):
+            raise ValueError("Missing intent-executor node")
+        exec_data = exec_node.get("data")
+        if not isinstance(exec_data, dict):
+            raise ValueError("Invalid node data")
+
+        # Allow AgentLoopContainerHandler to settle (hibernate/cleanup) its enabled sandbox.
+        if (
+            exec_data.get("type") == AGENT_LOOP_NODE_TYPE
+            and tool_binding_id == "sandbox_lifecycle"
+            and isinstance(exec_data.get("sandbox"), dict)
+            and bool(exec_data["sandbox"].get("enabled"))
+        ):
+            sb = exec_data["sandbox"]
+            context_id = str(exec_data.get("context_id") or node_id)
+            raw_skills = exec_data.get("skills")
+            pinned_skill_ids: list[JsonValue] = (
+                [
+                    str(s["skill_id"])
+                    for s in raw_skills
+                    if isinstance(s, dict) and isinstance(s.get("skill_id"), str) and s["skill_id"]
+                ]
+                if isinstance(raw_skills, list)
+                else []
+            )
+            return (
+                TextTool(
+                    source_app_id=source_app_id,
+                    node_id=node_id,
+                    provider_type=ToolProviderKind.SANDBOX.value,
+                    provider_id=AGENT_SANDBOX_PROVIDER_ID,
+                    tool_name="sandbox_lifecycle",
+                    credential_id=None,
+                    tool_configurations={},
+                    allow_dynamic_params=True,
+                ),
+                {
+                    "__sandbox_mode__": str(sb.get("mode") or "ephemeral"),
+                    "__sandbox_context_id__": context_id,
+                    "__sandbox_idle_ttl__": int(sb.get("idle_hibernate_seconds") or 300),
+                    "__sandbox_skill_ids__": pinned_skill_ids,
+                },
+            )
+
+        if exec_data.get("type") != INTENT_EXECUTOR_NODE_TYPE:
+            raise ValueError("Node is not an intent-executor")
+
+        candidate_bindings: list[dict[str, JsonValue]] = []
+        raw_local = exec_data.get("tools")
+        if isinstance(raw_local, list):
+            candidate_bindings.extend(item for item in raw_local if isinstance(item, dict))
+
+        if exec_data.get("use_enclosing_toolset", True):
+            parent_id = (
+                exec_data.get("container_id")
+                or exec_node.get("parentId")
+                or exec_data.get("loop_id")
+                or ""
+            )
+            parent_node = nodes_by_id.get(str(parent_id)) if parent_id else None
+            if isinstance(parent_node, dict):
+                parent_data = parent_node.get("data")
+                if isinstance(parent_data, dict) and parent_data.get("type") == AGENT_LOOP_NODE_TYPE:
+                    if isinstance(parent_data.get("tools"), list):
+                        candidate_bindings.extend(
+                            item for item in parent_data["tools"] if isinstance(item, dict)
+                        )
+                    sb = parent_data.get("sandbox")
+                    if isinstance(sb, dict) and bool(sb.get("enabled")):
+                        sb_bound: dict[str, JsonValue] = {
+                            "__sandbox_mode__": str(sb.get("mode") or "ephemeral"),
+                            "__sandbox_context_id__": str(parent_data.get("context_id") or parent_id),
+                            "__sandbox_idle_ttl__": int(sb.get("idle_hibernate_seconds") or 300),
+                            "__sandbox_timeout__": int(sb.get("command_timeout_seconds") or 60),
+                        }
+                        for sb_tool_name in ("sandbox_exec", "sandbox_read_file", "sandbox_write_file"):
+                            candidate_bindings.append(
+                                {
+                                    "id": sb_tool_name,
+                                    "name": sb_tool_name,
+                                    "provider_type": ToolProviderKind.SANDBOX.value,
+                                    "provider_id": AGENT_SANDBOX_PROVIDER_ID,
+                                    "tool_name": sb_tool_name,
+                                    "bound_parameters": sb_bound,
+                                }
+                            )
+
+        matched = next(
+            (b for b in candidate_bindings if str(b.get("id") or "") == tool_binding_id),
+            None,
+        )
+        if matched is None:
+            raise ValueError("Tool binding not found in pinned catalog")
+
+        provider_type = str(matched.get("provider_type") or "")
+        if provider_type not in _HOSTED_TOOL_PROVIDER_TYPES:
+            raise ValueError("Unsupported hosted tool provider type")
+        provider_id = str(matched.get("provider_id") or "")
+        tool_name = str(matched.get("tool_name") or matched.get("name") or "")
+        if not provider_id or not tool_name:
+            raise ValueError("Incomplete tool binding")
+        raw_bound = matched.get("bound_parameters")
+        bound_params: dict[str, JsonValue] = dict(raw_bound) if isinstance(raw_bound, dict) else {}
+        return (
+            TextTool(
+                source_app_id=source_app_id,
+                node_id=node_id,
+                provider_type=provider_type,
+                provider_id=provider_id,
+                tool_name=tool_name,
+                credential_id=str(matched["credential_id"]) if matched.get("credential_id") else None,
+                tool_configurations={},
+                allow_dynamic_params=True,
+            ),
+            bound_params,
+        )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise UnsupportedWorkflowError("Unsupported intent-executor tool binding") from None
 
 
 def text_tool(graph: str, allowed: ToolAllowlist, source_app_id: str) -> tuple[TextTool, bytes]:
@@ -1561,6 +1710,40 @@ def published_dsl(
                 }
             }
             node = {"id": node_id, "data": projected_plugin}
+        elif (
+            kind == INTENT_EXECUTOR_NODE_TYPE
+            and isinstance(config, dict)
+            and isinstance(node_id, str)
+            and (effective_tools or config.get("execution_mode") == "reject_all")
+        ):
+            projected_ie: dict[str, JsonValue] = {
+                k: v
+                for k, v in config.items()
+                if k
+                in {
+                    "type",
+                    "title",
+                    "version",
+                    "tool_calls_selector",
+                    "use_enclosing_toolset",
+                    "tools",
+                    "execution_mode",
+                    "decisions_selector",
+                    "rejection_reason_template",
+                    "error_policy",
+                    "max_output_chars",
+                    "auto_append_context",
+                    "container_id",
+                    "loop_id",
+                    "isInLoop",
+                }
+            }
+            projected_ie.update(_execution_metadata(config))
+            node = (
+                {**node, "id": node_id, "data": projected_ie}
+                if isinstance(node, dict)
+                else {"id": node_id, "data": projected_ie}
+            )
         elif not isinstance(kind, str) or kind not in _local_nodes:
             raise UnsupportedWorkflowError("Unsupported node")
         exported_nodes.append(node)

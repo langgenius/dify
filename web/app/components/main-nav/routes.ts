@@ -64,7 +64,7 @@ export const MAIN_NAV_ROUTES = [
   {
     key: 'roster',
     href: '/agents',
-    label: 'Agents',
+    label: 'External Agents',
     active: (path: string) =>
       isPathUnderRoute(path, '/agents') || isPathUnderRoute(path, '/external-agent'),
     icon: 'i-custom-vender-main-nav-agent',

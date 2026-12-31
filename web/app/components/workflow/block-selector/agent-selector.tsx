@@ -1,31 +1,35 @@
 import type { PopoverActions, PopoverProps } from '@langgenius/dify-ui/popover'
 import type { NodeDefault } from '../types'
-import type { AgentRosterNodeData } from './types'
 import type { ExternalAgentWorkflowPreviewAgent } from '@/features/agent-v2/external-agent/workflow-preview/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
+import { consoleQuery } from '@/service/console'
 import BlockIcon from '../block-icon'
 import { WorkflowAgentSelectorContent } from './workflow-agent-selector'
 
 export function AgentBlockItem({
   block,
   onOpenChange,
-  onSelect,
   onSelectExternal,
-  onStartFromScratch,
 }: Pick<PopoverProps, 'onOpenChange'> & {
   block: NodeDefault
-  onSelect: (agent: AgentRosterNodeData) => void
   onSelectExternal?: (agent: ExternalAgentWorkflowPreviewAgent) => void
-  onStartFromScratch: () => void
 }) {
   const { t } = useTranslation(['agentRoster'])
   const resourceKind = useAtomValue(editorResourceKindAtom)
   const actionsRef = useRef<PopoverActions>(null)
+  const capabilities = useQuery(
+    consoleQuery.externalAgents.capabilities.get.queryOptions({
+      enabled: resourceKind === 'app' && Boolean(onSelectExternal),
+    }),
+  )
+
+  if (resourceKind !== 'app' || !onSelectExternal || !capabilities.data?.enabled) return null
 
   return (
     <Popover actionsRef={actionsRef} onOpenChange={onOpenChange}>
@@ -41,7 +45,7 @@ export function AgentBlockItem({
       >
         <BlockIcon className="me-2 shrink-0" type={block.metaData.type} />
         <span className="min-w-0 grow truncate system-sm-medium text-text-secondary">
-          {block.metaData.title}
+          {t(($) => $['roster.tabs.external'])}
         </span>
         <span
           aria-hidden
@@ -57,9 +61,7 @@ export function AgentBlockItem({
           {t(($) => $['roster.nodeSelector.dialogLabel'])}
         </PopoverTitle>
         <WorkflowAgentSelectorContent
-          onSelect={onSelect}
-          onSelectExternal={resourceKind === 'app' ? onSelectExternal : undefined}
-          onStartFromScratch={onStartFromScratch}
+          onSelectExternal={onSelectExternal}
           onRequestClose={() => actionsRef.current?.close()}
         />
       </PopoverContent>

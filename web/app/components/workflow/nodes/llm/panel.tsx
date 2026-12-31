@@ -10,12 +10,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
+import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
+import { useNodeDataUpdate } from '@/app/components/workflow/hooks/use-node-data-update'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import FormInputTypeSwitch from '@/app/components/workflow/nodes/_base/components/form-input-type-switch'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
@@ -117,6 +119,7 @@ const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
     handleReasoningFormatChange,
   } = useConfig(id, data)
 
+  const { handleNodeDataUpdateWithSyncDraft: handleNodeDataUpdate } = useNodeDataUpdate()
   const isProviderRequired =
     getLLMModelIssue({ modelProvider: model?.provider }) === LLMModelIssueCode.providerRequired
   const { data: isModelProviderInstalled = isProviderRequired } = useQuery(
@@ -276,6 +279,48 @@ const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
             />
           </div>
         </Field>
+
+        {/* Loop Managed Context & Tools (shown when inside an Agent Loop or enabled) */}
+        {(inputs.isInLoop || inputs.use_loop_context || inputs.use_loop_tools) && (
+          <div className="space-y-3">
+            <Field
+              title="Loop Managed Context"
+              tooltip="Read and append messages using the enclosing Agent Loop's prefix-cached context ledger."
+              operations={
+                <Switch
+                  aria-label="Loop Managed Context"
+                  disabled={readOnly}
+                  size="md"
+                  checked={Boolean(inputs.use_loop_context)}
+                  onCheckedChange={(checked) => {
+                    handleNodeDataUpdate({
+                      id,
+                      data: { use_loop_context: checked },
+                    })
+                  }}
+                />
+              }
+            />
+            <Field
+              title="Loop Managed Tools"
+              tooltip="Expose the enclosing Agent Loop's pinned toolset and sandbox tools to this LLM."
+              operations={
+                <Switch
+                  aria-label="Loop Managed Tools"
+                  disabled={readOnly}
+                  size="md"
+                  checked={Boolean(inputs.use_loop_tools)}
+                  onCheckedChange={(checked) => {
+                    handleNodeDataUpdate({
+                      id,
+                      data: { use_loop_tools: checked },
+                    })
+                  }}
+                />
+              }
+            />
+          </div>
+        )}
 
         {/* knowledge */}
         <Field

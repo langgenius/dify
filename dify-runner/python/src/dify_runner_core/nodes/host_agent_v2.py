@@ -73,16 +73,14 @@ class HostAgentLogEngineEvent(NodeEvent):
 class HostedAgentData(BaseNodeData):
     type: NodeType = BuiltinNodeTypes.AGENT
     version: str = "2"
-    agent_node_kind: Literal["plugin", "dify_agent", "external_a2a"]
+    agent_node_kind: Literal["plugin", "external_a2a"]
     branch_mode: bool = False
     variable_selectors: list[list[str]] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_kind(self) -> HostedAgentData:
         expected = "1" if self.agent_node_kind == "plugin" else "2"
-        if self.version != expected or (
-            self.branch_mode and self.agent_node_kind != "dify_agent"
-        ):
+        if self.version != expected or self.branch_mode:
             raise ValueError("Invalid hosted Agent version or branch mode")
         return self
 

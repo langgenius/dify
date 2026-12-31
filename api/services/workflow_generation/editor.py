@@ -19,6 +19,8 @@ from graphon.enums import BuiltinNodeTypes, ErrorStrategy
 from graphon.variables.input_entities import VariableEntityType
 from graphon.variables.types import SegmentType
 from services.workflow_generation.vocabulary import (
+    AGENT_LOOP,
+    AGENT_LOOP_END,
     ASSIGNER_APPEND,
     BRANCH_TYPES,
     CONTAINER_ENTRY_TYPES,
@@ -40,6 +42,7 @@ from services.workflow_generation.vocabulary import (
     HUMAN_INPUT_ACTION_ID,
     HUMAN_INPUT_RENDERED_CONTENT,
     HUMAN_INPUT_TYPES,
+    INTENT_EXECUTOR,
     ISSUE_LIMIT,
     ITERATION_INDEX,
     ITERATION_ITEM,
@@ -349,11 +352,39 @@ def _declared_outputs(node: DraftNode) -> dict[str, str]:
         return {k: v.get("type", "") for k, v in (data.get("outputs") or {}).items() if isinstance(v, dict)}
     if node.kind == BuiltinNodeTypes.LLM:
         structured = {STRUCTURED_OUTPUT: SegmentType.OBJECT} if llm_has_structured_output(data) else {}
+        agentic = (
+            {
+                "tool_calls": SegmentType.ARRAY_OBJECT,
+                "tool_calls_summary": SegmentType.STRING,
+                "has_tool_calls": SegmentType.BOOLEAN,
+                "requires_approval": SegmentType.BOOLEAN,
+                "finish_reason": SegmentType.STRING,
+            }
+            if data.get("use_loop_context") or data.get("use_loop_tools")
+            else {}
+        )
         return {
             DEFAULT_LLM_OUTPUT: SegmentType.STRING,
             "reasoning_content": SegmentType.STRING,
             "usage": SegmentType.OBJECT,
             **structured,
+            **agentic,
+        }
+    if node.kind == AGENT_LOOP:
+        return {
+            DEFAULT_LLM_OUTPUT: SegmentType.STRING,
+            "messages": SegmentType.ARRAY_OBJECT,
+            "step_index": SegmentType.NUMBER,
+            "estimated_tokens": SegmentType.NUMBER,
+            "token_utilization": SegmentType.NUMBER,
+            "last_assistant_text": SegmentType.STRING,
+            "pending_tool_calls": SegmentType.ARRAY_OBJECT,
+        }
+    if node.kind == INTENT_EXECUTOR:
+        return {
+            "tool_results": SegmentType.ARRAY_OBJECT,
+            "all_succeeded": SegmentType.BOOLEAN,
+            "rejected_count": SegmentType.NUMBER,
         }
     if node.kind == BuiltinNodeTypes.TOOL:
         properties = _schema_properties(data.get("output_schema"))
@@ -776,7 +807,7 @@ class DraftEditor:
                         },
                     )
                 )
-            elif container.kind == BuiltinNodeTypes.LOOP:
+            elif container.kind in {BuiltinNodeTypes.LOOP, AGENT_LOOP}:
                 for name, var_type in outputs(container).items():
                     variables.append(
                         {
@@ -893,6 +924,8 @@ class DraftEditor:
             raise EditError("Invalid container or child type.")
         if kind == BuiltinNodeTypes.LOOP_END and (not parent or parent.kind != BuiltinNodeTypes.LOOP):
             raise EditError("Loop end requires a loop parent.")
+        if kind == AGENT_LOOP_END and (not parent or parent.kind != AGENT_LOOP):
+            raise EditError("Agent loop end requires an agent-loop parent.")
         key = str(uuid4())
         self.aliases[op.id] = key
         self.created.add(key)
@@ -904,8 +937,46 @@ class DraftEditor:
             data["model"] = deepcopy(self.model)
         if kind == BuiltinNodeTypes.LLM:
             data["context"] = {"enabled": False, "variable_selector": []}
+            if parent and parent.kind == AGENT_LOOP:
+                data.setdefault("use_loop_context", True)
+                data.setdefault("use_loop_tools", True)
+                data.setdefault(
+                    "prompt_template",
+                    [{"role": "user", "text": "{{#sys.query#}}"}] if self.chat else [],
+                )
         if kind == BuiltinNodeTypes.LOOP:
             data.update(loop_count=10, break_conditions=[], logical_operator="and", loop_variables=[])
+        if kind == AGENT_LOOP:
+            data.update(
+                max_steps=15,
+                system_prompt="You are a helpful AI assistant. Use tools when needed to answer accurately.",
+                tools=[],
+                sandbox={
+                    "enabled": True,
+                    "mode": "persistent" if self.chat else "ephemeral",
+                    "idle_hibernate_seconds": 300,
+                    "command_timeout_seconds": 60,
+                    "requires_approval": False,
+                },
+                skills=[],
+                persist_in_conversation=self.chat,
+                context_id="default",
+                break_conditions=[],
+                logical_operator="and",
+                output_selector=None,
+                cache_control_enabled=True,
+                max_context_tokens=128000,
+            )
+        if kind == INTENT_EXECUTOR:
+            data.setdefault("use_enclosing_toolset", True)
+            data.setdefault("tools", [])
+            data.setdefault("execution_mode", "execute")
+            data.setdefault("rejection_reason_template", "Tool execution was rejected by user.")
+            data.setdefault("error_policy", "return_to_model")
+            data.setdefault("max_output_chars", 16000)
+            data.setdefault("auto_append_context", True)
+        if parent and parent.kind == AGENT_LOOP:
+            data["container_id"] = parent.id
         if kind in CONTAINER_TYPES:
             alias = container_entry_alias(op.id)
             entry = f"{key}start"
@@ -913,10 +984,13 @@ class DraftEditor:
                 raise EditError("Duplicate entry alias.")
             data["start_node_id"] = entry
             self.aliases[alias] = entry
+            entry_data: dict[str, Any] = {"type": CONTAINER_ENTRY_TYPES[kind], "title": "", "desc": ""}
+            if kind == AGENT_LOOP:
+                entry_data["container_id"] = key
             self.nodes[entry] = DraftNode(
                 id=entry,
                 parent=key,
-                data={"type": CONTAINER_ENTRY_TYPES[kind], "title": "", "desc": ""},
+                data=entry_data,
             )
             self.created.add(entry)
         if op.kind == OperationKind.NODE:
@@ -1246,6 +1320,7 @@ class DraftEditor:
                 BuiltinNodeTypes.END,
                 BuiltinNodeTypes.ANSWER,
                 BuiltinNodeTypes.LOOP_END,
+                AGENT_LOOP_END,
             }
             or is_trigger(node.kind)
             or any(node.id in (e.source, e.target) for e in self.links)
@@ -1336,7 +1411,7 @@ class DraftEditor:
             source.parent != target.parent
             or target.kind in ENTRY_TYPES | {BuiltinNodeTypes.START}
             or is_trigger(target.kind)
-            or source.kind in {BuiltinNodeTypes.END, BuiltinNodeTypes.LOOP_END}
+            or source.kind in {BuiltinNodeTypes.END, BuiltinNodeTypes.LOOP_END, AGENT_LOOP_END}
             or source.id in self.failures
             or edge.handle not in handles
         ):
@@ -1437,6 +1512,8 @@ class DraftEditor:
                 yield f"{key}: supply both iteration selectors."
             if node.kind == BuiltinNodeTypes.LOOP and not node.data.get("loop_count"):
                 yield f"{key}: supply a bounded loop count."
+            if node.kind == AGENT_LOOP and not node.data.get("max_steps"):
+                yield f"{key}: supply a positive max_steps limit."
             if node.kind == BuiltinNodeTypes.TOOL and key in self.created:
                 parameters = node.data.get("tool_parameters") or {}
                 for parameter in node.data.get("paramSchemas") or []:
@@ -1529,6 +1606,8 @@ class DraftEditor:
                                 BuiltinNodeTypes.CODE,
                                 BuiltinNodeTypes.LOOP,
                                 BuiltinNodeTypes.ITERATION,
+                                AGENT_LOOP,
+                                INTENT_EXECUTOR,
                             }
                         )
                     ):

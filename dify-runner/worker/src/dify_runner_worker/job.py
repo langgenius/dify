@@ -823,6 +823,26 @@ def handle(
                             call.run_id = request.run_id
                             return client.state.LoadConversationHistory(call, timeout=5)
 
+                        def load_agent_context(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            try:
+                                return client.state.LoadAgentContext(call, timeout=10)
+                            except grpc_mod.RpcError as exc:
+                                if exc.code() == grpc_mod.StatusCode.UNIMPLEMENTED:
+                                    return rt.AgentContextSnapshot(found=False)
+                                raise
+
+                        def save_agent_context(call):
+                            call.identity.CopyFrom(identity)
+                            call.run_id = request.run_id
+                            try:
+                                return client.state.SaveAgentContext(call, timeout=10)
+                            except grpc_mod.RpcError as exc:
+                                if exc.code() == grpc_mod.StatusCode.UNIMPLEMENTED:
+                                    return rt.Empty()
+                                raise
+
                         def count_tokens(call):
                             call.identity.CopyFrom(identity)
                             call.run_id = request.run_id
@@ -911,6 +931,8 @@ def handle(
                             update_conv_var=update_conv_var if client else None,
                             save_chat_message=save_chat_message if client else None,
                             load_history=load_history if client else None,
+                            load_agent_context=load_agent_context if client else None,
+                            save_agent_context=save_agent_context if client else None,
                             load_draft_vars=load_draft_vars
                             if client and identity.internal_source != "free-node"
                             else None,
@@ -923,6 +945,7 @@ def handle(
                             moderate_output=moderate_output if client else None,
                             initial_history=tuple(context.history.messages),
                             conversation_id=context.conversation_id,
+                            message_id=context.message_id,
                         )
 
                         persisted_max_index = 0

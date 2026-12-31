@@ -73,7 +73,8 @@ const useNodesAvailableVarList = (
     let availableNodes =
       passedInAvailableNodes ||
       (onlyLeafNodeVar ? getTreeLeafNodes(nodeId) : getBeforeNodesInSameBranchIncludeParent(nodeId))
-    if (node.data.type === BlockEnum.Loop) availableNodes = [...availableNodes, node]
+    if (node.data.type === BlockEnum.Loop || node.data.type === BlockEnum.AgentLoop)
+      availableNodes = [...availableNodes, node]
     const snippetInputFieldAvailability = appendSnippetInputFieldVars({
       isSnippetFlow,
       availableNodes,
@@ -133,7 +134,8 @@ export const useGetNodesAvailableVarList = () => {
           (onlyLeafNodeVar
             ? getTreeLeafNodes(nodeId)
             : getBeforeNodesInSameBranchIncludeParent(nodeId))
-        if (node.data.type === BlockEnum.Loop) availableNodes = [...availableNodes, node]
+        if (node.data.type === BlockEnum.Loop || node.data.type === BlockEnum.AgentLoop)
+      availableNodes = [...availableNodes, node]
         const snippetInputFieldAvailability = appendSnippetInputFieldVars({
           isSnippetFlow,
           availableNodes,

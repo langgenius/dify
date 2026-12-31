@@ -19,6 +19,7 @@ export const canRunBySingle = (nodeType: BlockEnum, isChildNode: boolean) => {
     nodeType === BlockEnum.AgentV2 ||
     nodeType === BlockEnum.DocExtractor ||
     nodeType === BlockEnum.Loop ||
+    nodeType === BlockEnum.AgentLoop ||
     nodeType === BlockEnum.Start ||
     nodeType === BlockEnum.IfElse ||
     nodeType === BlockEnum.VariableAggregator ||
@@ -154,7 +155,10 @@ export const getValidTreeNodes = (
     nodes
       .filter(
         ({ id, data }) =>
-          reachable.has(id) && (data.type === BlockEnum.Iteration || data.type === BlockEnum.Loop),
+          reachable.has(id) &&
+          (data.type === BlockEnum.Iteration ||
+            data.type === BlockEnum.Loop ||
+            data.type === BlockEnum.AgentLoop),
       )
       .map(({ id }) => id),
   )

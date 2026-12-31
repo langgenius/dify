@@ -46,6 +46,7 @@ from graphon.model_runtime.entities.message_entities import (
     PromptMessageTool,
     SystemPromptMessage,
     TextPromptMessageContent,
+    ToolPromptMessage,
     UserPromptMessage,
     VideoPromptMessageContent,
 )
@@ -125,7 +126,6 @@ def main() -> None:
         retrieve = build_search(app, application_services().knowledge.retrieval)
 
     def _to_prompt_messages(messages: list[Message]) -> list[PromptMessage]:
-        roles = {"user": UserPromptMessage, "system": SystemPromptMessage, "assistant": AssistantPromptMessage}
         content_types = {
             "text": TextPromptMessageContent,
             "image": ImagePromptMessageContent,
@@ -135,15 +135,42 @@ def main() -> None:
         }
         result: list[PromptMessage] = []
         for msg in messages:
-            if isinstance(msg.content, str):
-                content: str | list[PromptMessageContentUnionTypes] = msg.content
+            if msg.content is None:
+                content: str | list[PromptMessageContentUnionTypes] = ""
+            elif isinstance(msg.content, str):
+                content = msg.content
             else:
                 parts: list[PromptMessageContentUnionTypes] = []
                 for raw in msg.content:
                     part_type = content_types.get(str(raw.get("type", "text")), TextPromptMessageContent)
                     parts.append(part_type.model_validate(raw))
                 content = parts
-            result.append(roles[msg.role.value](content=content))
+            if msg.role.value == "system":
+                result.append(SystemPromptMessage(content=content, name=msg.name))
+            elif msg.role.value == "user":
+                result.append(UserPromptMessage(content=content, name=msg.name))
+            elif msg.role.value == "assistant":
+                parsed_calls = (
+                    [AssistantPromptMessage.ToolCall.model_validate(tc) for tc in msg.tool_calls]
+                    if msg.tool_calls
+                    else []
+                )
+                result.append(
+                    AssistantPromptMessage(
+                        content=content,
+                        name=msg.name,
+                        tool_calls=parsed_calls,
+                        opaque_body=msg.opaque_body,
+                    )
+                )
+            elif msg.role.value == "tool":
+                result.append(
+                    ToolPromptMessage(
+                        content=content,
+                        tool_call_id=msg.tool_call_id or "",
+                        name=msg.name,
+                    )
+                )
         return result
 
     def stream_model(run: Run, model: ChatModel, messages: list[Message]) -> Iterator[str | ModelChunkData]:
@@ -157,6 +184,9 @@ def main() -> None:
             extra_params = model.runtime_options.get("model_parameters")
             if isinstance(extra_params, dict):
                 params.update(extra_params)
+            for opt_key in ("tool_choice", "parallel_tool_calls", "prompt_cache_key"):
+                if opt_key in model.runtime_options and model.runtime_options[opt_key] is not None:
+                    params[opt_key] = model.runtime_options[opt_key]
             stop = TypeAdapter(list[str] | None).validate_python(
                 model.runtime_options.get("stop") if "stop" in model.runtime_options else params.pop("stop", None)
             )
@@ -191,6 +221,7 @@ def main() -> None:
                     if chunk.delta.message.tool_calls
                     else None
                 )
+                opaque_body = chunk.delta.message.opaque_body
                 usage: dict[str, JsonValue] | None = None
                 if chunk.delta.usage is not None:
                     u = chunk.delta.usage
@@ -209,8 +240,8 @@ def main() -> None:
                         "latency": u.latency,
                     }
                 text = "".join(text_parts)
-                if text or tool_calls or usage:
-                    yield ModelChunkData(text=text, tool_calls=tool_calls, usage=usage)
+                if text or tool_calls or usage or opaque_body is not None:
+                    yield ModelChunkData(text=text, tool_calls=tool_calls, usage=usage, opaque_body=opaque_body)
 
     def count_tokens(run: Run, model: ChatModel, messages: list[Message]) -> int:
         tenant = run.revision.tenant_id
@@ -758,6 +789,102 @@ def build_tool_stream(app: Flask, sessions: sessionmaker[Session]) -> StreamTool
                         inv_from = InvokeFrom.EXPLORE if conn_ctx.workspace is not None else InvokeFrom.WEB_APP
                     elif u_from == UserFrom.ACCOUNT:
                         inv_from = InvokeFrom.EXPLORE
+
+            if spec.provider_type == "sandbox":
+                import io as _io
+                import zipfile as _zipfile
+
+                from extensions.ext_redis import redis_client
+                from extensions.ext_storage import storage as ext_storage
+                from models.skill import Skill, SkillDraftFile, SkillFileKind, SkillFileStorage, SkillVersion
+                from models.tools import ToolFile
+                from repositories.app_runtime.agent_contexts import SQLAgentContextStore
+                from services.app_runtime.agent_sandbox import (
+                    AgentSandboxManager,
+                    MaterializedSkillBundle,
+                )
+
+                def _load_managed_skills(active_run: Run, skill_ids: list[str]) -> list[MaterializedSkillBundle]:
+                    """Load tenant-scoped workspace Managed Skills (published ZIP or draft files)."""
+                    if not skill_ids:
+                        return []
+                    tenant_id = active_run.revision.tenant_id
+                    bundles: list[MaterializedSkillBundle] = []
+                    with sessions() as skill_session:
+                        skill_rows = skill_session.scalars(
+                            select(Skill).where(Skill.tenant_id == tenant_id, Skill.id.in_(skill_ids))
+                        ).all()
+                        for skill in skill_rows:
+                            files: dict[str, bytes] = {}
+                            hash_code = ""
+                            if skill.latest_published_version_id:
+                                ver = skill_session.scalar(
+                                    select(SkillVersion).where(
+                                        SkillVersion.id == skill.latest_published_version_id,
+                                        SkillVersion.skill_id == skill.id,
+                                    )
+                                )
+                                if ver is not None:
+                                    hash_code = ver.hash_code
+                                    tf = skill_session.scalar(
+                                        select(ToolFile).where(
+                                            ToolFile.id == ver.archive_tool_file_id,
+                                            ToolFile.tenant_id == tenant_id,
+                                        )
+                                    )
+                                    if tf is not None and ext_storage.exists(tf.file_key):
+                                        raw_zip = ext_storage.load_once(tf.file_key)
+                                        with _zipfile.ZipFile(_io.BytesIO(raw_zip)) as zf:
+                                            for zinfo in zf.infolist():
+                                                if not zinfo.is_dir():
+                                                    files[zinfo.filename] = zf.read(zinfo.filename)
+                            if not files:
+                                draft_rows = skill_session.scalars(
+                                    select(SkillDraftFile).where(
+                                        SkillDraftFile.skill_id == skill.id,
+                                        SkillDraftFile.kind == SkillFileKind.FILE,
+                                    )
+                                ).all()
+                                for df in draft_rows:
+                                    if df.storage == SkillFileStorage.TEXT and df.content_text is not None:
+                                        files[df.path] = df.content_text.encode("utf-8")
+                                    elif df.storage == SkillFileStorage.TOOL_FILE and df.tool_file_id:
+                                        tf = skill_session.scalar(
+                                            select(ToolFile).where(
+                                                ToolFile.id == df.tool_file_id,
+                                                ToolFile.tenant_id == tenant_id,
+                                            )
+                                        )
+                                        if tf is not None and ext_storage.exists(tf.file_key):
+                                            files[df.path] = ext_storage.load_once(tf.file_key)
+                            bundles.append(
+                                MaterializedSkillBundle(
+                                    skill_id=skill.id,
+                                    name=skill.name,
+                                    display_name=skill.display_name,
+                                    description=skill.description,
+                                    hash_code=hash_code,
+                                    files=files,
+                                )
+                            )
+                    return bundles
+
+                ctx_store = SQLAgentContextStore(sessions)
+                sandbox_mgr = AgentSandboxManager.from_config(
+                    run=run,
+                    load_sandbox_state=ctx_store.load_sandbox_state,
+                    save_sandbox_state=ctx_store.save_sandbox_state,
+                    redis_client=redis_client,
+                    storage=ext_storage,
+                    skill_loader=_load_managed_skills,
+                )
+                yield from sandbox_mgr.invoke(
+                    run=run,
+                    tool_name=spec.tool_name,
+                    parameters=parameters,
+                    conversation_id=conv_id,
+                )
+                return
 
             if credential_source in ("end_user", "reuse_node") and graph_dict:
                 from extensions.application_services.end_user_connections import get_tool_runtime

@@ -1,5 +1,6 @@
 """Resolve paused nodes against their execution frames, including nested tool calls."""
 
+import json
 from dataclasses import dataclass
 
 from graphon.runtime import RuntimeState, VariablePool
@@ -8,6 +9,14 @@ from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.runtime.ready_queue import StartTask
 
 from .workflow_tool_container_types import WorkflowToolContainerPayload
+
+
+def _is_agent_loop_payload(raw_payload: str) -> bool:
+    try:
+        parsed = json.loads(raw_payload)
+    except ValueError:
+        return False
+    return isinstance(parsed, dict) and parsed.get("kind") == "agent_loop"
 
 
 @dataclass(frozen=True)
@@ -32,7 +41,9 @@ def _frame(state: RuntimeState, task: StartTask, execution_id: str) -> ApprovalF
         if pool is None and isinstance(frame.runtime_data.variable_pool, VariablePool):
             pool = frame.runtime_data.variable_pool
         parent = state.get_container_run(frame.parent_invocation_id)
-        if isinstance(parent, CustomContainerRunState):
+        if isinstance(parent, CustomContainerRunState) and not _is_agent_loop_payload(
+            parent.payload
+        ):
             payload = WorkflowToolContainerPayload.model_validate_json(parent.payload)
             callers.append((parent.node_id, payload))
         frame_id = parent.frame_id

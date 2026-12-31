@@ -24,7 +24,10 @@ export function useGraphEdit(tools?: ToolWithProvider[]) {
   const { nodesMap, nodes: catalog } = useNodesMetaData()
   const available = catalog
     .map((node) => node.metaData.type)
-    .filter((type) => !['start-placeholder', 'loop-start', 'iteration-start'].includes(type))
+    .filter(
+      (type) =>
+        !['start-placeholder', 'loop-start', 'iteration-start', 'agent-loop-start'].includes(type),
+    )
   const { validateGraphConnection } = useWorkflow()
   const { getNodesReadOnly } = useNodesReadOnly()
   const { saveStateToHistory } = useWorkflowHistory()

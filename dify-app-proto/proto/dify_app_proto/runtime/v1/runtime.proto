@@ -67,6 +67,8 @@ service ExecutionStateService {
   rpc LoadDraftVariables(LoadDraftVarsRequest) returns (DraftVariables);
   rpc SaveDraftVariables(SaveDraftVarsRequest) returns (Empty);
   rpc SaveAppLog(SaveAppLogRequest) returns (Empty);
+  rpc LoadAgentContext(LoadAgentContextRequest) returns (AgentContextSnapshot);
+  rpc SaveAgentContext(SaveAgentContextRequest) returns (Empty);
 }
 
 service PauseService {
@@ -301,6 +303,41 @@ message SaveAppLogRequest {
   string run_id = 1;
   bytes log_json = 2;
   RunIdentity identity = 3;
+}
+
+// Loads a conversation-scoped, prefix-cache-ordered AgentLoop context snapshot.
+message LoadAgentContextRequest {
+  string conversation_id = 1;
+  string context_id = 2;
+  string run_id = 3;
+  RunIdentity identity = 4;
+}
+
+message AgentContextSnapshot {
+  bool found = 1;
+  string context_id = 2;
+  uint32 epoch = 3;
+  string system_prompt_sha256 = 4;
+  string canonical_tools_digest = 5;
+  bytes entries_json = 6;
+  uint32 committed_entry_count = 7;
+  uint32 estimated_tokens = 8;
+}
+
+// Persists append-only delta entries or a new compaction epoch for an AgentLoop context.
+message SaveAgentContextRequest {
+  string conversation_id = 1;
+  string context_id = 2;
+  uint32 epoch = 3;
+  uint32 expected_epoch = 4;
+  string system_prompt_sha256 = 5;
+  string canonical_tools_digest = 6;
+  bytes entries_json = 7;
+  uint32 committed_entry_count = 8;
+  uint32 estimated_tokens = 9;
+  string message_id = 10;
+  string run_id = 11;
+  RunIdentity identity = 12;
 }
 
 message PauseRunRequest {
@@ -571,6 +608,7 @@ message InvokeToolRequest {
   RunIdentity identity = 6;
   string provider_type = 7;
   repeated string workflow_tool_path = 8; // Calling Workflow Tool node IDs, root to leaf.
+  string tool_binding_id = 9; // Optional pinned tool binding ID for intent-executor / agent-loop toolsets.
 }
 
 message ToolEvent {

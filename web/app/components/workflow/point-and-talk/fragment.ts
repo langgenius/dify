@@ -45,7 +45,7 @@ import {
   getNodeCustomTypeByNodeDataType,
   getNodePersistedType,
 } from '../utils/node'
-import { getIterationStartNode, getLoopStartNode } from '../utils/node-start'
+import { getAgentLoopStartNode, getIterationStartNode, getLoopStartNode } from '../utils/node-start'
 import { initialNodes } from '../utils/workflow-init'
 
 type Graph = { nodes: Node[]; edges: Edge[] }
@@ -67,16 +67,63 @@ type Context = {
   validate: (connection: Connection, graph: Graph) => boolean
 }
 
+function isContainerType(type?: string) {
+  return type === BlockEnum.Loop || type === BlockEnum.Iteration || type === BlockEnum.AgentLoop
+}
+
+function isContainerEntryType(type?: string) {
+  return (
+    type === BlockEnum.LoopStart ||
+    type === BlockEnum.IterationStart ||
+    type === BlockEnum.AgentLoopStart
+  )
+}
+
+function isLoopLikeContainer(type?: string) {
+  return type === BlockEnum.Loop || type === BlockEnum.AgentLoop
+}
+
+function expectedEntryTypeFor(containerType?: string) {
+  if (containerType === BlockEnum.Loop) return BlockEnum.LoopStart
+  if (containerType === BlockEnum.AgentLoop) return BlockEnum.AgentLoopStart
+  return BlockEnum.IterationStart
+}
+
 function outputs(node: Node): string[] {
   if (node.data.type === BlockEnum.Start)
     return (node.data as StartNodeType).variables?.map((v) => v.variable) ?? []
   if (node.data.type === BlockEnum.Tool) return ['text', 'json']
   if (node.data.type === BlockEnum.Code)
     return Object.keys((node.data as CodeNodeType).outputs ?? {})
-  if (node.data.type === BlockEnum.LLM)
-    return 'structured_output_enabled' in node.data && node.data.structured_output_enabled
-      ? ['text', 'structured_output']
-      : ['text']
+  if (node.data.type === BlockEnum.LLM) {
+    const llmData = node.data as LLMNodeType
+    const base =
+      'structured_output_enabled' in llmData && llmData.structured_output_enabled
+        ? ['text', 'structured_output']
+        : ['text']
+    if (llmData.use_loop_context || llmData.use_loop_tools)
+      return [
+        ...base,
+        'tool_calls',
+        'tool_calls_summary',
+        'has_tool_calls',
+        'requires_approval',
+        'finish_reason',
+      ]
+    return base
+  }
+  if (node.data.type === BlockEnum.AgentLoop)
+    return [
+      'text',
+      'messages',
+      'step_index',
+      'estimated_tokens',
+      'token_utilization',
+      'last_assistant_text',
+      'pending_tool_calls',
+    ]
+  if (node.data.type === BlockEnum.IntentExecutor)
+    return ['tool_results', 'all_succeeded', 'rejected_count']
   return (
     toNodeOutputVars([node], false, undefined, [], [], [], {})
       .find((v) => v.nodeId === node.id)
@@ -173,6 +220,21 @@ function focusedSettings(node: Node) {
     'retry_config',
     'structured_output',
     'structured_output_enabled',
+    'system_prompt',
+    'max_steps',
+    'tools',
+    'sandbox',
+    'skills',
+    'persist_in_conversation',
+    'context_id',
+    'cache_control_enabled',
+    'use_loop_context',
+    'use_loop_tools',
+    'execution_mode',
+    'error_policy',
+    'rejection_reason_template',
+    'use_enclosing_toolset',
+    'auto_append_context',
   ]
   const settings: Record<string, unknown> = Object.fromEntries(
     Object.entries(node.data).filter(([key]) => keys.includes(key)),
@@ -181,7 +243,7 @@ function focusedSettings(node: Node) {
     const { name, provider, mode, completion_params } = node.data.model
     settings.model = { name, provider, mode, completion_params }
   }
-  if (node.data.type === BlockEnum.Iteration || node.data.type === BlockEnum.Loop) {
+  if (isContainerType(node.data.type)) {
     settings.width = node.width ?? node.data.width
     settings.height = node.height ?? node.data.height
   }
@@ -220,7 +282,7 @@ function localNodes(ordered: Node[], edges: Edge[], focus?: Node) {
   }
   for (const [id, connected] of neighbors) {
     const node = byId.get(id)!
-    if (node.data.type === BlockEnum.Iteration || node.data.type === BlockEnum.Loop)
+    if (isContainerType(node.data.type))
       include((node.data as IterationNodeType | LoopNodeType).start_node_id)
     if (node.data.type === BlockEnum.Iteration)
       include((node.data as IterationNodeType).output_selector?.[0])
@@ -724,7 +786,7 @@ function deletionTargets(graph: Graph, operations: FragmentOperation[], context:
   if (!removed.size) return removed
   for (const id of removed) {
     const node = graph.nodes.find((n) => n.id === id)
-    if (node?.data.type === BlockEnum.IterationStart || node?.data.type === BlockEnum.LoopStart) {
+    if (isContainerEntryType(node?.data.type)) {
       check(
         node.parentId && removed.has(node.parentId),
         `Cannot delete entry node: ${id}. Keep the automatic entry when editing its container.`,
@@ -732,7 +794,10 @@ function deletionTargets(graph: Graph, operations: FragmentOperation[], context:
       continue
     }
     check(
-      node && (node.type === CUSTOM_NODE || node.data.type === BlockEnum.LoopEnd),
+      node &&
+        (node.type === CUSTOM_NODE ||
+          node.data.type === BlockEnum.LoopEnd ||
+          node.data.type === BlockEnum.AgentLoopEnd),
       `Unknown deletion target: ${id}`,
     )
     check(
@@ -790,7 +855,7 @@ function placeNode(
     )
     .sort((a, b) => a.position.x - b.position.x)
   for (const n of row) {
-    const entry = n.data.type === BlockEnum.IterationStart || n.data.type === BlockEnum.LoopStart
+    const entry = isContainerEntryType(n.data.type)
     const right = n.position.x + (n.data.width || n.width || (entry ? 40 : NODE_WIDTH))
     if (x < right + 24 && x + width + 24 > n.position.x) x = right + X_OFFSET
   }
@@ -1060,6 +1125,7 @@ function placeLinkTarget(
       ![
         'loop',
         'iteration',
+        'agent-loop',
         'start',
         'start-placeholder',
         'end',
@@ -1104,8 +1170,7 @@ function placeLinkTarget(
       check(false, `${scope} Target is referenced by ${node.id}. ${hint}`, op)
     }
   }
-  const entry =
-    source?.data.type === BlockEnum.IterationStart || source?.data.type === BlockEnum.LoopStart
+  const entry = isContainerEntryType(source?.data.type)
   check(
     op.parent || (entry && autoPlaced.has(target.id)),
     `${scope} To place inside, preserve the handle and set parent=${parent.id}.`,
@@ -1122,7 +1187,8 @@ function placeLinkTarget(
         op,
       )
   }
-  const loop = parent.data.type === BlockEnum.Loop
+  const loop = isLoopLikeContainer(parent.data.type)
+  const isAgentLoop = parent.data.type === BlockEnum.AgentLoop
   const position = placeNode(
     { x: 120, y: 68 },
     target.width || NODE_WIDTH,
@@ -1142,6 +1208,7 @@ function placeLinkTarget(
       ...target.data,
       isInLoop: loop,
       loop_id: loop ? parent.id : undefined,
+      ...(isAgentLoop ? { container_id: parent.id } : {}),
       isInIteration: !loop,
       iteration_id: loop ? undefined : parent.id,
     },
@@ -1210,20 +1277,24 @@ export function renderChanges(
     const parent = item.parent ? current.get(item.parent) : undefined
     const type = Object.values(BlockEnum).find((t) => t === item.data.type)
     check(type && (!item.parent || parent), 'Unknown canvas type or parent')
-    if (type === BlockEnum.LoopStart || type === BlockEnum.IterationStart) {
+    if (isContainerEntryType(type)) {
       check(parent, 'Missing container')
       const entry =
         type === BlockEnum.LoopStart
           ? getLoopStartNode(parent.id)
-          : getIterationStartNode(parent.id)
+          : type === BlockEnum.AgentLoopStart
+            ? getAgentLoopStartNode(parent.id)
+            : getIterationStartNode(parent.id)
       current.set(item.id, { ...entry, id: item.id })
     } else {
-      const loop = parent?.data.type === BlockEnum.Loop
+      const loop = isLoopLikeContainer(parent?.data.type)
+      const isAgentLoopParent = parent?.data.type === BlockEnum.AgentLoop
       const nested = parent
         ? {
             isInLoop: loop,
             isInIteration: !loop,
             loop_id: loop ? parent.id : undefined,
+            ...(isAgentLoopParent ? { container_id: parent.id } : {}),
             iteration_id: loop ? undefined : parent.id,
           }
         : {}
@@ -1239,7 +1310,9 @@ export function renderChanges(
       const placement = placements.get(item.id)
       const anchor = current.get(placement?.target ?? '')?.position ?? origin
       const preferred = parent ? { x: 120, y: 68 } : anchor
-      const container = type === BlockEnum.Iteration || type === BlockEnum.Loop
+      const container = isContainerType(type)
+      const containerMinWidth = type === BlockEnum.AgentLoop ? 980 : 460
+      const containerMinHeight = type === BlockEnum.AgentLoop ? 420 : 280
       const position =
         prior && prior.parentId === parent?.id
           ? prior.position
@@ -1247,23 +1320,45 @@ export function renderChanges(
               { x: preferred.x + (placement?.dx ?? 0), y: preferred.y + (placement?.dy ?? 0) },
               container
                 ? Math.max(
-                    460,
+                    containerMinWidth,
                     changes.nodes.filter((n) => n.parent === item.id).length * NODE_WIDTH_X_OFFSET,
                   )
                 : NODE_WIDTH,
-              container ? 280 : 96,
+              container ? containerMinHeight : 96,
               [...current.values()],
               parent?.id,
             )
-      const node = prior
+      // Server-authored AgentLoop changes already supply explicit children and `start_node_id`;
+      // avoid calling `generateNewNode`'s default scaffold helper which would overwrite `start_node_id`.
+      const node: Node = prior
         ? { ...prior, parentId: parent?.id, position, data }
-        : generateNewNode({
-            id: item.id,
-            type: getNodeCustomTypeByNodeDataType(type),
-            parentId: parent?.id,
-            position,
-            data,
-          }).newNode
+        : type === BlockEnum.AgentLoop
+          ? ({
+              id: item.id,
+              type: getNodeCustomTypeByNodeDataType(type) || CUSTOM_NODE,
+              parentId: parent?.id,
+              position,
+              width: Math.max(
+                Number(data.width) || containerMinWidth,
+                changes.nodes.filter((n) => n.parent === item.id).length * NODE_WIDTH_X_OFFSET,
+              ),
+              height: Number(data.height) || containerMinHeight,
+              data: {
+                ...data,
+                width: Math.max(
+                  Number(data.width) || containerMinWidth,
+                  changes.nodes.filter((n) => n.parent === item.id).length * NODE_WIDTH_X_OFFSET,
+                ),
+                height: Number(data.height) || containerMinHeight,
+              },
+            } as Node)
+          : generateNewNode({
+              id: item.id,
+              type: getNodeCustomTypeByNodeDataType(type),
+              parentId: parent?.id,
+              position,
+              data,
+            }).newNode
       current.set(item.id, node)
     }
   }
@@ -1320,19 +1415,24 @@ export function renderChanges(
       _connectedTargetHandleIds: n.data._connectedTargetHandleIds,
       _targetBranches: n.data._targetBranches,
     }
-    if (n.data.type === BlockEnum.Iteration || n.data.type === BlockEnum.Loop) {
+    if (isContainerType(n.data.type)) {
       const children = [...current.values()].filter((child) => child.parentId === n.id)
+      const minWidth = n.data.type === BlockEnum.AgentLoop ? 980 : 420
+      const minHeight = n.data.type === BlockEnum.AgentLoop ? 420 : 280
+      const nextWidth = Math.max(
+        data.width ?? minWidth,
+        ...children.map((c) => c.position.x + NODE_WIDTH + ITERATION_PADDING.right),
+      )
+      const nextHeight = Math.max(
+        data.height ?? minHeight,
+        ...children.map((c) => c.position.y + 160 + ITERATION_PADDING.bottom),
+      )
       Object.assign(data, {
         _children: n.data._children,
-        width: Math.max(
-          data.width ?? 420,
-          ...children.map((c) => c.position.x + NODE_WIDTH + ITERATION_PADDING.right),
-        ),
-        height: Math.max(
-          data.height ?? 280,
-          ...children.map((c) => c.position.y + 160 + ITERATION_PADDING.bottom),
-        ),
+        width: nextWidth,
+        height: nextHeight,
       })
+      return { ...saved, width: nextWidth, height: nextHeight, zIndex: n.zIndex, data }
     }
     return { ...saved, zIndex: n.zIndex, data }
   })
@@ -1426,8 +1526,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
   const innerCounts = new Map<string, number>()
   for (const n of nodes) {
     if (!n.parentId) continue
-    if (n.data.type === BlockEnum.IterationStart || n.data.type === BlockEnum.LoopStart)
-      ids.set(`${n.parentId}.start`, n.id)
+    if (isContainerEntryType(n.data.type)) ids.set(`${n.parentId}.start`, n.id)
     else innerCounts.set(n.parentId, (innerCounts.get(n.parentId) ?? 0) + 1)
   }
   const addedChildren = new Map<string, number>()
@@ -1458,6 +1557,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
       ![
         'iteration-start',
         'loop-start',
+        'agent-loop-start',
         'start-placeholder',
         'datasource',
         'datasource-empty',
@@ -1469,16 +1569,16 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     if (type === BlockEnum.Start)
       check(!nodes.some((n) => n.data.type === BlockEnum.Start), 'Start already exists', op)
     const parent = op.parent ? resolve(op.parent) : undefined
-    const loop = parent?.data.type === BlockEnum.Loop
-    if (type === BlockEnum.LoopEnd) check(loop, 'Loop end requires loop parent', op)
+    const loop = isLoopLikeContainer(parent?.data.type)
+    if (type === BlockEnum.LoopEnd)
+      check(parent?.data.type === BlockEnum.Loop, 'Loop end requires loop parent', op)
+    if (type === BlockEnum.AgentLoopEnd)
+      check(parent?.data.type === BlockEnum.AgentLoop, 'Agent loop end requires agent-loop parent', op)
     if (parent) {
+      check(isContainerType(parent.data.type), 'Parent must be a loop, iteration, or agent-loop', op)
       check(
-        loop || parent.data.type === BlockEnum.Iteration,
-        'Parent must be a loop or iteration',
-        op,
-      )
-      check(
-        !['loop', 'iteration', 'start', 'end'].includes(type) && !type.startsWith('trigger-'),
+        !['loop', 'iteration', 'agent-loop', 'start', 'end'].includes(type) &&
+          !type.startsWith('trigger-'),
         'Node cannot be nested',
         op,
       )
@@ -1502,7 +1602,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
           addedChildren.get(parent.id) ?? 0,
         )
       : { x: nextX, y: context.origin.y }
-    const container = type === BlockEnum.Loop || type === BlockEnum.Iteration
+    const container = isContainerType(type)
     const width = container ? containerWidth(op.id, creates) : NODE_WIDTH
     const position =
       context.aliases && !placeholder && !(parent && (op.dx || op.dy))
@@ -1514,13 +1614,18 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     } else nextX = position.x + width + X_OFFSET
     const nested = parent
       ? loop
-        ? { isInLoop: true, loop_id: parent.id }
+        ? {
+            isInLoop: true,
+            loop_id: parent.id,
+            ...(parent.data.type === BlockEnum.AgentLoop ? { container_id: parent.id } : {}),
+          }
         : { isInIteration: true, iteration_id: parent.id }
       : {}
     const {
       newNode: node,
       newIterationStartNode,
       newLoopStartNode,
+      newChildNodes,
     } = generateNewNode({
       id,
       parentId: parent?.id,
@@ -1547,7 +1652,17 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     if (placeholder) nodes[nodes.indexOf(placeholder)] = node
     else nodes.push(node)
     changed.add(id)
-    const entry = newIterationStartNode ?? newLoopStartNode
+    const entry =
+      newIterationStartNode ??
+      newLoopStartNode ??
+      (type === BlockEnum.AgentLoop ? getAgentLoopStartNode(id) : undefined)
+    if (type === BlockEnum.AgentLoop && entry) {
+      ;(node.data as { start_node_id?: string }).start_node_id = entry.id
+      ;(node.data as { _children?: unknown[] })._children = [
+        { nodeId: entry.id, nodeType: BlockEnum.AgentLoopStart },
+      ]
+    }
+    void newChildNodes
     if (entry) {
       check(!ids.has(`${op.id}.start`), 'Container entry alias already exists', op)
       ids.set(`${op.id}.start`, entry.id)
@@ -1562,13 +1677,11 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     if ((op.kind !== 'link' && op.kind !== 'unlink') || op.handle !== 'start' || removed.has(op.id))
       return op
     const container = resolve(op.id)
-    if (container.data.type !== BlockEnum.Loop && container.data.type !== BlockEnum.Iteration)
-      return op
+    if (!isContainerType(container.data.type)) return op
     const entry = resolve((container.data as IterationNodeType | LoopNodeType).start_node_id)
     check(
       entry.parentId === container.id &&
-        entry.data.type ===
-          (container.data.type === BlockEnum.Loop ? BlockEnum.LoopStart : BlockEnum.IterationStart),
+        entry.data.type === expectedEntryTypeFor(container.data.type),
       'Invalid container entry',
       op,
     )
@@ -1696,10 +1809,8 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
     const target = resolve(op.id)
     const parent = resolve(op.parent)
     check(
-      !target.parentId &&
-        !parent.parentId &&
-        (parent.data.type === BlockEnum.Iteration || parent.data.type === BlockEnum.Loop),
-      'Expected a root step and a loop or iteration',
+      !target.parentId && !parent.parentId && isContainerType(parent.data.type),
+      'Expected a root step and a loop, iteration, or agent-loop',
       op,
     )
     placeLinkTarget({ nodes, edges }, undefined, target, parent, op, autoPlaced, context)
@@ -1711,8 +1822,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
   for (const op of operations) {
     if (op.kind !== 'link') continue
     const source = resolve(op.id)
-    const entry =
-      source.data.type === BlockEnum.IterationStart || source.data.type === BlockEnum.LoopStart
+    const entry = isContainerEntryType(source.data.type)
     const target = resolve(op.target)
     if (target.parentId || !source.parentId) {
       check(
@@ -1723,15 +1833,10 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
       continue
     }
     const parent = resolve(source.parentId)
-    check(
-      parent.data.type === BlockEnum.Loop || parent.data.type === BlockEnum.Iteration,
-      'Invalid container',
-      op,
-    )
+    check(isContainerType(parent.data.type), 'Invalid container', op)
     if (entry)
       check(
-        parent.data.type ===
-          (source.data.type === BlockEnum.LoopStart ? BlockEnum.Loop : BlockEnum.Iteration) &&
+        source.data.type === expectedEntryTypeFor(parent.data.type) &&
           (parent.data as IterationNodeType | LoopNodeType).start_node_id === source.id,
         'Invalid container entry',
         op,
@@ -1965,7 +2070,7 @@ export function stageFragment(graph: Graph, response: FragmentResult, context: C
         check(
           upstream(edges, from.id, node.id) ||
             (!!node.parentId && upstream(edges, from.id, node.parentId)) ||
-            (from.data.type === BlockEnum.Loop && node.parentId === from.id),
+            (isLoopLikeContainer(from.data.type) && node.parentId === from.id),
           `Missing upstream path from ${source} to ${op.id}`,
           op,
         )

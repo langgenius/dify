@@ -19,6 +19,7 @@ from graphon.model_runtime.entities.llm_entities import (
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     PromptMessage,
+    ToolPromptMessage,
     UserPromptMessage,
 )
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelFeature
@@ -29,7 +30,9 @@ class HostStructuredOutputParseError(ValueError):
     """Raised when structured output JSON cannot be parsed from model response."""
 
 
-def _serialize_message(message: PromptMessage) -> dict[str, Any]:
+def _serialize_message(
+    message: PromptMessage, *, cache_control: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     content = message.content
     if isinstance(content, str):
         serialized: Any = content
@@ -38,14 +41,30 @@ def _serialize_message(message: PromptMessage) -> dict[str, Any]:
             part.model_dump(mode="json") if hasattr(part, "model_dump") else dict(part)
             for part in content
         ]
+    elif content is None:
+        serialized = ""
     else:
-        serialized = str(content or "")
-    return {
+        serialized = str(content)
+    payload: dict[str, Any] = {
         "role": str(
             message.role.value if hasattr(message.role, "value") else message.role
         ),
         "content": serialized,
     }
+    if message.name:
+        payload["name"] = message.name
+    if isinstance(message, AssistantPromptMessage):
+        if message.tool_calls:
+            payload["tool_calls"] = [
+                tc.model_dump(mode="json") for tc in message.tool_calls
+            ]
+        if message.opaque_body is not None:
+            payload["opaque_body"] = message.opaque_body
+    elif isinstance(message, ToolPromptMessage):
+        payload["tool_call_id"] = message.tool_call_id
+    if cache_control is not None:
+        payload["cache_control"] = dict(cache_control)
+    return payload
 
 
 def _parse_usage(raw: bytes) -> LLMUsage | None:
@@ -211,8 +230,19 @@ class HostChat:
         tools: Sequence[Any] | None = None,
         stop: Sequence[str] | None = None,
         json_schema: Mapping[str, Any] | None = None,
+        tool_choice: str | None = None,
+        parallel_tool_calls: bool | None = None,
+        prompt_cache_key: str | None = None,
+        cache_breakpoint_indices: Sequence[int] | None = None,
     ) -> rt.InvokeModelRequest:
-        messages = [_serialize_message(m) for m in prompt_messages]
+        breakpoint_set = set(cache_breakpoint_indices or ())
+        messages = [
+            _serialize_message(
+                m,
+                cache_control={"type": "ephemeral"} if idx in breakpoint_set else None,
+            )
+            for idx, m in enumerate(prompt_messages)
+        ]
         extra: dict[str, Any] = {}
         if model_parameters:
             extra["model_parameters"] = dict(model_parameters)
@@ -223,6 +253,12 @@ class HostChat:
                 t.model_dump(mode="json") if hasattr(t, "model_dump") else dict(t)
                 for t in tools
             ]
+        if tool_choice is not None:
+            extra["tool_choice"] = tool_choice
+        if parallel_tool_calls is not None:
+            extra["parallel_tool_calls"] = parallel_tool_calls
+        if prompt_cache_key:
+            extra["prompt_cache_key"] = prompt_cache_key
         if json_schema is not None:
             extra["json_schema"] = dict(json_schema)
         return rt.InvokeModelRequest(
@@ -244,6 +280,10 @@ class HostChat:
         tools: Sequence[Any] | None = None,
         stop: Sequence[str] | None = None,
         stream: bool = True,
+        tool_choice: str | None = None,
+        parallel_tool_calls: bool | None = None,
+        prompt_cache_key: str | None = None,
+        cache_breakpoint_indices: Sequence[int] | None = None,
     ) -> LLMResult | Generator[LLMResultChunk, None, None]:
         """Invoke the host model adapter in streaming or non-streaming mode."""
         invocation = self._build_request(
@@ -251,10 +291,15 @@ class HostChat:
             model_parameters=model_parameters,
             tools=tools,
             stop=stop,
+            tool_choice=tool_choice,
+            parallel_tool_calls=parallel_tool_calls,
+            prompt_cache_key=prompt_cache_key,
+            cache_breakpoint_indices=cache_breakpoint_indices,
         )
         if not stream:
             parts: list[str] = []
             tool_calls: list[AssistantPromptMessage.ToolCall] = []
+            opaque_body: Any = None
             usage = LLMUsage.empty_usage()
             for chunk in self.invoke(invocation):
                 delta = json.loads(chunk.delta_json) if chunk.delta_json else {}
@@ -264,13 +309,17 @@ class HostChat:
                     tool_calls.append(
                         AssistantPromptMessage.ToolCall.model_validate(raw_tc)
                     )
+                if "opaque_body" in delta and delta["opaque_body"] is not None:
+                    opaque_body = delta["opaque_body"]
                 if parsed_usage := _parse_usage(chunk.usage_json):
                     usage = parsed_usage
             return LLMResult(
                 model=self.model_name,
                 prompt_messages=list(prompt_messages),
                 message=AssistantPromptMessage(
-                    content="".join(parts), tool_calls=tool_calls
+                    content="".join(parts),
+                    tool_calls=tool_calls,
+                    opaque_body=opaque_body,
                 ),
                 usage=usage,
             )
@@ -288,7 +337,9 @@ class HostChat:
                     delta=LLMResultChunkDelta(
                         index=index,
                         message=AssistantPromptMessage(
-                            content=delta.get("text", ""), tool_calls=tool_calls
+                            content=delta.get("text", ""),
+                            tool_calls=tool_calls,
+                            opaque_body=delta.get("opaque_body"),
                         ),
                         usage=usage,
                     ),

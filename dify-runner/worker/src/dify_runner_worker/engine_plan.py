@@ -8,6 +8,8 @@ from typing import Any
 from dify_app_proto.runtime.v1 import runtime_pb2 as rt
 from dify_runner_core.capabilities import LOCAL_NODES, HostCapabilities
 from dify_runner_core.constants import (
+    AGENT_LOOP_NODE_TYPE,
+    INTENT_EXECUTOR_NODE_TYPE,
     SINGLE_CONTAINER_EXECUTION_MODES,
     RuntimeExecutionMode,
     WorkflowEventName,
@@ -245,12 +247,16 @@ def _inspect(request, context, caps, checkpoint, single_step):
     if caps.workflow_tools:
         hosted.add(BuiltinNodeTypes.TOOL)
     has_trigger = bool(kinds & TRIGGER_NODE_TYPES)
+    has_agent_workflow = bool(
+        kinds & {AGENT_LOOP_NODE_TYPE, INTENT_EXECUTOR_NODE_TYPE}
+    )
     if (
         not plan.loadable
         and not single_step
         and not form_graph
         and not (kinds & hosted)
         and not has_trigger
+        and not has_agent_workflow
     ):
         raise ValueError("invalid workflow")
 
@@ -294,6 +300,7 @@ def _new_engine(
     if (
         (kinds & hosted)
         or has_trigger
+        or bool(kinds & {AGENT_LOOP_NODE_TYPE, INTENT_EXECUTOR_NODE_TYPE})
         or single_step
         or bool(caps.file_grants)
         or bool(request.files_json)

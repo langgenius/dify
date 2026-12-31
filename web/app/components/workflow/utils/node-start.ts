@@ -50,3 +50,28 @@ export function getLoopStartNode(loopId: string): Node {
     draggable: false,
   } as Node
 }
+
+export function getAgentLoopStartNode(agentLoopId: string): Node {
+  return {
+    id: `${agentLoopId}start`,
+    type: CUSTOM_LOOP_START_NODE,
+    data: {
+      title: 'Agent Loop Start',
+      desc: '',
+      type: BlockEnum.AgentLoopStart,
+      container_id: agentLoopId,
+      isInLoop: true,
+      loop_id: agentLoopId,
+    },
+    position: {
+      x: 24,
+      y: 148,
+    },
+    targetPosition: Position.Left,
+    sourcePosition: Position.Right,
+    zIndex: NESTED_ELEMENT_Z_INDEX,
+    parentId: agentLoopId,
+    selectable: false,
+    draggable: false,
+  } as unknown as Node
+}

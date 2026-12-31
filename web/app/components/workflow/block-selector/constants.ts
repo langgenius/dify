@@ -63,6 +63,16 @@ export const ENTRY_NODE_TYPES = [
 export const BLOCKS = [
   {
     classification: BlockClassification.Default,
+    type: BlockEnum.AgentLoop,
+    title: 'Agent Loop',
+  },
+  {
+    classification: BlockClassification.Default,
+    type: BlockEnum.IntentExecutor,
+    title: 'Intent Executor',
+  },
+  {
+    classification: BlockClassification.Default,
     type: BlockEnum.Agent,
     title: 'Agent',
   },
@@ -110,6 +120,12 @@ export const BLOCKS = [
     classification: BlockClassification.Logic,
     type: BlockEnum.LoopEnd,
     title: 'Exit Loop',
+    description: '',
+  },
+  {
+    classification: BlockClassification.Logic,
+    type: BlockEnum.AgentLoopEnd,
+    title: 'Exit Agent Loop',
     description: '',
   },
   {

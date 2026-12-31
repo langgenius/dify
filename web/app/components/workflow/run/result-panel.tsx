@@ -3,6 +3,7 @@ import type { ExternalAgentCaptureSource } from './external-agent-capture-row'
 import type { ExternalTraceSource } from './external-trace-row'
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { useTranslation } from 'react-i18next'
+import PromptLayoutBar from '@/app/components/workflow/nodes/agent-loop/prompt-layout-bar'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import ErrorHandleTip from '@/app/components/workflow/nodes/_base/components/error-handle/error-handle-tip'
 import { CodeLanguage } from '@/app/components/workflow/nodes/code/types'
@@ -96,6 +97,13 @@ const ResultPanel = ({
 }: ResultPanelProps) => {
   const { t } = useTranslation(['workflow'])
   const inputTruncationWarnings = useAgentInputTruncationWarnings(nodeInfo, externalInvocationId)
+  const isAgentLoopNode = nodeInfo?.node_type === BlockEnum.AgentLoop
+  const promptLayoutSource = isAgentLoopNode
+    ? {
+        process_data: process_data ?? nodeInfo?.process_data,
+        outputs: outputs ?? nodeInfo?.outputs,
+      }
+    : undefined
   const isIterationNode = nodeInfo?.node_type === BlockEnum.Iteration && !!nodeInfo?.details?.length
   const isLoopNode = nodeInfo?.node_type === BlockEnum.Loop && !!nodeInfo?.details?.length
   const isRetryNode = hasRetryNode(nodeInfo?.node_type) && !!nodeInfo?.retryDetail?.length
@@ -128,6 +136,7 @@ const ResultPanel = ({
         />
       </div>
       <div className="flex flex-col gap-1 px-4">
+        {promptLayoutSource && <PromptLayoutBar runResult={promptLayoutSource} />}
         {afterStatus}
         {isIterationNode && handleShowIterationResultList && (
           <IterationLogTrigger
