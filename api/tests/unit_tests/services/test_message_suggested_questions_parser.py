@@ -52,3 +52,44 @@ def test_custom_instruction_preserves_json_output_requirement() -> None:
     instructions = SuggestedQuestionsAfterAnswerOutputParser("Ask a follow-up").get_format_instructions()
     assert instructions.startswith("Ask a follow-up\n")
     assert 'JSON array like ["question1", "question2", "question3"]' in instructions
+
+
+_SUGGESTED_QUESTIONS = ["What is Dify?", "How to build an app?", "Why use RAG?"]
+
+
+@pytest.mark.parametrize(
+    ("opening", "closing"),
+    [
+        ("<think>", "</think>"),
+        ("<thought>", "</thought>"),
+        ("<THINK>", "</THINK>"),
+        ("<Thought>", "</thought>"),
+    ],
+)
+def test_parse_strips_closed_reasoning_blocks_with_inner_brackets(opening: str, closing: str) -> None:
+    text = (
+        f"{opening}\n"
+        "Relevant tokens are [MASK] and probabilities [0.2, 0.8]. "
+        'Ignore ["bad question from reasoning"].\n'
+        f"{closing}\n"
+        '["What is Dify?", "How to build an app?", "Why use RAG?"]'
+    )
+
+    assert SuggestedQuestionsAfterAnswerOutputParser().parse(text) == _SUGGESTED_QUESTIONS
+
+
+@pytest.mark.parametrize("opening", ["<think>", "<thought>", "<THINK>", "<THOUGHT>"])
+def test_parse_strips_unclosed_reasoning_blocks(opening: str) -> None:
+    text = f'{opening}Analyzing the answer: score vector [0.1, 0.9] and ["bad question from reasoning"]'
+
+    assert SuggestedQuestionsAfterAnswerOutputParser().parse(text) == []
+
+
+def test_parse_preserves_bracket_in_question() -> None:
+    parser = SuggestedQuestionsAfterAnswerOutputParser()
+    plain = '["How do I use arr[0]?", "What does ] mean?"]'
+    with_reasoning = '<thought>consider arr[0] and ["bad question"]</thought>\n' + plain
+    expected = ["How do I use arr[0]?", "What does ] mean?"]
+
+    assert parser.parse(plain) == expected
+    assert parser.parse(with_reasoning) == expected
