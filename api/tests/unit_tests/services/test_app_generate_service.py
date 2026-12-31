@@ -21,7 +21,13 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import rate_limit as rate_limit_module
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from core.errors.error import AppInvokeQuotaExceededError
-from core.logging.context import LoggingContext, get_logging_context, set_identity_context, task_logging_context
+from core.logging.context import (
+    LoggingContext,
+    clear_request_context,
+    get_logging_context,
+    set_identity_context,
+    task_logging_context,
+)
 from core.logging.filters import TraceContextFilter
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.ext_database import db
@@ -270,6 +276,12 @@ def _unexpected_timer(interval: float, function: Callable[[], bool]) -> _FakeTim
 
 class TestAppGenerateServiceCases:
     class TestBuildStreamingTaskOnSubscribe:
+        @pytest.fixture(autouse=True)
+        def _clear_logging_context(self) -> Generator[None]:
+            clear_request_context()
+            yield
+            clear_request_context()
+
         def test_streams_starts_only_when_hook_is_invoked_without_creating_timer(
             self, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
         ) -> None:
