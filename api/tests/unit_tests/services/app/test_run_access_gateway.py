@@ -46,6 +46,11 @@ class NoDatasets:
         pytest.fail(f"App permissions never read a Knowledge Base: {workspace_id}, {pipeline_id}")
 
 
+class NoSkills:
+    def get_skill_creator_id(self, workspace_id: str, skill_id: str) -> str | None:
+        pytest.fail(f"App permissions never read a Skill: {workspace_id}, {skill_id}")
+
+
 @dataclass
 class Workspaces:
     role: TenantAccountRole | None = None
@@ -55,7 +60,9 @@ class Workspaces:
 
 
 def _permissions(apps: Apps, workspaces: Workspaces) -> MemberAppPermissions:
-    return MemberAppPermissions(resources=ResourceQueryService(apps=apps, datasets=NoDatasets()), workspaces=workspaces)
+    return MemberAppPermissions(
+        resources=ResourceQueryService(apps=apps, datasets=NoDatasets(), skills=NoSkills()), workspaces=workspaces
+    )
 
 
 @dataclass
