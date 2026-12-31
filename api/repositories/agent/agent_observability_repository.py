@@ -1646,6 +1646,14 @@ class AgentObservabilityQueries:
         converted_created_at = convert_datetime_to_date("m.created_at")
         message_scope = self._statistics_webapp_message_scope_sql(source_filter)
         message = aliased(Message, name="m")
+        liked_feedback = (
+            select(1)
+            .where(
+                MessageFeedback.message_id == message.id,
+                MessageFeedback.rating == FeedbackRating.LIKE,
+            )
+            .exists()
+        )
         statement = (
             select(
                 sa.text(f"{converted_created_at} AS date"),
@@ -1663,13 +1671,9 @@ class AgentObservabilityQueries:
                 func.coalesce(func.avg(message.provider_response_latency), 0).label("avg_latency"),
                 func.coalesce(func.sum(message.provider_response_latency), 0).label("latency_sum"),
                 func.coalesce(func.sum(message.answer_tokens), 0).label("answer_tokens"),
-                func.count(MessageFeedback.id).label("like_count"),
+                func.count(sa.case((liked_feedback, 1))).label("like_count"),
             )
             .select_from(message)
-            .outerjoin(
-                MessageFeedback,
-                and_(MessageFeedback.message_id == message.id, MessageFeedback.rating == FeedbackRating.LIKE),
-            )
             .where(sa.text(message_scope))
             .group_by(sa.text("date"))
             .order_by(sa.text("date"))
@@ -1802,10 +1806,11 @@ ORDER BY date"""
     COALESCE(AVG(m.provider_response_latency), 0) AS avg_latency,
     COALESCE(SUM(m.provider_response_latency), 0) AS latency_sum,
     COALESCE(SUM(m.answer_tokens), 0) AS answer_tokens,
-    COUNT(mf.id) AS like_count
+    COUNT(CASE WHEN EXISTS (
+        SELECT 1 FROM message_feedbacks mf
+        WHERE mf.message_id = m.id AND mf.rating = 'like'
+    ) THEN 1 END) AS like_count
 FROM messages m
-LEFT JOIN message_feedbacks mf
-    ON mf.message_id = m.id AND mf.rating = 'like'
 WHERE
     {workflow_scope}"""
         args: dict[str, Any] = {
