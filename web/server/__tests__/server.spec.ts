@@ -169,6 +169,29 @@ describe('Node & Cloudflare Worker static assets and error handoff', () => {
     expect(unchanged.headers.get('content-encoding')).toBeNull()
   })
 
+  it('removes stale precompressed files when a rerun no longer compresses the asset', async () => {
+    const file = path.join(clientDir, 'worker.mjs')
+    fs.writeFileSync(file, 'console.log(1);\n'.repeat(512))
+    await precompress(clientDir, 1)
+    expect(fs.existsSync(`${file}.gz`)).toBe(true)
+
+    // The replacement is below the minimum size, so the old `.gz` must not survive.
+    fs.writeFileSync(file, 'console.log(2);\n')
+    await precompress(clientDir, 1)
+    expect(fs.existsSync(`${file}.gz`)).toBe(false)
+
+    // A larger replacement that no longer benefits from gzip drops it too.
+    fs.writeFileSync(file, 'console.log(3);\n'.repeat(512))
+    await precompress(clientDir, 1)
+    expect(fs.existsSync(`${file}.gz`)).toBe(true)
+    fs.writeFileSync(
+      file,
+      Buffer.from(Array.from({ length: 4096 }, () => Math.floor(Math.random() * 256))),
+    )
+    await precompress(clientDir, 1)
+    expect(fs.existsSync(`${file}.gz`)).toBe(false)
+  })
+
   it('answers a missing Next.js chunk with 404 instead of the SPA document', async () => {
     const { createNodeWebApp } = await import('../node-app')
     const app = createNodeWebApp({ clientDistDir: clientDir })
