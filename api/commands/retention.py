@@ -20,6 +20,7 @@ from core.db.session_factory import get_session_maker
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
+from extensions.ext_storage import storage
 from libs.datetime_utils import naive_utc_now
 from services.agent.observability_contracts import AgentObservabilityNotFoundError
 from services.app.console_service import ConsoleAppNotFoundError
@@ -337,7 +338,9 @@ def clear_free_plan_tenant_expired_logs(days: int, batch: int, tenant_ids: list[
     """
     click.echo(click.style("Starting clear free plan tenant expired logs.", fg="white"))
 
-    ClearFreePlanTenantExpiredLogs.process(days, batch, tenant_ids)
+    ClearFreePlanTenantExpiredLogs.process(
+        days, batch, tenant_ids, session_factory=get_session_maker(), storage_service=storage
+    )
 
     click.echo(click.style("Clear free plan tenant expired logs completed.", fg="green"))
 
