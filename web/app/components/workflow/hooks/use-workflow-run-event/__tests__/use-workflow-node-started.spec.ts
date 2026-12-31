@@ -4,8 +4,15 @@ import { mergeExternalRunTracing } from '@/app/components/workflow-app/hooks/ext
 import formatNodeList from '@/app/components/workflow/run/utils/format-log'
 import { getIterationResultList } from '@/app/components/workflow/run/utils/format-log/iteration'
 import { withSelectorKey } from '@/test/i18n-mock'
-import { createMultiRoundTrace, createNodeTracing } from '../../../__tests__/fixtures'
+import {
+  createEdge,
+  createMultiRoundTrace,
+  createNode,
+  createNodeTracing,
+} from '../../../__tests__/fixtures'
 import { baseRunningData } from '../../../__tests__/workflow-test-env'
+import { ErrorHandleTypeEnum } from '../../../nodes/_base/components/error-handle/types'
+import { HUMAN_INPUT_TIMEOUT_HANDLE } from '../../../nodes/human-input/shared/constants'
 import { BlockEnum, NodeRunningStatus } from '../../../types'
 import { useWorkflowNodeFinished } from '../use-workflow-node-finished'
 import { useWorkflowNodeIterationFinished } from '../use-workflow-node-iteration-finished'
@@ -23,6 +30,62 @@ import {
 } from './test-helpers'
 
 describe('useWorkflowNodeStarted', () => {
+  it.each([
+    ['1', NodeRunningStatus.Succeeded, { __action_id: '' }, [HUMAN_INPUT_TIMEOUT_HANDLE]],
+    ['2', NodeRunningStatus.Succeeded, { __action_id: '' }, [HUMAN_INPUT_TIMEOUT_HANDLE]],
+    ['2', NodeRunningStatus.Succeeded, { __action_id: 'approve' }, ['approve']],
+    ['1', NodeRunningStatus.Succeeded, {}, []],
+    ['1', NodeRunningStatus.Failed, { __action_id: '' }, []],
+    ['1', NodeRunningStatus.Exception, { __action_id: '' }, [ErrorHandleTypeEnum.failBranch]],
+  ] as const)(
+    'highlights only the selected Human Input v%s edge after %s with outputs %j',
+    (version, status, outputs, expectedHandles) => {
+      const input = createNodeTracing({ node_id: 'input', node_type: BlockEnum.HumanInput })
+      const { result } = renderViewportHook(
+        () => ({ ...useWorkflowNodeStarted(), ...useWorkflowNodeFinished() }),
+        {
+          nodes: [
+            createNode({ id: 'input', data: { type: BlockEnum.HumanInput, version } }),
+            createNode({ id: 'n1' }),
+          ],
+          edges: [HUMAN_INPUT_TIMEOUT_HANDLE, 'approve', ErrorHandleTypeEnum.failBranch].map(
+            (sourceHandle) => createEdge({ source: 'input', target: 'n1', sourceHandle }),
+          ),
+          initialStoreState: {
+            workflowRunningData: baseRunningData({ tracing: [input] }),
+            autoFollowExecution: false,
+          },
+        },
+      )
+
+      act(() => {
+        result.current.handleWorkflowNodeFinished(
+          createNodeFinishedResponse({
+            data: {
+              ...input,
+              status,
+              outputs,
+              execution_metadata:
+                status === NodeRunningStatus.Exception
+                  ? { error_strategy: ErrorHandleTypeEnum.failBranch }
+                  : undefined,
+            },
+          }),
+        )
+        result.current.handleWorkflowNodeStarted(createNodeStartedResponse(), containerParams)
+      })
+
+      const downstream = result.current.nodes.find((node) => node.id === 'n1')
+      expect(getNodeRuntimeState(downstream)._runningStatus).toBe(NodeRunningStatus.Running)
+      const activeEdges = result.current.edges.filter(
+        (edge) => getEdgeRuntimeState(edge)._targetRunningStatus === NodeRunningStatus.Running,
+      )
+      expect(activeEdges.map((edge) => edge.sourceHandle)).toEqual(expectedHandles)
+      for (const edge of activeEdges)
+        expect(getEdgeRuntimeState(edge)._sourceRunningStatus).toBe(status)
+    },
+  )
+
   it('keeps one completed trace with execution data when the first node is replayed', () => {
     const { result, store } = renderViewportHook(
       () => ({ ...useWorkflowNodeStarted(), ...useWorkflowNodeFinished() }),
