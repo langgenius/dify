@@ -17,7 +17,7 @@ from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export import SpanExportResult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from opentelemetry.trace import NonRecordingSpan, SpanContext, TraceFlags, set_span_in_context, use_span
+from opentelemetry.trace import NonRecordingSpan, SpanContext, StatusCode, TraceFlags, set_span_in_context, use_span
 from pydantic import ValidationError
 from pydantic_ai import Tool
 from pydantic_ai.models.test import TestModel
@@ -46,6 +46,7 @@ from dify_agent.server.settings import ServerSettings
 @dataclass
 class TraceInbox:
     batches: list[dict[str, object]] = field(default_factory=list)
+    batch_sizes: list[int] = field(default_factory=list)
     headers: list[str | None] = field(default_factory=list)
     paths: list[str] = field(default_factory=list)
     failures: int = 0
@@ -67,9 +68,11 @@ def inbox() -> Iterator[TraceInbox]:
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            payload = json.loads(body)
             batch = AgentTraceBatch.model_validate(payload)
             state.batches.append(payload)
+            state.batch_sizes.append(len(body))
             state.headers.append(self.headers.get("X-Inner-Api-Key"))
             state.paths.append(self.path)
             status = state.status or (503 if state.failures else 200)
@@ -205,6 +208,35 @@ def test_actual_agent_tree_uses_api_parent_and_per_run_content_policy(inbox, cap
         asyncio.run(collector.aclose())
         if platform_client is not None:
             platform_client.shutdown()
+
+
+def test_oversized_agent_input_keeps_the_trace_tree_and_finishes(inbox):
+    collector = configured_collector(inbox)
+    tracing = tracing_context(capture_content=True)
+    agent = create_agent(
+        TestModel(custom_output_text="answer"),
+        toolsets=[FunctionToolset(tools=[Tool(_tool)])],
+        capabilities=[],
+    )
+    collector.instrument(agent, execution_context=execution_context(tracing))
+    try:
+        assert agent.run_sync("汉" * 360_000).output == "answer"
+        assert asyncio.run(collector.finish_invocation(tracing))
+        spans = [span for batch in inbox.batches for span in batch["spans"]]
+        (root,) = [span for span in spans if span["parent_span_id"] == tracing.parent_span_id]
+        assert root["name"] == "invoke_agent dify-agent [truncated]"
+        assert root["attributes"]["gen_ai.operation.name"] == "invoke_agent"
+        assert root["attributes"][DIFY_TRACING_INVOCATION_ID_ATTRIBUTE] == str(tracing.invocation_id)
+        assert any(span["parent_span_id"] == root["span_id"] for span in spans)
+        assert "tool-private-content" in json.dumps(spans)
+        ids = {span["span_id"] for span in spans}
+        assert all(span["trace_id"] == tracing.trace_id for span in spans)
+        assert all(span["parent_span_id"] in ids | {tracing.parent_span_id} for span in spans)
+        assert [batch for batch in inbox.batches if batch["final"]] == [inbox.batches[-1]]
+        assert inbox.batches[-1]["spans"] == []
+        assert max(inbox.batch_sizes) <= 1024 * 1024
+    finally:
+        asyncio.run(collector.aclose())
 
 
 def test_retry_reuses_exact_batch_and_completion_waits_for_ack(inbox):
@@ -375,8 +407,8 @@ def test_runner_prefers_application_pipeline_and_finishes_before_success(inbox, 
         deployment_client.shutdown()
 
 
-@pytest.mark.parametrize("oversized", [False, True])
-def test_batches_respect_utf8_byte_limit_and_oversized_spans_prevent_final(inbox, oversized):
+@pytest.mark.parametrize(("oversized", "max_batch_bytes"), [(False, 4096), (True, 4096), (True, 12288), (True, 1200)])
+def test_batches_respect_utf8_byte_limit_and_require_every_span_to_fit(inbox, oversized, max_batch_bytes):
     tracing = tracing_context()
     memory = InMemorySpanExporter()
     provider = TracerProvider()
@@ -386,23 +418,48 @@ def test_batches_respect_utf8_byte_limit_and_oversized_spans_prevent_final(inbox
         DIFY_TRACING_RUN_ID_ATTRIBUTE: str(tracing.run_id),
         DIFY_TRACING_INVOCATION_ID_ATTRIBUTE: str(tracing.invocation_id),
         "unicode-content": "汉" * (5000 if oversized else 600),
+        "gen_ai.usage.input_tokens": 42,
     }
     for index in range(3):
-        with tracer.start_as_current_span(str(index), attributes=attributes):
-            pass
-    exporter = JSONSpanExporter(inner_api_url=inbox.url, inner_api_key="test-inner-key", max_batch_bytes=4096)
+        name = "汉" * 5000 if oversized and index > 0 else str(index)
+        with tracer.start_as_current_span(name, attributes=attributes) as span:
+            span.set_status(StatusCode.ERROR, "model error")
+            if oversized and index == 1:
+                # HTTPX encodes 1e-07 with an extra zero compared with Pydantic's 1e-7.
+                span.set_attribute("timings", (1e-7,) * 2048)
+            if oversized and index == 2:
+                span.set_status(StatusCode.ERROR, "汉" * 5000)
+                span.add_event("details", {"content": "汉" * 5000})
+    exporter = JSONSpanExporter(
+        inner_api_url=inbox.url, inner_api_key="test-inner-key", max_batch_bytes=max_batch_bytes
+    )
     try:
         result = exporter.export(memory.get_finished_spans())
-        assert result == (SpanExportResult.FAILURE if oversized else SpanExportResult.SUCCESS)
-        assert exporter.finish_invocation(tracing.run_id, tracing.invocation_id) is not oversized
-        if oversized:
+        if max_batch_bytes == 1200:  # Even the span identity cannot fit with the envelope reserve.
+            assert result == SpanExportResult.FAILURE
+            assert not exporter.finish_invocation(tracing.run_id, tracing.invocation_id)
             assert not inbox.batches
+            return
+        assert result == SpanExportResult.SUCCESS
+        assert exporter.finish_invocation(tracing.run_id, tracing.invocation_id)
+        assert inbox.batches[-1]["final"]
+        assert max(inbox.batch_sizes) <= max_batch_bytes
+        spans = [span for batch in inbox.batches for span in batch["spans"]]
+        assert len(spans) == 3
+        assert all(
+            span["status"] == "error" and span["attributes"]["gen_ai.usage.input_tokens"] == 42 for span in spans
+        )
+        assert spans[0]["status_message"] == "model error"
+        if oversized:
+            assert all("unicode-content" not in span["attributes"] for span in spans)
+            assert "timings" not in spans[1]["attributes"]
+            assert [span["name"] for span in spans] == ["0 [truncated]", "[truncated]", "[truncated]"]
+            assert spans[1]["status_message"] == "model error"
+            assert spans[2]["status_message"] is None
+            assert spans[2]["events"] == []
         else:
             assert len([batch for batch in inbox.batches if batch["spans"]]) == 3
-            assert all(
-                len(json.dumps(batch, ensure_ascii=False, separators=(",", ":")).encode()) <= 4096
-                for batch in inbox.batches
-            )
+            assert all(span["attributes"] == attributes for span in spans)
     finally:
         provider.shutdown()
         exporter.shutdown()
