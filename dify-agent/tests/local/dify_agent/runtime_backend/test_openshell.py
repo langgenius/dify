@@ -651,6 +651,59 @@ async def test_openshell_failed_acquire_closes_attempt_transport_when_readiness_
 
 
 @pytest.mark.anyio
+async def test_openshell_acquire_retries_transient_412_sandbox_not_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    health_attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal health_attempts
+        if request.url.path == "/healthz":
+            health_attempts += 1
+            if health_attempts < 3:
+                return httpx.Response(412, text="Sandbox is not ready")
+        return _healthy_handler(request)
+
+    _mock_http(monkeypatch, handler)
+    control = _ControlPlane()
+    backend = _backend(control)
+    _ = await backend.create_binding(_create_spec())
+
+    lease = await backend.acquire(_BINDING_NAME)
+    try:
+        assert isinstance(lease, OpenShellRuntimeLease)
+        assert health_attempts == 3
+    finally:
+        await backend.release(lease)
+
+
+@pytest.mark.anyio
+async def test_openshell_acquire_fails_when_412_sandbox_not_ready_persists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    health_attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal health_attempts
+        if request.url.path == "/healthz":
+            health_attempts += 1
+            return httpx.Response(412, text="Sandbox is not ready")
+        return _healthy_handler(request)
+
+    _mock_http(monkeypatch, handler)
+    control = _ControlPlane()
+    backend = _backend(control)
+    _ = await backend.create_binding(_create_spec())
+
+    with pytest.raises(BindingAcquireError, match="412"):
+        _ = await backend.acquire(_BINDING_NAME)
+
+    assert health_attempts == 3
+    assert len(control.service_clients) == 1
+    assert control.service_clients[0].is_closed
+
+
+@pytest.mark.anyio
 async def test_openshell_release_leaves_other_leases_open(monkeypatch: pytest.MonkeyPatch) -> None:
     _mock_http(monkeypatch, _healthy_handler)
     control = _ControlPlane()
