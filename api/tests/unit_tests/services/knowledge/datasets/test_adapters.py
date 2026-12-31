@@ -65,6 +65,7 @@ from services.knowledge.datasets.contracts import (
     DatasetListFilter,
     RagPipelineDatasetSettings,
 )
+from services.knowledge.datasets.task_gateway import dispatch_dataset_index_update_after_commit
 from services.knowledge.entities.datasets import DatasetCleanupRecord
 from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
@@ -1803,3 +1804,125 @@ def test_initialize_creator_access_respects_auto_include_config(
         ]
     else:
         assert rbac_domain.tasks.queued == []
+
+
+def test_dispatch_dataset_index_update_after_commit_defers_until_commit(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with (
+        patch("tasks.deal_dataset_vector_index_task.deal_dataset_vector_index_task.delay") as vector_task,
+        patch("tasks.regenerate_summary_index_task.regenerate_summary_index_task.delay") as summary_task,
+    ):
+        with sqlite_session_factory() as session:
+            session.begin()
+            dispatch_dataset_index_update_after_commit(
+                session,
+                dataset_id=REF.dataset_id,
+                action=DatasetIndexAction.UPDATE,
+                from_rag_pipeline=False,
+            )
+            vector_task.assert_not_called()
+            summary_task.assert_not_called()
+            session.rollback()
+
+        vector_task.assert_not_called()
+        summary_task.assert_not_called()
+
+        with sqlite_session_factory.begin() as session:
+            dispatch_dataset_index_update_after_commit(
+                session,
+                dataset_id=REF.dataset_id,
+                action=DatasetIndexAction.UPDATE,
+                from_rag_pipeline=False,
+            )
+            vector_task.assert_not_called()
+            summary_task.assert_not_called()
+
+        vector_task.assert_called_once_with(REF.dataset_id, "update")
+        summary_task.assert_called_once_with(
+            REF.dataset_id,
+            regenerate_reason="embedding_model_changed",
+            regenerate_vectors_only=True,
+        )
+
+
+def test_dispatch_dataset_index_update_after_commit_without_action_never_dispatches(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with (
+        patch("tasks.deal_dataset_vector_index_task.deal_dataset_vector_index_task.delay") as vector_task,
+        patch("tasks.regenerate_summary_index_task.regenerate_summary_index_task.delay") as summary_task,
+    ):
+        with sqlite_session_factory.begin() as session:
+            dispatch_dataset_index_update_after_commit(
+                session,
+                dataset_id=REF.dataset_id,
+                action=None,
+                from_rag_pipeline=False,
+            )
+
+        vector_task.assert_not_called()
+        summary_task.assert_not_called()
+
+
+def test_update_dataset_dispatches_reindex_tasks_after_commit(
+    operations: SQLAlchemyDatasetOperations,
+    model_configuration: RecordingModelConfiguration,
+    cleanup_dataset: RecordingDatasetCleanup,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        row = session.get_one(Dataset, REF.dataset_id)
+        row.indexing_technique = "high_quality"
+        row.embedding_model_provider = "old-provider"
+        row.embedding_model = "old-embedding"
+
+    observed_models: list[str | None] = []
+
+    def record_vector_dispatch(dataset_id: str, action: str) -> None:
+        assert action == "update"
+        with sqlite_session_factory() as session:
+            committed = session.get_one(Dataset, dataset_id)
+            observed_models.append(committed.embedding_model)
+
+    repository = SQLAlchemyDatasetRepository(
+        session_factory=sqlite_session_factory,
+        revoke_keys_after_commit=lambda _session, _tokens: None,
+        index_update_after_commit=dispatch_dataset_index_update_after_commit,
+    )
+    service_with_dispatch = DatasetApplicationService(
+        dataset_access=AllowAllDatasetAccess(),
+        operations=operations,
+        mutations=repository,
+        models=model_configuration,
+        cleanup_dataset=cleanup_dataset,
+        rbac_enabled=False,
+        service_api_url="",
+        vector_store="milvus",
+        tidb_fulltext=False,
+    )
+
+    with (
+        patch(
+            "tasks.deal_dataset_vector_index_task.deal_dataset_vector_index_task.delay",
+            side_effect=record_vector_dispatch,
+        ) as vector_task,
+        patch("tasks.regenerate_summary_index_task.regenerate_summary_index_task.delay") as summary_task,
+    ):
+        service_with_dispatch.update_dataset(
+            CONTEXT,
+            dataset_id=REF.dataset_id,
+            values={
+                "indexing_technique": "high_quality",
+                "embedding_model_provider": "new-provider",
+                "embedding_model": "new-embedding",
+            },
+        )
+
+    assert observed_models == ["new-embedding"]
+    vector_task.assert_called_once_with(REF.dataset_id, "update")
+    summary_task.assert_called_once_with(
+        REF.dataset_id,
+        regenerate_reason="embedding_model_changed",
+        regenerate_vectors_only=True,
+    )
