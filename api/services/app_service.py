@@ -236,81 +236,18 @@ class AppService:
         *,
         session: Session,
     ) -> App:
-        """
-        Create app
-        :param tenant_id: tenant id
-        :param params: app creation parameters
-        :param account: Account instance
+        """Create and commit an app for the given tenant using the account's model defaults.
+
+        Requires a session and a supported app mode. Template settings stay private to
+        this creation even if model lookup or persistence fails.
         """
         app_mode = AppMode.value_of(params.mode)
         app_template = default_app_templates[app_mode]
         initial_agent_soul = self.prepare_agent_soul(tenant_id, session=session) if app_mode == AppMode.AGENT else None
 
-        # get model config
-        default_model_config = app_template.get("model_config")
-        default_model_config = deepcopy(default_model_config) if default_model_config else None
-        if default_model_config and "model" in default_model_config:
-            default_model_dict = default_model_config["model"]
-            # get model provider
-            model_manager = ModelManager.for_tenant(tenant_id=account.current_tenant_id or "")
-
-            # get default model instance
-            try:
-                model_instance = model_manager.get_default_model_instance(
-                    tenant_id=account.current_tenant_id or "", model_type=ModelType.LLM
-                )
-            except (ProviderTokenNotInitError, LLMBadRequestError):
-                model_instance = None
-            except Exception:
-                logger.exception("Get default model instance failed, tenant_id: %s", tenant_id)
-                model_instance = None
-
-            if model_instance is not None:
-                if (
-                    model_instance.model_name == default_model_config["model"]["name"]
-                    and model_instance.provider == default_model_config["model"]["provider"]
-                ):
-                    default_model_dict = default_model_config["model"]
-                else:
-                    llm_model = cast(LargeLanguageModel, model_instance.model_type_instance)
-                    try:
-                        model_schema = llm_model.get_model_schema(model_instance.model_name, model_instance.credentials)
-                        if model_schema is None:
-                            raise ValueError(f"model schema not found for model {model_instance.model_name}")
-                    except Exception:
-                        # A removed provider model must not prevent creating an app.
-                        logger.warning(
-                            "Default model schema is unavailable, tenant_id: %s, provider: %s, model: %s",
-                            tenant_id,
-                            model_instance.provider,
-                            model_instance.model_name,
-                            exc_info=True,
-                        )
-                        model_instance = None
-                    else:
-                        default_model_dict = {
-                            "provider": model_instance.provider,
-                            "name": model_instance.model_name,
-                            "mode": model_schema.model_properties.get(ModelPropertyKey.MODE),
-                            "completion_params": {},
-                        }
-            if model_instance is None:
-                try:
-                    provider, model = model_manager.get_default_provider_model_name(
-                        tenant_id=account.current_tenant_id or "", model_type=ModelType.LLM
-                    )
-                except Exception:
-                    logger.exception("Get default provider model failed, tenant_id: %s", tenant_id)
-                    provider = default_model_config["model"].get("provider")
-                    model = default_model_config["model"].get("name")
-
-                if provider:
-                    default_model_config["model"]["provider"] = provider
-                if model:
-                    default_model_config["model"]["name"] = model
-                default_model_dict = default_model_config["model"]
-
-            default_model_config["model"] = json.dumps(default_model_dict)
+        default_model_config = self._prepare_model_config(
+            app_template.get("model_config"), tenant_id=tenant_id, account=account
+        )
 
         app = App(**app_template["app"])
         app.name = params.name
@@ -646,20 +583,38 @@ class AppService:
 
     @staticmethod
     def prepare_creation(tenant_id: str, params: CreateAppParams) -> AppCreationSettings:
-        app_mode = AppMode.value_of(params.mode)
-        app_template = default_app_templates[app_mode]
+        """Return settings for a supported app mode without persisting an app.
 
-        # get model config
-        default_model_config = app_template.get("model_config")
-        default_model_config = deepcopy(default_model_config) if default_model_config else None
+        Use the supplied tenant for model lookup, leaving the shared template unchanged.
+        """
+        app_template = default_app_templates[AppMode.value_of(params.mode)]
+        model_config = AppService._prepare_model_config(
+            app_template.get("model_config"), tenant_id=tenant_id, account=None
+        )
+        return AppCreationSettings(dict(app_template["app"]), model_config)
+
+    @staticmethod
+    def _prepare_model_config(
+        template_config: dict[str, Any] | None, *, tenant_id: str, account: Account | None
+    ) -> dict[str, Any] | None:
+        """Copy the template config and serialize its model, or return None for an empty config.
+
+        Look up defaults in the account's current tenant for direct creation and in the
+        supplied tenant for prepared settings. If lookup fails, fall back to the provider
+        and model names, then the template, without mutating the shared defaults.
+        """
+        default_model_config = deepcopy(template_config) if template_config else None
         if default_model_config and "model" in default_model_config:
+            model_tenant_id = (account.current_tenant_id or "") if account is not None else tenant_id
             default_model_dict = default_model_config["model"]
             # get model provider
-            model_manager = ModelManager.for_tenant(tenant_id=tenant_id)
+            model_manager = ModelManager.for_tenant(tenant_id=model_tenant_id)
 
             # get default model instance
             try:
-                model_instance = model_manager.get_default_model_instance(tenant_id=tenant_id, model_type=ModelType.LLM)
+                model_instance = model_manager.get_default_model_instance(
+                    tenant_id=model_tenant_id, model_type=ModelType.LLM
+                )
             except (ProviderTokenNotInitError, LLMBadRequestError):
                 model_instance = None
             except Exception:
@@ -698,7 +653,7 @@ class AppService:
             if model_instance is None:
                 try:
                     provider, model = model_manager.get_default_provider_model_name(
-                        tenant_id=tenant_id, model_type=ModelType.LLM
+                        tenant_id=model_tenant_id, model_type=ModelType.LLM
                     )
                 except Exception:
                     logger.exception("Get default provider model failed, tenant_id: %s", tenant_id)
@@ -713,7 +668,7 @@ class AppService:
 
             default_model_config["model"] = json.dumps(default_model_dict)
 
-        return AppCreationSettings(dict(app_template["app"]), default_model_config)
+        return default_model_config
 
     @staticmethod
     def notify_created_app(*, event: AppEvent, account_id: str, backing_agent_id: str | None) -> None:
