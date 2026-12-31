@@ -262,7 +262,7 @@ def export_migration_data_template(output_file: str | None, overwrite: bool) -> 
     path = Path(output_file)
     if path.exists() and not overwrite:
         raise click.ClickException(f"Output file already exists: {output_file}")
-    path.write_text(template_json)
+    path.write_text(template_json, encoding="utf-8")
     click.echo(click.style(f"Output written to {output_file}", fg="green"))
 
 
