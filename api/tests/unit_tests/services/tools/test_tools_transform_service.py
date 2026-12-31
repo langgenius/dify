@@ -307,6 +307,48 @@ class TestConvertMcpSchemaToParameter:
 
         assert [(p.name, p.type.value, p.input_schema) for p in params] == [("recursive_config", "string", None)]
 
+    @pytest.mark.parametrize(
+        "property_schema",
+        [
+            {"type": "text"},
+            {"type": "String"},
+            {"type": ["bogus", "null"]},
+            {"type": [123, None]},
+            {"anyOf": [{"type": "text"}]},
+        ],
+    )
+    def test_convert_mcp_schema_to_parameter_falls_back_for_unsupported_type(
+        self, property_schema: dict[str, object]
+    ) -> None:
+        """An unsupported third-party MCP parameter type should fall back to string, not raise."""
+        schema = {"type": "object", "properties": {"query": property_schema}}
+
+        result = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+        assert len(result) == 1
+        assert result[0].name == "query"
+        assert result[0].type == ToolParameter.ToolParameterType.STRING
+
+    @pytest.mark.parametrize(
+        ("property_schema", "expected_type"),
+        [
+            ({"type": ["bogus", "integer"]}, ToolParameter.ToolParameterType.NUMBER),
+            ({"type": ["null", "boolean"]}, ToolParameter.ToolParameterType.BOOLEAN),
+            ({"anyOf": [{"type": "null"}, {"type": "object"}]}, ToolParameter.ToolParameterType.OBJECT),
+            ({"anyOf": [{"type": "text"}, {"type": "array"}]}, ToolParameter.ToolParameterType.ARRAY),
+        ],
+    )
+    def test_convert_mcp_schema_to_parameter_keeps_supported_type_beside_unsupported(
+        self, property_schema: dict[str, object], expected_type: ToolParameter.ToolParameterType
+    ) -> None:
+        """A supported type should still win when it appears beside an unsupported or null one."""
+        schema = {"type": "object", "properties": {"query": property_schema}}
+
+        result = ToolTransformService.convert_mcp_schema_to_parameter(schema)
+
+        assert len(result) == 1
+        assert result[0].type == expected_type
+
 
 def _parameter(name: str, label: str, form: ToolParameter.ToolParameterForm) -> ToolParameter:
     return ToolParameter(
