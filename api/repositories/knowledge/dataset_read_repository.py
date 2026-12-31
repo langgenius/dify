@@ -505,6 +505,8 @@ def list_visible_datasets_by_ids(
     accessible_dataset_ids: Sequence[str] | None,
     include_own_datasets: bool,
     account_visibility: bool,
+    unavailable_dataset_ids: set[str] | None = None,
+    only_unavailable: bool = False,
     creator_ids: Sequence[str] = (),
 ) -> tuple[list[Dataset], int]:
     """List requested datasets under the same policy as the ordinary list.
@@ -518,6 +520,10 @@ def list_visible_datasets_by_ids(
     if not unique_ids:
         return [], 0
     statement = select(Dataset).where(Dataset.id.in_(unique_ids), Dataset.tenant_id == tenant_id)
+    if only_unavailable:
+        statement = statement.where(Dataset.id.in_(sorted(unavailable_dataset_ids or ())))
+    elif unavailable_dataset_ids:
+        statement = statement.where(Dataset.id.notin_(sorted(unavailable_dataset_ids)))
     statement = _apply_resolved_dataset_scope(
         statement,
         actor_id=actor_id,
@@ -591,6 +597,8 @@ def list_visible_datasets(
     tag_target_ids: Sequence[str] | None,
     page: int,
     per_page: int,
+    unavailable_dataset_ids: set[str] | None = None,
+    only_unavailable: bool = False,
     creator_ids: Sequence[str] = (),
     for_selection: bool = False,
     dataset_ids: Sequence[str] | None = None,
@@ -608,6 +616,10 @@ def list_visible_datasets(
     """
 
     statement = select(Dataset).where(Dataset.tenant_id == tenant_id).order_by(Dataset.created_at.desc(), Dataset.id)
+    if only_unavailable:
+        statement = statement.where(Dataset.id.in_(sorted(unavailable_dataset_ids or ())))
+    elif unavailable_dataset_ids:
+        statement = statement.where(Dataset.id.notin_(sorted(unavailable_dataset_ids)))
     statement = _apply_resolved_dataset_scope(
         statement,
         actor_id=actor_id,

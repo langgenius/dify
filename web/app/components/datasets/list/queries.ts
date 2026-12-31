@@ -1,3 +1,4 @@
+import type { DatasetAvailabilityFilter } from './availability'
 import { keepPreviousData } from '@tanstack/react-query'
 import { parseAsStringLiteral } from 'nuqs'
 import { consoleQuery } from '@/service/console'
@@ -8,6 +9,7 @@ const DATASET_LIST_PAGE_SIZE = 30
 export const knowledgeViewParser = parseAsStringLiteral(['classic', 'agent']).withDefault('classic')
 
 export type DatasetListQuery = {
+  availability?: DatasetAvailabilityFilter
   creatorIds: string[]
   includeAll: boolean
   keyword: string
@@ -35,6 +37,7 @@ export function parseDatasetsRouteQuery(searchParams?: URLSearchParams | string)
 }
 
 export function datasetListInfiniteOptions({
+  availability = 'all',
   creatorIds,
   includeAll,
   keyword,
@@ -46,6 +49,7 @@ export function datasetListInfiniteOptions({
         page: Number(pageParam),
         limit: DATASET_LIST_PAGE_SIZE,
         include_all: includeAll,
+        ...(availability !== 'all' ? { availability } : {}),
         ...(tagIds.length > 0 ? { tag_ids: tagIds } : {}),
         ...(creatorIds.length > 0 ? { creator_ids: creatorIds } : {}),
         ...(keyword ? { keyword } : {}),
