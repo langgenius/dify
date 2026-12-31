@@ -23,7 +23,17 @@ from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.rerank_entities import RerankDocument, RerankResult
 from graphon.runtime import RuntimeState, VariablePool
-from graphon.variables import FileSegment, SecretSegment, SecretVariable, StringSegment
+from graphon.variables import (
+    ArrayAnySegment,
+    ArrayFileSegment,
+    ArrayStringSegment,
+    FileSegment,
+    IntegerSegment,
+    NoneSegment,
+    SecretSegment,
+    SecretVariable,
+    StringSegment,
+)
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from services.knowledge_fs import query_images as query_image_dependencies
 from services.knowledge_fs.app_admission_service import (
@@ -1637,3 +1647,161 @@ def test_quality_capture_prefers_the_recorded_history_trace_over_the_transport_t
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert [call["retrieval_trace_id"] for call in dispatched] == ["018f0d60-7a49-7cc2-9c1b-5b36f18f2c60"]
+
+
+@pytest.mark.parametrize(
+    ("attachment_present", "attachment_value"),
+    [
+        pytest.param(False, None, id="absent"),
+        pytest.param(True, None, id="null"),
+        pytest.param(True, NoneSegment(), id="none-segment"),
+        pytest.param(True, [], id="empty-list"),
+        pytest.param(True, ArrayAnySegment(value=[]), id="empty-any-array"),
+        pytest.param(True, ArrayFileSegment(value=[]), id="empty-file-array"),
+    ],
+)
+def test_dual_modality_retrieval_ignores_absent_null_and_empty_attachment_variables(
+    monkeypatch: pytest.MonkeyPatch,
+    attachment_present: bool,
+    attachment_value: object,
+) -> None:
+    issuer_calls: list[dict[str, object]] = []
+
+    def fail_issue(**kwargs: object) -> KnowledgeFSWorkflowQueryImageReference:
+        issuer_calls.append(kwargs)
+        raise AssertionError("query image issuer must not be called for empty attachments")
+
+    monkeypatch.setattr(query_image_dependencies, "issue_workflow_query_image_reference", fail_issue)
+    runtime_state = _runtime_state("camera")
+    if attachment_present:
+        runtime_state.variable_pool.add(["start", "image"], attachment_value)
+    service = RecordingCapabilityService({"space-a": _response(mode="fast", score=0.8, space="a", text="A")})
+
+    result = _node(
+        service=service,
+        spaces=["space-a"],
+        runtime_state=runtime_state,
+        node_data_overrides={"query_attachment_selector": ["start", "image"]},
+    )._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED, result.error
+    assert result.inputs == {"query": "camera"}
+    payload = service.calls[0]["payload"].model_dump(by_alias=True, exclude_none=True)  # type: ignore[attr-defined]
+    assert "queryImages" not in payload
+    assert issuer_calls == []
+
+
+@pytest.mark.parametrize(
+    ("query_present", "query_value"),
+    [
+        pytest.param(False, None, id="absent"),
+        pytest.param(True, None, id="null"),
+        pytest.param(True, NoneSegment(), id="none-segment"),
+    ],
+)
+def test_dual_modality_retrieval_allows_image_only_when_query_variable_is_absent_or_null(
+    monkeypatch: pytest.MonkeyPatch,
+    query_present: bool,
+    query_value: object,
+) -> None:
+    pool = VariablePool.from_bootstrap(
+        system_variables=build_system_variables(user_id="user-1", files=[]),
+        user_inputs={},
+        environment_variables=[],
+        conversation_variables=[],
+    )
+    if query_present:
+        pool.add(["start", "query"], query_value)
+    runtime_state = RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=time.perf_counter())
+    _select_query_image(monkeypatch, runtime_state)
+    service = RecordingCapabilityService({"space-a": _response(mode="fast", score=0.8, space="a", text="A")})
+    rerank_model_manager = RecordingRerankModelManager()
+
+    result = _node(
+        service=service,
+        spaces=["space-a"],
+        runtime_state=runtime_state,
+        rerank_model_manager=rerank_model_manager,
+        node_data_overrides={
+            "query_variable_selector": ["start", "query"],
+            "query_attachment_selector": ["start", "image"],
+        },
+    )._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED, result.error
+    assert result.inputs["query"] == ""
+    assert result.inputs["query_images"] == [{"filename": "diagram.png", "mime_type": "image/png", "size": 12}]
+    payload = service.calls[0]["payload"].model_dump(by_alias=True, exclude_none=True)  # type: ignore[attr-defined]
+    assert payload["queryImages"][0]["uploadFileId"] == "00000000-0000-4000-8000-000000000001"
+    assert rerank_model_manager.default_calls == []
+    assert result.outputs["metrics"].value["workflow_rerank"]["reason"] == "image_only_query"
+
+
+@pytest.mark.parametrize(
+    ("query_selector", "attachment_present", "attachment_value"),
+    [
+        pytest.param(["start", "query"], False, None, id="blank-query-absent-attachment"),
+        pytest.param(["start", "query"], True, None, id="blank-query-null-attachment"),
+        pytest.param(["start", "query"], True, [], id="blank-query-empty-list"),
+        pytest.param(["start", "query"], True, ArrayFileSegment(value=[]), id="blank-query-empty-file-array"),
+        pytest.param(None, False, None, id="no-query-absent-attachment"),
+        pytest.param(None, True, None, id="no-query-null-attachment"),
+        pytest.param(None, True, [], id="no-query-empty-list"),
+        pytest.param(None, True, ArrayFileSegment(value=[]), id="no-query-empty-file-array"),
+    ],
+)
+def test_empty_query_and_absent_or_empty_attachment_fail_closed(
+    query_selector: list[str] | None,
+    attachment_present: bool,
+    attachment_value: object,
+) -> None:
+    runtime_state = _runtime_state("   ")
+    if attachment_present:
+        runtime_state.variable_pool.add(["start", "image"], attachment_value)
+    service = RecordingCapabilityService({"space-a": _response(mode="fast", score=0.8, space="a", text="A")})
+
+    result = _node(
+        service=service,
+        spaces=["space-a"],
+        runtime_state=runtime_state,
+        node_data_overrides={
+            "query_variable_selector": query_selector,
+            "query_attachment_selector": ["start", "image"],
+        },
+    )._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    assert result.error_type == "KnowledgeFSRetrievalConfigurationError"
+    assert result.error is not None
+    assert "query text or at least one query image" in result.error
+    assert service.calls == []
+
+
+@pytest.mark.parametrize(
+    "invalid_attachment",
+    [
+        pytest.param(ArrayAnySegment(value=[1, "a"]), id="non-empty-any-array"),
+        pytest.param(StringSegment(value="not-a-file"), id="string"),
+        pytest.param(ArrayStringSegment(value=["not-a-file"]), id="string-array"),
+        pytest.param(IntegerSegment(value=42), id="integer"),
+        pytest.param(SecretSegment(value="sk-secret-value-123"), id="secret-segment"),
+        pytest.param(SecretVariable(name="image", value="sk-secret-value-123"), id="secret-variable"),
+    ],
+)
+def test_invalid_query_attachment_variable_types_fail_closed(invalid_attachment: object) -> None:
+    runtime_state = _runtime_state("camera")
+    runtime_state.variable_pool.add(["start", "image"], invalid_attachment)
+    service = RecordingCapabilityService({"space-a": _response(mode="fast", score=0.8, space="a", text="A")})
+
+    result = _node(
+        service=service,
+        spaces=["space-a"],
+        runtime_state=runtime_state,
+        node_data_overrides={"query_attachment_selector": ["start", "image"]},
+    )._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.FAILED
+    assert result.error_type == "KnowledgeFSRetrievalConfigurationError"
+    assert result.error == "Agent Knowledge Base query attachment variable must be a file or array of files"
+    assert service.calls == []
+    assert "sk-secret-value-123" not in result.error
