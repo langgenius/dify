@@ -1,13 +1,12 @@
 import re
 from datetime import UTC, datetime
-from unittest.mock import MagicMock
 from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
+from core.app.file_access import DatabaseFileAccessController
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from factories.file_factory import builders
@@ -170,12 +169,6 @@ class TestBuildFromDatasourceFile:
     """Tests for _build_from_datasource_file extension handling."""
 
     @staticmethod
-    def _bind_session_factory(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> None:
-        """Bind builder-owned sessions to the test database."""
-        factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-        monkeypatch.setattr(builders.session_factory, "create_session", factory)
-
-    @staticmethod
     def _make_datasource_file(*, key: str, mime_type: str = "text/csv") -> UploadFile:
         return UploadFile(
             tenant_id=str(uuid4()),
@@ -193,7 +186,7 @@ class TestBuildFromDatasourceFile:
         )
 
     def test_extension_passed_without_doubled_dot(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, sqlite_session: Session
+        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
     ) -> None:
         """Regression: standardize_file_type must receive the extension exactly once-prefixed.
 
@@ -214,16 +207,13 @@ class TestBuildFromDatasourceFile:
         datasource_file = self._make_datasource_file(key="folder/data.csv", mime_type="text/csv")
         sqlite_session.add(datasource_file)
         sqlite_session.commit()
-        self._bind_session_factory(monkeypatch, sqlite_engine)
-
-        access_controller = MagicMock()
-        access_controller.apply_upload_file_filters = lambda stmt: stmt
 
         file = builders._build_from_datasource_file(
             mapping={"datasource_file_id": datasource_file.id, "transfer_method": "datasource_file"},
             tenant_id=datasource_file.tenant_id,
             transfer_method=FileTransferMethod.DATASOURCE_FILE,
-            access_controller=access_controller,
+            access_controller=DatabaseFileAccessController(),
+            session=sqlite_session,
         )
 
         assert captured["extension"] == ".csv", (
@@ -234,7 +224,7 @@ class TestBuildFromDatasourceFile:
         assert file.transfer_method == FileTransferMethod.DATASOURCE_FILE
 
     def test_extension_falls_back_to_bin_when_key_has_no_dot(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, sqlite_session: Session
+        self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
     ) -> None:
         captured: dict[str, str] = {}
 
@@ -247,37 +237,29 @@ class TestBuildFromDatasourceFile:
         datasource_file = self._make_datasource_file(key="dotless-key", mime_type="application/octet-stream")
         sqlite_session.add(datasource_file)
         sqlite_session.commit()
-        self._bind_session_factory(monkeypatch, sqlite_engine)
-
-        access_controller = MagicMock()
-        access_controller.apply_upload_file_filters = lambda stmt: stmt
 
         file = builders._build_from_datasource_file(
             mapping={"datasource_file_id": datasource_file.id, "transfer_method": "datasource_file"},
             tenant_id=datasource_file.tenant_id,
             transfer_method=FileTransferMethod.DATASOURCE_FILE,
-            access_controller=access_controller,
+            access_controller=DatabaseFileAccessController(),
+            session=sqlite_session,
         )
 
         assert captured["extension"] == ".bin"
         assert file.extension == ".bin"
         assert file.transfer_method == FileTransferMethod.DATASOURCE_FILE
 
-    def test_datasource_file_is_scoped_to_tenant(
-        self, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine, sqlite_session: Session
-    ) -> None:
+    def test_datasource_file_is_scoped_to_tenant(self, sqlite_session: Session) -> None:
         datasource_file = self._make_datasource_file(key="folder/data.csv")
         sqlite_session.add(datasource_file)
         sqlite_session.commit()
-        self._bind_session_factory(monkeypatch, sqlite_engine)
-
-        access_controller = MagicMock()
-        access_controller.apply_upload_file_filters = lambda stmt: stmt
 
         with pytest.raises(ValueError, match=f"DatasourceFile {datasource_file.id} not found"):
             builders._build_from_datasource_file(
                 mapping={"datasource_file_id": datasource_file.id, "transfer_method": "datasource_file"},
                 tenant_id=str(uuid4()),
                 transfer_method=FileTransferMethod.DATASOURCE_FILE,
-                access_controller=access_controller,
+                access_controller=DatabaseFileAccessController(),
+                session=sqlite_session,
             )
