@@ -96,7 +96,7 @@ const agentDecisionModelConfig = (): StableModel => ({
 })
 
 const speechToTextModelConfig = (): StableModel => ({
-  name: process.env[speechToTextModelNameEnv]?.trim() || 'gpt-4o-mini-transcribe',
+  name: process.env[speechToTextModelNameEnv]?.trim() || 'gpt-transcribe',
   provider: process.env[speechToTextModelProviderEnv]?.trim() || 'openai',
   type: 'speech2text',
 })
