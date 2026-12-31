@@ -6,7 +6,7 @@ from copy import deepcopy
 from datetime import datetime
 from types import SimpleNamespace
 from typing import NoReturn
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 from uuid import uuid4
 
 import pytest
@@ -355,7 +355,8 @@ class TestCreateAppTransactionBoundary:
         )
         model_manager = MagicMock()
         model_manager.get_default_model_instance.return_value = model_instance
-        model_manager.get_default_provider_model_name.return_value = ("openai", "gpt-4o")
+        model_manager.get_default_provider_model_name.return_value = ("openai", "gpt-4o-mini")
+        params = CreateAppParams(name="Chat", mode=AppMode.CHAT.value)
         with (
             patch("services.app_service.ModelManager.for_tenant", return_value=model_manager),
             patch("services.app_service.app_was_created.send"),
@@ -365,25 +366,22 @@ class TestCreateAppTransactionBoundary:
                 return_value=False,
             ),
         ):
-            app = AppService().create_app(
-                tenant_id,
-                CreateAppParams(name="Chat", mode=AppMode.CHAT.value),
-                account,
-                session=sqlite_session,
-            )
+            settings = AppService.prepare_creation(tenant_id, params)
+            app = AppService().create_app(tenant_id, params, account, session=sqlite_session)
 
         app_model_config = sqlite_session.get(AppModelConfig, app.app_model_config_id)
         assert app_model_config is not None
         assert app.mode == AppMode.CHAT
         assert app_model_config.model_dict == {
             "provider": "openai",
-            "name": "gpt-4o",
+            "name": "gpt-4o-mini",
             "mode": "chat",
             "completion_params": {},
         }
-        model_manager.get_default_provider_model_name.assert_called_once_with(
-            tenant_id=account.current_tenant_id, model_type=ModelType.LLM
-        )
+        assert settings.model_config is not None
+        assert json.loads(settings.model_config["model"]) == app_model_config.model_dict
+        lookup = call(tenant_id=tenant_id, model_type=ModelType.LLM)
+        assert model_manager.get_default_provider_model_name.call_args_list == [lookup, lookup]
 
 
 @pytest.mark.parametrize(
