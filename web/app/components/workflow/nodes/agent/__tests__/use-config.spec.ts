@@ -62,6 +62,38 @@ describe('agent strategy query and configuration', () => {
     expect(marketplaceRequest).not.toHaveBeenCalled()
   })
 
+  it('skips marketplace lookup when marketplace is disabled', async () => {
+    const { result } = renderHook(() => useStrategyInfo('langgenius/agent/provider', 'react'), {
+      resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
+      systemFeatures: { enable_marketplace: false },
+    })
+    await waitFor(() => expect(result.current.strategyProvider.isSuccess).toBe(true))
+    expect(result.current.strategyStatus).toEqual({
+      plugin: { source: 'external', installed: true },
+      isExistInPlugin: true,
+    })
+    expect(marketplaceRequest).not.toHaveBeenCalled()
+    await act(async () => {
+      await result.current.refetch()
+    })
+    expect(marketplaceRequest).not.toHaveBeenCalled()
+  })
+
+  it('queries marketplace when marketplace is enabled', async () => {
+    const { result } = renderHook(() => useStrategyInfo('langgenius/agent/provider', 'react'), {
+      resource: { kind: 'app', appId: 'app-1', mode: 'advanced-chat' },
+      systemFeatures: { enable_marketplace: true },
+    })
+    await waitFor(() => expect(result.current.strategyProvider.isSuccess).toBe(true))
+    await waitFor(() => expect(marketplaceRequest).toHaveBeenCalled())
+    expect(marketplaceRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { unique_identifiers: ['langgenius/agent/provider'] },
+      }),
+      expect.anything(),
+    )
+  })
+
   it('treats a failed provider lookup as missing without retrying', async () => {
     request.mockImplementation(() =>
       Promise.resolve(Response.json({ message: 'Missing provider' }, { status: 404 })),

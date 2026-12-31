@@ -94,10 +94,13 @@ export function pluginDynamicOptionsMutationOptions() {
   })
 }
 
-export function marketplacePluginsByIdsQueryOptions(uniqueIdentifiers: string[]) {
+export function marketplacePluginsByIdsQueryOptions(
+  uniqueIdentifiers: string[],
+  options?: { enabled?: boolean },
+) {
   return marketplaceQuery.pluginsByIdentifiers.queryOptions({
     input: { body: { unique_identifiers: uniqueIdentifiers } },
-    enabled: uniqueIdentifiers.filter((id) => !!id).length > 0,
+    enabled: uniqueIdentifiers.filter((id) => !!id).length > 0 && (options?.enabled ?? true),
     retry: 0,
   })
 }

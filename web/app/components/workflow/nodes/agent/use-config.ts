@@ -12,6 +12,7 @@ import {
 } from '@/app/components/tools/utils/to-form-schema'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { VarKindType } from '@/app/components/workflow/nodes/_base/types'
+import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
 import {
   installedPluginsByIdsQueryOptions,
@@ -32,6 +33,7 @@ type StrategyStatus = {
 }
 
 export const useStrategyInfo = (strategyProviderName?: string, strategyName?: string) => {
+  const enableMarketplace = useMarketplace() !== null
   const strategyProvider = useQuery(
     consoleQuery.workspaces.current.agentProvider.byProviderName.get.queryOptions({
       input: strategyProviderName ? { params: { provider_name: strategyProviderName } } : skipToken,
@@ -46,7 +48,9 @@ export const useStrategyInfo = (strategyProviderName?: string, strategyName?: st
     isLoading: isMarketplaceLoading,
     refetch: refetchMarketplace,
   } = useQuery(
-    marketplacePluginsByIdsQueryOptions(strategyProviderName ? [strategyProviderName] : []),
+    marketplacePluginsByIdsQueryOptions(strategyProviderName ? [strategyProviderName] : [], {
+      enabled: enableMarketplace,
+    }),
   )
   const strategyStatus: StrategyStatus | undefined = useMemo(() => {
     if (!strategyProviderName || strategyProvider.isLoading || isMarketplaceLoading)
@@ -72,7 +76,10 @@ export const useStrategyInfo = (strategyProviderName?: string, strategyName?: st
   const { refetch: refetchProvider } = strategyProvider
   const refetch = () => {
     if (!strategyProviderName) return
-    return Promise.all([refetchProvider(), refetchMarketplace()])
+    return Promise.all([
+      refetchProvider(),
+      ...(enableMarketplace ? [refetchMarketplace()] : []),
+    ])
   }
   return {
     strategyProvider,
