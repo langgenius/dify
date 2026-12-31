@@ -8,6 +8,16 @@ observation mapping preserve the API-prepared contract. Sandbox paths use the
 referenced live shell session to upload files; file mappings resolve signed URLs
 through the borrowed Dify API client. Config and credentials are never snapshotted.
 
+File parameters enforce provenance and pre-admission validation without file I/O.
+Model-supplied mappings and plugin declaration defaults must provide a valid
+`transfer_method` locator (untrusted display metadata is ignored); only
+API-prepared `runtime_parameters` may supply pre-normalized file dicts without
+`transfer_method`, and those dicts still require an HTTP(S) URL with a host.
+URL, non-blank sandbox path, shell availability, and execution-context identity
+(`user_id` and `user_from`) checks run in memory before schema validation, quota
+reservation, sandbox upload, or control-plane download authorization, so invalid
+or denied calls perform no file I/O.
+
 Media output is a lightweight file-handle summary. Blob outputs are uploaded as
 ToolFiles using the current caller identity; upload failures produce text hints
 without blob data. `DIFY_AGENT_STUB_UPLOAD_FILE_SIZE_LIMIT` limits both Agent Stub
@@ -52,13 +62,15 @@ sent to the model. Further valid requests, whether in the same batch or on
 later turns, return `not_executed` without another dispatch or charge. The Agent
 can still use other tools or finish with the results it already has.
 
-Here dispatch means invoking the configured tool transport: the plugin daemon
-or the core-tools inner API. Parameter errors caught by prepared-schema/default
-validation before that call are free. A downstream provider may perform further
-validation after receiving a dispatched call; such failures remain charged,
-just like other provider failures. The runtime cannot prove that an arbitrary
-provider's validation error occurred before any provider-side effect and never
-refunds uncertain execution.
+Here dispatch means invoking the configured tool transport—including any
+post-admission plugin file resolution (sandbox uploads and control-plane
+download-request authorization) before calling the plugin daemon—or the
+core-tools inner API. Parameter and file-locator errors caught before reservation
+are free and trigger no file I/O. Once a slot is reserved, failures during
+post-admission file resolution or downstream provider execution remain charged
+with `execution_status: "executed"` and `dify_tool_execution_failed: true`.
+The runtime cannot prove that an arbitrary post-admission or provider error
+occurred before any side effect and never refunds uncertain execution.
 
 Each native run owns an independent in-memory counter store through its Deps
 and runner. Checking allowance, deduplicating native call IDs and reserving a
@@ -108,11 +120,12 @@ Existing native `function_tool_result` records carry application metadata:
 ```
 
 Admitted requests use `execution_status: "executed"` and `reason: null`;
-`executed` means dispatched, independently of the tool's success or failure.
-Handled transport failures also carry `dify_tool_execution_failed: true`, so
-their existing log record remains failed while retaining the charged usage.
-Local parameter validation failures carry `dify_tool_validation_failed: true`
-and remain failed records without creating a reservation.
+`executed` means admitted for execution, independently of the tool's success
+or failure. Handled post-admission file-resolution and transport failures also
+carry `dify_tool_execution_failed: true`, so their existing log record remains
+failed while retaining the charged usage. Local parameter validation failures
+carry `dify_tool_validation_failed: true` and remain failed records without
+creating a reservation.
 Denied results include the same decision and an explicit model-readable
 instruction to continue with available results or other tools. Repeated native
 call IDs are conservatively rejected with `duplicate_tool_call` and never
