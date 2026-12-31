@@ -188,6 +188,8 @@ class AgentDailyStatistics:
     webapp: Mapping[str, AgentStatisticsAggregate]
     workflow: Mapping[str, AgentStatisticsAggregate]
     chatflow: Mapping[str, AgentStatisticsAggregate]
+    # Distinct identities over the whole requested range, not a sum of per-day counts.
+    total_end_users: int | None = None
 
 
 class AgentStatisticsStore(Protocol):
