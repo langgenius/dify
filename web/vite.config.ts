@@ -33,7 +33,7 @@ const compilerTestExclude = [
   /\.(?:spec|test)\.[jt]sx?$/,
   /\/web\/test\//,
 ]
-const browserTestPattern = '{app,features}/**/*.browser.spec.{ts,tsx}'
+const browserTestPattern = '{app,features,utils}/**/*.browser.spec.{ts,tsx}'
 // `--changed` follows source imports, so inputs outside the module graph rerun every test.
 // Keep coverage-counted sources out of `?raw` imports: those report zero lines.
 const forceRerunTriggers = [
