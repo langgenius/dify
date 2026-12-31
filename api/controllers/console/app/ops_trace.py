@@ -1,6 +1,7 @@
+from collections.abc import Callable
 from uuid import UUID
 
-from flask_restx import Resource
+from flask_restx import Api, Resource
 from pydantic import BaseModel, Field
 
 from controllers.common.rbac import PlainApp, RBACCheck
@@ -38,6 +39,7 @@ from services.app_tracing_config_service import (
     AppTracingConfigProcessingError,
     AppTracingConfigProviderUnavailableError,
     AppTracingConfigRecord,
+    AppTracingConfigService,
     AppTracingConfigVerificationFailedError,
 )
 
@@ -101,11 +103,35 @@ register_schema_models(console_ns, TraceProviderQuery, TraceConfigPayload)
 register_response_schema_models(console_ns, TraceAppConfigResponse)
 
 
+def _default_app_tracing_config_service() -> AppTracingConfigService:
+    """Return the configured tracing service from the application composition root.
+
+    Preconditions: the application services are configured.
+    Postconditions: return the configured app tracing service without invoking its operations.
+    """
+    return application_services().app_tracing_configs
+
+
 @console_ns.route("/apps/<uuid:app_id>/trace-config")
 class TraceAppConfigApi(Resource):
     """
     Manage trace app configurations
     """
+
+    def __init__(
+        self,
+        api: Api | None = None,
+        *,
+        app_tracing_config_service_factory: Callable[[], AppTracingConfigService] = _default_app_tracing_config_service,
+    ) -> None:
+        """Initialize the API with its request-time tracing-service factory.
+
+        Preconditions: the factory returns a configured app tracing config service.
+        Postconditions: forward api to Resource, store the factory, and evaluate it once
+        per request; no service operation runs during initialization.
+        """
+        super().__init__(api=api)
+        self._app_tracing_config_service_factory = app_tracing_config_service_factory
 
     @error_responses(
         AppNotFoundError, TracingConfigProcessingError, TracingProviderUnavailableError, UnsupportedTracingProviderError
@@ -133,7 +159,7 @@ class TraceAppConfigApi(Resource):
         app_id: UUID,
     ):
         try:
-            trace_config = application_services().app_tracing_configs.get(
+            trace_config = self._app_tracing_config_service_factory().get(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,
@@ -193,7 +219,7 @@ class TraceAppConfigApi(Resource):
     ):
         """Create a new trace app configuration"""
         try:
-            application_services().app_tracing_configs.create(
+            self._app_tracing_config_service_factory().create(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,
@@ -255,7 +281,7 @@ class TraceAppConfigApi(Resource):
     ):
         """Update an existing trace app configuration"""
         try:
-            application_services().app_tracing_configs.update(
+            self._app_tracing_config_service_factory().update(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,
@@ -305,10 +331,10 @@ class TraceAppConfigApi(Resource):
         req_data: TraceProviderQuery,
         request_context: RequestContext,
         app_id: UUID,
-    ):
+    ) -> tuple[str, int]:
         """Delete an existing trace app configuration"""
         try:
-            application_services().app_tracing_configs.delete(
+            self._app_tracing_config_service_factory().delete(
                 context=request_context,
                 app_id=str(app_id),
                 tracing_provider=req_data.tracing_provider,
