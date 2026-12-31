@@ -8,6 +8,7 @@ from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session
 
 from constants.model_template import default_app_templates
+from libs.emoji_normalization import normalize_icon_for_storage
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     WORKFLOW_ONLY_AGENT_SOURCES,
@@ -85,7 +86,7 @@ def create_hidden_backing_app(
     app.description = description or ""
     app.mode = AppMode.AGENT
     app.icon_type = IconType(icon_type) if icon_type else IconType.EMOJI
-    app.icon = icon
+    app.icon = normalize_icon_for_storage(app.icon_type, icon)
     app.icon_background = icon_background
     app.tenant_id = tenant_id
     app.enable_site = False
@@ -133,6 +134,7 @@ def create_workflow_only_agent(
     the new file references locked in this transaction.
     """
     agent_name = name or f"Workflow Agent {node_id}"
+    normalized_icon = normalize_icon_for_storage(icon_type, icon)
     backing_app = create_hidden_backing_app(
         session,
         tenant_id=tenant_id,
@@ -140,7 +142,7 @@ def create_workflow_only_agent(
         name=agent_name,
         description=description,
         icon_type=icon_type,
-        icon=icon,
+        icon=normalized_icon,
         icon_background=icon_background,
     )
     agent = Agent(
@@ -149,7 +151,7 @@ def create_workflow_only_agent(
         description=description,
         role=role,
         icon_type=icon_type,
-        icon=icon,
+        icon=normalized_icon,
         icon_background=icon_background,
         agent_kind=AgentKind.DIFY_AGENT,
         scope=AgentScope.WORKFLOW_ONLY,
@@ -335,7 +337,7 @@ def sync_backing_agent_identity(
     if icon_type is not None:
         agent.icon_type = AgentIconType(icon_type)
     if icon is not None:
-        agent.icon = icon
+        agent.icon = normalize_icon_for_storage(agent.icon_type, icon)
     if icon_background is not None:
         agent.icon_background = icon_background
     agent.updated_by = account_id
@@ -364,13 +366,14 @@ def create_backing_agent_for_app(
     configuration. The caller commits or rolls back all rows with the App.
     """
     soul = initial_soul or AgentSoulConfig()
+    normalized_icon = normalize_icon_for_storage(icon_type, icon)
     agent = Agent(
         tenant_id=tenant_id,
         name=name,
         description=description,
         role=role,
         icon_type=icon_type,
-        icon=icon,
+        icon=normalized_icon,
         icon_background=icon_background,
         agent_kind=AgentKind.DIFY_AGENT,
         scope=AgentScope.ROSTER,

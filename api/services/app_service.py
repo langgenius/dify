@@ -26,6 +26,7 @@ from extensions.ext_database import db  # noqa: F401
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from libs.datetime_utils import naive_utc_now
+from libs.emoji_normalization import normalize_icon_for_storage
 from libs.login import current_user
 from models import Account
 from models.agent import (
@@ -317,7 +318,7 @@ class AppService:
         app.description = params.description or ""
         app.mode = app_mode
         app.icon_type = IconType(params.icon_type) if params.icon_type else IconType.EMOJI
-        app.icon = params.icon
+        app.icon = normalize_icon_for_storage(app.icon_type, params.icon)
         app.icon_background = params.icon_background
         app.tenant_id = tenant_id
         app.api_rph = params.api_rph
@@ -464,7 +465,7 @@ class AppService:
         resolved_icon_type = app.icon_type if icon_type is None else IconType(icon_type)
 
         app.icon_type = resolved_icon_type
-        app.icon = args["icon"]
+        app.icon = normalize_icon_for_storage(resolved_icon_type, args["icon"])
         current_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
         if current_icon_id and current_icon_id != previous_icon_id:
             lock_and_validate_owned_upload_files_in_session(

@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
+from libs.emoji_normalization import normalize_icon_info_dict
 from libs.url_utils import normalize_api_base_url
 from machinery.context import RequestContext
 from services.errors.dataset import DatasetNameDuplicateError
@@ -512,6 +513,8 @@ class DatasetApplicationService:
             for key in ("retrieval_model", "summary_index_setting", "icon_info"):
                 if key in data and data[key] is not None:
                     data[key] = _mapping(data[key])
+            if data.get("icon_info"):
+                data["icon_info"] = normalize_icon_info_dict(data["icon_info"])
             data.pop("partial_member_list", None)
             requested_permission = data.get("permission")
             partial_member_ids = _partial_member_ids(values.get("partial_member_list"))

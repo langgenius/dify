@@ -43,6 +43,7 @@ from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.tool.entities import ToolNodeData, ToolProviderType
 from libs.datetime_utils import naive_utc_now
+from libs.emoji_normalization import normalize_icon_for_storage
 from libs.url_utils import github_blob_to_raw_url
 from machinery.context import RequestContext
 from models import Account, App, AppMode
@@ -824,6 +825,7 @@ class AppDslService:
         else:
             resolved_icon_type = IconType.EMOJI
         icon = icon or str(app_data.get("icon", ""))
+        icon = normalize_icon_for_storage(resolved_icon_type, icon) or icon
         if not is_valid_image_icon(
             session=self._session,
             tenant_id=target_tenant_id,

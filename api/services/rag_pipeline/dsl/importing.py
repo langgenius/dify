@@ -18,6 +18,7 @@ from domain.rag_pipeline.errors import (
     PipelineDslError,
     PipelineDslSyntaxError,
 )
+from libs.emoji_normalization import normalize_icon_for_storage
 from machinery.context import RequestContext
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_dataset_reference import restore_dataset_reference
@@ -323,6 +324,26 @@ class PipelineDslImportService:
             .with_dataset_references(partial(_restore_reference, context.active_workspace_id))
         )
         knowledge_index_nodes = workflow.knowledge_index_nodes()
+        resolved_icon = (
+            metadata.icon
+            if icon is None
+            else PipelineIcon(
+                icon=icon.icon,
+                icon_type=icon.icon_type,
+                icon_background=icon.icon_background,
+                icon_url=icon.icon_url,
+            )
+        )
+        normalized_icon = (
+            PipelineIcon(
+                icon=normalize_icon_for_storage(resolved_icon.icon_type, resolved_icon.icon),
+                icon_type=resolved_icon.icon_type,
+                icon_background=resolved_icon.icon_background,
+                icon_url=resolved_icon.icon_url,
+            )
+            if isinstance(resolved_icon.icon, str)
+            else resolved_icon
+        )
         return self._pipelines.save_import(
             PipelineImportWrite(
                 workspace_id=context.active_workspace_id,
@@ -333,14 +354,7 @@ class PipelineDslImportService:
                 replace_dataset_settings=replace_dataset_settings,
                 target_pipeline_id=target_pipeline_id,
                 metadata=metadata,
-                icon=metadata.icon
-                if icon is None
-                else PipelineIcon(
-                    icon=icon.icon,
-                    icon_type=icon.icon_type,
-                    icon_background=icon.icon_background,
-                    icon_url=icon.icon_url,
-                ),
+                icon=normalized_icon,
                 workflow=workflow,
                 knowledge_index_settings=tuple(
                     self._knowledge_index_settings.read(node_data) for node_data in knowledge_index_nodes

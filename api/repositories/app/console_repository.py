@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.app.public_runtime import published_app_filter
 from libs.datetime_utils import naive_utc_now
+from libs.emoji_normalization import normalize_icon_for_storage
 from libs.pagination import PaginatedResult, paginate_query
 from machinery.context import AppRequestContext, RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantStatus
@@ -1142,7 +1143,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         app.description = params.description or ""
         app.mode = app_mode
         app.icon_type = IconType(params.icon_type) if params.icon_type else IconType.EMOJI
-        app.icon = params.icon
+        app.icon = normalize_icon_for_storage(app.icon_type, params.icon)
         app.icon_background = params.icon_background
         app.tenant_id = tenant_id
         app.api_rph = params.api_rph
@@ -1219,7 +1220,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         app.description = params.description
         if params.icon_type is not None:
             app.icon_type = params.icon_type
-        app.icon = params.icon
+        app.icon = normalize_icon_for_storage(app.icon_type, params.icon)
         cls._lock_new_image_icon(app, previous_icon_id=previous_icon_id, session=session)
         app.icon_background = params.icon_background
         app.use_icon_as_answer_icon = params.use_icon_as_answer_icon
@@ -1247,7 +1248,8 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         app.name = changes.get("name", app.name)
         app.description = changes.get("description", app.description)
         app.icon_type = changes.get("icon_type", app.icon_type)
-        app.icon = changes.get("icon", app.icon)
+        if "icon" in changes:
+            app.icon = normalize_icon_for_storage(app.icon_type, changes["icon"])
         cls._lock_new_image_icon(app, previous_icon_id=previous_icon_id, session=session)
         app.icon_background = changes.get("icon_background", app.icon_background)
         app.use_icon_as_answer_icon = changes.get("use_icon_as_answer_icon", app.use_icon_as_answer_icon)
@@ -1260,7 +1262,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             description=changes.get("description"),
             role=changes.get("role"),
             icon_type=changes.get("icon_type"),
-            icon=changes.get("icon"),
+            icon=app.icon if "icon" in changes else None,
             icon_background=changes.get("icon_background"),
             account_id=account_id,
             updated_at=app.updated_at,
@@ -1310,11 +1312,11 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         """
         app = cls._lock_app_for_update(app, session=session)
         previous_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
-        app.icon = icon
-        app.icon_background = icon_background
         if icon_type is not None:
             app.icon_type = icon_type if isinstance(icon_type, IconType) else IconType(icon_type)
+        app.icon = normalize_icon_for_storage(app.icon_type, icon)
         cls._lock_new_image_icon(app, previous_icon_id=previous_icon_id, session=session)
+        app.icon_background = icon_background
         app.updated_by = account_id
         app.updated_at = naive_utc_now()
         sync_backing_agent_identity(
