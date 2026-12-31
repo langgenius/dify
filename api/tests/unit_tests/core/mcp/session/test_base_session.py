@@ -1,6 +1,7 @@
 import logging
 import queue
 import threading
+import time
 from collections.abc import Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import timedelta
@@ -34,8 +35,7 @@ from core.mcp.types import (
     Request as MCPRequest,
 )
 
-# A request without a response waits forever, so every test is bounded.
-# Waiting on after a read timeout is a suspected defect, not a promise.
+# A request without a response or timeout waits forever, so every test is bounded.
 pytestmark = pytest.mark.timeout(5)
 
 
@@ -292,23 +292,20 @@ def test_send_request_matches_responses_by_id(streams: Streams) -> None:
 
 
 @pytest.mark.parametrize(
-    ("request_timeout", "session_timeout", "expected"),
+    ("request_timeout", "session_timeout"),
     [
-        pytest.param(timedelta(seconds=7), timedelta(seconds=11), 7.0, id="request-over-session"),
-        pytest.param(timedelta(0), timedelta(seconds=11), 0.0, id="zero-request-over-session"),
-        pytest.param(timedelta(seconds=8), None, 8.0, id="request-only"),
-        pytest.param(None, timedelta(seconds=12), 12.0, id="session"),
-        pytest.param(None, None, 1.0, id="default"),
+        pytest.param(timedelta(seconds=7), timedelta(seconds=11), id="request-over-session"),
+        pytest.param(timedelta(seconds=8), None, id="request-only"),
+        pytest.param(None, timedelta(seconds=12), id="session"),
+        pytest.param(None, None, id="default"),
     ],
 )
-def test_send_request_keeps_waiting_after_read_timeout(
+def test_send_request_keeps_polling_before_deadline(
     streams: Streams,
     monkeypatch: pytest.MonkeyPatch,
     request_timeout: timedelta | None,
     session_timeout: timedelta | None,
-    expected: float,
 ) -> None:
-    # Records today's behavior: never giving up after the timeout is a suspected defect, not a promise.
     read_stream, write_stream = streams
     session = MockSession(
         read_stream, write_stream, ReceiveRequest, ReceiveNotification, read_timeout_seconds=session_timeout
@@ -335,7 +332,32 @@ def test_send_request_keeps_waiting_after_read_timeout(
 
     assert result.result == "slow"
     assert len(waits) >= 2
-    assert set(waits) == {expected}
+    assert set(waits) == {1.0}
+
+
+@pytest.mark.parametrize(
+    ("request_timeout", "session_timeout"),
+    [
+        pytest.param(timedelta(seconds=0.05), timedelta(seconds=10), id="request-over-session"),
+        pytest.param(timedelta(0), timedelta(seconds=10), id="zero-request-over-session"),
+        pytest.param(timedelta(seconds=0.05), None, id="request-only"),
+        pytest.param(None, timedelta(seconds=0.05), id="session"),
+    ],
+)
+def test_send_request_enforces_effective_deadline(
+    streams: Streams,
+    request_timeout: timedelta | None,
+    session_timeout: timedelta | None,
+) -> None:
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream, write_stream, ReceiveRequest, ReceiveNotification, read_timeout_seconds=session_timeout
+    )
+
+    with session, pytest.raises(TimeoutError, match="Timed out waiting for response"):
+        session.send_request(MockRequest(), MockResult, request_read_timeout_seconds=request_timeout)
+
+    assert session._response_streams == {}
 
 
 @pytest.mark.parametrize(
@@ -729,3 +751,94 @@ def test_base_methods_noop(streams: Streams, caplog: pytest.LogCaptureFixture) -
     assert _written(write_stream) == [None]
     # A failing notification hook would only be logged.
     assert "Failed to validate notification" not in caplog.text
+
+
+def test_send_request_enforces_overall_deadline(streams: Streams) -> None:
+    """A configured read timeout must bound the whole wait, not each poll."""
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream,
+        write_stream,
+        ReceiveRequest,
+        ReceiveNotification,
+        read_timeout_seconds=timedelta(seconds=0.15),
+    )
+    request = MockRequest(method="test/request", params=MockRequestParams(name="world"))
+
+    start = time.monotonic()
+    with session, pytest.raises(TimeoutError, match="Timed out waiting for response"):
+        session.send_request(request, MockResult)
+    assert time.monotonic() - start < 0.6
+
+
+def test_send_request_emits_single_cancelled_notification_on_timeout(streams: Streams) -> None:
+    """On timeout exactly one notifications/cancelled frame must be emitted."""
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream,
+        write_stream,
+        ReceiveRequest,
+        ReceiveNotification,
+        read_timeout_seconds=timedelta(seconds=0.15),
+    )
+    request = MockRequest(method="test/request", params=MockRequestParams(name="world"))
+
+    with session, pytest.raises(TimeoutError):
+        session.send_request(request, MockResult)
+
+    assert _written(write_stream) == [
+        {"jsonrpc": "2.0", "id": 0, "method": "test/request", "params": {"name": "world"}},
+        {
+            "jsonrpc": "2.0",
+            "method": "notifications/cancelled",
+            "params": {"requestId": 0, "reason": "Request timed out"},
+        },
+        None,
+    ]
+
+
+def test_send_request_without_deadline_retries_until_reply(
+    streams: Streams, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no timeout configured, empty polls keep retrying until a reply arrives."""
+    monkeypatch.setattr("core.mcp.session.base_session.DEFAULT_RESPONSE_READ_TIMEOUT", 0.02)
+    read_stream, write_stream = streams
+    session = MockSession(read_stream, write_stream, ReceiveRequest, ReceiveNotification)
+    request = MockRequest(method="test/request", params=MockRequestParams(name="world"))
+
+    def reply() -> None:
+        sent = write_stream.get(timeout=2)
+        root = sent.message.root
+        assert isinstance(root, JSONRPCRequest)
+        time.sleep(0.1)
+        read_stream.put(_message({"id": root.id, "result": {"result": "ok"}}))
+
+    with ThreadPoolExecutor(max_workers=1) as server, session:
+        answered = server.submit(reply)
+        result = session.send_request(request, MockResult)
+        answered.result(timeout=5)
+
+    assert result.result == "ok"
+    assert _written(write_stream) == [None]
+
+
+def test_send_request_initialize_timeout_does_not_cancel(streams: Streams) -> None:
+    """MCP spec forbids cancelling `initialize`: no cancelled frame on its timeout."""
+    read_stream, write_stream = streams
+    session = MockSession(
+        read_stream,
+        write_stream,
+        ReceiveRequest,
+        ReceiveNotification,
+        read_timeout_seconds=timedelta(seconds=0.15),
+    )
+    # MockRequest exposes `method`, so this exercises the initialize exclusion.
+    request = MockRequest(method="initialize", params=MockRequestParams(name="world"))
+
+    with session, pytest.raises(TimeoutError):
+        session.send_request(request, MockResult)
+
+    assert _written(write_stream) == [
+        {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"name": "world"}},
+        None,
+    ]
