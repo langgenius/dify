@@ -17,7 +17,7 @@ from werkzeug.http import HTTP_STATUS_CODES
 
 from configs import dify_config
 from core.errors.error import AppInvokeQuotaExceededError
-from core.plugin.impl.exc import PluginRuntimeError
+from core.plugin.impl.exc import PluginDaemonUnavailableError, PluginRuntimeError
 from extensions.ext_logging import get_request_id
 from libs.exception import BaseHTTPException, RelayedHTTPError
 from libs.flask_restx_compat import install_swagger_compatibility
@@ -66,6 +66,7 @@ _SHARED_HANDLED_ERRORS: Mapping[type[Exception], tuple[int, str]] = {
     ValueError: (400, "invalid_param"),
     AppInvokeQuotaExceededError: (429, "too_many_requests"),
     PluginRuntimeError: (502, "plugin_runtime_error"),
+    PluginDaemonUnavailableError: (503, "plugin_daemon_unavailable"),
 }
 
 
@@ -552,6 +553,16 @@ def register_external_error_handlers(api: Api, body_formatter: ErrorBodyFormatte
         }
         return _finalize(e, data, status_code), status_code
 
+    def handle_plugin_daemon_unavailable_error(e: PluginDaemonUnavailableError):
+        got_request_exception.send(current_app, exception=e)
+        status_code = 503
+        data = {
+            "code": "plugin_daemon_unavailable",
+            "message": e.description,
+            "status": status_code,
+        }
+        return _finalize(e, data, status_code), status_code
+
     def handle_general_exception(e: Exception):
         got_request_exception.send(current_app, exception=e)
 
@@ -574,6 +585,7 @@ def register_external_error_handlers(api: Api, body_formatter: ErrorBodyFormatte
     api.errorhandler(ValueError)(handle_value_error)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
     api.errorhandler(AppInvokeQuotaExceededError)(handle_quota_exceeded)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
     api.errorhandler(PluginRuntimeError)(handle_plugin_runtime_error)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
+    api.errorhandler(PluginDaemonUnavailableError)(handle_plugin_daemon_unavailable_error)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
     api.errorhandler(Exception)(handle_general_exception)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
 
 

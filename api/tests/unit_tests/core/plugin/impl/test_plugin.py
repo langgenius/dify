@@ -39,6 +39,7 @@ from core.plugin.impl.exc import (
     PluginDaemonInternalServerError,
     PluginDaemonNotFoundError,
     PluginDaemonUnauthorizedError,
+    PluginDaemonUnavailableError,
     PluginInvokeError,
     PluginNotFoundError,
     PluginPermissionDeniedError,
@@ -946,10 +947,9 @@ class TestPluginRuntimeCases:
             # Arrange
             with patch("httpx.request", side_effect=httpx.RequestError("Connection failed"), autospec=True):
                 # Act & Assert
-                with pytest.raises(PluginDaemonInnerError) as exc_info:
+                with pytest.raises(PluginDaemonUnavailableError) as exc_info:
                     plugin_client._request("GET", "plugin/test-tenant/test")
-                assert exc_info.value.code == -500
-                assert "Request to Plugin Daemon Service failed" in exc_info.value.message
+                assert "Request to Plugin Daemon Service failed" in exc_info.value.description
 
     class TestPluginRuntimeSandboxIsolation:
         """Unit tests for plugin sandbox isolation.
@@ -1024,18 +1024,18 @@ class TestPluginRuntimeCases:
             # Arrange
             with patch("httpx.request", side_effect=httpx.TimeoutException("Request timeout"), autospec=True):
                 # Act & Assert
-                with pytest.raises(PluginDaemonInnerError) as exc_info:
+                with pytest.raises(PluginDaemonUnavailableError) as exc_info:
                     plugin_client._request("GET", "plugin/test-tenant/test")
-                assert exc_info.value.code == -500
+                assert "Request to Plugin Daemon Service failed" in exc_info.value.description
 
         def test_streaming_request_timeout(self, plugin_client, mock_config):
             """Test timeout handling for streaming requests."""
             # Arrange
             with patch("httpx.stream", side_effect=httpx.TimeoutException("Stream timeout"), autospec=True):
                 # Act & Assert
-                with pytest.raises(PluginDaemonInnerError) as exc_info:
+                with pytest.raises(PluginDaemonUnavailableError) as exc_info:
                     list(plugin_client._stream_request("POST", "plugin/test-tenant/stream"))
-                assert exc_info.value.code == -500
+                assert "Request to Plugin Daemon Service failed" in exc_info.value.description
 
     class TestPluginRuntimeErrorHandling:
         """Unit tests for plugin runtime error handling.
@@ -1295,9 +1295,9 @@ class TestPluginRuntimeCases:
             # Arrange
             with patch("httpx.stream", side_effect=httpx.RequestError("Stream connection failed"), autospec=True):
                 # Act & Assert
-                with pytest.raises(PluginDaemonInnerError) as exc_info:
+                with pytest.raises(PluginDaemonUnavailableError) as exc_info:
                     list(plugin_client._stream_request("POST", "plugin/test-tenant/stream"))
-                assert exc_info.value.code == -500
+                assert "Request to Plugin Daemon Service failed" in exc_info.value.description
 
         def test_request_with_model_parsing(self, plugin_client, mock_config):
             """Test request with direct model parsing (without daemon response wrapper)."""
@@ -1779,10 +1779,10 @@ class TestPluginRuntimeCases:
 
             with patch("httpx.request", side_effect=side_effect, autospec=True):
                 # Act & Assert - First two calls should fail
-                with pytest.raises(PluginDaemonInnerError):
+                with pytest.raises(PluginDaemonUnavailableError):
                     plugin_client._request("GET", "plugin/test-tenant/test")
 
-                with pytest.raises(PluginDaemonInnerError):
+                with pytest.raises(PluginDaemonUnavailableError):
                     plugin_client._request("GET", "plugin/test-tenant/test")
 
                 # Third call should succeed

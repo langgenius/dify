@@ -27,6 +27,7 @@ from core.app.entities.task_entities import (
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
 from core.errors.error import QuotaExceededError
 from core.moderation.output_moderation import ModerationRule, OutputModeration
+from core.plugin.impl.exc import PluginDaemonUnavailableError
 from extensions.ext_code_based_extension import code_based_extension
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError, InvokeRateLimitError
 from models.enums import ConversationFromSource, MessageStatus
@@ -120,6 +121,13 @@ class TestHandleError:
         ("error", "code", "status", "message"),
         [
             pytest.param(ValueError("oops"), "invalid_param", 400, "oops", id="value-error"),
+            pytest.param(
+                PluginDaemonUnavailableError("no available node, plugin runtime not found"),
+                "plugin_daemon_unavailable",
+                503,
+                "no available node, plugin runtime not found",
+                id="plugin-daemon-unavailable",
+            ),
             pytest.param(InvokeError("bad"), "completion_request_error", 400, "bad", id="invoke-error"),
             pytest.param(InvokeRateLimitError("slow down"), "rate_limit_error", 429, "slow down", id="rate-limit"),
             pytest.param(QuotaExceededError(), "provider_quota_exceeded", 400, _QUOTA_MESSAGE, id="quota"),
@@ -187,6 +195,29 @@ class TestHandleError:
             "code": code,
             "status": status,
             "message": message,
+        }
+
+    def test_invoke_wrapper_recovers_plugin_daemon_unavailable(self, sqlite_session: Session) -> None:
+        pipeline = _pipeline()
+        _persist_messages(sqlite_session)
+        unavailable = PluginDaemonUnavailableError("Request to Plugin Daemon Service failed")
+        wrapped = InvokeError(f"[OpenAI] Error: {unavailable}")
+        wrapped.__cause__ = unavailable
+
+        handled = pipeline.handle_error(
+            event=QueueErrorEvent(error=wrapped), session=sqlite_session, message_id="message-1"
+        )
+        sqlite_session.commit()
+
+        assert handled is unavailable
+        assert _message_state(sqlite_session, "message-1") == (
+            MessageStatus.ERROR,
+            "Request to Plugin Daemon Service failed",
+        )
+        assert ChatAppGenerateResponseConverter._error_to_stream_response(handled) == {
+            "code": "plugin_daemon_unavailable",
+            "status": 503,
+            "message": "Request to Plugin Daemon Service failed",
         }
 
     @pytest.mark.parametrize(

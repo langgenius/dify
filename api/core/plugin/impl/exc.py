@@ -47,6 +47,48 @@ class PluginDaemonNotFoundError(PluginDaemonInternalError):
     description: str = "Not Found"
 
 
+class PluginDaemonUnavailableError(PluginDaemonInternalError):
+    """Plugin daemon or plugin runtime is temporarily unavailable and the request is retryable."""
+
+    description: str = "Plugin daemon unavailable"
+
+
+_PLUGIN_RUNTIME_UNAVAILABLE_MARKERS = (
+    "plugin runtime not found",
+    "no available node",
+    "request to plugin daemon service failed",
+)
+
+
+def is_plugin_runtime_unavailable(message: str) -> bool:
+    """Return True when a plugin-daemon error describes a transient runtime outage.
+
+    Matches restart/recovery windows such as empty Redis plugin state and
+    ``no available node, plugin runtime not found``. Does not treat a missing
+    plugin installation (``plugin not found``) as unavailable.
+    """
+    lowered = message.lower()
+    return any(marker in lowered for marker in _PLUGIN_RUNTIME_UNAVAILABLE_MARKERS)
+
+
+def plugin_daemon_unavailable_error(error: BaseException) -> PluginDaemonUnavailableError | None:
+    """Return the retryable daemon outage in this exception chain, if any.
+
+    Model runtimes wrap unknown provider failures as ``InvokeError`` while
+    retaining the original exception as ``__cause__``. HTTP and SSE mapping must
+    recover that typed outage instead of treating the wrapper as invalid input
+    or a completion-request failure.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        if isinstance(current, PluginDaemonUnavailableError):
+            return current
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return None
+
+
 class PluginDaemonBadRequestError(PluginDaemonClientSideError):
     description: str = "Bad Request"
 

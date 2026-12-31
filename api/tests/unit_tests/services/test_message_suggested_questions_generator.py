@@ -23,8 +23,8 @@ from core.llm_generator.llm_generator import _normalize_completion_params
 from core.memory.token_buffer_memory import HistoryPrompt, PreparedHistory
 from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance, ModelManager
-from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from core.plugin.impl.base import _get_plugin_daemon_request_timeout
+from core.plugin.impl.exc import PluginDaemonUnavailableError
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -166,7 +166,7 @@ def test_token_transport_failure_propagates_before_best_effort_generation(
     context = _context(str(uuid4()))
     metadata = get_credit_usage_metadata()
     timeout = _get_plugin_daemon_request_timeout()
-    with pytest.raises(PluginDaemonInnerError) as failure:
+    with pytest.raises(PluginDaemonUnavailableError) as failure:
         SuggestedQuestionsGenerator(trace_scopes=untraced_scopes()).generate(
             history,
             history_model=make_model_instance(provider="langgenius/openai/openai", model="history-model"),

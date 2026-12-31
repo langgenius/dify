@@ -8,7 +8,7 @@ from asyncio import CancelledError
 from collections.abc import Callable, Generator, Mapping
 from contextlib import closing, contextmanager
 from contextvars import ContextVar, copy_context
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 from urllib.parse import unquote
 
 import httpx
@@ -43,12 +43,17 @@ from core.plugin.impl.exc import (
     PluginDaemonInternalServerError,
     PluginDaemonNotFoundError,
     PluginDaemonUnauthorizedError,
+    PluginDaemonUnavailableError,
     PluginInvokeError,
     PluginLLMPollingUnsupportedError,
     PluginNotFoundError,
     PluginPermissionDeniedError,
     PluginRuntimeError,
     PluginUniqueIdentifierError,
+    is_plugin_runtime_unavailable,
+)
+from core.plugin.impl.exc import (
+    PluginDaemonError as PluginDaemonTypedError,
 )
 from core.trigger.errors import (
     EventIgnoreError,
@@ -305,7 +310,7 @@ class BasePluginClient:
                 response = self._http_client.request(**request_kwargs)
         except httpx.RequestError as caught_error:
             _log_daemon_failure(caught_error)
-            raise PluginDaemonInnerError(code=-500, message="Request to Plugin Daemon Service failed") from caught_error
+            raise PluginDaemonUnavailableError(description="Request to Plugin Daemon Service failed") from caught_error
 
         return response
 
@@ -421,7 +426,15 @@ class BasePluginClient:
             with contextlib.ExitStack() as stream:
                 with self._inject_trace_headers(headers):
                     response = stream.enter_context(self._http_client.stream(**stream_kwargs))
-                response.raise_for_status()
+                try:
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    with contextlib.suppress(httpx.HTTPError):
+                        exc.response.read()
+                    # Stream HTTP errors keep a status-only fallback so missing-plugin
+                    # still surfaces ``Plugin daemon returned HTTP {status}``. Runtime
+                    # outages are remapped to PluginDaemonUnavailableError.
+                    self._raise_for_plugin_daemon_http_error(exc, classify_body=False)
                 # httpx.Response.iter_lines() yields already decoded str; decode nothing here.
                 for raw_line in response.iter_lines():
                     if not raw_line:
@@ -433,15 +446,9 @@ class BasePluginClient:
                         line = line[5:].strip()
                     if line:
                         yield line
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            description = f"Plugin daemon returned HTTP {status}"
-            if status < 500:
-                raise PluginDaemonClientSideError(description=description) from exc
-            raise PluginDaemonInternalServerError(description=description) from exc
         except httpx.RequestError as exc:
             _log_daemon_failure(exc)
-            raise PluginDaemonInnerError(code=-500, message="Request to Plugin Daemon Service failed") from exc
+            raise PluginDaemonUnavailableError(description="Request to Plugin Daemon Service failed") from exc
 
     def _stream_request_with_model[T: BaseModel | dict[str, Any] | list[Any] | bool | str](
         self,
@@ -522,10 +529,9 @@ class BasePluginClient:
             response.raise_for_status()
         except httpx.HTTPStatusError as e:
             _log_daemon_failure(e)
-            if e.response.status_code < 500:
-                raise PluginDaemonClientSideError(description=str(e)) from e
-            else:
-                raise PluginDaemonInternalServerError(description=str(e)) from e
+            self._raise_for_plugin_daemon_http_error(e)
+        except (PluginDaemonTypedError, PluginDaemonInnerError):
+            raise
         except Exception as e:
             msg = f"Failed to request plugin daemon, url: {path}"
             # _request already reported the underlying transport error.
@@ -564,6 +570,8 @@ class BasePluginClient:
             try:
                 error = PluginDaemonError.model_validate_json(rep.message)
             except Exception as e:
+                if is_plugin_runtime_unavailable(rep.message):
+                    raise PluginDaemonUnavailableError(description=rep.message) from e
                 raise ValueError(f"{rep.message}, code: {rep.code}") from e
 
             self._handle_plugin_daemon_error(error.error_type, error.message)
@@ -596,6 +604,8 @@ class BasePluginClient:
                 raise PluginDaemonInternalServerError("Invalid response from plugin daemon") from exc
 
             if rep.code != 0:
+                if is_plugin_runtime_unavailable(rep.message):
+                    raise PluginDaemonUnavailableError(description=rep.message)
                 if rep.code == -500:
                     try:
                         error = PluginDaemonError.model_validate_json(rep.message)
@@ -613,10 +623,46 @@ class BasePluginClient:
                 raise PluginDaemonInternalServerError("got empty data from plugin daemon")
             yield rep.data
 
+    def _raise_for_plugin_daemon_http_error(
+        self, error: httpx.HTTPStatusError, *, classify_body: bool = True
+    ) -> NoReturn:
+        """Classify a plugin-daemon HTTP error from its JSON body, not status alone.
+
+        Dispatch can return HTTP 404 with ``PluginDaemonInternalServerError``
+        when the plugin runtime is not registered yet. That is a transient
+        availability failure, not a client-side invalid parameter.
+
+        When ``classify_body`` is false (stream HTTP errors), only runtime
+        outages are remapped. Other failures keep the URL-free status message
+        so missing-plugin contracts stay ``Plugin daemon returned HTTP {status}``.
+        """
+        try:
+            json_response = error.response.json()
+            rep = PluginDaemonBasicResponse[dict[str, Any]].model_validate(json_response)
+            if is_plugin_runtime_unavailable(rep.message):
+                raise PluginDaemonUnavailableError(description=rep.message) from error
+            if rep.code != 0:
+                parsed_error = PluginDaemonError.model_validate_json(rep.message)
+                if is_plugin_runtime_unavailable(parsed_error.message):
+                    raise PluginDaemonUnavailableError(description=parsed_error.message) from error
+                if classify_body:
+                    self._handle_plugin_daemon_error(parsed_error.error_type, parsed_error.message)
+        except (PluginDaemonTypedError, PluginDaemonInnerError):
+            raise
+        except Exception:
+            logger.debug("Failed to parse plugin daemon HTTP error body", exc_info=True)
+
+        description = f"Plugin daemon returned HTTP {error.response.status_code}"
+        if error.response.status_code < 500:
+            raise PluginDaemonClientSideError(description=description) from error
+        raise PluginDaemonInternalServerError(description=description) from error
+
     def _handle_plugin_daemon_error(self, error_type: str, message: str):
         """
         handle the error from plugin daemon
         """
+        if is_plugin_runtime_unavailable(message):
+            raise PluginDaemonUnavailableError(description=message)
         match error_type:
             case PluginDaemonInnerError.__name__:
                 raise PluginDaemonInnerError(code=-500, message=message)
