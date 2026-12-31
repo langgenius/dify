@@ -84,6 +84,7 @@ class TestApiToolRequestAssemblyCases:
                                             "count": {"type": "integer"},
                                             "note": {"type": "string"},
                                             "address": {"type": "object"},
+                                            "active": {"type": "boolean"},
                                         },
                                     }
                                 }
@@ -115,12 +116,15 @@ class TestApiToolRequestAssemblyCases:
                         "count": "2",
                         "note": "x+y &中",
                         "address": json.dumps({"city": "Paris"}),
+                        "active": "true",
                     },
                 )
             )
 
         expected_fields = [("tags", tag) for tag in tags]
-        expected_fields.extend([("count", "2"), ("note", "x+y &中"), ("address", "{'city': 'Paris'}")])
+        expected_fields.extend(
+            [("count", "2"), ("note", "x+y &中"), ("address", "{'city': 'Paris'}"), ("active", "True")]
+        )
         assert sent_fields == [expected_fields]
 
     @staticmethod
