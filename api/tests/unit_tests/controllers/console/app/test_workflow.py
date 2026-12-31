@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import json
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
@@ -281,21 +281,13 @@ def test_delete_workflow_retires_candidates_only_after_transaction_exit(
         delete_workflow=Mock(side_effect=lambda **_kwargs: events.append("delete") or ["inline-agent"])
     )
 
-    @contextmanager
-    def transaction():
-        events.append("transaction-enter")
-        yield session
-        events.append("transaction-exit")
+    def commit():
+        events.append("commit")
         if transaction_fails:
             raise error
 
+    session.commit.side_effect = commit
     monkeypatch.setattr(workflow_module, "WorkflowService", Mock(return_value=workflow_service))
-    monkeypatch.setattr(
-        workflow_module,
-        "sessionmaker",
-        lambda _engine: SimpleNamespace(begin=transaction),
-    )
-    monkeypatch.setattr(workflow_module, "db", SimpleNamespace(engine=object()))
     retire_unowned = Mock(side_effect=lambda **_kwargs: events.append("retire"))
     monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
     monkeypatch.setattr(application_service_graph.workflow_agent_retirement, "retire_unowned", retire_unowned)
@@ -305,6 +297,7 @@ def test_delete_workflow_retires_candidates_only_after_transaction_exit(
             with pytest.raises(RuntimeError) as exc_info:
                 inspect.unwrap(workflow_module.WorkflowByIdApi.delete)(
                     workflow_module.WorkflowByIdApi(),
+                    session,
                     current_user,
                     app_model,
                     "workflow-1",
@@ -313,13 +306,14 @@ def test_delete_workflow_retires_candidates_only_after_transaction_exit(
         else:
             response = inspect.unwrap(workflow_module.WorkflowByIdApi.delete)(
                 workflow_module.WorkflowByIdApi(),
+                session,
                 current_user,
                 app_model,
                 "workflow-1",
             )
             assert response == (None, 204)
 
-    assert events == ["transaction-enter", "delete", "transaction-exit"] + ([] if transaction_fails else ["retire"])
+    assert events == ["delete", "commit"] + ([] if transaction_fails else ["retire"])
     if transaction_fails:
         retire_unowned.assert_not_called()
     else:
