@@ -42,9 +42,6 @@ class ClientCipher:
 def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> OAuthHarness:
     harness = make_oauth_harness(sqlite_session_factory, monkeypatch)
     monkeypatch.setattr(
-        type(builtin_tools_manage_service.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"])
-    )
-    monkeypatch.setattr(
         builtin_tools_manage_service.ToolManager, "get_builtin_provider", lambda *_args: harness.providers.controller
     )
     monkeypatch.setattr(
@@ -269,6 +266,7 @@ def test_platform_client_rotation_disconnects_associated_grants_across_tenants(
     platform_revision = harness.base.service.get_connection_revision(harness.base.context, first.id).connection_revision
     monkeypatch.setattr(plugin_commands, "encrypt_system_params", json.dumps)
     monkeypatch.setattr(plugin_commands, "decrypt_system_params", json.loads)
+    monkeypatch.setattr(type(plugin_commands.db), "engine", property(lambda _: harness.base.sessions.kw["bind"]))
     result = CliRunner().invoke(
         plugin_commands.setup_system_tool_oauth_client,
         [

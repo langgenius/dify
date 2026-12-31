@@ -5,11 +5,12 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import exists, func, select, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from constants.end_user_connections import OAuthClientSource
+from core.db.session_factory import session_factory
 from core.helper.name_generator import generate_incremental_name
 from core.helper.position_helper import is_filtered
 from core.helper.provider_cache import NoOpProviderCredentialCache, ToolProviderCredentialsCache
@@ -29,7 +30,6 @@ from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.encryption import ProviderConfigCache, create_provider_encrypter
 from core.tools.utils.system_encryption import decrypt_system_params
-from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from models.account import Account
 from models.enums import PermissionEnum
@@ -52,7 +52,7 @@ class BuiltinToolManageService:
         delete custom oauth client params
         """
         tool_provider = ToolProviderID(provider)
-        with sessionmaker(bind=db.engine).begin() as session:
+        with session_factory.create_session() as session, session.begin():
             client = session.scalar(
                 select(ToolOAuthTenantClient)
                 .where(
@@ -169,7 +169,7 @@ class BuiltinToolManageService:
         update builtin tool provider
         """
         cache: ProviderConfigCache | None = None
-        with sessionmaker(bind=db.engine).begin() as session:
+        with session_factory.create_session() as session, session.begin():
             # get if the provider exists
             db_provider = session.scalar(
                 select(BuiltinToolProvider)
@@ -257,7 +257,7 @@ class BuiltinToolManageService:
             # The transaction commits before the lock is released, so concurrent requests
             # see this credential when they check the count limit and the name.
             with redis_client.lock(lock, timeout=20):
-                with sessionmaker(bind=db.engine).begin() as session:
+                with session_factory.create_session() as session, session.begin():
                     provider_count = (
                         session.scalar(
                             select(func.count(BuiltinToolProvider.id)).where(
@@ -448,7 +448,7 @@ class BuiltinToolManageService:
         """
         delete tool provider
         """
-        with sessionmaker(bind=db.engine).begin() as session:
+        with session_factory.create_session() as session, session.begin():
             db_provider = session.scalar(
                 select(BuiltinToolProvider)
                 .where(
@@ -477,7 +477,7 @@ class BuiltinToolManageService:
         """
         set default provider
         """
-        with sessionmaker(bind=db.engine).begin() as session:
+        with session_factory.create_session() as session, session.begin():
             # get provider
             target_provider = session.scalar(
                 select(BuiltinToolProvider)
@@ -510,7 +510,7 @@ class BuiltinToolManageService:
         check if oauth system client exists
         """
         tool_provider = ToolProviderID(provider_name)
-        with Session(db.engine, autoflush=False) as session:
+        with session_factory.create_session() as session:
             system_client = session.scalar(
                 select(ToolOAuthSystemClient)
                 .where(
@@ -527,7 +527,7 @@ class BuiltinToolManageService:
         check if oauth custom client is enabled
         """
         tool_provider = ToolProviderID(provider)
-        with Session(db.engine, autoflush=False) as session:
+        with session_factory.create_session() as session:
             user_client = session.scalar(
                 select(ToolOAuthTenantClient)
                 .where(
@@ -556,7 +556,7 @@ class BuiltinToolManageService:
             config=[x.to_basic_provider_config() for x in provider_controller.get_oauth_client_schema()],
             cache=NoOpProviderCredentialCache(),
         )
-        with Session(db.engine, autoflush=False) as session:
+        with session_factory.create_session() as session:
             user_client = session.scalar(
                 select(ToolOAuthTenantClient)
                 .where(
@@ -672,7 +672,7 @@ class BuiltinToolManageService:
         1.if the default provider exists, return the default provider
         2.if the default provider does not exist, return the oldest provider
         """
-        with Session(db.engine, autoflush=False) as session:
+        with session_factory.create_session() as session:
             try:
                 full_provider_name = provider_name
                 provider_id_entity = ToolProviderID(provider_name)
@@ -744,7 +744,7 @@ class BuiltinToolManageService:
         if not isinstance(provider_controller, (BuiltinToolProviderController, PluginToolProviderController)):
             raise ValueError(f"Provider {provider} is not a builtin or plugin provider")
 
-        with sessionmaker(bind=db.engine).begin() as session:
+        with session_factory.create_session() as session, session.begin():
             custom_client_params = session.scalar(
                 select(ToolOAuthTenantClient)
                 .where(
@@ -803,7 +803,7 @@ class BuiltinToolManageService:
         """
         get custom oauth client params
         """
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             tool_provider = ToolProviderID(provider)
             custom_oauth_client_params = session.scalar(
                 select(ToolOAuthTenantClient)

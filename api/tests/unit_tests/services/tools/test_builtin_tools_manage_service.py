@@ -2,7 +2,6 @@
 
 import json
 from collections.abc import Callable
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import httpx
@@ -28,9 +27,7 @@ from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 
 @pytest.fixture
-def repository_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Session:
-    """Bind service-owned sessions to the shared SQLite session's engine."""
-    monkeypatch.setattr(service_module, "db", SimpleNamespace(engine=sqlite_session.get_bind()))
+def repository_session(sqlite_session: Session) -> Session:
     return sqlite_session
 
 
