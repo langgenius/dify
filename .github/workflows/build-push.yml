@@ -20,7 +20,6 @@ env:
   DIFY_WEB_IMAGE_NAME: ${{ vars.DIFY_WEB_IMAGE_NAME || 'langgenius/dify-web' }}
   DIFY_API_IMAGE_NAME: ${{ vars.DIFY_API_IMAGE_NAME || 'langgenius/dify-api' }}
   DIFY_APP_RUNNER_IMAGE_NAME: ${{ vars.DIFY_APP_RUNNER_IMAGE_NAME || 'langgenius/dify-app-runner' }}
-  DIFY_AGENT_IMAGE_NAME: ${{ vars.DIFY_AGENT_IMAGE_NAME || 'langgenius/dify-agent-backend' }}
   DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME: ${{ vars.DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME || 'langgenius/dify-agent-local-sandbox' }}
 
 jobs:
@@ -73,20 +72,6 @@ jobs:
             artifact_context: 'web'
             build_context: '{{defaultContext}}'
             file: 'web/Dockerfile'
-            platform: linux/arm64
-            runs_on: depot-ubuntu-24.04-4
-          - service_name: 'build-agent-amd64'
-            image_name_env: 'DIFY_AGENT_IMAGE_NAME'
-            artifact_context: 'agent'
-            build_context: '{{defaultContext}}'
-            file: 'dify-agent/Dockerfile'
-            platform: linux/amd64
-            runs_on: depot-ubuntu-24.04-4
-          - service_name: 'build-agent-arm64'
-            image_name_env: 'DIFY_AGENT_IMAGE_NAME'
-            artifact_context: 'agent'
-            build_context: '{{defaultContext}}'
-            file: 'dify-agent/Dockerfile'
             platform: linux/arm64
             runs_on: depot-ubuntu-24.04-4
           - service_name: 'build-agent-local-sandbox-amd64'
@@ -168,9 +153,6 @@ jobs:
           - service_name: 'validate-web-amd64'
             build_context: '{{defaultContext}}'
             file: 'web/Dockerfile'
-          - service_name: 'validate-agent-amd64'
-            build_context: '{{defaultContext}}'
-            file: 'dify-agent/Dockerfile'
           - service_name: 'validate-agent-local-sandbox-amd64'
             build_context: '{{defaultContext}}'
             file: 'dify-agent-runtime/docker/Dockerfile'
@@ -202,9 +184,6 @@ jobs:
           - service_name: 'merge-web-images'
             image_name_env: 'DIFY_WEB_IMAGE_NAME'
             context: 'web'
-          - service_name: 'merge-agent-images'
-            image_name_env: 'DIFY_AGENT_IMAGE_NAME'
-            context: 'agent'
           - service_name: 'merge-agent-local-sandbox-images'
             image_name_env: 'DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME'
             context: 'local-sandbox'
