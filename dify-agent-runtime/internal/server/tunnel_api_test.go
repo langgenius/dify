@@ -24,6 +24,8 @@ func newTunnelTestService(t *testing.T, authToken string) (*Service, *Config) {
 	cfg := mustDefaultConfig(t)
 	cfg.StateDir = stateDir
 	cfg.RuntimeDir = filepath.Join(stateDir, "runtime")
+	cfg.DefaultCwd = t.TempDir()
+	cfg.AllowedCwdRoots = nil
 	cfg.AuthToken = authToken
 	svc := NewService(cfg)
 	if err := svc.tunnels.Start(); err != nil {
@@ -181,7 +183,7 @@ func TestRunJobRejectsUnknownTunnelID(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	svc.db = db
 
-	cwd := t.TempDir()
+	cwd := cfg.DefaultCwd
 	_, err := svc.RunJob(&RunJobRequest{
 		Script:   "echo hi",
 		Cwd:      &cwd,
@@ -253,7 +255,7 @@ exit 1
 		t.Fatal("missing tunnel token path")
 	}
 
-	cwd := t.TempDir()
+	cwd := cfg.DefaultCwd
 	origEnv := map[string]string{
 		"FOO":                         "bar",
 		envvar.EnvAgentStubAuthJWE:    "must-be-stripped",
@@ -313,8 +315,8 @@ exit 1
 }
 
 func TestRunJobTunnelIDAndSuspendLatchInteraction(t *testing.T) {
-	svc, _ := newTunnelTestService(t, "")
-	cwd := t.TempDir()
+	svc, cfg := newTunnelTestService(t, "")
+	cwd := cfg.DefaultCwd
 
 	// 1) Invalid tunnel_id must fail with 404 without interrupting an in-flight suspension save.
 	interrupted := false
