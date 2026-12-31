@@ -49,6 +49,7 @@ func main() {
 	tlsKey := flag.String("tls-key", "", "optional TLS private key file for non-loopback listeners")
 	runnerID := flag.String("runner-id", "local", "stable identifier for this runner instance")
 	shared := flag.Bool("shared-state", true, "use host-backed Redis replay and cancellation for hosted runs")
+	asyncFinish := flag.Bool("async-finish", true, "run FinishRun and terminal replay publication asynchronously after returning the terminal result")
 	advertise := flag.String("advertise", "", "advertised host:port for persisted run ownership (defaults to listen address)")
 	limit := flag.Int("workers", 2, "maximum simultaneous Graphon processes")
 	workerMaxRuns := flag.Int("worker-max-runs", worker.DefaultMaxRuns, "maximum clean runs per worker before retirement (1 for single-use)")
@@ -150,6 +151,10 @@ func main() {
 		runner.WithRevisions(revisions)
 		runner.WithPauses(pauses, key)
 		runner.WithExecutionState(execState, key)
+		if *asyncFinish {
+			pool.SetAsyncFinish(true)
+			runner.WithAsyncFinish(true)
+		}
 	}
 	app.RegisterApplicationServiceServer(server, runner)
 	stop := make(chan os.Signal, 1)

@@ -4,6 +4,7 @@ package endpoint
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -56,11 +57,13 @@ type Server struct {
 	inflight  sync.WaitGroup
 	revisions *revision.Store
 	warmups   chan struct{}
-	pauses    rt.PauseServiceClient
-	execState rt.ExecutionStateServiceClient
-	shared    bool
-	innerKey  string
-	claiming  map[runKey]bool
+	pauses      rt.PauseServiceClient
+	execState   rt.ExecutionStateServiceClient
+	shared      bool
+	asyncFinish bool
+	settleSlots chan struct{}
+	innerKey    string
+	claiming    map[runKey]bool
 }
 
 // Drain stops new admissions and marks HealthCheck as not serving while in-flight runs finish.
@@ -110,22 +113,56 @@ func (s *Server) WithSharedState() {
 	s.runs, s.claiming = nil, nil
 }
 
+// WithAsyncFinish decouples FinishRun (and terminal replay publication) from
+// the worker slot and client response. Pending settlements are bounded and
+// drained by Wait().
+func (s *Server) WithAsyncFinish(enabled bool) *Server {
+	s.asyncFinish = enabled
+	if enabled && s.settleSlots == nil {
+		s.settleSlots = make(chan struct{}, max(s.limit*4, 32))
+	}
+	return s
+}
+
 func (s *Server) settleHostRun(runID string, identity *rt.RunIdentity, triggerDeliveryID, termStatus, errMsg string) {
 	if s.execState == nil || identity == nil || runID == "" {
 		return
 	}
-	settleCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if s.innerKey != "" {
-		settleCtx = metadata.AppendToOutgoingContext(settleCtx, "x-inner-api-key", s.innerKey)
-	}
-	_, _ = s.execState.FinishRun(settleCtx, &rt.FinishRunRequest{
+	s.finishHostRun(&rt.FinishRunRequest{
 		RunId:             runID,
 		Identity:          identity,
 		TriggerDeliveryId: triggerDeliveryID,
 		Status:            termStatus,
 		Error:             errMsg,
 	})
+}
+
+func (s *Server) finishHostRun(req *rt.FinishRunRequest) {
+	if s.execState == nil || req == nil {
+		return
+	}
+	backoffs := [...]time.Duration{100 * time.Millisecond, 500 * time.Millisecond}
+	var err error
+	for attempt := range len(backoffs) + 1 {
+		settleCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if s.innerKey != "" {
+			settleCtx = metadata.AppendToOutgoingContext(settleCtx, "x-inner-api-key", s.innerKey)
+		}
+		_, err = s.execState.FinishRun(settleCtx, req)
+		cancel()
+		if err == nil {
+			return
+		}
+		switch status.Code(err) {
+		case codes.InvalidArgument, codes.PermissionDenied, codes.Unauthenticated, codes.FailedPrecondition, codes.AlreadyExists, codes.NotFound:
+			log.Printf("async FinishRun rejected run=%s code=%v", req.GetRunId(), status.Code(err))
+			return
+		}
+		if attempt < len(backoffs) {
+			time.Sleep(backoffs[attempt])
+		}
+	}
+	log.Printf("async FinishRun failed run=%s code=%v", req.GetRunId(), status.Code(err))
 }
 
 func (s *Server) notifySlotFreedLocked() {
@@ -389,13 +426,36 @@ func (s *Server) execute(ctx context.Context, r *session, req *app.InvokeRequest
 	}
 	outputs, err := s.run(ctx, r, req)
 	r.seal(ctx)
-	if termStatus, errMsg, needSettle := r.unsettledOutcome(err); needSettle {
-		s.settleHostRun(req.RunId, r.identity, req.TriggerDeliveryId, termStatus, errMsg)
-	}
-	r.finish(outputs, err)
-	if s.shared {
-		s.publish(r, true)
-		close(r.done)
+	finishReq := r.takeFinishRequest()
+	if s.asyncFinish && s.execState != nil && finishReq != nil {
+		r.markHostSettled()
+		r.finish(outputs, err)
+		if s.shared {
+			close(r.done)
+		}
+		s.inflight.Add(1)
+		go func() {
+			defer s.inflight.Done()
+			if s.settleSlots != nil {
+				s.settleSlots <- struct{}{}
+				defer func() { <-s.settleSlots }()
+			}
+			s.finishHostRun(finishReq)
+			if s.shared {
+				r.writer.mu.Lock()
+				s.publish(r, true)
+				r.writer.mu.Unlock()
+			}
+		}()
+	} else {
+		if termStatus, errMsg, needSettle := r.unsettledOutcome(err); needSettle {
+			s.settleHostRun(req.RunId, r.identity, req.TriggerDeliveryId, termStatus, errMsg)
+		}
+		r.finish(outputs, err)
+		if s.shared {
+			s.publish(r, true)
+			close(r.done)
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

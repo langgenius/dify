@@ -27,10 +27,11 @@ import (
 type stateHost struct {
 	rt.UnimplementedExecutionStateServiceServer
 	rt.UnimplementedRevisionServiceServer
-	fetches  atomic.Int32
-	started  chan string
-	finished chan *rt.FinishRunRequest
-	release  chan struct{}
+	fetches     atomic.Int32
+	started     chan string
+	finished    chan *rt.FinishRunRequest
+	release     chan struct{}
+	finishGate  chan struct{}
 }
 
 func toolBundle() []byte {
@@ -192,6 +193,13 @@ func (h *stateHost) FinishRun(ctx context.Context, req *rt.FinishRunRequest) (*r
 	if !authenticated(ctx) || req.TriggerDeliveryId != "delivery" {
 		return nil, status.Error(codes.Unauthenticated, "invalid scope")
 	}
+	if h.finishGate != nil {
+		select {
+		case <-h.finishGate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	h.finished <- req
 	if req.RunId == "finish-error" {
 		return nil, status.Error(codes.Unavailable, "private host error")
@@ -323,5 +331,68 @@ func TestHostedPool(t *testing.T) {
 		if f.RunId != id || f.Status != expected || r.snapshot().Status != expected {
 			t.Fatal(f, r.snapshot())
 		}
+	}
+}
+
+func TestAsyncFinishInterop(t *testing.T) {
+	t.Setenv("INNER_API_KEY", "test-inner-key")
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := make(chan struct{})
+	h := &stateHost{
+		started:    make(chan string, 4),
+		finished:   make(chan *rt.FinishRunRequest, 4),
+		finishGate: gate,
+	}
+	host := grpc.NewServer()
+	rt.RegisterExecutionStateServiceServer(host, h)
+	go host.Serve(listener)
+	defer host.Stop()
+
+	pool, err := worker.Start("python", 1, listener.Addr().(*net.TCPAddr).Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	pool.SetAsyncFinish(true)
+
+	conn, err := grpc.NewClient("passthrough:///"+listener.Addr().String(), grpc.WithTransportCredentials(local.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	s := New("async-test", 42, pool, 1, 10*time.Second).
+		WithExecutionState(rt.NewExecutionStateServiceClient(conn), "test-inner-key").
+		WithAsyncFinish(true)
+
+	ctx := context.Background()
+	resp, err := s.Invoke(ctx, hostedRequest("async-1"))
+	if err != nil || resp.Status != "SUCCEEDED" {
+		t.Fatalf("Invoke failed while FinishRun gated: resp=%v err=%v", resp, err)
+	}
+	var out map[string]string
+	if json.Unmarshal(resp.OutputsJson, &out) != nil || out["result"] != "async-1" {
+		t.Fatalf("unexpected outputs: %s", resp.OutputsJson)
+	}
+	// Second run on the 1-worker pool must succeed while async-1's FinishRun is still gated.
+	resp2, err := s.Invoke(ctx, hostedRequest("async-2"))
+	if err != nil || resp2.Status != "SUCCEEDED" {
+		t.Fatalf("second Invoke blocked by gated FinishRun: resp=%v err=%v", resp2, err)
+	}
+	close(gate)
+	s.Wait()
+	seen := map[string]bool{}
+	for range 2 {
+		f := receive(t, h.finished)
+		if f.Status != "SUCCEEDED" {
+			t.Fatalf("unexpected FinishRun: %v", f)
+		}
+		seen[f.RunId] = true
+	}
+	if !seen["async-1"] || !seen["async-2"] {
+		t.Fatalf("expected both runs settled asynchronously, got %v", seen)
 	}
 }

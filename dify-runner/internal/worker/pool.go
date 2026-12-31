@@ -48,17 +48,18 @@ func ValidateRuntimeTarget(target, tlsCA string, allowInsecure bool) error {
 }
 
 type Pool struct {
-	socket   string
-	hosted   bool
-	target   string
-	runnerID string
-	endpoint string
-	epoch    int64
-	cmd      *exec.Cmd
-	control  io.WriteCloser
-	done     chan struct{}
-	waitErr  error
-	lastPID  atomic.Int64
+	socket      string
+	hosted      bool
+	target      string
+	runnerID    string
+	endpoint    string
+	epoch       int64
+	asyncFinish bool
+	cmd         *exec.Cmd
+	control     io.WriteCloser
+	done        chan struct{}
+	waitErr     error
+	lastPID     atomic.Int64
 }
 
 func (p *Pool) Hosted() bool            { return p.hosted }
@@ -73,6 +74,10 @@ func (p *Pool) Healthy() bool {
 }
 func (p *Pool) SetOwner(id, endpoint string, epoch int64) {
 	p.runnerID, p.endpoint, p.epoch = id, endpoint, epoch
+}
+
+func (p *Pool) SetAsyncFinish(enabled bool) {
+	p.asyncFinish = enabled
 }
 
 func (p *Pool) Done() <-chan struct{} { return p.done }

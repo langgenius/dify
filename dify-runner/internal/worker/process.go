@@ -69,6 +69,12 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 		}
 		job.Metadata["audit"] = "1"
 	}
+	if p.asyncFinish {
+		if job.Metadata == nil {
+			job.Metadata = make(map[string]string)
+		}
+		job.Metadata["async_finish"] = "1"
+	}
 	input, err := proto.Marshal(job)
 	if err != nil {
 		return nil, err
@@ -189,7 +195,7 @@ func readEvents(scanner *bufio.Scanner, emit func(string, []byte), decide func()
 			}
 			emit(f.Type, f.Payload)
 			return nil, nil
-		case "app_event", "partial_succeeded", "run_context", "worker_settled", "run_usage", "workflow_started", "node_started", "node_finished", "node_failed", "text_chunk":
+		case "app_event", "partial_succeeded", "run_context", "worker_settled", "finish_request", "run_usage", "workflow_started", "node_started", "node_finished", "node_failed", "text_chunk":
 			emit(f.Type, f.Payload)
 		case "workflow_finished", "workflow_failed":
 			if json.Unmarshal(f.Payload, &result) != nil {

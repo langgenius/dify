@@ -30,6 +30,7 @@ type session struct {
 	publishOnce       sync.Once
 	writer            replayWriter
 	hostSettled       bool
+	finishReq         *rt.FinishRunRequest
 	resume            []byte
 	resumed           bool
 	pauseID           string
@@ -272,6 +273,18 @@ func (r *session) emit(kind string, payload []byte) {
 		}
 		return
 	}
+	if kind == "finish_request" {
+		var envelope struct {
+			PB []byte `json:"pb"`
+		}
+		if json.Unmarshal(payload, &envelope) == nil && len(envelope.PB) > 0 {
+			req := new(rt.FinishRunRequest)
+			if proto.Unmarshal(envelope.PB, req) == nil {
+				r.finishReq = req
+			}
+		}
+		return
+	}
 	if kind == "workflow_paused" {
 		var pause struct {
 			ID    string   `json:"pause_id"`
@@ -367,6 +380,20 @@ func (r *session) seal(ctx context.Context) error {
 }
 
 // unsettledOutcome checks whether a host-claimed run failed or stopped before Python settled it.
+func (r *session) takeFinishRequest() *rt.FinishRunRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	req := r.finishReq
+	r.finishReq = nil
+	return req
+}
+
+func (r *session) markHostSettled() {
+	r.mu.Lock()
+	r.hostSettled = true
+	r.mu.Unlock()
+}
+
 func (r *session) unsettledOutcome(err error) (string, string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

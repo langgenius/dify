@@ -1111,42 +1111,57 @@ def handle(
                     "workflow_stopped": "STOPPED",
                 }
                 exceptions_count = max(0, int(payload.get("exceptions_count", 0)))
+                usage_bytes = (
+                    json.dumps(payload["usage"], ensure_ascii=False).encode()
+                    if payload.get("usage")
+                    else b""
+                )
+                finish_req = rt.FinishRunRequest(
+                    identity=identity,
+                    run_id=request.run_id,
+                    trigger_delivery_id=request.trigger_delivery_id,
+                    status=statuses[kind],
+                    error=str(payload.get("error", "")),
+                    outputs_json=json.dumps(
+                        payload["outputs"], ensure_ascii=False
+                    ).encode()
+                    if "outputs" in payload
+                    else b"",
+                    usage_json=usage_bytes,
+                    exceptions_count=exceptions_count,
+                )
                 finish_attempted = True
-                try:
-                    usage_bytes = (
-                        json.dumps(payload["usage"], ensure_ascii=False).encode()
-                        if payload.get("usage")
-                        else b""
-                    )
-                    settlement = state_call(
-                        "FinishRun",
-                        client.state.FinishRun,
-                        rt.FinishRunRequest(
-                            identity=identity,
-                            run_id=request.run_id,
-                            trigger_delivery_id=request.trigger_delivery_id,
-                            status=statuses[kind],
-                            error=str(payload.get("error", "")),
-                            outputs_json=json.dumps(
-                                payload["outputs"], ensure_ascii=False
-                            ).encode()
-                            if "outputs" in payload
-                            else b"",
-                            usage_json=usage_bytes,
-                            exceptions_count=exceptions_count,
-                        ),
-                        timeout=5,
-                    )
-                    if settlement.stopped:
-                        kind = "workflow_stopped"
-                        frame = encode(kind, {})
-                    if decision:
-                        conn.sendall(
-                            encode("worker_settled", {"stopped": settlement.stopped})
+                if request.metadata.get("async_finish") == "1" and decision:
+                    conn.sendall(
+                        encode(
+                            "finish_request",
+                            {
+                                "pb": base64.b64encode(
+                                    finish_req.SerializeToString()
+                                ).decode("ascii")
+                            },
                         )
-                except grpc_mod.RpcError:
-                    finish_ok = False
-                    frame = encode("workflow_failed", {"error": "FinishRun failed"})
+                    )
+                else:
+                    try:
+                        settlement = state_call(
+                            "FinishRun",
+                            client.state.FinishRun,
+                            finish_req,
+                            timeout=5,
+                        )
+                        if settlement.stopped:
+                            kind = "workflow_stopped"
+                            frame = encode(kind, {})
+                        if decision:
+                            conn.sendall(
+                                encode(
+                                    "worker_settled", {"stopped": settlement.stopped}
+                                )
+                            )
+                    except grpc_mod.RpcError:
+                        finish_ok = False
+                        frame = encode("workflow_failed", {"error": "FinishRun failed"})
             if decision:
                 usage_frame: dict[str, object] = {}
                 if isinstance(payload.get("usage"), dict):
