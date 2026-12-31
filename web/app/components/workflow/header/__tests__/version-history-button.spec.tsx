@@ -11,7 +11,9 @@ describe('VersionHistoryButton', () => {
       <HotkeysProvider defaultOptions={{ hotkey: { platform: 'windows' } }}>
         <VersionHistoryButton onClick={onClick} />
         <input aria-label="Prompt" />
-        <button onKeyDown={(event) => event.preventDefault()}>Local control</button>
+        <button type="button" onKeyDown={(event) => event.preventDefault()}>
+          Local control
+        </button>
       </HotkeysProvider>,
     )
     for (const repeat of [false, true, true]) {
