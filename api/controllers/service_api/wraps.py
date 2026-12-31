@@ -21,6 +21,7 @@ from controllers.service_api.schema import (
     USER_QUERY_PARAM,
     USER_REQUIRED_ATTR,
 )
+from core.db.session_factory import session_factory
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from extensions.otel.instrumentation import bind_authenticated_context
@@ -315,10 +316,12 @@ def check_knowledge_rate_limit(api_token: ApiToken | CachedApiToken) -> None:
     """Enforce the cloud knowledge request limit for the token's workspace."""
     if api_token.tenant_id is None:
         raise UnauthorizedError("Tenant id is required for this token.")
-    try:
-        enforce_knowledge_rate_limit(api_token.tenant_id)
-    except KnowledgeRateLimitExceededError as error:
-        raise Forbidden(str(error)) from error
+    with session_factory.create_session() as session:
+        try:
+            enforce_knowledge_rate_limit(api_token.tenant_id, session=session)
+        except KnowledgeRateLimitExceededError as error:
+            session.commit()
+            raise Forbidden(str(error)) from error
 
 
 def validate_and_get_api_token(scope: str | None = None) -> ApiToken | CachedApiToken:

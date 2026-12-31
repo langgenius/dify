@@ -288,8 +288,9 @@ class CheckKnowledgeRateLimit(Requirement):
         if not FeatureService.has_knowledge_subscription_limits():
             return
         try:
-            enforce_knowledge_rate_limit(load_workspace(ctx).id)
+            enforce_knowledge_rate_limit(load_workspace(ctx).id, session=session)
         except KnowledgeRateLimitExceededError as error:
+            session.commit()
             raise Forbidden(str(error)) from error
 
 

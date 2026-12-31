@@ -2711,9 +2711,13 @@ def test_execute_retrieval_targets_preserves_worker_account_and_tenant_scope(
         "records": [{"segment": {"content": "matched content"}, "score": 0.9}],
     }
     rate_limit_checks: list[str] = []
+
+    def record_rate_limit(tenant_id: str, **_kwargs: object) -> None:
+        rate_limit_checks.append(tenant_id)
+
     monkeypatch.setattr(
         "services.evaluation_service.enforce_knowledge_rate_limit",
-        rate_limit_checks.append,
+        record_rate_limit,
     )
 
     results, errors = EvaluationService.execute_retrieval_test_targets(

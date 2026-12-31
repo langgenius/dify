@@ -4,9 +4,8 @@ import time
 from collections.abc import Callable
 from typing import Protocol
 
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from models.dataset import RateLimitLog
 from services.entities.feature_entities import KnowledgeRateLimitModel
@@ -30,15 +29,14 @@ class KnowledgeRateLimitRedis(Protocol):
 def enforce_knowledge_rate_limit(
     tenant_id: str,
     *,
+    session: Session,
     redis: KnowledgeRateLimitRedis | None = None,
-    session_maker: sessionmaker[Session] | None = None,
     get_knowledge_rate_limit: Callable[[str], KnowledgeRateLimitModel] | None = None,
 ) -> None:
     """Record one knowledge request and reject it when the workspace is over its per-minute quota.
 
-    The audit row for a rejected request is written in its own short-lived session, so the
-    caller's request-scoped session is never flushed or committed here. Each dependency can be
-    passed in explicitly; omitted ones fall back to the process-wide clients.
+    The audit row for a rejected request is added to the caller-supplied session; the caller
+    owns its transaction and must commit the session when the audit must survive the rejection.
     """
     redis = redis or redis_client
     get_knowledge_rate_limit = get_knowledge_rate_limit or FeatureService.get_knowledge_rate_limit
@@ -63,9 +61,7 @@ def enforce_knowledge_rate_limit(
             subscription_plan=knowledge_rate_limit.subscription_plan,
             operation="knowledge",
         )
-        audit_session_maker = session_maker or sessionmaker(bind=db.engine, expire_on_commit=False)
-        with audit_session_maker.begin() as session:
-            session.add(rate_limit_log)
+        session.add(rate_limit_log)
         raise KnowledgeRateLimitExceededError(
             "Sorry, you have reached the knowledge base request rate limit of your subscription."
         )
