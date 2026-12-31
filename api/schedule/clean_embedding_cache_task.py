@@ -2,10 +2,10 @@ import datetime
 import time
 
 import click
+from celery import shared_task
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, sessionmaker
 
-import app
 from configs import dify_config
 from core.db.session_factory import session_factory
 from models.dataset import Embedding
@@ -51,7 +51,7 @@ def clean_embedding_cache(
     return total
 
 
-@app.celery.task(queue="dataset")
+@shared_task(queue="dataset")
 def clean_embedding_cache_task():
     """Delete cached embeddings older than ``PLAN_SANDBOX_CLEAN_DAY_SETTING`` days, batch by batch.
 

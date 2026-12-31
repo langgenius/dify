@@ -102,9 +102,9 @@ def create_tidb_serverless_clusters(
                 cluster_creator=cluster_creator,
             )
 
-        except Exception as e:
-            click.echo(click.style(f"Error: {e}", fg="red"))
-            break
+            except Exception as e:
+                click.echo(click.style(f"Error: {e}", fg="red"))
+                break
 
 
 def create_clusters(
