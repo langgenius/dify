@@ -1,155 +1,249 @@
-# Backend testing and CI
+# Testing and continuous integration
 
-Scope: how backend (`api/`) changes and OpenSpec-covered capabilities are verified — backend tests
-under `api/tests`, backend static gates in `.github/workflows/style.yml`, the guard scripts in
-`scripts/`, deployment branch gates, and OpenSpec scenario links.
+Use these rules to decide what a test proves, which checks must run and which revision can ship.
 
 See [backend testing](../../api/README.md#testing),
 [backend commands](../../api/AGENTS.md#commands),
-[import boundaries](../../docs/BACKEND_ARCHITECTURE.md#boundary-contracts) and
+[import boundaries](../../docs/BACKEND_ARCHITECTURE.md#boundary-contracts),
+[frontend testing](frontend/testing.md) and
 [scenario verification](../README.md#how-a-scenario-is-verified).
 
 ## Rules
 
-### DIFY-TEST-01 — Run every backend gate locally before pushing, not only the first one that fails
+<a name="dify-test-01"></a>
 
-**Rule.** Before pushing backend changes, run all applicable gates and fix every failure; a gate
-listed after a failing one has not been checked yet.
+### DIFY-TEST-01 — Run every applicable check and preserve each failure
 
-- Backend: `make lint` (ruff format and check, response contract lint, six guards, import
-  linter), the guards `make lint` does not run — `scripts/check_no_new_getattr.py`,
-  `scripts/check_no_new_controller_sqlalchemy.py`, `scripts/check_no_new_session_mock.py`,
-  `scripts/check_no_new_test_doubles.py` (each `uv run --project api python <script>`; without
-  `--base-rev` they compare against the merge base with main) — then `make type-check` and
-  `make test TARGET_TESTS=<path>`.
-- Generated artefacts: DIFY-EXT-05.
+**Rule.** Changes MUST pass the checks for every affected module. Run the applicable local
+checks before pushing and verify the remaining checks in CI. A wrapper must report a failed
+step even if a later step succeeds. Rerun the full affected set after fixing an early failure.
 
-**Why.** The Python style job runs its steps in sequence and stops at the first failure: fixing
-that one and pushing reveals the next. A formatter-only difference fails CI like a bug does, and
-on a branch that deploys it blocks the deploy for everyone.
+**Why.** A script can stop before reaching a checker or return the status of its last command.
+Both can leave an entire module unchecked.
 
-**Test case.** The CI job "Python Style". Gap: no single local command runs every
-`scripts/check_no_*.py` guard and reports all failures; `make lint` runs six of the ten and stops
-at the first failure. Proposed: a `make guards` target that runs all ten with `--keep-going`
-semantics.
+**Evidence.** [4cc3f6045b7] added dependency checks to the local lint target. [ae6319f7576]
+extended type checking across packages that a single application check missed.
 
-### DIFY-TEST-02 — Python tests use real classes and typed fakes that keep the real semantics
+**Check.** Introduce independent violations in two modules. Fix the first one and confirm the
+second still fails the normal entry point. Verify the clean run covers both modules.
 
-**Rule.** New Python tests and code MUST NOT construct `Mock`, `MagicMock` or `SimpleNamespace`,
-assign a mock to a session variable, or use spec-based mocks. Use the real model or service
-class, an in-memory database session, or a typed fake that implements the port's Protocol and
-lives under `api/tests/helpers/`. When the code under test relies on a specific behaviour of the
-real system (set-if-absent, key expiry, `after_commit` ordering, a row lock), the fake MUST
-implement that behaviour and have its own test asserting it.
+<a name="dify-test-02"></a>
 
-**Why.** A mock accepts any call: tests pass while exercising attribute names and call shapes the
-real classes do not have, so they cannot catch an authorisation bypass or a race. A fake that
-always succeeds lets a concurrency or expiry fix "pass" with the bug still present.
+### DIFY-TEST-02 — Make test doubles preserve the behaviour under test
 
-**Test case.** `scripts/check_no_new_test_doubles.py`, `scripts/check_no_new_session_mock.py`,
-`scripts/check_no_spec_mock.py` (CI "Run No New Test Doubles Guard", "Run No New Session Mock
-Guard", "Run No Spec Mock Guard");
-`api/tests/unit_tests/services/authorization_server/test_edges.py` ›
-`test_the_fake_redis_keeps_nx_and_expiry_semantics`.
+**Rule.** Tests MUST exercise the real implementation of the decision they claim to verify.
+Use real value objects and validators. At an external boundary, use a fake that implements
+the interface and preserves relevant ordering, errors and state transitions. Confirm that
+the fixture works with a valid input before testing a rejection or a guard, and keep
+decisive assertions on paths that always run rather than inside conditional branches or
+callbacks that may never fire.
 
-### DIFY-TEST-03 — New code and bug fixes arrive with behaviour-level tests, in the mirrored location
+**Why.** An incomplete fixture or a disconnected action can fail—or do nothing—for every
+input, letting a guard or refusal test pass even after the intended check disappears.
 
-**Rule.** A new service, controller or repository arrives with tests whose titles state what a
-caller observes (status, refusal, what is and is not written), including the refusals. A bug fix
-adds the test that fails without it. Tests written only to execute lines are not accepted.
-Backend unit tests mirror the production path (`api/libs/x.py` →
-`api/tests/unit_tests/libs/test_x.py`). Every route of a controller is enumerated by a table test
-so a new route cannot ship uncovered.
+**Evidence.** [0682a1b68bc] supplied a missing mandatory field so the test could isolate
+the invalid value. [8197cb65038] corrected a rejection invented by a mock. [708fe6c2b27]
+and [6c6392b2c76] required unconditional assertions and a working permitted path for
+guarded actions.
 
-**Why.** Code merged with thin tests is where review later finds the security and concurrency
-bugs, and a coverage gate then fails the pull request after the fact. A fix without a
-reproducing test comes back.
+**Check.** Run a valid, permitted request and observe the expected effect, then change only
+the field or guard under test. Assert the specific reason for rejection and verify that the
+downstream operation never ran. Disconnect the action in a local probe and confirm the
+permitted case fails.
 
-**Test case.** `api/tests/unit_tests/controllers/console/knowledge_fs/test_tidy.py` ›
-`test_the_endpoint_table_covers_every_tidy_route`;
-`api/tests/unit_tests/controllers/console/workspace/test_network_access_group.py` ›
-`test_all_network_access_group_routes_declare_rbac_permission`. Gap: nothing checks that a new
-file under `api/services` or `api/repositories` has a test module at the mirrored path.
+<a name="dify-test-03"></a>
 
-### DIFY-TEST-04 — Test the interleaving and the refusal, not only the happy path
+### DIFY-TEST-03 — Test the observable outcome at the boundary that owns it
 
-**Rule.** A fix for a race, a replay or a stale read MUST add a test that interleaves the two
-actors at the point of the bug (a hook between the read and the write, a second presentation
-before the first commits, two real concurrent callers) and a test of each refusal's observable
-result (status, code, what was not written). Cost budgets that protect a guarantee (statements
-per request, permission lookups per call, queries per page) are asserted, so an optimisation
-cannot remove a check unnoticed.
+**Rule.** New behaviour MUST have tests for success and meaningful refusals. A bug fix must
+include a case that fails on the original defect. Exercise routing, validation and encoding
+through the registered interface when they affect the result. Compare the registered routes
+with the tested cases so new routes cannot escape coverage. Verify durable effects by reading
+the affected resource again.
 
-**Why.** Sequential tests of "do it, then do it again" pass while two simultaneous attempts both
-succeed.
+**Why.** Calling a handler directly bypasses routing. A success notification can also appear
+before a write fails or after a different record changed.
 
-**Test case.** `api/tests/e2e_tests/containers/services/plugin/test_oauth_proxy_context.py` ›
-`test_oauth_context_can_only_be_consumed_once_concurrently`;
-`api/tests/e2e_tests/containers/services/test_workflow_service.py` ›
-`test_competing_first_saves_create_one_draft`;
-`api/tests/unit_tests/services/authorization_server/test_edges.py` ›
-`test_a_concurrent_second_redemption_cannot_slip_between_the_code_and_its_marker`;
-`api/tests/unit_tests/repositories/knowledge/test_segment_repository.py` ›
-`test_list_segments_query_count_is_bounded_for_hierarchical_documents`;
-`api/tests/unit_tests/core/agent/test_fc_agent_runner.py` ›
-`test_interleaved_calls_survive_persistence_and_history_replay`.
+**Evidence.** [d956b919a07] exposed invalid paths by running requests through the router.
+[06482af260b] paired visible state with a separate read of the saved setting.
 
-### DIFY-TEST-05 — Tests are deterministic: no real sleeps, clocks or network
+**Check.** Change one of two similar records, reload both and compare their values. Repeat
+without permission and assert the refusal and the unchanged state of both records.
 
-**Rule.** A backend test MUST NOT wait on wall-clock time: retry delays and sleeps are injected or
-patched at the module that owns them, never waited on with real sleeps. Tests make no real
-network requests and control time zone, locale and randomness.
+<a name="dify-test-04"></a>
 
-**Why.** A real sleep makes a suite slow and a timing assumption makes it flaky; flaky tests get
-skipped, and a skipped test hides the next real defect.
+### DIFY-TEST-04 — Reproduce the failure and check the guarantees a change must preserve
 
-**Test case.** Gap: no backend check rejects `time.sleep` in `api/tests`.
+**Rule.** A regression test MUST make the failure condition observable. For a race, control
+the order of the competing events and check both outcomes. For an optimisation, measure
+the work saved and compare the complete result, including order and identity.
 
-### DIFY-TEST-08 — Fix what a guard reports; a suppression carries a reason and is temporary
+**Why.** Serial calls can hide a race. A smaller query count can hide an omitted record
+or a reversed page.
 
-**Rule.** A backend lint, type or guard finding is fixed in the code. New guard ignores are
-allowed only with a written reason on the same line (`# guard-ignore: <rule> -- <reason>`). The
-suppression baselines (the Git baselines of the `scripts/check_no_new_*.py` guards, the legacy
-import-linter exceptions) only shrink: a change MUST NOT add an entry, and removes the entries of
-the code it touches.
+**Evidence.** [284707c3a82] removed a count query by reading one extra row. [126202648f5]
+restored the output order while keeping the cheaper query. [695c7e7ee54] verified that
+interleaved updates preserve resolved attachments during replay.
 
-**Why.** A suppression without a reason is never revisited, letting the legacy baseline grow until
-guards stop protecting new code.
+**Check.** Compare ordered results and statement counts for an empty page, an exact page and
+one extra row. For a concurrent update, pause two callers after the same read. Allow one to
+commit and verify the loser cannot overwrite it. Replay partial updates in order and check
+that earlier fields survive unrelated changes.
 
-**Test case.** The guards in `scripts/check_no_new_*.py` accept `guard-ignore` only with a reason.
+<a name="dify-test-05"></a>
 
-### DIFY-TEST-10 — A branch that deploys is gated like main, and is fed from main
+### DIFY-TEST-05 — Control time and wait for the event that proves completion
 
-**Rule.** Every workflow gate that runs on pull requests to `main` also runs on pushes to a
-branch that deploys an environment. A change reaches such a branch by merging `main` after its
-pull request passed; a commit made directly on it MUST pass the same local gates
-(DIFY-TEST-01) first. Branch names in workflow triggers are checked against the names the deploy
-workflows use, and deployment-gate logic is itself tested.
+**Rule.** Time-sensitive tests MUST use one controllable clock for setup and execution.
+In isolated tests, replace real sleeps and network requests with controlled delays and
+responses. Fix the time zone, locale and random seed. When exercising real asynchronous
+work, wait for an observable condition with a deadline and report the last observed state
+on timeout.
 
-**Why.** A commit that failed only lint on a deployment branch stopped the deploy for everyone
-sharing that environment; a trigger that names a branch nobody pushes to silently runs no gate.
+**Why.** Fixed sleeps assume a particular machine speed. Two independent clocks can place
+the same fixture on opposite sides of an expiry boundary.
 
-**Test case.** `.github/scripts/tests/test_e2b_release.py` checks main ancestry and comparison
-failures before template publishing. `node --test .github/scripts/knowledge-deploy-gates.test.cjs` (job step "Test
-deployment revision gates"). Gap: the deployment branch is spelled `deploy/konwledge` in the
-workflow triggers; a correctly spelled branch would run no gate. Proposed: a test that compares
-the branch names in `on.push.branches` with those in the `deploy-*.yml` workflows.
+**Evidence.** [7958d72f891] derived expiry from the shared fixture clock. [2a1211baa5d]
+fixed an archive timestamp so identical inputs produced identical bytes.
 
-### DIFY-TEST-11 — A test names the behaviour it verifies; a document never names a test
+**Check.** Run immediately before, at and after expiry by advancing the clock. Delay a
+response until the assertion is ready and verify that only the response unblocks the test.
 
-**Rule.** The link between a specified scenario and its test MUST be written in the test, as a
-`spec: <capability>/<scenario-slug>` comment directly above it, and MUST be checked by a gate.
-A specification, README or review note MUST NOT list test files or test titles as the proof of a
-behaviour. What is knowingly unverified is listed explicitly, with a reason, in the capability's
-`coverage-gaps.md`; a generated report is produced on demand and is not committed.
+<a name="dify-test-08"></a>
 
-**Why.** A hand-written table of "scenario → test" is correct only on the day it is written.
-Tests are renamed, merged into table-driven cases or deleted, the table still says "covered", and
-a reader trusts a guarantee that no longer exists.
+### DIFY-TEST-08 — Fix the finding or narrow the exception to its cause
 
-**Test case.** `python scripts/check_openspec_coverage.py` (workflow `openspec-coverage.yml`);
-`api/tests/e2e_tests/contracts/commands/test_check_openspec_coverage.py` ›
-`test_a_reference_to_a_renamed_scenario_fails`,
-`test_a_scenario_without_a_test_or_a_gap_entry_fails`,
-`test_a_stale_or_invalid_gap_entry_fails`. Gap: the check proves that a test claims a scenario,
-not that its assertions cover it.
+**Rule.** A suppression MUST identify the specific check, the smallest affected scope and
+why a code change cannot resolve it. Record the reason beside the suppression and give it a
+removal condition. Keep legacy baselines from growing and remove exceptions for corrected
+code. Review changes in checker coverage separately from changes in the number of findings.
+
+**Why.** Removing a rule can make hundreds of findings disappear while the underlying
+defects remain. A directory-wide exemption can hide later violations.
+
+**Evidence.** [b3902374ac6] reduced reported findings by disabling checks. [2b28de9171f]
+confined exceptions to particular elements and test directories.
+
+**Check.** Exercise the justified exception, a nearby violation of the same rule and an
+unrelated violation in the same file. Only the justified case should pass.
+
+<a name="dify-test-10"></a>
+
+### DIFY-TEST-10 — Require explicit check results on every path to deployment
+
+**Rule.** Every revision eligible for deployment MUST satisfy the applicable checks,
+including direct pushes and combined changes. Match the branches in check triggers to
+those in deployment workflows. An aggregate result must depend on all required jobs. Allow
+a skip only when a successful classification proves the job does not apply. Keep the required
+status visible even when the work can be skipped.
+
+**Why.** An absent status can stall a safe change. Treating cancellation or a failed change
+detector as a successful skip can release an unchecked revision.
+
+**Evidence.** [1f96da5e6d7] kept required status reporting active on skipped work.
+[c389d67c284] prevented a cancelled run from reaching finalisation.
+
+**Check.** Try an unaffected change, a failed classifier and a cancelled required job on
+each deployment path. Only the first may pass without running the affected suite.
+
+<a name="dify-test-11"></a>
+
+### DIFY-TEST-11 — Link each specified outcome to the test that demonstrates it
+
+**Rule.** A test that verifies a specified scenario MUST reference its stable identifier.
+Generate coverage from those references, check that the runner executes the cases and
+record uncovered outcomes with a reason. Keep partial coverage visible when a scenario
+promises more than one effect.
+
+**Why.** A hand-maintained list of test names becomes stale after a rename or deletion.
+A valid reference alone cannot prove that the assertion checks every promised effect.
+
+**Evidence.** [fa34054254e] moved references beside tests and added a check for missing
+scenarios and uncovered cases.
+
+**Check.** Specify a state change and a notification. Verify only the state change and
+record the missing assertion. Rename the scenario and confirm that the stale link is detected.
+
+<a name="dify-test-12"></a>
+
+### DIFY-TEST-12 — Isolate mutable fixtures and stop their users before teardown
+
+**Rule.** Each test MUST own its mutable state or use an isolated namespace. Register
+cleanup when acquiring resources, including during setup. Stop consumers and await their
+completion before resetting shared state or releasing dependencies. Release acquired
+resources on every exit and ensure shared environment settings are restored before any
+subsequent test observes them.
+
+**Why.** Work left running can write into the next case. Clearing a fake's call history can
+leave its configured response active, changing the result of an unrelated test.
+
+**Evidence.** [cdd87661f70] installed an exit observer before signalling a child process and
+closed remaining connections during teardown.
+
+**Check.** Run two cases in both orders. Fail the first during setup with a callback pending.
+Verify that the second sees fresh state, no outstanding connections and no late callbacks.
+
+<a name="dify-test-13"></a>
+
+### DIFY-TEST-13 — Preserve test coverage when selecting and splitting CI work
+
+**Rule.** Test selection MUST account for changes on the proposed merged tree, including
+renames, deletions and inputs read outside the import graph. Fall back to the affected suite
+when dependencies are uncertain. For each configuration, partition one selection so that every
+intended case runs once across the workers.
+
+**Why.** A file read directly at runtime can change a result without changing an import.
+Independent filtering by each worker can silently drop tests.
+
+**Evidence.** [1a6d7d4b63c] added file inputs to both the CI trigger and the test runner.
+[bf189daea9b] assigned new cases even when past runtimes were unavailable.
+
+**Check.** Change only a file read at runtime and add a test without past timings. Require
+both the dependent case and the new case by name. Compare the combined case IDs and their
+multiplicities across shards with the intended selection before splitting.
+
+<a name="dify-test-14"></a>
+
+### DIFY-TEST-14 — Trace each release to the reviewed source and tested revision
+
+**Rule.** A release MUST identify the source revision, the successful build and the exact
+artefact being promoted. Verify that each release tag and backport comes from approved
+history. Block publication if the ancestry check fails. Check the triggering revision again
+before deployment if a newer change can supersede it.
+
+**Why.** A moving tag can point to a different build by the time a job runs. A merge can
+introduce changes that a check of only the first parent will miss.
+
+**Evidence.** [75d7fc05269] checked backport references against source history.
+[fd2db631842] tied deployment to CI for the triggering revision and rechecked the branch tip.
+[e20644ed16f] required a successful ancestry check against `main` before publishing.
+
+**Check.** Hold a build for approval and advance the target branch. Confirm that the
+superseded build stays blocked. Offer a successful build for a different revision and verify
+the release rejects that substitution too. Try an unmerged tag and an unavailable comparison
+service. Neither case may publish.
+
+[4cc3f6045b7]: https://github.com/langgenius/dify/commit/4cc3f6045b7cb49b2360f608bd4141cbd4695ca8 '2025-09-19'
+[ae6319f7576]: https://github.com/langgenius/dify/commit/ae6319f7576bba3d4bc0cf8d1f593ec9099e8529 '2026-10-23'
+[0682a1b68bc]: https://github.com/langgenius/dify/commit/0682a1b68bc2546b47bf09827a60396ccbc3e7d9 '2026-10-12'
+[8197cb65038]: https://github.com/langgenius/dify/commit/8197cb65038a5a101e93ba34f7b7f9b06cf6bd74 '2026-10-20'
+[708fe6c2b27]: https://github.com/langgenius/dify/commit/708fe6c2b27f53073cb0b4d4ddc6d2232a74cec2 '2026-12-03'
+[6c6392b2c76]: https://github.com/langgenius/dify/commit/6c6392b2c76be5743aec7fc2bf1a9bc082a8ed95 '2026-12-29'
+[d956b919a07]: https://github.com/langgenius/dify/commit/d956b919a0797fbd3d1a59300de2e712462b2e02 '2026-03-23'
+[06482af260b]: https://github.com/langgenius/dify/commit/06482af260b5a1247c042c2fbdd793fa9f96d564 '2026-08-26'
+[284707c3a82]: https://github.com/langgenius/dify/commit/284707c3a821bf466ca5127fec3e578dc2a2a715 '2025-02-15'
+[126202648f5]: https://github.com/langgenius/dify/commit/126202648f5d1fa57d83b798036a486a983669fd '2025-03-07'
+[695c7e7ee54]: https://github.com/langgenius/dify/commit/695c7e7ee546f469f044f23d36b4ab955c502c1d '2026-12-17'
+[7958d72f891]: https://github.com/langgenius/dify/commit/7958d72f891c2c35b023c68e15d0b48c8c66e722 '2026-12-03'
+[2a1211baa5d]: https://github.com/langgenius/dify/commit/2a1211baa5d8854bc795b52d474de3b712b2e12e '2026-09-29'
+[b3902374ac6]: https://github.com/langgenius/dify/commit/b3902374ac6dfd038b65c506e878ec8123450c1c '2026-01-19'
+[2b28de9171f]: https://github.com/langgenius/dify/commit/2b28de9171f14e7d1756dce7a6f8c7a67e4d44c5 '2026-12-03'
+[1f96da5e6d7]: https://github.com/langgenius/dify/commit/1f96da5e6d78dfc2afe9923994ebe0e509a732dd '2026-08-13'
+[c389d67c284]: https://github.com/langgenius/dify/commit/c389d67c284286fd7ac09f68012e34169b6df84c '2026-11-25'
+[fa34054254e]: https://github.com/langgenius/dify/commit/fa34054254ecdc030656487b5f5e67b43feb18e8 '2026-12-13'
+[cdd87661f70]: https://github.com/langgenius/dify/commit/cdd87661f7021873d83b13d04af3978f7b548bed '2026-11-19'
+[1a6d7d4b63c]: https://github.com/langgenius/dify/commit/1a6d7d4b63c6115c70e1983165d8077b60538bef '2026-12-15'
+[bf189daea9b]: https://github.com/langgenius/dify/commit/bf189daea9b632ba37a43ce06cd3f7d46c768e3a '2026-09-20'
+[75d7fc05269]: https://github.com/langgenius/dify/commit/75d7fc05269b48fff6929035b01d24422923f2e2 '2026-05-18'
+[fd2db631842]: https://github.com/langgenius/dify/commit/fd2db6318425a8c63a7e5c7252c97b4e3fc8ea75 '2026-10-23'
+[e20644ed16f]: https://github.com/langgenius/dify/commit/e20644ed16fa33588988457270bdfbee076b07ac '2026-12-17'

@@ -2,11 +2,12 @@
 
 Two kinds of specification live here, in separate directories.
 
-| Directory                             | What it holds                                                                                                                                                                  | Shape of an entry                                                                               |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `specs/<capability>/spec.md`          | **Product design**: the behaviour the product promises today, one capability per folder                                                                                        | Purpose (the goal) → Requirements (`SHALL`) → Scenarios (`WHEN` / `THEN`, the acceptance cases) |
-| `specs/<capability>/coverage-gaps.md` | The scenarios of the capability that no test in this repository fully verifies, each with the reason. Its presence opts the capability in to the coverage check                | One table row per gap: scenario, `untested` / `partial`, note                                   |
-| `architecture/<topic>.md`             | **Backend and cross-service invariants**: durable constraints for `api/` and service boundaries (not a changelog, and not a mirror of `web/` or `packages/dify-ui/` contracts) | Rule → Why → Test case                                                                          |
+| Directory                             | What it holds                                                                                                                                                   | Shape of an entry                                                                               |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `specs/<capability>/spec.md`          | **Product design**: the behaviour the product promises today, one capability per folder                                                                         | Purpose (the goal) → Requirements (`SHALL`) → Scenarios (`WHEN` / `THEN`, the acceptance cases) |
+| `specs/<capability>/coverage-gaps.md` | The scenarios of the capability that no test in this repository fully verifies, each with the reason. Its presence opts the capability in to the coverage check | One table row per gap: scenario, `untested` / `partial`, note                                   |
+| `architecture/<topic>.md`             | [Backend and cross-service invariants](architecture/README.md) for `api/`, service boundaries, deployment and CI                                                | Rule → Why → Evidence → Check                                                                   |
+| `architecture/frontend/<topic>.md`    | [Frontend invariants](architecture/frontend/README.md) for data, editing, asynchronous work, interaction, rendering and testing                                 | Rule → Why → Evidence → Check                                                                   |
 
 `changes/archive/` keeps the change folders that were archived before specs were edited in place.
 New changes do not add files under `changes/`.
@@ -109,9 +110,11 @@ Product design, one folder each under `specs/`:
 
 ## Architecture and code rules
 
-[`architecture/README.md`](architecture/README.md) (IDs `DIFY-…`) documents durable backend
-(`api/`) and cross-service invariants. It is not a global PR changelog and does not govern
-`web/` or `packages/dify-ui/`, which own their contracts in `web/AGENTS.md`, `web/docs/`,
-`web/service/console/README.md`, `packages/dify-ui/AGENTS.md`, and `packages/dify-ui-docs/content/`.
+The [architecture index](architecture/README.md) covers durable backend, cross-service and
+[frontend invariants](architecture/frontend/README.md). Frontend rules (`DIFY-FE-…`) describe
+outcomes that apply across features. Implementation contracts stay with
+[Web](../web/AGENTS.md), its [guides](../web/docs/) and [Console service](../web/service/console/README.md),
+and with [Dify UI](../packages/dify-ui/AGENTS.md) and its [component documentation](../packages/dify-ui-docs/content/).
+
 The KnowledgeFS backend service keeps its own rule book in the knowledge-fs repository under
 `openspec/architecture/` (IDs `KFS-…`).

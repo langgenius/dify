@@ -1,223 +1,332 @@
-# Security and authorization
+# Security and authorisation
 
-Scope: every endpoint, token and outbound call in the repository — who may do what, how
-credentials are issued, checked and ended, what is read from and written to the network, and what
-may appear in responses and logs.
+Use these rules wherever a system grants authority, accepts untrusted data or exposes a result.
 
 See [transport admission](../../docs/BACKEND_ARCHITECTURE.md#transport-layer),
 [API identity and authorization](../../api/README.md#api-contracts) and
 [outbound HTTP and validated references](../../api/AGENTS.md#additional-backend-rules).
-DIFY-DATA-01 covers tenant scoping.
+[DIFY-DATA-01](data-access-and-concurrency.md#dify-data-01) covers tenant scoping. For the
+browser boundary, see [session isolation](frontend/data-and-navigation.md#dify-fe-data-07),
+[policy gating](frontend/data-and-navigation.md#dify-fe-data-09) and
+[masked secrets in forms](frontend/state-and-editing.md#dify-fe-state-04).
 
 ## Rules
 
-### DIFY-SEC-01 — Each operation requires the permission of what it does, checked as the caller
+<a name="dify-sec-01"></a>
 
-**Rule.** Every route declares the permission of its effect — delete needs the delete permission,
-download the download permission, configure the configure permission — not one broad "edit" for a
-whole resource. The check runs with the caller's identity through the shared permission resolver
-(`rbac_permission_required`, the product-permission maps); a new consumer of a resource uses the
-same resolver and MUST NOT substitute its own test such as "is the owner". The server check is
-the authority (never rely on client-side gating). A test enumerates the routes of a controller and
-their permissions.
+### DIFY-SEC-01 — Authorise each operation by its effect
 
-**Why.** A wrong mapping lets a member with one permission perform another's action, or — the
-opposite failure — locks out members who were given access through sharing because a consumer
-checked ownership.
+**Rule.** Every entry point MUST check the acting principal's permission for the actual effect
+on each target before dispatch. Resolve permissions on the server through the same policy
+for interactive, bulk and background calls, including requests that bypass the client.
+When an operation can create or overwrite, check the effect it will perform. If a required
+policy cannot be evaluated, refuse the operation.
 
-**Test case.** `api/tests/unit_tests/controllers/console/datasets/test_datasets_document.py` ›
-`test_document_mutation_routes_require_operation_specific_permissions`;
-`api/tests/unit_tests/controllers/console/workspace/test_network_access_group.py` ›
-`test_all_network_access_group_routes_declare_rbac_permission`;
-`api/tests/unit_tests/controllers/console/workspace/test_models.py` ›
-`test_writes_check_configure_models_permission`;
-`api/tests/unit_tests/services/knowledge_fs/test_product_operations.py` ›
-`test_every_operation_carries_the_legacy_dataset_permission_of_its_capability`.
+**Why.** A broad edit check can grant deletion to an editor while denying a download to someone
+who has an explicit download grant.
 
-### DIFY-SEC-02 — Authorise the value that validation accepted, not the raw input
+**Evidence.** [f6561d8cc0d] replaced a shared edit check with separate grants for deletion,
+use and download.
 
-**Rule.** The identifier an authorisation check looks at MUST be read from the validated request
-model — the same object the handler then acts on — never from the raw payload. A model accepts
-one spelling of each field (alias only, no `populate_by_name`, `extra="forbid"`). The handler
-receives an already-authorised scope object rather than the principal, so it has no way to
-address a resource that was not checked. The raw input may be read for the audit record only.
+**Check.** Enumerate the routes and their required permissions. Give one caller edit permission
+and another download permission. Try each action through both direct and bulk entry points.
+Disable the policy service and repeat. Refused calls must leave protected records and
+downstream queues untouched.
 
-**Why.** When validation and authorisation read different spellings, a request that names its
-target in the spelling only validation knows passes validation, the authorisation lookup finds
-nothing and is skipped, and the caller reaches resources outside its grant.
+<a name="dify-sec-02"></a>
 
-**Test case.** `api/tests/unit_tests/services/knowledge_agent/test_mcp_tool_contract.py` ›
-`test_every_tool_but_the_listing_takes_its_knowledge_base_through_the_authorised_model`,
-`test_a_base_outside_the_grant_is_refused_before_the_tool_runs`,
-`test_the_snake_case_argument_name_is_rejected_as_invalid_arguments`.
+### DIFY-SEC-02 — Authorise and execute the same validated request
 
-### DIFY-SEC-03 — Recompute what a credential may reach on every request
+**Rule.** Validation MUST produce one canonical operation, owner and target. Authorise these
+values and pass the resulting scope into the operation. Reject conflicting identifiers. For
+deferred work, verify the original actor and scope again before applying the change.
 
-**Rule.** Each request MUST re-read, uncached, everything its authorisation depends on: the
-credential and its grant (revoked, expired), the account's status and membership, the feature
-switches, and the target resource's current sharing. The result of an authorisation decision MUST
-NOT be cached across requests. When the check is too expensive, make it cheaper (fewer
-statements, lookups by id), never rarer; a test pins the statement budget so the check cannot be
-optimised away.
+**Why.** A validator can recognise a field spelling that a separate permission check overlooks.
+Execution then receives a valid target that nobody authorised.
 
-**Why.** A cached permission keeps a client reading after the member left the workspace, the
-resource was unshared or an admin switched the feature off — for as long as the cache lives, with
-nobody able to see or cut it.
+**Evidence.** [d80a16f715c] validated field names and passed the authorised scope to the
+handler. [a9cb17eb6c1] rejected pending changes with missing ownership information.
 
-**Test case.** `api/tests/unit_tests/services/knowledge_agent/test_access_service.py` ›
-`test_leaving_the_workspace_ends_connections_on_the_next_request`;
-`api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
-`test_a_tool_call_costs_three_statements_and_two_permission_lookups`.
+**Check.** Exercise each supported spelling, a conflicting pair and a target under a different
+parent. Trace the identity checked through to the stored change. Refused requests must leave
+pending work intact.
 
-### DIFY-SEC-04 — Ending a credential ends everything derived from it, at once
+<a name="dify-sec-03"></a>
 
-**Rule.** Revocation is one function that every path calls (user action, revocation endpoint,
-replay or reuse detection, reconnect, admin session list); it ends the grant, the access token
-and the refresh tokens together and writes the audit record. No path updates one of those rows on
-its own. Where tokens are cached by hash, authentication compares the presented token with the
-row's current hash (`secrets.compare_digest`) and refuses when the row has none, so a stale cache
-entry cannot resurrect a replaced token. Refresh tokens rotate on use, are bound to the client
-they were issued to, and a reused refresh token revokes the whole grant.
+### DIFY-SEC-03 — Recheck permissions when protected work begins
 
-**Why.** A path that revokes only the row it knows about leaves a live refresh token or cached
-bearer behind: the UI says "disconnected" while the client refreshes and carries on. Without
-reuse detection a copied token and the original keep refreshing side by side.
+**Rule.** Each protected request MUST verify the current grant, account status, membership and
+target policy. Recheck when completing a multi-step operation. Reuse a successful decision only
+within the same request while all inputs remain unchanged.
 
-**Test case.** `api/tests/unit_tests/services/authorization_server/test_sign_in.py` ›
-`test_revoking_the_row_from_the_account_session_list_ends_the_connection`,
-`test_refresh_tokens_rotate_and_reuse_ends_the_connection`;
-`api/tests/unit_tests/services/authorization_server/test_edges.py` ›
-`test_a_rotated_access_token_is_refused_even_if_its_cache_entry_comes_back`,
-`test_refreshing_requires_the_client_to_name_itself`.
+**Why.** A previously valid session can outlive the permission it relied on. An outstanding
+challenge can complete after an administrator disables the method that issued it.
 
-### DIFY-SEC-05 — A credential is accepted only by the surface it was issued for, with its scope
+**Evidence.** [6d09b47bc3b] enforced the same policy at challenge issuance and completion.
+[afc63faa9d8] reused successful checks within one configuration and retried failed checks.
 
-**Rule.** Each token type has one authenticator and one audience. An endpoint MUST NOT add another
-token type to its authenticator, and a narrowly scoped endpoint MUST NOT accept session cookies
-or general account tokens. A resource-scoped token keeps its scope through every layer: list
-endpoints return only what the scope names, and the scope is not widened by the account that
-created the token. A caller's credential never leaves the API process; upstream calls use a
-credential issued for that call.
+**Check.** Change the policy between two requests using the same credential and between the
+start and completion of a challenge. Verify both changes take effect before any protected work.
 
-**Why.** A read-only, resource-scoped token accepted by a general API becomes a full account
-credential; a general token accepted at a scoped endpoint bypasses the grant's chosen resources.
+<a name="dify-sec-04"></a>
 
-**Test case.** `api/tests/unit_tests/controllers/service_api/test_dataset_flask_admission.py` ›
-`test_resource_access_token_collection_read_retains_bound_dataset_scope`;
-`api/tests/unit_tests/services/authorization_server/test_verify.py` ›
-`test_a_token_fails_on_any_other_server`;
-`api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
-`test_only_a_bearer_token_is_authenticated`.
+### DIFY-SEC-04 — Revoke the entire grant and invalidate derived credentials
 
-### DIFY-SEC-06 — Never use the Host header for a security decision
+**Rule.** Every revocation path MUST retire the grant and its access and refresh credentials
+together. Invalidate cached entries after commit and check the presented credential against
+current state. Bind refresh to the issuing client, rotate on use and revoke the grant on
+confirmed reuse.
 
-**Rule.** An Origin or redirect allow-list MUST contain configured origins only (with none
-configured: loopback only); the request's own host is never added. A response that contains a
-URL derived from the `Host` header MUST be `Cache-Control: no-store`; only a document built
-entirely from configuration may be publicly cacheable. Requests without `Origin` (non-browser
-clients) rely on their credential.
+**Why.** Clearing a local session can leave a remote client able to renew access. A stale
+cache can keep accepting an old credential after rotation.
 
-**Why.** The allow-list is the DNS-rebinding defence: a rebinding page makes the request's host
-equal to its own origin, so "allow the request host" allows the attacker. A cacheable document
-built from `Host` lets one caller poison the URLs served to the next.
+**Evidence.** [59bd33ea326] centralised grant and refresh-token cleanup. [d80a16f715c]
+checked the stored token hash in addition to invalidating the cache.
 
-**Test case.** `api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
-`test_the_request_host_never_enters_the_origin_allow_list`,
-`test_discovery_built_from_the_host_header_is_not_cacheable`.
+**Check.** Populate the cache, rotate the credential and then revoke the grant from another
+session. Verify the old credential fails after rotation and that no descendant can authenticate
+or refresh after revocation.
 
-### DIFY-SEC-07 — Rate-limit unauthenticated endpoints atomically, per address and globally
+<a name="dify-sec-05"></a>
 
-**Rule.** A rate counter MUST be created together with its expiry (`SET key 0 NX EX window`, then
-`INCR`; a counter found without a TTL is given one). The per-caller key uses the address returned
-by the shared helper `libs.helper.extract_remote_ip`, never a header read locally. An endpoint
-reachable without credentials additionally has a deployment-wide ceiling whose key cannot collide
-with an address. Every attempt counts, valid or not. A refusal is 429 with `Retry-After`.
+### DIFY-SEC-05 — Bind each credential to its intended audience and scope
 
-**Why.** `INCR` followed by `EXPIRE` leaves a counter without expiry when the process dies in
-between: that address is blocked forever. A per-address limit alone does nothing when callers
-share a proxy address or an attacker rotates addresses; a 429 without `Retry-After` makes clients
-hammer.
+**Rule.** Each endpoint MUST declare which credential types and sources it accepts. Validate
+the audience, principal type, scope and expiry together. Resolve multiple credentials by an
+explicit policy. Preserve the grant's restrictions across discovery, renewal and delegated calls.
 
-**Test case.** `api/tests/unit_tests/services/authorization_server/test_edges.py` ›
-`test_a_rate_counter_never_exists_without_an_expiry`;
-`api/tests/unit_tests/services/authorization_server/test_server_settings.py` ›
-`test_registration_limits_follow_the_configuration`;
-`api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
-`test_registration_is_limited_by_the_address_the_shared_helper_reports`.
+**Why.** An account may own many resources while an issued credential grants access to only
+one. Restoring account privileges during a lookup silently widens that grant.
 
-### DIFY-SEC-08 — Send outbound requests through the SSRF-safe client and cap what is read while reading
+**Evidence.** [b5722ed5572] applied resource restrictions to both collection listings and
+individual lookups.
 
-**Rule.** Every outbound HTTP request to a caller-influenced or third-party URL goes through
-`core.helper.ssrf_proxy`. Bodies read from the network — inbound request bodies on endpoints
-without a session, and outbound responses — are capped while reading: a declared length over the
-cap is refused outright and at most cap + 1 bytes are taken from the stream; checking `len(body)`
-after a full read is not a cap. Size and media limits are applied before the download starts. A
-4xx/5xx response is an error, never content, and a body that cannot be bounded is refused.
-Request arguments are typed, not `**kwargs` dictionaries.
+**Check.** Issue a credential for one of two resources owned by the same account. List and fetch
+through that credential, then repeat with an unrelated session present. Verify only the granted
+resource is reachable and that a different audience refuses the credential.
 
-**Why.** Reading first and measuring afterwards lets one request, or one hostile host, allocate
-arbitrary memory in a worker; an error page stored as "the file" poisons everything downstream;
-an unproxied request reaches internal addresses.
+<a name="dify-sec-06"></a>
 
-**Test case.** `api/tests/unit_tests/core/helper/test_download.py` ›
-`test_download_with_size_limit_raises_for_error_status`;
-`api/tests/unit_tests/services/test_remote_file_service.py` ›
-`test_upload_rejects_body_larger_than_successful_head_claim`;
-`api/tests/unit_tests/controllers/mcp/test_knowledge_agent.py` ›
-`test_oversized_bodies_are_refused_without_being_loaded`;
-`api/tests/unit_tests/services/authorization_server/test_edges.py` ›
-`test_an_oversized_client_metadata_document_is_refused_without_being_read_to_the_end`.
+### DIFY-SEC-06 — Derive trusted origins from configuration
 
-### DIFY-SEC-09 — Never name a resource the caller cannot read
+**Rule.** Browser origin checks and redirect decisions MUST use independently configured origins.
+The request host and forwarded headers cannot expand that set. Verify a required origin before
+consuming a one-time grant. Prevent shared caching of responses whose links depend on the
+request host.
 
-**Rule.** Any list, count or error returned to a caller ("these items are blocked", "some items
-are not available") MUST be intersected with what that caller can read before it leaves the
-service. Lookups are narrowed to the caller's own set before anything else is asked; ids outside
-it are never looked up or echoed.
+**Why.** Comparing two caller-controlled values cannot establish trust. A shared cache can
+also return one caller's host-dependent links to another caller.
 
-**Why.** A workspace-wide list in an error or a consent page tells any member the ids and names
-of resources they have no access to — an enumeration of other teams' data.
+**Evidence.** [d80a16f715c] restricted allowed origins to configuration and disabled caching
+for discovery responses built from request headers.
 
-**Test case.** `api/tests/unit_tests/controllers/console/auth/test_mcp_authorize.py` ›
-`test_the_knowledge_section_names_only_blocked_bases_the_member_can_read`.
+**Check.** Change the request host while keeping the configured origins fixed. Confirm the
+allowed set stays constant, a refused exchange leaves the grant usable and host-dependent
+links never carry over to the next caller.
 
-### DIFY-SEC-10 — Clients get a fixed, safe message; exception text and secrets stay out of responses and logs
+<a name="dify-sec-07"></a>
 
-**Rule.** A response MUST NOT contain `str(exc)`, an upstream diagnostic message or a stack
-detail: log the exception server-side and answer with a fixed message or a validated public error
-object. Streams sent to public callers redact internal detail (retry reasons, provider errors)
-according to who is listening. Logs carry allowlisted metadata only (operation id, trace id,
-status, error code); tokens, authorisation codes, environment values, query text and document
-content are redacted before logging.
+### DIFY-SEC-07 — Apply atomic rate limits per caller and across the service
 
-**Why.** Exception text carries hosts, SQL, file paths and provider messages to the browser or to
-an anonymous webhook caller; logs that echo tokens or environment values turn the log store into
-the leak.
+**Rule.** Public operations without authentication MUST enforce both a per-caller budget and a
+shared ceiling. Derive caller identity at a trusted ingress. Create each counter with its expiry
+atomically. Count every attempt once, keep the intended window and return a retry delay on
+refusal.
 
-**Test case.** `api/tests/unit_tests/core/app/apps/workflow/test_generate_response_converter.py` ›
-`test_retry_details_follow_response_visibility`;
-`api/tests/unit_tests/clients/agent_backend/test_request_builder.py` ›
-`test_agent_backend_log_redacts_shell_env_values_without_over_redacting_metadata`;
-`api/tests/unit_tests/services/knowledge_fs/test_product_remote_http.py` ›
-`test_json_remote_masks_unregistered_upstream_failure_metadata`. Gap: no test asserts that a
-bearer token or authorisation code never appears in a captured log record.
+**Why.** A crash between increment and expiry can block a caller indefinitely. Independent
+per-caller limits alone can still exhaust shared capacity.
 
-### DIFY-SEC-11 — Escape or validate caller-supplied values for the syntax they land in
+**Evidence.** [d80a16f715c] paired counter creation with expiry and enforced a global
+limit. [8ac58b0e405] centralised address resolution behind explicit proxy configuration.
 
-**Rule.** A value from a request MUST be encoded for its destination before use: a `LIKE`/`ILIKE`
-term through `libs.helper.escape_like_pattern` with an explicit `escape`; a path or query
-component percent-encoded; a path argument that selects a file or asset validated against a
-closed set or a UUID type before any lookup. A file served back to a browser is delivered with a
-safe content type and forced download when it can carry active content.
+**Check.** Submit concurrent attempts at the last slot. Verify the admitted count, refusal delay
+and recovery after expiry. Repeat with several callers sharing the final global slot.
 
-**Why.** An unescaped `%` or `_` turns a search into a table scan or matches everything; an
-unencoded token or path parameter changes the URL it was put into; a stored file served inline
-runs script in the application's origin.
+<a name="dify-sec-08"></a>
 
-**Test case.** `api/tests/unit_tests/services/test_snippet_service.py` ›
-`test_get_snippets_keyword_treats_like_wildcards_literally`;
-`api/tests/unit_tests/controllers/console/workspace/test_model_providers.py` ›
-`test_invalid_icon_path_returns_bad_request`;
-`api/tests/unit_tests/controllers/common/test_file_response.py` ›
-`test_unsafe_document_forces_download`. Gap: no guard finds `.ilike(f"%{…}%")` without
-`escape=`; proposed: an ast-grep rule in the style of `scripts/check_no_new_*.py`.
+### DIFY-SEC-08 — Enforce destination policy and bound reads before buffering
+
+**Rule.** Requests to externally supplied destinations MUST use a common outbound policy,
+including on redirects and fallback requests. Reject oversized declarations early. Enforce the
+actual byte limit while reading, even without a usable length. Verify response status before
+accepting content and close the stream on every exit.
+
+**Why.** A declared length can be absent or wrong. Measuring a completed buffer leaves memory
+unbounded, and saving an error page as content corrupts the result.
+
+**Evidence.** [9af60816e16] bounded streamed input while preserving the bytes for parsing.
+[dca4024e577] rejected error responses before returning downloaded content.
+
+**Check.** Use a controlled transport to deliver an exact-limit body, one extra byte and an
+error response. Verify the first parses intact, the others leave no stored content and each
+request passes through the same policy.
+
+<a name="dify-sec-09"></a>
+
+### DIFY-SEC-09 — Scope lists, aggregates and errors to visible records
+
+**Rule.** Queries MUST apply the caller's visibility constraints before listing, counting or
+looking up related records. Compute flags and counts from the same visible set. Filter named
+items in refusals and confirmation screens with the same policy.
+
+**Why.** An empty result paired with a positive usage count can reveal another tenant's
+activity. A detailed refusal can disclose the names of private resources.
+
+**Evidence.** [b90fe73c965] scoped usage counts to the current tenant. [d80a16f715c]
+limited the list of blocked items to those the caller could read.
+
+**Check.** Capture a response, create a related record visible only to another caller and
+repeat. Check that rows, totals, flags and diagnostic details stay unchanged for the first caller.
+
+<a name="dify-sec-10"></a>
+
+### DIFY-SEC-10 — Limit public errors and diagnostics to approved fields
+
+**Rule.** Responses and streams MUST expose only validated public errors. Build logs, traces and
+exports from approved fields. Exclude secrets, raw exception text and private content by default.
+Apply the same policy to nested values, encoded copies and failures during parsing.
+
+**Why.** A safe message can still carry the original input through an attached exception.
+Truncating a value discloses its prefix.
+
+**Evidence.** [d2fe62a9fd7] replaced exception strings in responses with generic messages.
+[def04941957] removed secret environment values from request logs while preserving metadata.
+
+**Check.** Place synthetic markers at both ends of an input and trigger a parsing failure.
+Inspect the response and final formatted records, including debug output. Verify the markers
+are absent and the operation remains traceable by its identifier.
+
+<a name="dify-sec-11"></a>
+
+### DIFY-SEC-11 — Encode values for the grammar that consumes them
+
+**Rule.** Code MUST bind data separately from executable structure. Validate structural names
+against the destination grammar and encode each value at its point of use. Account for nested
+interpreters such as a pattern matcher inside a parameterised query. Preserve the stored value
+when preparing a display or export.
+
+**Why.** Parameter binding protects the query structure while a wildcard can still change
+which records match. A delimiter in an identifier can change a URL's path.
+
+**Evidence.** [0e92c72ad9d] escaped wildcards for literal searches. [f57fca6430e] encoded
+each substituted path parameter.
+
+**Check.** Round-trip text containing a wildcard and a delimiter. Verify a literal search
+returns only the intended records and a generated URL delivers the identifier as one value.
+
+<a name="dify-sec-12"></a>
+
+### DIFY-SEC-12 — Separate secret edits from masked displays
+
+**Rule.** A secret edit MUST distinguish keeping, replacing and clearing a value. Resolve a
+keep instruction only against the same authorised record and field. Reject it if no saved
+value exists. Keep presentation masks out of storage, validation and execution.
+
+**Why.** Saving an unrelated setting can replace a working secret with its display mask.
+A redacted response alone cannot restore the original value.
+
+**Evidence.** [bdbe078630d] matched unchanged masked fields by key before encrypting updates.
+[f7ac1192ae1] removed visible fragments from masked responses.
+
+**Check.** Edit an unrelated field, then replace and clear the secret in separate operations.
+Check the actual value received by a test consumer at each step. A keep instruction on a new
+record must fail without writing a placeholder.
+
+<a name="dify-sec-13"></a>
+
+### DIFY-SEC-13 — Preserve the selected credential across handoffs
+
+**Rule.** Queued work and cached clients MUST retain the chosen credential's reference, owner
+and issuing service. Resolve it under current permissions at execution. If the binding has
+disappeared or become ineligible, stop. A default is eligible only for an explicitly supported
+request that made no selection.
+
+**Why.** Selecting the first available credential after a handoff can silently run an operation
+under a different account.
+
+**Evidence.** [471fc944551] replaced a first-match lookup in a background task with the
+credential identifier saved by the original operation.
+
+**Check.** Configure two credentials for one service. Warm the cache with one, queue work with
+the other and change the default. Verify the selected account is used. Remove that selection
+and confirm a later attempt stops before dispatch.
+
+<a name="dify-sec-14"></a>
+
+### DIFY-SEC-14 — Verify authority before issuing or renewing a file link
+
+**Rule.** A signer MUST verify the file's persisted owner, type and current grant for the
+requested action. Keep the actor separate from the resource owner. For a renewal, verify
+the original signature under the active key even when policy permits renewing an expired link.
+
+**Why.** Stored content can contain references to files outside the reader's grant. Renewing
+every embedded link would convert those references into fresh access.
+
+**Evidence.** [6679e54ceaa] tested each ownership dimension independently. [13ff05db59d]
+extended signature checks to links renewed during content rendering.
+
+**Check.** Compare an authorised link with a changed file reference, a different owner and a
+signature under a retired key. Only the link satisfying both current authority and signature
+policy may receive a replacement.
+
+<a name="dify-sec-15"></a>
+
+### DIFY-SEC-15 — Bind callbacks to the initiating authorisation
+
+**Rule.** Before exchanging credentials, a one-time callback MUST claim its context atomically
+and verify the initiating client, provider and any pinned implementation. Resolve the
+return destination against the allowed origin. For browser messages, also verify the sending
+window and origin.
+
+**Why.** Concurrent callbacks can otherwise complete the same operation twice. A changed
+provider could receive a result intended for its predecessor.
+
+**Evidence.** [d7e47538d87] replaced a separate read and delete with one claim.
+[4e5424ed43a] rejected a change of provider or package during authorisation.
+
+**Check.** Deliver two simultaneous callbacks for one valid context and count exchanges.
+Exactly one may proceed. Start a fresh operation, change the provider before completion and
+verify no exchange takes place.
+
+<a name="dify-sec-16"></a>
+
+### DIFY-SEC-16 — Audit delegated operations through their final outcome
+
+**Rule.** After identifying a delegate, the service MUST record the actor, operation, a
+non-secret grant identifier and the outcome, including refusals and failures. Record admission
+separately from completion for long-running work. Include only approved target fields.
+
+**Why.** A stream can open before the requested change fails. Recording success on admission
+misleads an investigation, while capturing the full request can expose reusable credentials.
+
+**Evidence.** [583615e412f] distinguished stream opening from completion. [e95f4b09b07]
+attributed transfers by identifier while omitting the credential-bearing query.
+
+**Check.** Run a refused request, a completed request and a stream that fails after opening.
+Verify each outcome can be attributed to its delegate and only completed work records success.
+Check the resulting audit entries for the absence of credentials.
+
+[f6561d8cc0d]: https://github.com/langgenius/dify/commit/f6561d8cc0dbaa9f867aee90ff3cc7a2ca2fb443 '2026-09-23'
+[d80a16f715c]: https://github.com/langgenius/dify/commit/d80a16f715c91d0dbeee21fa2c280fcd2a8c726b '2026-11-27'
+[a9cb17eb6c1]: https://github.com/langgenius/dify/commit/a9cb17eb6c11e6706f3387d0901ff94ee5c92762 '2026-09-07'
+[6d09b47bc3b]: https://github.com/langgenius/dify/commit/6d09b47bc3b3afe01212f7e0471a844297d41630 '2026-12-10'
+[afc63faa9d8]: https://github.com/langgenius/dify/commit/afc63faa9d874699c2eb3fff4e5b03bbb056f295 '2026-11-16'
+[59bd33ea326]: https://github.com/langgenius/dify/commit/59bd33ea32687dc52794c7978d78bd38ebe63e5a '2026-12-09'
+[b5722ed5572]: https://github.com/langgenius/dify/commit/b5722ed5572c12bdeea217ac1451e171d8ea7fd8 '2026-11-02'
+[8ac58b0e405]: https://github.com/langgenius/dify/commit/8ac58b0e405c91cc058881928197e68c78a5fdcc '2026-10-12'
+[9af60816e16]: https://github.com/langgenius/dify/commit/9af60816e1679ab34ff291185922815c800fe9ce '2026-12-04'
+[dca4024e577]: https://github.com/langgenius/dify/commit/dca4024e5777f44a8cc4937f898483c11ecbd62d '2026-10-30'
+[b90fe73c965]: https://github.com/langgenius/dify/commit/b90fe73c9650fdaf6de58539e07557571675f555 '2026-04-10'
+[d2fe62a9fd7]: https://github.com/langgenius/dify/commit/d2fe62a9fd7d39b78295a28f090d60b2cfc5fb4a '2026-10-19'
+[def04941957]: https://github.com/langgenius/dify/commit/def04941957005d433d07937ee10b4dcab688b6f '2026-12-01'
+[0e92c72ad9d]: https://github.com/langgenius/dify/commit/0e92c72ad9da9bfec1ec5fa43a67d28bf5c726a4 '2026-10-28'
+[f57fca6430e]: https://github.com/langgenius/dify/commit/f57fca6430e33d5d69b8d75c5b6062ab4a36147d '2026-11-10'
+[bdbe078630d]: https://github.com/langgenius/dify/commit/bdbe078630dd1cb914830b9154871c3e833f1d4a '2025-09-15'
+[f7ac1192ae1]: https://github.com/langgenius/dify/commit/f7ac1192ae16520b69c15a0a9b74923294ad5dee '2025-09-02'
+[471fc944551]: https://github.com/langgenius/dify/commit/471fc944551cec75dc4a47ad182c4b3e106953af '2025-12-21'
+[6679e54ceaa]: https://github.com/langgenius/dify/commit/6679e54ceaafb1b5b40d259ebafbe9dd15a3af82 '2026-11-11'
+[13ff05db59d]: https://github.com/langgenius/dify/commit/13ff05db59d64ce3a23329e1ff7818c4f13c2cdd '2026-11-16'
+[d7e47538d87]: https://github.com/langgenius/dify/commit/d7e47538d870f3127dc7d2a87f1c6d8ea138a044 '2026-11-12'
+[4e5424ed43a]: https://github.com/langgenius/dify/commit/4e5424ed43a1bc6359f4676071207ffa7f909373 '2026-10-21'
+[583615e412f]: https://github.com/langgenius/dify/commit/583615e412f11ce7b8a84d1fabec1f2b026f8c47 '2026-11-11'
+[e95f4b09b07]: https://github.com/langgenius/dify/commit/e95f4b09b076b82d34de6f27b195900b08838940 '2026-12-03'
