@@ -1,10 +1,10 @@
 from pathlib import Path
-from types import SimpleNamespace
 from typing import NoReturn
 
 import pytest
 
 import core.rag.extractor.markdown_extractor as markdown_module
+from core.rag.extractor.helpers import FileEncoding
 from core.rag.extractor.markdown_extractor import MarkdownExtractor
 
 
@@ -102,7 +102,10 @@ this is more specific text.
         monkeypatch.setattr(
             markdown_module,
             "detect_file_encodings",
-            lambda _: [SimpleNamespace(encoding="bad-encoding"), SimpleNamespace(encoding="utf-8")],
+            lambda _: [
+                FileEncoding(encoding="bad-encoding", confidence=0.0, language=None),
+                FileEncoding(encoding="utf-8", confidence=1.0, language=None),
+            ],
         )
 
         tups = extractor.parse_tups("dummy_path")
@@ -120,6 +123,28 @@ this is more specific text.
 
         with pytest.raises(RuntimeError, match="Error loading dummy_path"):
             extractor.parse_tups("dummy_path")
+
+    def test_parse_tups_autodetect_all_attempts_fail_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        extractor = MarkdownExtractor(file_path="dummy_path", autodetect_encoding=True)
+        original_error = UnicodeDecodeError("utf-8", b"x", 0, 1, "original fail")
+
+        def raise_decode(_self, encoding: str | None = None) -> NoReturn:
+            if encoding is None:
+                raise original_error
+            raise UnicodeDecodeError("utf-8", b"x", 0, 1, "candidate fail")
+
+        monkeypatch.setattr(Path, "read_text", raise_decode, raising=True)
+        monkeypatch.setattr(
+            markdown_module,
+            "detect_file_encodings",
+            lambda _: [FileEncoding(encoding="bad", confidence=0.0, language=None)],
+        )
+
+        with pytest.raises(RuntimeError, match="all detected encodings failed") as excinfo:
+            extractor.parse_tups("dummy_path")
+
+        assert excinfo.value.__cause__ is original_error
+        assert str(original_error) in str(excinfo.value)
 
     def test_parse_tups_other_exceptions_are_wrapped(self, monkeypatch: pytest.MonkeyPatch) -> None:
         extractor = MarkdownExtractor(file_path="dummy_path")
