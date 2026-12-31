@@ -129,25 +129,32 @@ it('adds, edits and removes option strings in the form', async () => {
   await expect.poll(readValue).toEqual(['Added'])
 })
 
-it('switches between custom and standard file types without losing custom extensions', async () => {
+it('toggles custom and standard file types independently without losing custom extensions', async () => {
   await renderField(<FileTypesField label="Allowed files" />, {
     allowedFileTypes: ['document'],
     allowedFileExtensions: [],
   })
   const customName = 'appDebug.variableConfig.file.custom.name'
   await page.getByRole('checkbox', { name: customName }).click()
-  await expect.poll(readValue).toEqual({ allowedFileTypes: ['custom'], allowedFileExtensions: [] })
+  await expect
+    .poll(readValue)
+    .toEqual({ allowedFileTypes: ['document', 'custom'], allowedFileExtensions: [] })
   await page.getByRole('textbox', { name: customName }).fill('.csv')
   await userEvent.keyboard('{Enter}')
   await expect
     .poll(readValue)
-    .toEqual({ allowedFileTypes: ['custom'], allowedFileExtensions: ['.csv'] })
+    .toEqual({ allowedFileTypes: ['document', 'custom'], allowedFileExtensions: ['.csv'] })
   await page.getByRole('checkbox', { name: 'appDebug.variableConfig.file.image.name' }).click()
+  await expect.poll(readValue).toEqual({
+    allowedFileTypes: ['document', 'custom', 'image'],
+    allowedFileExtensions: ['.csv'],
+  })
+  await page.getByRole('checkbox', { name: customName }).click()
   await expect
     .poll(readValue)
-    .toEqual({ allowedFileTypes: ['image'], allowedFileExtensions: ['.csv'] })
+    .toEqual({ allowedFileTypes: ['document', 'image'], allowedFileExtensions: ['.csv'] })
   await page.getByRole('checkbox', { name: 'appDebug.variableConfig.file.image.name' }).click()
-  await expect.poll(() => readValue().allowedFileTypes).toEqual([])
+  await expect.poll(() => readValue().allowedFileTypes).toEqual(['document'])
 })
 
 it('writes input type choices including file options when supportFile is true', async () => {

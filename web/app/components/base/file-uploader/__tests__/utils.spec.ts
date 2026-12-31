@@ -289,18 +289,31 @@ describe('file-uploader utils', () => {
     },
   )
 
-  it('uses custom extensions instead of standard categories and matches case-insensitively', () => {
+  it('unions custom extensions with standard categories and matches case-insensitively', () => {
     expect(
       getSupportFileExtensionList(
         [SupportUploadFileTypes.custom, SupportUploadFileTypes.image],
-        ['.pdf', '.TxT'],
+        ['.pdf', '.TxT', 'PNG'],
       ),
-    ).toEqual(['PDF', 'TXT'])
+    ).toEqual(['JPG', 'JPEG', 'PNG', 'GIF', 'WEBP', 'SVG', 'PDF', 'TXT'])
     expect(isAllowedFileExtension('REPORT.PDF', '', ['custom', 'image'], ['.pdf'])).toBe(true)
     expect(isAllowedFileExtension('photo.jpg', 'image/jpeg', ['custom', 'image'], ['.pdf'])).toBe(
+      true,
+    )
+    expect(isAllowedFileExtension('photo.jpg', 'image/jpeg', ['custom'], ['.pdf'])).toBe(false)
+    expect(isAllowedFileExtension('clip.mp4', 'video/mp4', ['custom', 'image'], ['.pdf'])).toBe(
       false,
     )
     expect(getSupportFileExtensionList([], [])).toEqual([])
+  })
+
+  it('keeps undotted custom extensions that overlap built-in image types', () => {
+    expect(
+      getSupportFileExtensionList(
+        [SupportUploadFileTypes.custom],
+        ['JPG', 'JPEG', 'PNG', 'GIF', 'WEBP', 'SVG', '.pdf', '.json', '.wps', '.ofd'],
+      ),
+    ).toEqual(['JPG', 'JPEG', 'PNG', 'GIF', 'WEBP', 'SVG', 'PDF', 'JSON', 'WPS', 'OFD'])
   })
 
   it('allows the combined standard categories and rejects unrelated formats', () => {
