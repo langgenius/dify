@@ -57,3 +57,7 @@ One-Click deploy Dify to AKS with [Azure Devops Pipeline Helm Chart by @LeoZhang
 ### Using Sealos for Deployment
 
 Deploy Dify with one click using the [Sealos App Store](https://sealos.io/products/app-store/dify/)
+
+### Using Weeny Cloud for Deployment
+
+Deploy Dify with one click on [Weeny Cloud](https://weeny.cloud/deploy/dify).
