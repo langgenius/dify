@@ -5,7 +5,7 @@ from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Literal, cast, override
+from typing import Literal, Protocol, cast, override
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
@@ -515,13 +515,13 @@ def save_agent_stop(
     mode: AppMode = AppMode.AGENT,
     consumer_session: Session | None = None,
     process_stream: bool = False,
-    notify: Callable[[Message, ChatAppGenerateEntity], None] | None = None,
+    notify: Callable[..., None] | None = None,
 ) -> list[TraceEvent]:
     """Run the real consumer save against the owned SQL rows; returns the trace events it emitted."""
 
-    def send(message: Message, *, application_generate_entity: ChatAppGenerateEntity) -> None:
+    def send(message: Message, *, application_generate_entity: ChatAppGenerateEntity, **kwargs: object) -> None:
         if notify is not None:
-            notify(message, application_generate_entity)
+            notify(message, application_generate_entity, **kwargs)
 
     monkeypatch.setattr("core.app.task_pipeline.easy_ui_based_generate_task_pipeline.message_was_created.send", send)
     monkeypatch.setattr(
@@ -598,13 +598,17 @@ def test_stopped_agent_notifies_the_real_provider_receiver_once_after_commit(
 ) -> None:
     calls: list[str] = []
     provider_updates: list[str] = []
-    monkeypatch.setattr(
-        receiver,
-        "_execute_provider_updates",
-        lambda updates: provider_updates.extend(operation.description for operation in updates),
-    )
 
-    def notify(message: Message, entity: ChatAppGenerateEntity) -> None:
+    class _DescribedOperation(Protocol):
+        description: str
+
+    def record_updates(updates: list[_DescribedOperation], *, session: Session | None = None) -> None:
+        del session
+        provider_updates.extend(operation.description for operation in updates)
+
+    monkeypatch.setattr(receiver, "_execute_provider_updates", record_updates)
+
+    def notify(message: Message, entity: ChatAppGenerateEntity, *, session_maker: sessionmaker[Session]) -> None:
         # The production session factory does not expire on commit. Check real
         # detached fields used by the actual receiver, not a mocked send order.
         assert inspect(message).detached is True
@@ -629,7 +633,7 @@ def test_stopped_agent_notifies_the_real_provider_receiver_once_after_commit(
             ],
         )
         assert receiver._calculate_quota_usage(message=message, system_configuration=system, model_name="test") == 3
-        receiver.handle(message, application_generate_entity=entity)
+        receiver.handle(message, application_generate_entity=entity, session_maker=session_maker)
         calls.append(message.id)
         if receiver_fails:
             raise RuntimeError("receiver failed after commit")

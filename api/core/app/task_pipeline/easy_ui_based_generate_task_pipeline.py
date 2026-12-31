@@ -10,7 +10,7 @@ from typing import Any, TypedDict, cast
 from dify_agent.protocol.tool_call_limits import agent_tool_activity_from_metadata
 from dify_trace_sdk.events import MessageCompleted
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import AppGenerateError
@@ -58,7 +58,7 @@ from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTas
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.app.task_pipeline.message_file_utils import prepare_file_dict
 from core.base.tts import AppGeneratorTTSPublisher
-from core.db.session_factory import session_factory
+from core.db.session_factory import session_factory, sessionmaker_for
 from core.model_manager import ModelInstance
 from core.prompt.utils.prompt_message_util import PromptMessageUtil
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
@@ -392,18 +392,13 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                         if self._requires_web_chat_ownership_check():
                             completed_chat_message = saved_message
                         session.commit()
+                        post_commit_session_maker = sessionmaker_for(session)
                     if completed_chat_message is not None:
-                        message_was_created.send(
-                            completed_chat_message,
-                            application_generate_entity=self._application_generate_entity,
-                        )
+                        self._notify_message_created(completed_chat_message, session_maker=post_commit_session_maker)
                     if stopped_agent_message is not None:
                         # Provider/billing subscribers may perform external I/O.
                         # Release the stop-save row lock before notifying them.
-                        message_was_created.send(
-                            stopped_agent_message,
-                            application_generate_entity=self._application_generate_entity,
-                        )
+                        self._notify_message_created(stopped_agent_message, session_maker=post_commit_session_maker)
                     else:
                         # The Agent worker reports a stopped Agent run's terminal itself.
                         self._emit_message_trace()
@@ -579,8 +574,17 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             message_was_created.send(
                 message,
                 application_generate_entity=self._application_generate_entity,
+                session=session,
             )
         return message
+
+    def _notify_message_created(self, message: Message, *, session_maker: sessionmaker[Session]) -> None:
+        """Notify post-commit subscribers with a session maker they own."""
+        message_was_created.send(
+            message,
+            application_generate_entity=self._application_generate_entity,
+            session_maker=session_maker,
+        )
 
     def _emit_message_trace(self) -> None:
         """Report the finished message once its records are committed."""
