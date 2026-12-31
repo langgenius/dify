@@ -13,6 +13,7 @@ from controllers.common.errors import (
     TooManyFilesError,
     UnsupportedFileTypeError,
 )
+from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
@@ -29,6 +30,7 @@ from controllers.console.error import (
 from controllers.console.flask_admission import console_account_admission, console_admin_admission
 from controllers.console.workspace.error import CurrentWorkspaceArchivedError
 from controllers.console.wraps import model_validate
+from core.rbac.entities import RBACPermission
 from enums import CloudPlan, DeploymentEdition
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
@@ -333,7 +335,11 @@ class CustomConfigWorkspaceApi(Resource):
 
     @console_ns.expect(console_ns.models[WorkspaceCustomConfigPayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkspaceTenantResultResponse.__name__])
-    @console_account_admission(billing_resource="workspace_custom")
+    @console_account_admission(
+        billing_resource="workspace_custom",
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN}),
+        rbac_checks=(RBACCheck(RBACPermission.CUSTOMIZATION_MANAGE, Workspace()),),
+    )
     def post(self, context: RequestContext):
         args = WorkspaceCustomConfigPayload.model_validate(console_ns.payload or {})
         try:
@@ -355,7 +361,11 @@ class WebappLogoWorkspaceApi(Resource):
     )
     @console_ns.doc(consumes=["multipart/form-data"], params=WORKSPACE_LOGO_UPLOAD_PARAMS)
     @console_ns.response(HTTPStatus.CREATED, "Logo uploaded", console_ns.models[WorkspaceLogoUploadResponse.__name__])
-    @console_account_admission(billing_resource="workspace_custom")
+    @console_account_admission(
+        billing_resource="workspace_custom",
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN}),
+        rbac_checks=(RBACCheck(RBACPermission.CUSTOMIZATION_MANAGE, Workspace()),),
+    )
     def post(self, context: RequestContext):
         if "file" not in request.files:
             raise NoFileUploadedError()
@@ -379,7 +389,10 @@ class WebappLogoWorkspaceApi(Resource):
 class WorkspaceInfoApi(Resource):
     @console_ns.expect(console_ns.models[WorkspaceInfoPayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkspaceTenantResultResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN}),
+        rbac_checks=(RBACCheck(RBACPermission.CUSTOMIZATION_MANAGE, Workspace()),),
+    )
     def post(self, context: RequestContext):
         args = WorkspaceInfoPayload.model_validate(console_ns.payload or {})
         try:

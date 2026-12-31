@@ -6,8 +6,11 @@ from flask_restx import Resource
 from pydantic import BaseModel, Field, RootModel, field_validator
 
 from constants import HIDDEN_VALUE
+from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console.flask_admission import console_account_admission
+from core.rbac.entities import RBACPermission
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response, to_timestamp
@@ -113,12 +116,19 @@ class CodeBasedExtensionAPI(Resource):
         return dump_response(CodeBasedExtensionResponse, {"module": query.module, "data": extensions})
 
 
+_API_EXTENSION_MANAGE_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
+_API_EXTENSION_MANAGE_RBAC = (RBACCheck(RBACPermission.API_EXTENSION_MANAGE, Workspace()),)
+
+
 @console_ns.route("/api-based-extension")
 class APIBasedExtensionAPI(Resource):
     @console_ns.doc("get_api_based_extensions")
     @console_ns.doc(description="Get all API-based extensions for current tenant")
     @console_ns.response(200, "Success", console_ns.models[APIBasedExtensionListResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_API_EXTENSION_MANAGE_ROLES,
+        rbac_checks=_API_EXTENSION_MANAGE_RBAC,
+    )
     def get(self, request_context: RequestContext):
         extensions = application_services().api_based_extensions.list_extensions(request_context)
         return dump_response(APIBasedExtensionListResponse, extensions)
@@ -127,7 +137,10 @@ class APIBasedExtensionAPI(Resource):
     @console_ns.doc(description="Create a new API-based extension")
     @console_ns.expect(console_ns.models[APIBasedExtensionPayload.__name__])
     @console_ns.response(201, "Extension created successfully", console_ns.models[APIBasedExtensionResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_API_EXTENSION_MANAGE_ROLES,
+        rbac_checks=_API_EXTENSION_MANAGE_RBAC,
+    )
     @model_validate(APIBasedExtensionPayload)
     def post(self, req_data: APIBasedExtensionPayload, request_context: RequestContext):
         try:
@@ -152,7 +165,10 @@ class APIBasedExtensionDetailAPI(Resource):
     @console_ns.doc(description="Get API-based extension by ID")
     @console_ns.doc(params={"id": "Extension ID"})
     @console_ns.response(200, "Success", console_ns.models[APIBasedExtensionResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_API_EXTENSION_MANAGE_ROLES,
+        rbac_checks=_API_EXTENSION_MANAGE_RBAC,
+    )
     def get(self, request_context: RequestContext, id: UUID):
         try:
             extension = application_services().api_based_extensions.get_extension(request_context, str(id))
@@ -166,7 +182,10 @@ class APIBasedExtensionDetailAPI(Resource):
     @console_ns.doc(params={"id": "Extension ID"})
     @console_ns.expect(console_ns.models[APIBasedExtensionPayload.__name__])
     @console_ns.response(200, "Extension updated successfully", console_ns.models[APIBasedExtensionResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_API_EXTENSION_MANAGE_ROLES,
+        rbac_checks=_API_EXTENSION_MANAGE_RBAC,
+    )
     @model_validate(APIBasedExtensionPayload)
     def post(self, req_data: APIBasedExtensionPayload, request_context: RequestContext, id: UUID):
         try:
@@ -189,7 +208,10 @@ class APIBasedExtensionDetailAPI(Resource):
     @console_ns.doc(description="Delete API-based extension")
     @console_ns.doc(params={"id": "Extension ID"})
     @console_ns.response(204, "Extension deleted successfully")
-    @console_account_admission()
+    @console_account_admission(
+        allowed_roles=_API_EXTENSION_MANAGE_ROLES,
+        rbac_checks=_API_EXTENSION_MANAGE_RBAC,
+    )
     def delete(self, request_context: RequestContext, id: UUID):
         try:
             application_services().api_based_extensions.delete_extension(request_context, str(id))
