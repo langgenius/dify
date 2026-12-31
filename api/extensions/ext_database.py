@@ -2,6 +2,7 @@ import logging
 
 import gevent
 from sqlalchemy import event
+from sqlalchemy.engine import Engine
 from sqlalchemy.pool import Pool
 
 from dify_app import DifyApp
@@ -62,5 +63,12 @@ def init_app(app: DifyApp) -> None:
     try:
         with app.app_context():
             _ = db.engine  # triggers engine creation with the configured options
+            engine = app.extensions["sqlalchemy"].engines[None]
     except Exception:
         logger.exception("Failed to initialize SQLAlchemy engine during app startup")
+    else:
+        if not isinstance(engine, Engine):
+            raise RuntimeError("Flask app has no default SQLAlchemy engine")
+        from extensions import ext_session_factory
+
+        ext_session_factory.init_app(app, engine=engine)

@@ -201,7 +201,6 @@ def initialize_extensions(app: DifyApp):
         ext_redis,
         ext_request_logging,
         ext_sentry,
-        ext_session_factory,
         ext_set_secretkey,
         ext_storage,
         ext_timezone,
@@ -238,7 +237,6 @@ def initialize_extensions(app: DifyApp):
         ext_otel,
         ext_enterprise_telemetry,
         ext_request_logging,
-        ext_session_factory,
         ext_knowledge_fs_observability,
         ext_application_services,
     ]

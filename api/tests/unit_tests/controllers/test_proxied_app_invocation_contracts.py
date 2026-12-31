@@ -397,12 +397,18 @@ def test_service_api_resource_token_uses_x_dify_app_id_selector_header(
     monkeypatch.setattr(service_api_wraps, "application_services", lambda: container)
 
     flask_app = Flask(__name__)
+
+    def unexpected_lookup(_token: str, _scope: str | None) -> ApiToken:
+        raise AssertionError("Resource access tokens must not query API tokens.")
+
     with flask_app.test_request_context(
         "/v1/workflows/run",
         method="POST",
         headers={"Authorization": f"Bearer {secret}", "X-Dify-App-ID": second_app_id},
     ):
-        resolved_tenant_id, resolved_app_id, credential = service_api_wraps.resolve_service_api_app_token()
+        resolved_tenant_id, resolved_app_id, credential = service_api_wraps.resolve_service_api_app_token(
+            lookup=unexpected_lookup
+        )
 
     assert resolved_tenant_id == tenant_id
     assert resolved_app_id == second_app_id

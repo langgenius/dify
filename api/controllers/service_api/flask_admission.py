@@ -20,6 +20,7 @@ from controllers.service_api.wraps import (
     FetchUserArg,
     admit_service_api_app,
     document_app_token_contract,
+    lookup_service_api_token,
     peek_service_api_bearer_token,
     resolve_service_api_app_token,
     resolve_service_api_end_user,
@@ -109,7 +110,7 @@ def _admit_dataset_request[R](view: Callable[..., R]) -> Callable[..., R]:
             api_key_id = None
             resource_dataset_ids = grant.dataset_ids
         else:
-            key = validate_and_get_api_token("dataset")
+            key = validate_and_get_api_token("dataset", lookup=lookup_service_api_token)
             services = application_services()
             workspace_id, api_key_id = key.tenant_id, key.id
             resource_dataset_ids = None
@@ -303,7 +304,7 @@ def _admit_service_api_app() -> ServiceApiAppRecord:
 
 def _service_api_app_scope() -> tuple[str | None, str | None, ServiceApiCredential]:
     try:
-        return resolve_service_api_app_token()
+        return resolve_service_api_app_token(lookup=lookup_service_api_token)
     except ResourceAccessTokenInputError as error:
         raise InvalidArgumentError(str(error)) from error
     except ResourceAccessTokenForbiddenError as error:

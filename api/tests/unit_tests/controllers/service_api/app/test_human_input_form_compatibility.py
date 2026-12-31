@@ -288,7 +288,7 @@ def approval(
     monkeypatch.setattr(database, "session", database_sessions)
     monkeypatch.setattr(wraps, "db", database)
 
-    def authenticate(_token_type: str) -> ApiToken:
+    def authenticate(_token_type: str, **_kwargs: object) -> ApiToken:
         if flask_request.headers.get("Authorization") != _HEADERS["Authorization"]:
             raise Unauthorized("Invalid API token")
         return ApiToken(app_id=application.id, type=ApiTokenType.APP, token="test-app-key")
