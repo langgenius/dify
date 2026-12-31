@@ -162,6 +162,38 @@ class TestApiToolRequestAssemblyCases:
         assert isinstance(sent_bodies[0]["amount"], (int, float))
 
     @staticmethod
+    def test_untyped_body_properties_are_sent_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+        properties: dict[str, Any] = {
+            "status": {"enum": ["open", "closed"]},
+            "amount": {"oneOf": [{"type": "integer"}, {"type": "string"}]},
+            "customer": {"allOf": [{"$ref": "#/components/schemas/Customer"}], "description": "Buyer"},
+            "note": {"description": "Free text"},
+        }
+        tool = _build_tool(
+            openapi={
+                "parameters": [],
+                "requestBody": {"content": {"application/json": {"schema": {"properties": properties}}}},
+            }
+        )
+        sent_bodies: list[dict[str, Any]] = []
+
+        def capture_request(request: httpx.Request) -> httpx.Response:
+            sent_bodies.append(json.loads(request.content))
+            return httpx.Response(200)
+
+        values: dict[str, Any] = {
+            "status": "open",
+            "amount": 5,
+            "customer": {"id": "c1"},
+            "note": "Leave at the door",
+        }
+        with httpx.Client(transport=httpx.MockTransport(capture_request)) as client:
+            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda ssl_verify_enabled: client)
+            tool.do_http_request("https://api.example.com/orders", "POST", {}, values)
+
+        assert sent_bodies == [values]
+
+    @staticmethod
     @pytest.mark.parametrize("schema", [{"type": "number"}, {"anyOf": [{"type": "number"}]}])
     def test_invalid_number_body_keeps_existing_fallback(schema: dict[str, Any]) -> None:
         tool = _build_tool()

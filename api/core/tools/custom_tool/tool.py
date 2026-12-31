@@ -367,6 +367,8 @@ class ApiTool(Tool):
         Number properties accept decimal and exponent representations while integer
         representations keep their exact value. Conversions raising ValueError return
         the original input; anyOf properties retain their existing option-order behavior.
+        Properties without a type or anyOf (such as enum, oneOf, allOf or description-only
+        schemas) return the original value unchanged.
         """
         try:
             if "type" in property:
@@ -402,6 +404,8 @@ class ApiTool(Tool):
                 return self._convert_body_property_any_of(property, value, property["anyOf"])
         except ValueError:
             return value
+        # No declared type or anyOf to convert to (e.g. enum, oneOf, allOf): keep the value as provided.
+        return value
 
     @override
     def _invoke(
