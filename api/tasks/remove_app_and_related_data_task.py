@@ -13,11 +13,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from constants.resource_access_token import ResourceAccessTokenResourceType
-from core.db.session_factory import session_factory
+from core.db.session_factory import get_session_maker, session_factory
 from enums import DeploymentEdition
 from extensions.application_services.end_user_connections import build_end_user_connection_cleanup
 from extensions.application_services.resource_access_token import build_resource_access_token_cleanup_service
-from extensions.ext_database import db
 from libs.archive_storage import ArchiveStorageNotConfiguredError, get_archive_storage
 from models import (
     ApiToken,
@@ -232,6 +231,7 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
         raise self.retry(exc=error, countdown=60) from error
 
     run = _AppCleanupRun(tenant_id=tenant_id, app_id=app_id)
+    session_maker = get_session_maker()
     storage_evidence = ("app storage",)
     run.step(
         "network access group binding",
@@ -260,10 +260,14 @@ def remove_app_and_related_data_task(self, tenant_id: str, app_id: str) -> None:
     run.step("workflows", lambda: _delete_app_workflows(tenant_id, app_id), requires=storage_evidence)
     run.step(
         "workflow node executions",
-        lambda: _delete_app_workflow_node_executions(tenant_id, app_id),
+        lambda: _delete_app_workflow_node_executions(tenant_id, app_id, session_maker=session_maker),
         requires=storage_evidence,
     )
-    run.step("workflow runs", lambda: _delete_app_workflow_runs(tenant_id, app_id), requires=storage_evidence)
+    run.step(
+        "workflow runs",
+        lambda: _delete_app_workflow_runs(tenant_id, app_id, session_maker=session_maker),
+        requires=storage_evidence,
+    )
     run.step("workflow app logs", lambda: _delete_app_workflow_app_logs(tenant_id, app_id))
     if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.ARCHIVE_STORAGE_ENABLED:
         run.step("workflow archive logs", lambda: _delete_app_workflow_archive_logs(tenant_id, app_id))
@@ -534,9 +538,8 @@ def _delete_workflow_agent_node_bindings(tenant_id: str, app_id: str) -> None:
         session.commit()
 
 
-def _delete_app_workflow_runs(tenant_id: str, app_id: str):
+def _delete_app_workflow_runs(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     """Delete all workflow runs for an app using the service repository."""
-    session_maker = sessionmaker(bind=db.engine)
     workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
 
     deleted_count = workflow_run_repo.delete_runs_by_app(
@@ -548,9 +551,8 @@ def _delete_app_workflow_runs(tenant_id: str, app_id: str):
     logger.info("Deleted %s workflow runs for app %s", deleted_count, app_id)
 
 
-def _delete_app_workflow_node_executions(tenant_id: str, app_id: str):
+def _delete_app_workflow_node_executions(tenant_id: str, app_id: str, *, session_maker: sessionmaker[Session]):
     """Delete all workflow node executions for an app using the service repository."""
-    session_maker = sessionmaker(bind=db.engine)
     node_execution_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
 
     deleted_count = node_execution_repo.delete_executions_by_app(
