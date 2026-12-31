@@ -1,5 +1,5 @@
 import type { KnowledgeFsBackgroundTaskResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
-import type { QueryClient } from '@tanstack/react-query'
+import type { NotifyOnChangeProps, QueryClient } from '@tanstack/react-query'
 import type { Getter } from 'jotai'
 import { skipToken } from '@tanstack/react-query'
 import { atom } from 'jotai'
@@ -18,6 +18,8 @@ const ACTIVE_TASK_STATES = new Set<KnowledgeFsBackgroundTaskResponse['state']>([
 ])
 const TASK_PAGE_SIZE = 20
 const ACTIVITY_PREVIEW_PAGE_SIZE = 20
+// A queued fetch-start notification can replay the previous data after the new snapshot arrives.
+const SNAPSHOT_NOTIFY_PROPS: NotifyOnChangeProps = ['data', 'status']
 
 export const overviewKnowledgeSpaceIdAtom = atomWithLazy<string>(() => {
   throw new Error('Missing overview knowledge space id')
@@ -34,6 +36,7 @@ function isFirstSourceTask(task: KnowledgeFsBackgroundTaskResponse) {
 
 export function overviewBackgroundTasksOptions(knowledgeSpaceId: string) {
   return consoleQuery.knowledgeFs.spaces.byControlSpaceId.backgroundTasks.get.infiniteOptions({
+    notifyOnChangeProps: SNAPSHOT_NOTIFY_PROPS,
     getNextPageParam: (lastPage) => lastPage.next_cursor,
     initialPageParam: null as string | null,
     input: (pageParam) => ({
@@ -143,6 +146,7 @@ const statsQueryAtom = atomWithQuery((get) =>
       params: { control_space_id: get(overviewKnowledgeSpaceIdAtom) },
       query: { window: get(overviewWindowAtom) },
     },
+    notifyOnChangeProps: SNAPSHOT_NOTIFY_PROPS,
     refetchInterval: snapshotRefreshInterval(get),
   }),
 )
@@ -157,6 +161,7 @@ const outcomesQueryAtom = atomWithQuery((get) =>
       params: { control_space_id: get(overviewKnowledgeSpaceIdAtom) },
       query: { window: get(overviewWindowAtom) },
     },
+    notifyOnChangeProps: SNAPSHOT_NOTIFY_PROPS,
     refetchInterval: snapshotRefreshInterval(get),
   }),
 )
@@ -168,6 +173,7 @@ const outcomesRefetchAtom = selectAtom(outcomesQueryAtom, (query) => query.refet
 const inventoryQueryAtom = atomWithQuery((get) =>
   consoleQuery.knowledgeFs.spaces.byControlSpaceId.overview.inventory.get.queryOptions({
     input: { params: { control_space_id: get(overviewKnowledgeSpaceIdAtom) } },
+    notifyOnChangeProps: SNAPSHOT_NOTIFY_PROPS,
     refetchInterval: snapshotRefreshInterval(get),
   }),
 )
