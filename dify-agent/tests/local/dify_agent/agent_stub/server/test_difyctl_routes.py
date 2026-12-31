@@ -433,3 +433,55 @@ def test_shell_layer_env_isolation_and_conditional_difyctl_prompt() -> None:
     assert "Dify CLI (difyctl):" not in session_no_tok.build_prefix_prompt()
     env_acc = session_no_tok._build_shell_command_env(include_agent_stub_env=False)
     assert env_acc["DIFY_AGENT_WORKSPACE_ID"] == "ws-tenant-7"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "encoded_path",
+    [
+        "oauth/device/code",
+        "oauth%2Fdevice%2Fcode",
+        "oauth%2fdevice%2fcode",
+        "oauth%252Fdevice%252Fcode",
+        "oauth%252fdevice%252fcode",
+        "oauth%25252Fdevice%25252Fcode",
+        "oauth%2525252Fdevice%2525252Fcode",
+        "%2Foauth%2Fdevice%2Fcode",
+        "%252Foauth%252Fdevice%252Fcode",
+        "oauth%255Cdevice",  # encoded backslash separator
+        "%252e%252e%252fsecret",  # double-encoded traversal
+    ],
+)
+async def test_difyctl_rejects_encoded_device_oauth_variants(encoded_path: str) -> None:
+    """Encoded separators must not bypass the device OAuth blocklist.
+
+    Regression for double-percent-encoded ``oauth/device`` paths that resolved
+    past ``_is_blocked_device_oauth_path`` and ``_has_invalid_subpath``.
+    """
+    called = False
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200)
+
+    app, upstream = _build_difyctl_app(
+        httpx.MockTransport(handler),
+        trusted_principal=_principal(difyctl_token="pat_secret_1234"),
+    )
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.post(f"/difyctl/openapi/v1/{encoded_path}")
+        assert resp.status_code == 403, f"expected 403 for {encoded_path!r}, got {resp.status_code}"
+        assert not called
+    finally:
+        await upstream.aclose()
+
+
+def test_fully_unquote_path_unwraps_nested_escapes() -> None:
+    from dify_agent.agent_stub.server.routes.difyctl import _fully_unquote_path
+
+    assert _fully_unquote_path("oauth/device") == "oauth/device"
+    assert _fully_unquote_path("oauth%2Fdevice") == "oauth/device"
+    assert _fully_unquote_path("oauth%252Fdevice") == "oauth/device"
+    assert _fully_unquote_path("oauth%25252Fdevice") == "oauth/device"
