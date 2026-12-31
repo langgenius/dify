@@ -1894,10 +1894,12 @@ export const useChat = (
                 iterationFinishedData.execution_metadata?.parallel_id ||
                 item.parallel_id === iterationFinishedData.execution_metadata?.parallel_id),
           )
-          tracing[iterationIndex] = {
-            ...tracing[iterationIndex],
-            ...iterationFinishedData,
-            status: WorkflowRunningStatus.Succeeded,
+          if (iterationIndex > -1) {
+            tracing[iterationIndex] = {
+              ...tracing[iterationIndex],
+              ...iterationFinishedData,
+              status: WorkflowRunningStatus.Succeeded,
+            }
           }
 
           updateCurrentQAOnTree({
@@ -1990,10 +1992,12 @@ export const useChat = (
                 loopFinishedData.execution_metadata?.parallel_id ||
                 item.parallel_id === loopFinishedData.execution_metadata?.parallel_id),
           )
-          tracing[loopIndex] = {
-            ...tracing[loopIndex],
-            ...loopFinishedData,
-            status: WorkflowRunningStatus.Succeeded,
+          if (loopIndex > -1) {
+            tracing[loopIndex] = {
+              ...tracing[loopIndex],
+              ...loopFinishedData,
+              status: WorkflowRunningStatus.Succeeded,
+            }
           }
 
           updateCurrentQAOnTree({

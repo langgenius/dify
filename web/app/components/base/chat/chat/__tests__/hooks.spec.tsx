@@ -4561,6 +4561,39 @@ describe('useChat', () => {
     expect(lastResponse!.workflowProcess?.tracing).toHaveLength(0) // None were updated
   })
 
+  it('ignores unmatched node, iteration, and loop finish events in handleSend without corrupting tracing', () => {
+    let sendCallbacks: HookCallbacks
+    vi.mocked(ssePost).mockImplementation(async (_url, _params, options) => {
+      sendCallbacks = options as HookCallbacks
+    })
+
+    const { result } = renderHookWithConsoleQuery(() => useChat())
+
+    act(() => {
+      result.current.handleSend(streams.sender('url'), { query: 'test unmatched finish' }, {})
+    })
+
+    act(() => {
+      sendCallbacks.onWorkflowStarted({ workflow_run_id: 'wr', task_id: 't' })
+      sendCallbacks.onNodeStarted({ data: { node_id: 'n-new', id: 'n-new' } })
+      sendCallbacks.onNodeFinished({ data: { id: 'missing-idx' } })
+      sendCallbacks.onIterationFinish({
+        data: { node_id: 'missing-iter', status: 'succeeded' },
+      })
+      sendCallbacks.onLoopFinish({
+        data: { node_id: 'missing-loop', status: 'succeeded' },
+      })
+    })
+
+    // Finished events with no matching started entry must not corrupt the tracing array.
+    // `findIndex` returns -1, and an unguarded `tracing[-1] = value` silently defines a
+    // stray non-index "-1" property on the array object instead of being a true no-op.
+    const tracing = result.current.chatList[1]!.workflowProcess!.tracing!
+    expect(tracing).toHaveLength(1)
+    expect(tracing[0]!.node_id).toBe('n-new')
+    expect(Object.prototype.hasOwnProperty.call(tracing, '-1')).toBe(false)
+  })
+
   it('clears previous suggestions when the next resumed run cannot fetch them', async () => {
     let resumeCallbacks: HookCallbacks
     vi.mocked(sseGet).mockImplementation(async (_url, _params, options) => {
