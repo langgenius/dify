@@ -46,9 +46,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx2 as httpx
 from shellctl.client import ShellctlClientError
 
-from dify_agent.adapters.shell.protocols import ShellCommandProtocol
 from dify_agent.adapters.shell.shellctl import ShellctlClientProtocol
-from dify_agent.agent_stub.tunnel.types import AgentStubTunnelTarget
 from dify_agent.runtime_backend.errors import (
     BindingAcquireError,
     BindingCreateError,
@@ -57,6 +55,7 @@ from dify_agent.runtime_backend.errors import (
     SharedWorkspaceUnsupportedError,
     WorkspacePreservationUnsupportedError,
 )
+from dify_agent.runtime_backend.leases import _RuntimeLeaseDataPlaneMixin
 from dify_agent.runtime_backend.protocols import (
     ExecutionBindingAllocation,
     ExecutionBindingCreateSpec,
@@ -612,26 +611,10 @@ class OpenShellExecutionBindingBackend:
 
 
 @dataclass(slots=True)
-class OpenShellRuntimeLease:
+class OpenShellRuntimeLease(_RuntimeLeaseDataPlaneMixin):
     """The owned shellctl data plane for one invocation."""
 
     data_plane: ShellctlRuntimeLease
-
-    @property
-    def handle(self) -> str:
-        return self.data_plane.handle
-
-    @property
-    def layout(self) -> RuntimeLayout:
-        return self.data_plane.layout
-
-    @property
-    def commands(self) -> ShellCommandProtocol:
-        return self.data_plane.commands
-
-    @property
-    def agent_stub_tunnel_target(self) -> AgentStubTunnelTarget | None:
-        return self.data_plane.agent_stub_tunnel_target
 
 
 def _resolve_service_connection(

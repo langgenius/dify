@@ -16,9 +16,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, cast
 import httpx2 as httpx
 from shellctl.client import ShellctlClientError
 
-from dify_agent.adapters.shell.protocols import ShellCommandProtocol
 from dify_agent.adapters.shell.shellctl import ShellctlClientProtocol
-from dify_agent.agent_stub.tunnel.types import AgentStubTunnelTarget
 from dify_agent.runtime_backend.errors import (
     BindingAcquireError,
     BindingCapacityExhaustedError,
@@ -29,6 +27,7 @@ from dify_agent.runtime_backend.errors import (
     SharedWorkspaceUnsupportedError,
     WorkspacePreservationUnsupportedError,
 )
+from dify_agent.runtime_backend.leases import _RuntimeLeaseDataPlaneMixin
 from dify_agent.runtime_backend.protocols import (
     ExecutionBindingAllocation,
     ExecutionBindingCreateSpec,
@@ -397,27 +396,11 @@ class E2BExecutionBindingBackend:
 
 
 @dataclass(slots=True)
-class E2BRuntimeLease:
+class E2BRuntimeLease(_RuntimeLeaseDataPlaneMixin):
     """Invocation-local E2B SDK object plus the owned shellctl data-plane lease."""
 
     sandbox: _E2BSandbox
     data_plane: ShellctlRuntimeLease
-
-    @property
-    def handle(self) -> str:
-        return self.data_plane.handle
-
-    @property
-    def layout(self) -> RuntimeLayout:
-        return self.data_plane.layout
-
-    @property
-    def commands(self) -> ShellCommandProtocol:
-        return self.data_plane.commands
-
-    @property
-    def agent_stub_tunnel_target(self) -> AgentStubTunnelTarget | None:
-        return self.data_plane.agent_stub_tunnel_target
 
 
 async def _wait_for_shellctl_ready(client: ShellctlClientProtocol) -> None:
