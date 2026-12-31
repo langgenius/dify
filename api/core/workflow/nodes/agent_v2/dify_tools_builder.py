@@ -624,7 +624,7 @@ class WorkflowAgentDifyToolsBuilder:
     @staticmethod
     def _prepared_parameters(tool_runtime: Tool) -> list[DifyPluginToolParameter]:
         return [
-            DifyPluginToolParameter.model_validate(parameter.model_dump(mode="json"))
+            DifyPluginToolParameter.model_validate(parameter, from_attributes=True)
             for parameter in visible_parameters(
                 tool_runtime.get_merged_runtime_parameters(),
                 tool_runtime.runtime.runtime_parameters if tool_runtime.runtime else {},

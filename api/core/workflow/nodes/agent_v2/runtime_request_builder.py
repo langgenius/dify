@@ -20,6 +20,7 @@ from dify_agent.layers.execution_context import (
 from dify_agent.layers.knowledge import (
     DifyKnowledgeBaseLayerConfig,
     DifyKnowledgeDatasetConfig,
+    DifyKnowledgeMetadataCondition,
     DifyKnowledgeMetadataConditions,
     DifyKnowledgeMetadataFilteringConfig,
     DifyKnowledgeModelConfig,
@@ -69,6 +70,7 @@ from graphon.variables.template_resolution import convert_template
 from libs.workflow_template_values import resolve_template_value
 from models.agent import Agent, AgentConfigSnapshot, WorkflowAgentNodeBinding
 from models.agent_config_entities import (
+    AgentKnowledgeMetadataConditions,
     AgentKnowledgeMetadataFilteringConfig,
     AgentKnowledgeModelConfig,
     AgentKnowledgeRetrievalConfig,
@@ -1111,32 +1113,55 @@ def _knowledge_metadata_filtering_config(
     operators ignore retained templates. Missing required references raise
     ``WorkflowAgentRuntimeRequestBuildError`` without changing the settings.
     """
-    conditions = metadata_filtering.conditions
-    if conditions is not None and metadata_filtering.mode == "manual" and variable_pool is not None:
-        try:
-            conditions = conditions.model_copy(
-                update={
-                    "conditions": [
-                        condition.model_copy(update={"value": resolve_template_value(condition.value, variable_pool)})
-                        if condition.comparison_operator not in ("empty", "not empty")
-                        else condition
-                        for condition in conditions.conditions
-                    ]
-                }
-            )
-        except ValueError as error:
-            raise WorkflowAgentRuntimeRequestBuildError(
-                "agent_metadata_filter_variable_not_found", str(error)
-            ) from error
+    conditions = _knowledge_metadata_conditions(
+        metadata_filtering.conditions,
+        resolve_templates=metadata_filtering.mode == "manual",
+        variable_pool=variable_pool,
+    )
 
     return DifyKnowledgeMetadataFilteringConfig(
         mode=metadata_filtering.mode,
         model_config=_knowledge_model_config(metadata_filtering.metadata_model_config),
-        conditions=DifyKnowledgeMetadataConditions.model_validate(
-            conditions.model_dump(mode="json", exclude={"conditions": {"__all__": {"id", "metadata_id"}}}),
+        conditions=conditions,
+    )
+
+
+def _knowledge_metadata_conditions(
+    conditions: AgentKnowledgeMetadataConditions | None,
+    *,
+    resolve_templates: bool,
+    variable_pool: VariablePoolReader | None,
+) -> DifyKnowledgeMetadataConditions | None:
+    if conditions is None:
+        return None
+
+    resolved_conditions: list[DifyKnowledgeMetadataCondition] = []
+    for condition in conditions.conditions:
+        value = condition.value
+        if (
+            resolve_templates
+            and variable_pool is not None
+            and condition.comparison_operator not in ("empty", "not empty")
+        ):
+            try:
+                value = resolve_template_value(value, variable_pool)
+            except ValueError as error:
+                raise WorkflowAgentRuntimeRequestBuildError(
+                    "agent_metadata_filter_variable_not_found", str(error)
+                ) from error
+        if isinstance(value, Sequence) and not isinstance(value, str):
+            value = list(value)
+        resolved_conditions.append(
+            DifyKnowledgeMetadataCondition(
+                name=condition.name,
+                comparison_operator=condition.comparison_operator,
+                value=value,
+            )
         )
-        if conditions is not None
-        else None,
+
+    return DifyKnowledgeMetadataConditions(
+        logical_operator=conditions.logical_operator,
+        conditions=resolved_conditions,
     )
 
 

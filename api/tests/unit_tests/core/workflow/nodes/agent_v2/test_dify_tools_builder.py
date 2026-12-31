@@ -4,10 +4,17 @@ from collections.abc import Generator
 from typing import Any, override
 
 import pytest
+from dify_agent.layers.dify_plugin import (
+    DifyPluginToolOption,
+    DifyPluginToolParameterForm,
+    DifyPluginToolParameterType,
+)
+from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.entities import AgentToolEntity
 from core.app.entities.app_invoke_entities import InvokeFrom
+from core.plugin.entities.parameters import PluginParameterOption
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
@@ -275,6 +282,85 @@ def test_builds_dify_plugin_tools_layer_from_existing_tool_runtime():
     assert runtime_provider.last_agent_tool is not None
     assert runtime_provider.last_agent_tool.credential_id == "credential-1"
     assert runtime_provider.last_agent_tool.provider_type.value == "plugin"
+
+
+def test_prepared_parameters_validate_attributes_without_model_dump_round_trip(mocker: MockerFixture) -> None:
+    source_default = ["us"]
+    source_schema: dict[str, Any] = {"type": "array", "items": {"type": "string"}}
+    source_parameter = ToolParameter(
+        name="regions",
+        label=I18nObject(en_US="Regions"),
+        placeholder=I18nObject(en_US="Select regions"),
+        human_description=I18nObject(en_US="Target regions"),
+        type=ToolParameter.ToolParameterType.SELECT,
+        form=ToolParameter.ToolParameterForm.LLM,
+        required=True,
+        multiple=True,
+        default=source_default,
+        llm_description="Regions to query.",
+        input_schema=source_schema,
+        options=[
+            PluginParameterOption(value="us", label=I18nObject(en_US="US"), icon="us-icon"),
+            PluginParameterOption(value="eu", label=I18nObject(en_US="EU"), icon="eu-icon"),
+        ],
+    )
+    tool = FakeTool(
+        entity=ToolEntity(
+            identity=ToolIdentity(
+                author="langgenius",
+                name="search",
+                label=I18nObject(en_US="Search"),
+                provider="search",
+            ),
+            description=ToolDescription(human=I18nObject(en_US="Search"), llm="Search external data."),
+            parameters=[source_parameter],
+        ),
+        runtime=ToolRuntime(
+            tenant_id="tenant-1",
+            user_id="user-1",
+            credentials={"api_key": "secret"},
+            runtime_parameters={},
+        ),
+    )
+    builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=FakeRuntimeProvider(tool))
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_id": "langgenius/search/search",
+                    "provider_type": "plugin",
+                    "tool_name": "search",
+                    "credential_type": "api-key",
+                    "credential_id": "credential-1",
+                }
+            ]
+        }
+    )
+
+    parameter_dump = mocker.spy(ToolParameter, "model_dump")
+    option_dump = mocker.spy(PluginParameterOption, "model_dump")
+
+    result = _build(builder, tools)
+
+    parameter_dump.assert_not_called()
+    option_dump.assert_not_called()
+    assert result is not None
+    prepared_param = result.tools[0].parameters[0]
+    assert prepared_param.name == "regions"
+    assert prepared_param.type is DifyPluginToolParameterType.SELECT
+    assert prepared_param.form is DifyPluginToolParameterForm.LLM
+    assert prepared_param.required is True
+    assert prepared_param.multiple is True
+    assert prepared_param.default == ["us"]
+    assert prepared_param.llm_description == "Regions to query."
+    assert prepared_param.input_schema == {"type": "array", "items": {"type": "string"}}
+    assert prepared_param.options == [DifyPluginToolOption(value="us"), DifyPluginToolOption(value="eu")]
+    assert isinstance(prepared_param.default, list)
+    prepared_param.default.append("apac")
+    assert source_parameter.default == ["us"]
+    assert prepared_param.input_schema is not None
+    prepared_param.input_schema["title"] = "Mutated"
+    assert "title" not in source_schema
 
 
 @pytest.mark.parametrize("limit", [None, 3])
