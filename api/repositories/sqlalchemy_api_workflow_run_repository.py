@@ -587,8 +587,10 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         app_id: str,
         batch_size: int = 1000,
     ) -> int:
-        """
-        Delete all workflow runs for a specific app in batches.
+        """Delete runs for the given tenant and app in batches and count only rows deleted here.
+
+        Concurrent cleanup may remove selected runs between the read and the delete.
+        A failed batch propagates its error without undoing earlier commits.
         """
         total_deleted = 0
 
@@ -618,8 +620,8 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
 
                 logger.info("Deleted batch of %s workflow runs for app %s", batch_deleted, app_id)
 
-                # If we deleted fewer records than the batch size, we're done
-                if batch_deleted < batch_size:
+                # A concurrent deletion can reduce rowcount even when more pages remain.
+                if len(run_ids) < batch_size:
                     break
 
         logger.info("Total deleted %s workflow runs for app %s", total_deleted, app_id)

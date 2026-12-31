@@ -47,6 +47,9 @@ def include_object(object, name, type_, reflected, compare_to):
     # Keep the retired credit pool as a migration and rollback artifact.
     if type_ == "table" and name == "tenant_credit_pools" and reflected and compare_to is None:
         return False
+    # Partial unique index is registered via dialect-gated DDL so MySQL metadata omits it.
+    if type_ == "index" and name == "uq_app_log_deletion_active_app" and reflected and compare_to is None:
+        return False
     if type_ == "foreign_key_constraint":
         return False
     else:

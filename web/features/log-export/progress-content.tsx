@@ -7,21 +7,13 @@ import type {
 } from './types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
-import {
-  DialogBody,
-  DialogClose,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogHeaderCloseButton,
-  DialogTitle,
-} from '@langgenius/dify-ui/dialog'
+import { DialogBody, DialogClose, DialogFooter } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
+import { LogProgressBar } from '@/features/logs/log-progress-bar'
 import { describeRequestError } from '@/service/request-error-message'
 import { useLogExportDownload } from './download'
-import { LogExportProgressBar } from './progress-bar'
 import { useLogExportProgressNotification } from './result-state'
 import {
   retryLogExportTransientOnce,
@@ -45,7 +37,6 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
   byTaskId,
   params,
   open,
-  appName,
   initialTask,
   cancellation,
   retryExport,
@@ -56,7 +47,6 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
   byTaskId: LogExportTaskProcedures<TParams, TError>
   params: TParams
   open: boolean
-  appName: string
   initialTask: LogExportTaskStatus
   cancellation: { forTask: (params: TParams) => LogExportCancellation }
   retryExport?: LogExportRetry
@@ -110,7 +100,6 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
 
   return (
     <LogExportProgressContent
-      appName={appName}
       task={statusQuery.data}
       statusError={statusQuery.isError ? statusQuery.error : null}
       downloading={downloading}
@@ -132,7 +121,6 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
 }
 
 function LogExportProgressContent({
-  appName,
   task,
   statusError,
   downloading,
@@ -142,7 +130,6 @@ function LogExportProgressContent({
   retryExport,
   onRetryStatus,
 }: {
-  appName: string
   task: LogExportTaskStatus | undefined
   statusError: unknown
   downloading: boolean
@@ -155,13 +142,6 @@ function LogExportProgressContent({
   const { t } = useTranslation(['appLog', 'common'])
   const { t: tRequestErrors } = useTranslation(['requestErrors'])
   const { percentage, percentageLabel, rows } = useLogExportProgressDisplay(task)
-  const titleRef = useRef<HTMLHeadingElement>(null)
-
-  useEffect(() => {
-    titleRef.current?.focus()
-  }, [])
-
-  const title = t(($) => $['export.title'], { ns: 'appLog' })
   const closeLabel = t(($) => $['operation.close'], { ns: 'common' })
   const hasStatusError = statusError != null
   const ready = task?.status === 'ready'
@@ -216,13 +196,6 @@ function LogExportProgressContent({
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle ref={titleRef} tabIndex={-1}>
-          {title}
-        </DialogTitle>
-        <DialogDescription className="sr-only">{appName}</DialogDescription>
-        <DialogHeaderCloseButton aria-label={closeLabel} disabled={failedExportRetry?.creating} />
-      </DialogHeader>
       <DialogBody className="space-y-3">
         {active || ready ? (
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-3">
@@ -238,7 +211,8 @@ function LogExportProgressContent({
                 {percentageLabel}
               </span>
             )}
-            <LogExportProgressBar
+            <LogProgressBar
+              label={t(($) => $['export.title'], { ns: 'appLog' })}
               percentage={percentage}
               rows={rows}
               indeterminateText={statusText}

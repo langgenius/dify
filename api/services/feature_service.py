@@ -118,6 +118,11 @@ class FeatureService:
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
 
     @classmethod
+    def can_delete_app_logs(cls, tenant_id: str) -> bool:
+        """Gate new previews and submissions only. Existing tasks remain manageable after downgrade."""
+        return cls._can_use_paid_cloud_workspace_feature(tenant_id)
+
+    @classmethod
     def can_import_premium_site_settings(cls, tenant_id: str) -> bool:
         """Keep Cloud-only Web app customization out of free workspace imports."""
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
