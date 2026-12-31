@@ -1,7 +1,10 @@
 """Prevent user-controlled HTML and XML files, including SVG, from becoming executable documents."""
 
 import os
+import re
+from collections.abc import Iterable, Iterator
 from email.message import Message
+from typing import Literal
 from urllib.parse import quote
 
 from flask import Response
@@ -10,6 +13,7 @@ ACTIVE_CONTENT_MIME_TYPES: frozenset[str] = frozenset(("text/html", "application
 ACTIVE_CONTENT_EXTENSIONS: frozenset[str] = frozenset(
     ("html", "htm", "xhtml", "xht", "svg", "svgz", "xml", "xsl", "xslt")
 )
+_BYTE_RANGE_PATTERN = re.compile(r"^\s*bytes\s*=\s*(?:(\d+)\s*-\s*(\d*)|-\s*(\d+))\s*$", re.IGNORECASE)
 
 
 def _normalize_mime_type(mime_type: str | None) -> str:
@@ -79,3 +83,116 @@ def harden_active_content_response(
         response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
 
     return True
+
+
+def resolve_byte_range(range_header: str | None, size: int) -> tuple[int, int] | Literal["unsatisfiable"] | None:
+    """Resolve a single `bytes=` Range header against a known file size.
+
+    Preconditions: size is the total file length in bytes; a non-positive size
+    means the length is unknown and range handling stays disabled.
+    Postconditions: returns the inclusive (start, end) byte range, the tag
+    "unsatisfiable" for a well-formed range outside the file, or None when the
+    header is absent, malformed, or asks for multiple ranges and must be ignored.
+    """
+    if not range_header or size <= 0:
+        return None
+    match = _BYTE_RANGE_PATTERN.match(range_header)
+    if not match:
+        return None
+
+    start_text, end_text, suffix_text = match.groups()
+    try:
+        if suffix_text is not None:
+            suffix = int(suffix_text)
+            if suffix == 0:
+                return "unsatisfiable"
+            return max(size - suffix, 0), size - 1
+
+        start = int(start_text)
+        if start >= size:
+            return "unsatisfiable"
+        if end_text:
+            end = int(end_text)
+            if end < start:
+                return None
+            end = min(end, size - 1)
+        else:
+            end = size - 1
+    except ValueError:
+        return None
+    return start, end
+
+
+def _close_content(content: object) -> None:
+    """Close a streamed content object when it exposes close(); bytes need no cleanup."""
+    close = getattr(content, "close", None)
+    if callable(close):
+        close()
+
+
+def _slice_content(content: bytes | Iterable[bytes], start: int, length: int) -> Iterator[bytes]:
+    """Return bytes in [start, start + length) from bytes or a byte-chunk iterator.
+
+    Preconditions: 0 <= start and 0 <= length. Postconditions: bytes are sliced
+    directly; an iterator is consumed only as far as needed and then closed.
+    """
+    if isinstance(content, (bytes, bytearray, memoryview)):
+        return iter((bytes(content[start : start + length]),))
+
+    def generate() -> Iterator[bytes]:
+        iterator = iter(content)
+        skip = start
+        remaining = length
+        try:
+            while remaining > 0:
+                chunk = next(iterator, None)
+                if chunk is None:
+                    remaining = 0
+                elif chunk:
+                    if skip >= len(chunk):
+                        skip -= len(chunk)
+                    else:
+                        piece = chunk[skip:][:remaining]
+                        skip = 0
+                        remaining -= len(piece)
+                        if piece:
+                            yield piece
+        finally:
+            _close_content(content)
+
+    return generate()
+
+
+def apply_byte_range(
+    response: Response,
+    *,
+    content: bytes | Iterable[bytes],
+    size: int,
+    range_header: str | None,
+) -> Response:
+    """Apply a single byte Range request to an already-built full-content response.
+
+    Preconditions: response carries the full content (or an unconsumed iterator
+    for it) and a known positive size for satisfiable ranges. Postconditions:
+    returns the same response, unchanged when the header is ignored; otherwise
+    sets 206 with Content-Range and a sliced body, or 416 with "bytes */size",
+    closes the original stream, and leaves Content-Length at 0.
+    """
+    resolved = resolve_byte_range(range_header, size)
+    if resolved is None:
+        return response
+    if resolved == "unsatisfiable":
+        _close_content(content)
+        response.status_code = 416
+        response.headers["Content-Range"] = f"bytes */{size}"
+        response.headers["Content-Length"] = "0"
+        response.response = ()
+        return response
+
+    start, end = resolved
+    length = end - start + 1
+    response.status_code = 206
+    response.headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    response.headers["Content-Length"] = str(length)
+    response.response = _slice_content(content, start, length)
+    return response

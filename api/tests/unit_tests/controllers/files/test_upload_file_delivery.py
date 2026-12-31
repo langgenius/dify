@@ -1,9 +1,10 @@
+from collections.abc import Iterator
 from inspect import unwrap
 from unittest.mock import Mock, patch
 from uuid import UUID
 
 import pytest
-from flask import Flask
+from flask import Flask, Response
 from werkzeug.exceptions import NotFound, UnprocessableEntity
 
 import controllers.files.upload_file_delivery as module
@@ -21,7 +22,7 @@ def _delivery(
     size: int = 10,
     name: str = "test.txt",
     extension: str = "txt",
-    content: bytes | None = None,
+    content: bytes | Iterator[bytes] | None = None,
 ) -> UploadFileDelivery:
     return UploadFileDelivery(
         content=content if content is not None else iter([b"data"]),
@@ -305,3 +306,123 @@ class TestWorkspaceWebappLogoApi:
 
         with pytest.raises(module.UnsupportedFileTypeError):
             unwrap(module.WorkspaceWebappLogoApi().get)("workspace-id")
+
+
+def _response_body(response: Response) -> bytes:
+    body = response.response
+    if isinstance(body, bytes):
+        return body
+    return b"".join(chunk.encode() if isinstance(chunk, str) else chunk for chunk in body)
+
+
+class TestFilePreviewRangeRequests:
+    @staticmethod
+    def _response(
+        app: Flask,
+        *,
+        content: bytes | Iterator[bytes] = b"0123456789",
+        size: int = 10,
+        mime_type: str = "video/mp4",
+        range_header: str | None = None,
+        as_attachment: bool = False,
+    ) -> Response:
+        delivery = _delivery(
+            mime_type=mime_type,
+            name="clip.mp4",
+            extension="mp4",
+            size=size,
+            content=content,
+        )
+        headers = {"Range": range_header} if range_header is not None else None
+        with app.test_request_context(_SIGNED_QUERY, headers=headers):
+            return module.FilePreviewApi._build_response(delivery=delivery, as_attachment=as_attachment)
+
+    @pytest.mark.parametrize(
+        ("range_header", "expected_start", "expected_end"),
+        [
+            ("bytes=0-0", 0, 0),
+            ("bytes=2-5", 2, 5),
+            ("bytes=5-", 5, 9),
+            ("bytes=-3", 7, 9),
+            ("bytes=8-100", 8, 9),
+            ("bytes=-100", 0, 9),
+        ],
+    )
+    def test_range_request_returns_206_with_only_requested_bytes(
+        self, app: Flask, range_header: str, expected_start: int, expected_end: int
+    ) -> None:
+        content = b"0123456789"
+        response = self._response(app, content=content, range_header=range_header)
+
+        assert response.status_code == 206
+        assert response.headers["Accept-Ranges"] == "bytes"
+        assert response.headers["Content-Range"] == f"bytes {expected_start}-{expected_end}/{len(content)}"
+        assert response.headers["Content-Length"] == str(expected_end - expected_start + 1)
+        assert _response_body(response) == content[expected_start : expected_end + 1]
+
+    def test_range_request_slices_a_streaming_content_iterator(self, app: Flask) -> None:
+        closed: list[bool] = []
+
+        def stream() -> Iterator[bytes]:
+            try:
+                yield b"012"
+                yield b"345"
+                yield b"678"
+                yield b"9"
+            finally:
+                closed.append(True)
+
+        response = self._response(app, content=stream(), range_header="bytes=2-7")
+
+        assert response.status_code == 206
+        assert response.headers["Content-Range"] == "bytes 2-7/10"
+        assert response.headers["Content-Length"] == "6"
+        assert _response_body(response) == b"234567"
+        assert closed == [True]
+
+    @pytest.mark.parametrize("range_header", ["bytes=10-", "bytes=10-20", "bytes=-0"])
+    def test_unsatisfiable_range_returns_416(self, app: Flask, range_header: str) -> None:
+        response = self._response(app, range_header=range_header)
+
+        assert response.status_code == 416
+        assert response.headers["Accept-Ranges"] == "bytes"
+        assert response.headers["Content-Range"] == "bytes */10"
+        assert response.headers["Content-Length"] == "0"
+        assert _response_body(response) == b""
+
+    @pytest.mark.parametrize(
+        "range_header",
+        [
+            "items=0-3",
+            "bytes=0-1,4-5",
+            "bytes=5-2",
+            "bytes=abc-def",
+            pytest.param("bytes=" + "9" * 5000 + "-", id="huge-number"),
+        ],
+    )
+    def test_invalid_range_header_is_ignored(self, app: Flask, range_header: str) -> None:
+        content = b"0123456789"
+        response = self._response(app, content=content, range_header=range_header)
+
+        assert response.status_code == 200
+        assert "Content-Range" not in response.headers
+        assert response.headers["Content-Length"] == str(len(content))
+        assert _response_body(response) == content
+
+    def test_non_media_preview_ignores_range(self, app: Flask) -> None:
+        content = b"0123456789"
+        response = self._response(app, content=content, mime_type="image/png", range_header="bytes=2-5")
+
+        assert response.status_code == 200
+        assert "Accept-Ranges" not in response.headers
+        assert "Content-Range" not in response.headers
+        assert _response_body(response) == content
+
+    def test_partial_attachment_keeps_download_headers(self, app: Flask) -> None:
+        content = b"0123456789"
+        response = self._response(app, content=content, range_header="bytes=2-5", as_attachment=True)
+
+        assert response.status_code == 206
+        assert response.headers["Content-Disposition"] == "attachment; filename*=UTF-8''clip.mp4"
+        assert response.headers["Content-Type"] == "application/octet-stream"
+        assert _response_body(response) == content[2:6]

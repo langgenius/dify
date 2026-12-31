@@ -1,13 +1,13 @@
 from urllib.parse import quote
 from uuid import UUID
 
-from flask import Response
+from flask import Response, has_request_context, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field
 from werkzeug.exceptions import NotFound
 
 from controllers.common.errors import UnsupportedFileTypeError
-from controllers.common.file_response import harden_active_content_response
+from controllers.common.file_response import apply_byte_range, harden_active_content_response
 from controllers.common.schema import query_params_from_model, register_schema_models
 from controllers.console.wraps import model_validate
 from controllers.files import files_ns
@@ -128,7 +128,10 @@ class FilePreviewApi(Resource):
 
     @staticmethod
     def _build_response(*, delivery: UploadFileDelivery, as_attachment: bool) -> Response:
-        """Stream a verified delivery without consuming it, forcing HTML/XML to sandboxed downloads."""
+        """Stream a verified delivery without consuming it, forcing HTML/XML to sandboxed downloads.
+
+        Audio/video responses honor one `Range: bytes=...` request with 206 or 416.
+        """
         file = delivery.file
         response = Response(delivery.content, mimetype=file.mime_type, direct_passthrough=True, headers={})
         if file.mime_type in _RANGE_MEDIA_TYPES:
@@ -146,6 +149,13 @@ class FilePreviewApi(Resource):
             filename=file.name,
             extension=file.extension,
         )
+        if file.mime_type in _RANGE_MEDIA_TYPES:
+            apply_byte_range(
+                response,
+                content=delivery.content,
+                size=file.size,
+                range_header=request.headers.get("Range") if has_request_context() else None,
+            )
 
         return response
 
