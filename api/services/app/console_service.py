@@ -77,7 +77,9 @@ class AppPermissions(Protocol):
 
 
 class ConsoleAppAccess(Protocol):
-    def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None: ...
+    def require_import(
+        self, context: RequestContext, kind: Literal["url", "dsl", "agent"], *, app_id: str | None = None
+    ) -> None: ...
 
     def imported_permissions(self, context: RequestContext, app_id: str) -> list[str]: ...
 
@@ -263,7 +265,7 @@ class ConsoleAppService:
             self._require_agent_import(context, params)
             return self._import_agent_result(self._transfers.import_agent_package_url(context, params))
         if params.mode == "yaml-url" and params.yaml_url:
-            self._access.require_import(context, "url")
+            self._access.require_import(context, "url", app_id=params.app_id)
             with self._transfers.download_import(params.yaml_url) as downloaded:
                 content = self._transfers.read_import_yaml(downloaded)
                 if content is None:
@@ -301,12 +303,14 @@ class ConsoleAppService:
         reference a tool that is created after it and workflows that call each other need no order. Apps
         created before a failure are deleted.
         """
-        self._access.require_import(context, "dsl")
+        self._access.require_import(context, "dsl", app_id=params.app_id)
         # The root App is imported last, so reject a mismatched one before any Workflow Tool is created.
         ensure_import_listed(params.list_mode, dsl_app_mode(yaml.safe_load(package.dsl)))
         targets = self._transfers.plan_workflow_tools(
             context, package.workflow_tools, creates_root_app=not params.app_id
         )
+        if params.app_id and any(target.create for target in targets.values()):
+            self._access.require_import(context, "dsl")
         created_app_ids: list[str] = []
         warnings: list[DslImportWarning] = []
         try:
@@ -384,7 +388,8 @@ class ConsoleAppService:
     def _import_dsl(
         self, context: RequestContext, params: AppImportParams, *, package: AppImportPackage | None = None
     ) -> Import:
-        self._access.require_import(context, "dsl")
+        if not params.app_id:
+            self._access.require_import(context, "dsl")
         result = self._transfers.import_dsl(context, params, package=package)
         self._set_import_permissions(context, result)
         return result

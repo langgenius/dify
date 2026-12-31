@@ -153,8 +153,10 @@ class Access:
     deployment_refusal: Exception | None = None
     calls: list[tuple[object, ...]] = field(default_factory=list)
 
-    def require_import(self, context: RequestContext, kind: Literal["url", "dsl", "agent"]) -> None:
-        del context, kind
+    def require_import(
+        self, context: RequestContext, kind: Literal["url", "dsl", "agent"], *, app_id: str | None = None
+    ) -> None:
+        del context, kind, app_id
         pytest.fail("Unexpected import admission")
 
     def imported_permissions(self, context: RequestContext, app_id: str) -> list[str]:
@@ -357,7 +359,12 @@ def test_deleting_an_app_of_another_workspace_says_nothing_about_its_deployments
 
 def _admit_imports(access: Access) -> list[str]:
     admitted: list[str] = []
-    access.require_import = lambda _context, kind: admitted.append(kind)  # type: ignore[method-assign]
+
+    def require_import(_context: RequestContext, kind: str, *, app_id: str | None = None) -> None:
+        del app_id
+        admitted.append(kind)
+
+    access.require_import = require_import  # type: ignore[method-assign]
     return admitted
 
 
@@ -1794,3 +1801,136 @@ def test_planning_new_workflow_tools_checks_tool_management_under_rbac(
     request_json = rbac_domain.transport.only_request.json
     assert request_json is not None
     assert request_json["scene"] == RBACPermission.TOOL_MANAGE
+
+
+def test_package_overwrite_reusing_existing_workflow_tools_uses_app_rbac_without_workspace_create(
+    app_services: AppServices,
+    workspaces: Workspaces,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
+    exported = app_services.console.export(workspaces.source, workspaces.caller_app_id, AppExportOptions())
+    assert not isinstance(exported, str)
+    config_overrides(RBAC_ENABLED=True)
+    checked: list[tuple[str, str | None, str | None]] = []
+
+    def check_access(
+        tenant_id: str,
+        account_id: str | None,
+        *,
+        scene: str,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+        language: str | None = None,
+    ) -> bool:
+        del tenant_id, account_id, language
+        checked.append((scene, resource_type, resource_id))
+        return scene == RBACPermission.APP_IMPORT_EXPORT_DSL and resource_id == workspaces.caller_app_id
+
+    monkeypatch.setattr("services.enterprise.rbac_service.RBACService.CheckAccess.check", check_access)
+    monkeypatch.setattr("services.app.console_gateway.SystemFeatureService.is_webapp_auth_enabled", lambda: False)
+
+    with exported:
+        result = app_services.console.import_app(
+            workspaces.source,
+            AppImportParams(mode="yaml-content", app_id=workspaces.caller_app_id),
+            source=exported.archive,
+        )
+
+    assert result.status == ImportStatus.COMPLETED
+    assert result.app_id == workspaces.caller_app_id
+    assert result.app_created is False
+    assert all(
+        resource_type == "app" and resource_id == workspaces.caller_app_id for _, resource_type, resource_id in checked
+    )
+    with sqlite_session_factory() as session:
+        app_ids = list(session.scalars(select(App.id).where(App.tenant_id == workspaces.source.active_workspace_id)))
+        assert len(app_ids) == 2
+
+
+def test_package_overwrite_creating_new_workflow_tool_requires_workspace_import_rbac(
+    app_services: AppServices,
+    workspaces: Workspaces,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
+    target_id = workspaces.target.active_workspace_id
+    target_app_id = str(uuid4())
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            App(
+                id=target_app_id,
+                tenant_id=target_id,
+                name="Existing Target",
+                mode=AppMode.WORKFLOW,
+                enable_site=True,
+                enable_api=True,
+            )
+        )
+    exported = app_services.console.export(workspaces.source, workspaces.caller_app_id, AppExportOptions())
+    assert not isinstance(exported, str)
+    config_overrides(RBAC_ENABLED=True)
+
+    def check_access(
+        tenant_id: str,
+        account_id: str | None,
+        *,
+        scene: str,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+        language: str | None = None,
+    ) -> bool:
+        del tenant_id, account_id, language
+        if scene == RBACPermission.TOOL_MANAGE and resource_type is None:
+            return True
+        return scene == RBACPermission.APP_IMPORT_EXPORT_DSL and resource_type == "app" and resource_id == target_app_id
+
+    monkeypatch.setattr("services.enterprise.rbac_service.RBACService.CheckAccess.check", check_access)
+
+    with exported, pytest.raises(NoPermissionError, match="permission to import"):
+        app_services.console.import_app(
+            workspaces.target,
+            AppImportParams(mode="yaml-content", app_id=target_app_id),
+            source=exported.archive,
+        )
+
+    with sqlite_session_factory() as session:
+        assert list(session.scalars(select(App.id).where(App.tenant_id == target_id))) == [target_app_id]
+
+
+def test_package_overwrite_without_app_permission_rejects_before_planning_workflow_tools(
+    app_services: AppServices,
+    workspaces: Workspaces,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
+) -> None:
+    exported = app_services.console.export(workspaces.source, workspaces.caller_app_id, AppExportOptions())
+    assert not isinstance(exported, str)
+    config_overrides(RBAC_ENABLED=True)
+
+    def deny_app_only(
+        tenant_id: str,
+        account_id: str | None,
+        *,
+        scene: str,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+        language: str | None = None,
+    ) -> bool:
+        del tenant_id, account_id, scene, resource_type, resource_id, language
+        return False
+
+    def unexpected_plan(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Workflow tool planning must not run when app overwrite is denied")
+
+    monkeypatch.setattr("services.enterprise.rbac_service.RBACService.CheckAccess.check", deny_app_only)
+    monkeypatch.setattr(AppTransferGateway, "plan_workflow_tools", unexpected_plan)
+
+    with exported, pytest.raises(NoPermissionError, match="permission to overwrite"):
+        app_services.console.import_app(
+            workspaces.source,
+            AppImportParams(mode="yaml-content", app_id=workspaces.caller_app_id),
+            source=exported.archive,
+        )

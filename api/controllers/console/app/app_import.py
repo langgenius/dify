@@ -5,7 +5,7 @@ from flask import request
 from flask_restx import Resource
 from werkzeug.exceptions import Forbidden
 
-from controllers.common.rbac import AgentBehindApp, PlainApp, RBACCheck, Workspace
+from controllers.common.rbac import AgentBehindApp, PlainApp, RBACCheck
 from controllers.common.schema import register_enum_models, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import (
@@ -135,10 +135,7 @@ class AppImportConfirmApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Import confirmed", console_ns.models[Import.__name__])
     @console_ns.response(HTTPStatus.BAD_REQUEST, "Import failed", console_ns.models[Import.__name__])
     @console_ns.response(HTTPStatus.CONFLICT, "The draft changed after the export the import is based on")
-    @console_account_admission(
-        allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_IMPORT_EXPORT_DSL, Workspace())],
-    )
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     def post(self, context: RequestContext, import_id: str):
         try:
             result = application_services().apps.console.confirm_import(context, import_id)
