@@ -106,12 +106,12 @@ def _plan(sessions: sessionmaker[Session], *, enabled: bool = True) -> WorkflowS
     return plan
 
 
-def _graph(*, node_id: str = "schedule", cron: str = "30 10 * * *") -> dict[str, object]:
+def _graph(*, node_id: str = "schedule", cron: str = "30 10 * * *", timezone: str = "UTC") -> dict[str, object]:
     return {
         "nodes": [
             {
                 "id": node_id,
-                "data": {"type": "trigger-schedule", "mode": "cron", "cron_expression": cron, "timezone": "UTC"},
+                "data": {"type": "trigger-schedule", "mode": "cron", "cron_expression": cron, "timezone": timezone},
             }
         ]
     }
@@ -192,6 +192,70 @@ def test_publication_updates_existing_plan_removes_missing_and_preserves_other_o
     with sqlite_session_factory() as session:
         assert session.get(WorkflowSchedulePlan, plan.id) is None
         assert session.get(WorkflowSchedulePlan, foreign.id) is not None
+
+
+def test_publication_preserves_next_run_at_when_cron_and_timezone_unchanged(
+    sqlite_session_factory: sessionmaker[Session],
+    repository: TriggerScheduleRepository,
+) -> None:
+    stored_next_run = ensure_naive_utc(_NOW + timedelta(minutes=5))
+    with sqlite_session_factory.begin() as session:
+        plan = WorkflowSchedulePlan(
+            tenant_id=str(uuid4()),
+            app_id=str(uuid4()),
+            node_id="schedule",
+            cron_expression="*/10 * * * *",
+            timezone="UTC",
+            next_run_at=stored_next_run,
+        )
+        session.add(plan)
+
+    later_now = _NOW + timedelta(minutes=4, seconds=50)
+    with sqlite_session_factory.begin() as session:
+        SchedulePublicationService(
+            sync_schedule=partial(repository.sync_publication, session=session),
+            now=lambda: later_now,
+        ).sync(tenant_id=plan.tenant_id, app_id=plan.app_id, graph=_graph(node_id="renamed-node", cron="*/10 * * * *"))
+
+    with sqlite_session_factory() as session:
+        stored = session.get_one(WorkflowSchedulePlan, plan.id)
+        assert stored.node_id == "renamed-node"
+        assert stored.cron_expression == "*/10 * * * *"
+        assert stored.timezone == "UTC"
+        assert stored.next_run_at == stored_next_run
+
+
+def test_publication_recomputes_next_run_at_when_timezone_changes(
+    sqlite_session_factory: sessionmaker[Session],
+    repository: TriggerScheduleRepository,
+) -> None:
+    stored_next_run = ensure_naive_utc(_NOW.replace(hour=12))
+    with sqlite_session_factory.begin() as session:
+        plan = WorkflowSchedulePlan(
+            tenant_id=str(uuid4()),
+            app_id=str(uuid4()),
+            node_id="schedule",
+            cron_expression="0 12 * * *",
+            timezone="UTC",
+            next_run_at=stored_next_run,
+        )
+        session.add(plan)
+
+    with sqlite_session_factory.begin() as session:
+        SchedulePublicationService(
+            sync_schedule=partial(repository.sync_publication, session=session),
+            now=lambda: _NOW,
+        ).sync(
+            tenant_id=plan.tenant_id,
+            app_id=plan.app_id,
+            graph=_graph(node_id=plan.node_id, cron="0 12 * * *", timezone="Asia/Shanghai"),
+        )
+
+    with sqlite_session_factory() as session:
+        stored = session.get_one(WorkflowSchedulePlan, plan.id)
+        assert stored.cron_expression == "0 12 * * *"
+        assert stored.timezone == "Asia/Shanghai"
+        assert stored.next_run_at == ensure_naive_utc(datetime(2026, 10, 25, 4, 0, tzinfo=UTC))
 
 
 @pytest.mark.parametrize("mismatch", ["tenant_id", "app_id", "node_id", "type", "disabled", "not_due", "no_time"])

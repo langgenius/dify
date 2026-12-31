@@ -84,9 +84,10 @@ class TriggerScheduleRepository:
             )
         else:
             plan.node_id = config.node_id
-            plan.cron_expression = config.cron_expression
-            plan.timezone = config.timezone
-            plan.next_run_at = ensure_naive_utc(next_run_at) if next_run_at is not None else None
+            if plan.cron_expression != config.cron_expression or plan.timezone != config.timezone:
+                plan.cron_expression = config.cron_expression
+                plan.timezone = config.timezone
+                plan.next_run_at = ensure_naive_utc(next_run_at) if next_run_at is not None else None
 
     @contextmanager
     def claim_due(self, *, now: datetime, limit: int) -> Generator[ClaimedSchedules]:
