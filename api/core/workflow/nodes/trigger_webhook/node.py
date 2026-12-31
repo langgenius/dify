@@ -7,7 +7,7 @@ from typing_extensions import TypedDict
 
 from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
 from core.workflow.file_reference import resolve_file_record_id
-from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
+from core.workflow.system_variables import add_system_variables_to_mapping
 from graphon.enums import NodeExecutionType, WorkflowNodeExecutionStatus
 from graphon.file import FileTransferMethod
 from graphon.node_events import NodeRunResult
@@ -228,10 +228,7 @@ class TriggerWebhookNode(Node[WebhookData]):
 
         # Extract webhook-specific outputs based on node configuration
         outputs = self._extract_configured_outputs(webhook_inputs)
-        system_inputs = self.runtime_state.variable_pool.get_by_prefix(SYSTEM_VARIABLE_NODE_ID)
-
-        for variable_name, value in system_inputs.items():
-            outputs[f"{SYSTEM_VARIABLE_NODE_ID}.{variable_name}"] = value
+        outputs = add_system_variables_to_mapping(self.runtime_state.variable_pool, outputs)
         return NodeRunResult(
             status=WorkflowNodeExecutionStatus.SUCCEEDED,
             inputs=webhook_inputs,

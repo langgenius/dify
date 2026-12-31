@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from typing import Any, override
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
-from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
+from core.workflow.system_variables import add_system_variables_to_mapping
 from graphon.enums import NodeExecutionType, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
@@ -56,11 +56,8 @@ class TriggerEventNode(Node[TriggerEventNodeData]):
                 "plugin_unique_identifier": self.node_data.plugin_unique_identifier,
             },
         }
-        node_inputs = dict(self.runtime_state.variable_pool.get_by_prefix(self.id))
-        system_inputs = self.runtime_state.variable_pool.get_by_prefix(SYSTEM_VARIABLE_NODE_ID)
-
-        for variable_name, value in system_inputs.items():
-            node_inputs[f"{SYSTEM_VARIABLE_NODE_ID}.{variable_name}"] = value
+        variable_pool = self.runtime_state.variable_pool
+        node_inputs = add_system_variables_to_mapping(variable_pool, variable_pool.get_by_prefix(self.id))
         outputs = dict(node_inputs)
         return NodeRunResult(
             status=WorkflowNodeExecutionStatus.SUCCEEDED,
