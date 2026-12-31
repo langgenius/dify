@@ -201,7 +201,9 @@ def test_supported_modes_preserve_wire_contract_and_close_admission_before_repos
     [
         ("string", "before", "", "string", ""),
         ("integer", 1, 0, "number", "0"),
+        ("integer", 1, 1.5, "number", "1.5"),
         ("float", 1.5, 0.5, "number", "0.5"),
+        ("float", 1.5, 2, "number", "2"),
         ("boolean", True, False, "boolean", "False"),
         ("object", {"before": True}, {}, "object", "{}"),
         ("array[string]", ["before"], [], "array[string]", "[]"),
@@ -420,6 +422,27 @@ def test_type_mismatch_returns_specific_error_and_rolls_back(harness: _Harness, 
     assert "but got" in error["message"]
     assert error["status"] == HTTPStatus.BAD_REQUEST
     harness.assert_unchanged()
+    harness.source.assert_closed()
+
+
+@pytest.mark.parametrize(("value_type", "initial_value"), [("integer", 1), ("float", 1.5)])
+@pytest.mark.parametrize("new_value", [True, False, "wrong"])
+def test_numeric_type_mismatch_rejects_booleans_and_reports_number_type(
+    harness: _Harness, value_type: str, initial_value: JsonValue, new_value: JsonValue
+) -> None:
+    row = harness.add_variable("score", value_type=value_type, value=initial_value)
+    response = harness.request("PUT", variable_id=row.id, body={"value": new_value})
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    error = response.get_json()
+    assert error["code"] == "conversation_variable_type_mismatch"
+    assert "variable 'score' expects number" in error["message"]
+    assert "but got" in error["message"]
+    assert error["status"] == HTTPStatus.BAD_REQUEST
+    with harness.source.factory() as session:
+        stored = session.get(ConversationVariable, (row.id, row.conversation_id))
+        assert stored is not None
+        assert stored.data == row.data
+        assert stored.updated_at == row.updated_at
     harness.source.assert_closed()
 
 

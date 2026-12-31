@@ -45,12 +45,13 @@ class ConversationVariableCommandService:
 
     @staticmethod
     def _replace_value(current_variable: VariableBase, *, new_value: JsonValue) -> VariableBase:
-        expected_type = SegmentType(current_variable.value_type)
-        # The API exposes stored integers as numbers; preserve the existing check
-        # and let the shared factory retain its numeric reconstruction rules.
-        if expected_type == SegmentType.INTEGER:
-            expected_type = SegmentType.NUMBER
-        if not expected_type.is_valid(new_value):
+        # Conversation variables expose both integer and float values as "number", so updates
+        # validate and reconstruct against the exposed type rather than the stored subtype.
+        expected_type = SegmentType(current_variable.value_type).exposed_type()
+        is_valid = expected_type.is_valid(new_value) and not (
+            expected_type == SegmentType.NUMBER and isinstance(new_value, bool)
+        )
+        if not is_valid:
             inferred_type = SegmentType.infer_segment_type(new_value)
             raise ConversationVariableTypeMismatchError(
                 f"Type mismatch: variable '{current_variable.name}' expects {expected_type.value}, "
@@ -61,7 +62,7 @@ class ConversationVariableCommandService:
                 "id": current_variable.id,
                 "name": current_variable.name,
                 "description": current_variable.description,
-                "value_type": current_variable.value_type,
+                "value_type": expected_type,
                 "value": new_value,
                 "selector": current_variable.selector,
             }

@@ -118,6 +118,10 @@ def _local_audio() -> File:
         ("string", "", StringVariable),
         ("number", 42, IntegerVariable),
         ("number", 3.456, FloatVariable),
+        ("integer", 42, IntegerVariable),
+        ("integer", 1.5, FloatVariable),
+        ("float", 3.456, FloatVariable),
+        ("float", 2, IntegerVariable),
         ("secret", "secret_value", SecretVariable),
         ("object", {"key1": "text", "key2": 2}, ObjectVariable),
         ("array[string]", ["text", "other", "text"], ArrayStringVariable),
@@ -207,6 +211,15 @@ def test_invalid_value_type() -> None:
     test_data = {"value_type": "unknown", "name": "test_invalid", "value": "value"}
     with pytest.raises(VariableError, match="not supported value type unknown"):
         variable_factory.build_conversation_variable_from_mapping(test_data)
+
+
+@pytest.mark.parametrize("value_type", ["number", "integer", "float"])
+@pytest.mark.parametrize("value", [True, False, "123"])
+def test_build_conversation_variable_rejects_invalid_number_values(value_type: str, value: JsonValue) -> None:
+    with pytest.raises(VariableError, match=f"invalid number value {value}"):
+        variable_factory.build_conversation_variable_from_mapping(
+            {"value_type": value_type, "name": "test_number", "value": value}
+        )
 
 
 def test_variable_cannot_large_than_200_kb() -> None:
