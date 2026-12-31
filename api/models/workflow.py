@@ -1435,7 +1435,12 @@ class WorkflowAppLog(TypeBase):
     __tablename__ = "workflow_app_logs"
     __table_args__ = (
         sa.PrimaryKeyConstraint("id", name="workflow_app_log_pkey"),
+        # Intentionally retained alongside workflow_app_log_app_created_at_idx in this
+        # migration to avoid coupling a concurrent drop and until count-query plans confirm removal.
         sa.Index("workflow_app_log_app_idx", "tenant_id", "app_id"),
+        # Serves the newest-first log list and its date-range filters without reading every
+        # log row of the app.
+        sa.Index("workflow_app_log_app_created_at_idx", "tenant_id", "app_id", "created_at"),
         sa.Index("workflow_app_log_workflow_run_id_idx", "workflow_run_id"),
     )
 

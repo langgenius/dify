@@ -64,6 +64,9 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: changes
         with:
+          # Use local git diff instead of the GitHub PR files REST API to avoid
+          # exhausting the repository's GITHUB_TOKEN installation rate limit.
+          token: ''
           # A file matches when it matches any pattern and no `!` pattern of the same filter.
           predicate-quantifier: some-with-excludes
           filters: |
@@ -133,7 +136,6 @@ jobs:
               - '.github/workflows/web-e2e.yml'
               - '.github/workflows/main-ci.yml'
               - '.github/actions/setup-web/**'
-              - '.github/actions/wait-e2e-web-build/**'
               # E2E runs the real API and Web app, which load neither tests nor documentation.
               # Dotfiles stay included: E2E reads `api/tests/e2e_tests/middleware/.env.example`.
               - '!api/tests/**/[^.]*'

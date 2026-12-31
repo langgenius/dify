@@ -624,6 +624,9 @@ export const useChat = (
 
   const resetWorkflowEventsSubscription = useCallback(() => {
     retire()
+    // Leaving a conversation retires the local stream even if its stop receipt never arrives.
+    abortStoppedStream(workflowEventsAbortControllerRef.current)
+    workflowEventsAbortControllerRef.current = null
     workflowRequestGenerationRef.current += 1
     workflowEventsSubscriptionGenerationRef.current += 1
     workflowEventsSubscriptionActiveRef.current = false
@@ -645,8 +648,8 @@ export const useChat = (
       if (!preserveAgentRequest) conversationMessagesAbortControllerRef.current?.abort()
       if (suggestedQuestionsAbortControllerRef.current)
         suggestedQuestionsAbortControllerRef.current.abort()
-      abortStoppedStream(workflowEventsAbortControllerRef.current)
-      if (!preserveAgentRequest) resetWorkflowEventsSubscription()
+      if (preserveAgentRequest) abortStoppedStream(workflowEventsAbortControllerRef.current)
+      else resetWorkflowEventsSubscription()
     },
     [handleResponding, resetWorkflowEventsSubscription],
   )
@@ -812,6 +815,7 @@ export const useChat = (
       }
       const getOrCreatePlayer = createAudioPlayerManager()
       let hasSettled = false
+      let workflowStopped = false
       const settleSend = (hasError?: boolean) => {
         if (hasSettled) return
 
@@ -876,6 +880,7 @@ export const useChat = (
 
             if (
               config?.suggested_questions_after_answer?.enabled &&
+              !workflowStopped &&
               !hasStopRespondedRef.current &&
               onGetSuggestedQuestions
             ) {
@@ -1036,6 +1041,7 @@ export const useChat = (
           cancelReplay()
 
           pausedStateRef.current = false
+          workflowStopped = workflowFinishedData.status === WorkflowRunningStatus.Stopped
           updateChatTreeNode(messageId, (responseItem) => {
             settleChatflow(responseItem, workflowFinishedData)
           })
@@ -1468,6 +1474,7 @@ export const useChat = (
             }
 
             let completedWorkflowRunId = responseItem.workflow_run_id
+            let historyStatus: string | undefined
             const stoppedAgent =
               options.isNewAgent &&
               (hasStopRespondedRef.current || stopPendingRef.current === requestGeneration)
@@ -1532,6 +1539,7 @@ export const useChat = (
               }
               completedWorkflowRunId = newResponseItem?.workflow_run_id ?? completedWorkflowRunId
               if (!newResponseItem) return notifyConversationComplete(completedWorkflowRunId)
+              historyStatus = newResponseItem.status
 
               const historyAgentThoughts = getHistoryAgentThoughts(newResponseItem)
               const lastHistoryAgentThought = historyAgentThoughts.at(-1)
@@ -1612,6 +1620,9 @@ export const useChat = (
               isCurrentRequest() &&
               !hasError &&
               config?.suggested_questions_after_answer?.enabled &&
+              !stoppedAgent &&
+              historyStatus !== WorkflowRunningStatus.Stopped &&
+              responseItem.workflowProcess?.status !== WorkflowRunningStatus.Stopped &&
               !hasStopRespondedRef.current &&
               onGetSuggestedQuestions
             ) {
@@ -2056,9 +2067,6 @@ export const useChat = (
           })
         },
       }
-
-      // Abort the previous workflow events SSE request
-      if (workflowEventsAbortControllerRef.current) workflowEventsAbortControllerRef.current.abort()
 
       const postOptions: StreamCallbacks = {
         ...otherOptions,

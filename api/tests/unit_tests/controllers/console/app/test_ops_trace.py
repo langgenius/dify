@@ -164,6 +164,7 @@ def stored_configs(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sess
     return _StoredConfigs(sqlite_session_factory, egress)
 
 
+# spec: tracing-configuration/reading-a-configured-provider-hides-secrets-and-reports-configured-secret-names
 @pytest.mark.parametrize("method_name", ["get", "delete"])
 def test_trace_config_read_when_absent_or_deleted_never_contacts_the_provider(
     app: Flask, stored_configs: _StoredConfigs, method_name: str
@@ -231,6 +232,7 @@ def test_trace_config_read_when_absent_or_deleted_never_contacts_the_provider(
         ),
     ],
 )
+# spec: tracing-configuration/reading-a-configured-provider-hides-secrets-and-reports-configured-secret-names
 def test_trace_app_config_get_returns_configured_secrets_and_never_secret_values(
     app: Flask,
     stored_configs: _StoredConfigs,
@@ -302,6 +304,7 @@ def test_enable_tracing_maps_configuration_failures(
     assert caught.value.__cause__ is failure
 
 
+# spec: tracing-configuration/non-editor-workspace-member-is-denied-tracing-mutations
 @pytest.mark.parametrize("method", _MUTATION_METHODS)
 def test_trace_config_mutations_reject_read_only_member_when_rbac_is_disabled(
     app: Flask,
@@ -320,6 +323,7 @@ def test_trace_config_mutations_reject_read_only_member_when_rbac_is_disabled(
         _admission_injector(method)(None, app_id=UUID(APP_ID))
 
 
+# spec: tracing-configuration/ee-rbac-permissions-gate-application-and-agent-tracing-operations
 @pytest.mark.parametrize("method", _MUTATION_METHODS)
 def test_trace_config_mutations_require_app_tracing_permission_when_rbac_is_enabled(
     app: Flask,

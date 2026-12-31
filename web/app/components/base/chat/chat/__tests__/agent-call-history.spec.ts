@@ -93,3 +93,27 @@ it.each([
   expect(restored?.target_name).toBe('Courier')
   expect(restored).not.toHaveProperty('target_icon')
 })
+
+it('keeps the task, output and recorded identity when optional message fields are malformed', () => {
+  const [restored] = readHistoryAgentCalls({
+    agent_calls: [
+      {
+        ...call,
+        task_title: 42,
+        messages: [{ sequence: 'invalid' }],
+        last_sequence: 'old',
+        target_name: 'Shipping assistant',
+        input: { task: 'Check stock' },
+        output: 'In stock',
+      },
+    ],
+  })
+  expect(restored).toMatchObject({
+    ...call,
+    target_name: 'Shipping assistant',
+    input: { task: 'Check stock' },
+    output: 'In stock',
+  })
+  expect(restored?.messages).toBeUndefined()
+  expect(restored?.task_title).toBeUndefined()
+})

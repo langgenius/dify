@@ -197,6 +197,29 @@ describe('CreateAgentDialog', () => {
     expect(String(submitted.icon_background)).toMatch(/^#[0-9A-F]{6}$/)
   })
 
+  // spec: agent-v2-lifecycle/save-a-roster-agent-at-the-identity-limits
+  it('limits a pasted role to 255 characters when creating an agent', async () => {
+    const user = userEvent.setup()
+    render(<Owner />)
+    await user.click(screen.getByRole('button', { name: 'Create agent' }))
+    const dialog = within(
+      await screen.findByRole('dialog', {
+        name: 'agentRoster.roster.createDialog.title',
+      }),
+    )
+    await user.type(
+      dialog.getByRole('textbox', { name: 'agentRoster.roster.createForm.nameLabel' }),
+      'Iris',
+    )
+    const role = dialog.getByRole('textbox', { name: /agentRoster\.roster\.createForm\.roleLabel/ })
+    await user.click(role)
+    await user.paste('研'.repeat(256))
+    expect(role).toHaveValue('研'.repeat(255))
+    await user.click(dialog.getByRole('button', { name: 'common.operation.create' }))
+    await waitFor(() => expect(mutateRequest).toHaveBeenCalledOnce())
+    expect(mutateRequest.mock.calls[0]?.[0]?.body.role).toBe('研'.repeat(255))
+  })
+
   it('shows a field error when creating with an empty name', async () => {
     const user = userEvent.setup()
     render(<Owner />)

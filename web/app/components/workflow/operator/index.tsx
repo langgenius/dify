@@ -3,7 +3,6 @@ import { useState } from 'react'
 import { MiniMap } from 'reactflow'
 import UndoRedo from '../header/undo-redo'
 import { useStore } from '../store/workflow'
-import { ControlMode } from '../types'
 import VariableInspectPanel from '../variable-inspect'
 import VariableTrigger from '../variable-inspect/trigger'
 import ZoomInOut from './zoom-in-out'
@@ -19,8 +18,7 @@ const Operator = ({ handleUndo, handleRedo }: OperatorProps) => {
   const setShowUserCursors = useStore((s) => s.setShowUserCursors)
   const showUserComments = useStore((s) => s.showUserComments)
   const setShowUserComments = useStore((s) => s.setShowUserComments)
-  const controlMode = useStore((s) => s.controlMode)
-  const isCommentMode = controlMode === ControlMode.Comment
+  const isCommentMode = useStore((s) => s.isCommentMode)
 
   const handleToggleMiniMap = () => {
     setShowMiniMap((prev) => !prev)

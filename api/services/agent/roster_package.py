@@ -67,6 +67,7 @@ from services.app_import_source import download_app_import_source
 from services.entities.app_entities import AppEvent
 from services.entities.dsl_entities import DslImportWarning, serialize_app_dsl
 from services.entities.site_dsl import SiteDsl
+from services.errors.app import AgentAppMetadataTooLongError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAgentPackageSource
 
@@ -381,11 +382,25 @@ class RosterAgentPackageImporter:
         agent_package = app_dsl.package
         self._resources.validate(resources=resources, agent_package=agent_package)
         overrides = {
-            key: value for key, value in {"name": name, "description": description}.items() if value is not None
+            key: value
+            for key, value in {
+                "name": name,
+                "description": description,
+                "icon_type": icon_type,
+                "icon": icon,
+                "icon_background": icon_background,
+            }.items()
+            if value is not None
         }
         try:
             agent_package.metadata = AgentPackageMetadata.model_validate(
                 {**agent_package.metadata.model_dump(), **overrides}
+            )
+            app_metadata = AgentPackageMetadata(
+                name=agent_package.metadata.name,
+                icon_type=icon_type if icon_type is not None else app_dsl.app.get("icon_type"),
+                icon=icon if icon is not None else app_dsl.app.get("icon"),
+                icon_background=icon_background if icon_background is not None else app_dsl.app.get("icon_background"),
             )
         except ValidationError as exc:
             raise InvalidRosterAgentPackageError("Invalid Agent metadata overrides") from exc
@@ -398,12 +413,6 @@ class RosterAgentPackageImporter:
             )
             if agent_package.metadata.icon_type == "image" and agent_package.metadata.icon in materialized_icons:
                 agent_package.metadata.icon = materialized_icons[agent_package.metadata.icon]
-            app_metadata = AgentPackageMetadata(
-                name=agent_package.metadata.name,
-                icon_type=app_dsl.app.get("icon_type"),
-                icon=app_dsl.app.get("icon"),
-                icon_background=app_dsl.app.get("icon_background"),
-            )
             if app_metadata.icon_type == "image" and app_metadata.icon in materialized_icons:
                 app_metadata.icon = materialized_icons[app_metadata.icon]
             site_data = app_dsl.site.model_copy(deep=True) if app_dsl.site is not None else None
@@ -411,14 +420,6 @@ class RosterAgentPackageImporter:
                 site_icon = site_data.icon
                 if site_icon is not None and site_icon in materialized_icons:
                     site_data = site_data.model_copy(update={"icon": materialized_icons[site_icon]})
-            for field_name, value in {
-                "icon_type": icon_type,
-                "icon": icon,
-                "icon_background": icon_background,
-            }.items():
-                if value is not None:
-                    setattr(agent_package.metadata, field_name, value)
-                    setattr(app_metadata, field_name, value)
             materialized, skill_warnings = self._resources.materialize_resources(
                 read_member=read_member,
                 invalid_skills=invalid_skills,
@@ -447,6 +448,8 @@ class RosterAgentPackageImporter:
         except Exception as exc:
             if isinstance(exc, AgentAppNameConflictError):
                 raise AgentNameConflictError() from exc
+            if isinstance(exc, AgentAppMetadataTooLongError):
+                raise InvalidRosterAgentPackageError(str(exc)) from exc
             if isinstance(
                 exc,
                 (

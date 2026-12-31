@@ -13,7 +13,7 @@ import { renderWorkflowComponent } from '../../__tests__/workflow-test-env'
 import { CUSTOM_NODE } from '../../constants'
 import { CUSTOM_ITERATION_START_NODE } from '../../nodes/iteration-start/constants'
 import { WorkflowCanvas } from '../../shortcuts/workflow-canvas'
-import { BlockEnum, ControlMode } from '../../types'
+import { BlockEnum } from '../../types'
 import { useNodeKeyboardInteractions } from '../use-node-keyboard-interactions'
 import { useNodesInteractions } from '../use-nodes-interactions'
 
@@ -220,7 +220,7 @@ it.each(['readonly', 'comment', 'locked', 'start'] as const)(
       ],
       initialStoreState: {
         canvasReadOnly: mode === 'readonly',
-        controlMode: mode === 'comment' ? ControlMode.Comment : ControlMode.Pointer,
+        isCommentMode: mode === 'comment',
       },
     })
     await focusNode()

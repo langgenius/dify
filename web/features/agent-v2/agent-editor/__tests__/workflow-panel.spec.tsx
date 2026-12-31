@@ -9,24 +9,20 @@ import { zWorkflowAgentComposerResponse } from '@dify/contracts/api/console/apps
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
-import { renderEditor as renderEditorWithoutRouter } from '@/app/components/workflow/editor-resource/__tests__/render'
+import { renderEditor } from '@/app/components/workflow/editor-resource/__tests__/render'
 import { WorkflowAgentMetadataFilter } from '@/app/components/workflow/nodes/agent-v2/components/knowledge-metadata-filter'
 import { toast } from '@/app/notifications'
 import { WorkflowInlineAgentEditor } from '@/features/agent-v2/agent-editor/workflow-panel'
 import { AgentScope } from '@/features/agent-v2/analytics'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
+import { createBrowserRouterWrapper } from '@/test/browser-router'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper, seedAppDetail, seedFeatures } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppDetailFixture } from '@/test/fixtures/app'
-import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
-import { createNuqsTestRenderer } from '@/test/nuqs-testing'
-
-const navigation = createTestNavigation({ url: '/app/app-1/workflow', params: { appId: 'app-1' } })
-const renderEditor = createRouterTestRenderer(renderEditorWithoutRouter, navigation)
 
 const ssePost = vi.hoisted(() => vi.fn<import('@/test/stream-recorder').RecordedStreamCall>())
 
@@ -207,8 +203,8 @@ function renderWorkspace({
     open,
     onSaveInlineToRoster,
   }
-  const render = createNuqsTestRenderer((ui) => renderEditor(ui, { queryClient }))
-  const result = render(<WorkflowInlineAgentEditor {...props} />)
+  const { wrapper } = createBrowserRouterWrapper('/app/app-1/workflow')
+  const result = renderEditor(<WorkflowInlineAgentEditor {...props} />, { queryClient, wrapper })
   return {
     ...result,
     queryClient,
