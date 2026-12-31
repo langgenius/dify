@@ -3,6 +3,7 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, ClassVar, NotRequired, TypedDict, override
@@ -88,8 +89,12 @@ class DraftVarLoader(VariableLoader):
         tenant_id: str,
         user_id: str,
         fallback_variables: Sequence[VariableBase] | None = None,
+        *,
+        session: Session | None = None,
     ):
+        """Load from the engine or borrow its caller-owned session for transaction-local reads."""
         self._engine = engine
+        self._session = session
         self._app_id = app_id
         self._user_id = user_id
         self._tenant_id = tenant_id
@@ -98,8 +103,15 @@ class DraftVarLoader(VariableLoader):
     def _selector_to_tuple(self, selector: Sequence[str]) -> tuple[str, str]:
         return (selector[0], selector[1])
 
+    def _read_session(self) -> AbstractContextManager[Session]:
+        """Close only sessions owned by this loader, including on failure."""
+        if self._session is not None:
+            return nullcontext(self._session)
+        return Session(self._engine, expire_on_commit=False)
+
     @override
     def load_variables(self, selectors: list[list[str]]) -> list[VariableBase]:
+        """Resolve draft selectors without closing a borrowed session or sharing it across threads."""
         if not selectors:
             return []
 
@@ -108,7 +120,7 @@ class DraftVarLoader(VariableLoader):
 
         files: list[File] = []
         offloaded_draft_vars: list[WorkflowDraftVariable] = []
-        with Session(bind=self._engine, expire_on_commit=False) as session:
+        with self._read_session() as session:
             srv = WorkflowDraftVariableService(session)
             draft_vars = srv.get_draft_variables_by_selectors(self._app_id, selectors, user_id=self._user_id)
 
@@ -137,7 +149,7 @@ class DraftVarLoader(VariableLoader):
 
         # The files above are the same instances held by the variables, so loading their
         # storage keys here is visible through `variable_by_selector` as well.
-        with Session(bind=self._engine) as session:
+        with self._read_session() as session:
             storage_key_loader = StorageKeyLoader(
                 session,
                 tenant_id=self._tenant_id,
@@ -145,12 +157,13 @@ class DraftVarLoader(VariableLoader):
             )
             storage_key_loader.load_storage_keys(files)
 
-        # Load offloaded variables using multithreading.
-        # This approach reduces loading time by querying external systems concurrently.
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            offloaded_variables = executor.map(self._load_offloaded_variable, offloaded_draft_vars)
-            for selector, offloaded_variable in offloaded_variables:
-                variable_by_selector[selector] = offloaded_variable
+        # Decoding offloaded values can query file metadata. A borrowed session
+        # must stay on its owning thread.
+        if self._session is not None:
+            variable_by_selector.update(map(self._load_offloaded_variable, offloaded_draft_vars))
+        else:
+            with ThreadPoolExecutor(max_workers=10) as executor:
+                variable_by_selector.update(executor.map(self._load_offloaded_variable, offloaded_draft_vars))
 
         return list(variable_by_selector.values())
 
@@ -179,8 +192,7 @@ class DraftVarLoader(VariableLoader):
             return (draft_var.node_id, draft_var.name), variable
 
         deserialized = json.loads(content)
-        # Runs on a worker thread, so it opens its own session instead of sharing one.
-        with Session(bind=self._engine, expire_on_commit=False) as session:
+        with self._read_session() as session:
             segment = draft_var.build_segment_from_serialized_value(
                 variable_file.value_type, deserialized, session=session
             )
