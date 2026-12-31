@@ -2,7 +2,6 @@ import pytest
 
 from core.workflow.human_input_policy import (
     HumanInputSurface,
-    get_preferred_form_token,
     is_recipient_type_allowed_for_surface,
     resolve_variable_select_input_options,
 )
@@ -29,33 +28,14 @@ from models.human_input import RecipientType
         (RecipientType.CONSOLE, HumanInputSurface.CONSOLE, True),
         (RecipientType.BACKSTAGE, HumanInputSurface.CONSOLE, True),
         (RecipientType.STANDALONE_WEB_APP, HumanInputSurface.CONSOLE, False),
+        (RecipientType.BACKSTAGE, HumanInputSurface.BACKSTAGE, True),
+        (RecipientType.STANDALONE_WEB_APP, HumanInputSurface.BACKSTAGE, False),
     ],
 )
 def test_recipient_type_allowed_per_surface(
     recipient_type: RecipientType, surface: HumanInputSurface, allowed: bool
 ) -> None:
     assert is_recipient_type_allowed_for_surface(recipient_type, surface) is allowed
-
-
-def test_preferred_form_token_uses_shared_priority_order() -> None:
-    recipients = [
-        (RecipientType.STANDALONE_WEB_APP, "web-token"),
-        (RecipientType.CONSOLE, "console-token"),
-        (RecipientType.BACKSTAGE, "backstage-token"),
-    ]
-
-    assert get_preferred_form_token(recipients) == "backstage-token"
-
-
-def test_preferred_form_token_skips_prioritized_type_with_empty_token() -> None:
-    # An empty token is not actionable: the highest-priority recipient that
-    # actually carries a token wins, not the highest-priority type.
-    recipients = [
-        (RecipientType.BACKSTAGE, ""),
-        (RecipientType.CONSOLE, "console-token"),
-    ]
-
-    assert get_preferred_form_token(recipients) == "console-token"
 
 
 @pytest.mark.parametrize("child_options", [["approve", "reject"], []])

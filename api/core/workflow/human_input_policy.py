@@ -21,25 +21,32 @@ class HumanInputSurface(StrEnum):
 
     SERVICE_API = "service_api"
     CONSOLE = "console"
+    # Administrative handling linked from run logs and pause details.
+    BACKSTAGE = "backstage"
     OPENAPI = "openapi"
     WEB_APP = "web_app"
 
 
+# Recipients a surface may act on. Console and Backstage share the authenticated Console
+# endpoints, which additionally require a workspace admin for Backstage tokens.
 # Web App, Service API and OpenAPI responses expose only web-app recipients.
 # The public form endpoint also accepts email links; its admission rules are separate.
 ALLOWED_RECIPIENT_TYPES_BY_SURFACE: dict[HumanInputSurface, frozenset[RecipientType]] = {
     HumanInputSurface.SERVICE_API: frozenset({RecipientType.STANDALONE_WEB_APP}),
     HumanInputSurface.CONSOLE: frozenset({RecipientType.CONSOLE, RecipientType.BACKSTAGE}),
+    HumanInputSurface.BACKSTAGE: frozenset({RecipientType.CONSOLE, RecipientType.BACKSTAGE}),
     HumanInputSurface.OPENAPI: frozenset({RecipientType.STANDALONE_WEB_APP}),
     HumanInputSurface.WEB_APP: frozenset({RecipientType.STANDALONE_WEB_APP}),
 }
 
-# A single HITL form can have multiple recipient records; this shared priority
-# chooses a token after the response surface has restricted the recipients.
-_RECIPIENT_TOKEN_PRIORITY: dict[RecipientType, int] = {
-    RecipientType.BACKSTAGE: 0,
-    RecipientType.CONSOLE: 1,
-    RecipientType.STANDALONE_WEB_APP: 2,
+# The one recipient whose token a surface hands out. A form without that recipient yields
+# no token: another recipient's token would carry different authorization requirements.
+_TOKEN_RECIPIENT_TYPE_BY_SURFACE: dict[HumanInputSurface, RecipientType] = {
+    HumanInputSurface.SERVICE_API: RecipientType.STANDALONE_WEB_APP,
+    HumanInputSurface.CONSOLE: RecipientType.CONSOLE,
+    HumanInputSurface.BACKSTAGE: RecipientType.BACKSTAGE,
+    HumanInputSurface.OPENAPI: RecipientType.STANDALONE_WEB_APP,
+    HumanInputSurface.WEB_APP: RecipientType.STANDALONE_WEB_APP,
 }
 
 
@@ -52,27 +59,12 @@ def is_recipient_type_allowed_for_surface(
     return recipient_type in ALLOWED_RECIPIENT_TYPES_BY_SURFACE[surface]
 
 
-def get_preferred_form_token(
-    recipients: Sequence[tuple[RecipientType, str]],
-) -> str | None:
-    chosen_token: str | None = None
-    chosen_priority: int | None = None
-    for recipient_type, token in recipients:
-        priority = _RECIPIENT_TOKEN_PRIORITY.get(recipient_type)
-        if priority is None or not token:
-            continue
-        if chosen_priority is None or priority < chosen_priority:
-            chosen_priority = priority
-            chosen_token = token
-    return chosen_token
-
-
 class FormDisposition(NamedTuple):
     """How a paused form resolves for one API surface.
 
-    A form's recipients split into those the surface may act on (yielding a resume
-    `form_token`) and those it may not (their channels named in `approval_channels`
-    so the caller is told where approval actually happens instead).
+    `form_token` belongs to the surface's own recipient, if the form has one.
+    `approval_channels` names the channels of recipients the surface may not act on,
+    so the caller is told where approval actually happens instead.
     """
 
     form_token: str | None
@@ -86,13 +78,15 @@ def disposition_for_surface(
 ) -> FormDisposition:
     """Select from existing recipients for an explicit response entry, without I/O.
 
-    Only nonempty tokens allowed by the surface are actionable; an empty allowed
-    subset yields no token. Other recipients contribute approval channels.
+    Only a nonempty token of the surface's own recipient is returned; there is no
+    fallback to another recipient. Disallowed recipients contribute approval channels.
     """
     allowed = ALLOWED_RECIPIENT_TYPES_BY_SURFACE[surface]
-    actionable = [(recipient_type, token) for recipient_type, token in recipients if recipient_type in allowed]
+    token_recipient_type = _TOKEN_RECIPIENT_TYPE_BY_SURFACE[surface]
     return FormDisposition(
-        form_token=get_preferred_form_token(actionable),
+        form_token=next(
+            (token for recipient_type, token in recipients if recipient_type == token_recipient_type and token), None
+        ),
         approval_channels=sorted(
             {recipient_type.approval_channel for recipient_type, _ in recipients if recipient_type not in allowed}
         ),

@@ -12,7 +12,8 @@ concerns inside the appropriate owner rather than top-level feature folders.
 
 The legacy `/form/[token]` route consumes shared presentation while retaining its
 existing transport. `/form-v2/[token]` and `/human-input/[formToken]` compose the
-public and Console owners respectively. Workflow previews also consume shared
+public and Console owners respectively, and `/human-input/backstage/[formToken]` composes
+the Console owner for classic forms. Workflow previews also consume shared
 form presentation; they do not own public verification or Console authentication.
 
 Public form owners bind their token and transport to the shared uploader's

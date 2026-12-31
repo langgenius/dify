@@ -7,7 +7,7 @@ These scenarios have no linked tests in this repository. Each row identifies the
 | A mixed-recipient pause offers different links by surface              | untested | Compare selected links and excluded email recipients on all four surfaces.                                  |
 | An email-only pause exposes the channel without a public response link | untested | Compare a pause notice with the link sent separately to the email recipient.                                |
 | Console reveals only the owning workspace’s form definition            | untested | Compare definition visibility by active workspace and recipient kind.                                       |
-| A public page shows the rendered task and site                         | untested | Read each supported public link and compare the content with a Console-only link.                           |
+| A public page shows the rendered task and site                         | untested | Read each supported public link and compare the content with the configured form.                           |
 | A missing site or archived workspace prevents public viewing           | untested | Exercise both unavailable-site and archived-workspace reads.                                                |
 | Runtime choices are shown as resolved options                          | untested | Compare both views with the paused variable’s values and check that the selector is absent.                 |
 | An unsubmitted but expired form differs between views                  | untested | Compare late definition reads and submission outcomes on both surfaces.                                     |

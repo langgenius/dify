@@ -33,9 +33,13 @@ from core.workflow.nodes.human_input.entities import (
     UserActionConfig,
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
+from extensions.ext_login import DifyLoginManager, unauthorized_handler
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
+from libs.external_api import ExternalApi
 from models import Account
+from models.account import TenantAccountRole
 from models.enums import WorkflowRunTriggeredFrom
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
@@ -49,8 +53,8 @@ from tests.helpers.unit.model_factories import make_account, make_app
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
 
-def _account(*, account_id: str = "user-1") -> Account:
-    return make_account(account_id=account_id, name="Console User", email=f"{account_id}@example.com")
+def _account(*, account_id: str = "user-1", role: TenantAccountRole | None = None) -> Account:
+    return make_account(account_id=account_id, name="Console User", email=f"{account_id}@example.com", role=role)
 
 
 def _app() -> App:
@@ -167,7 +171,7 @@ def test_get_form_definition_success(app: Flask, monkeypatch: pytest.MonkeyPatch
     handler = unwrap(api.get)
 
     with app.test_request_context("/console/api/form/human_input/token", method="GET"):
-        response = handler(api, "tenant-1", form_token="token")
+        response = handler(api, "tenant-1", _account(), form_token="token")
 
     payload = json.loads(response.get_data(as_text=True))
     assert payload["form_content"] == definition.form_content
@@ -190,7 +194,7 @@ def test_get_form_definition_not_found(app: Flask, monkeypatch: pytest.MonkeyPat
 
     with app.test_request_context("/console/api/form/human_input/token", method="GET"):
         with pytest.raises(NotFoundError):
-            handler(api, "tenant-1", form_token="token")
+            handler(api, "tenant-1", _account(), form_token="token")
 
 
 def test_post_form_invalid_recipient_type(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -458,6 +462,7 @@ def _persist_console_form(
     tenant_id: str,
     access_token: str,
     definition: FormDefinition,
+    recipient_type: RecipientType = RecipientType.CONSOLE,
 ) -> None:
     form = HumanInputForm(
         id=form_id,
@@ -483,8 +488,8 @@ def _persist_console_form(
         id=f"recipient-{form_id}",
         form_id=form_id,
         delivery_id=delivery.id,
-        recipient_type=RecipientType.CONSOLE,
-        recipient_payload=json.dumps({"TYPE": RecipientType.CONSOLE}),
+        recipient_type=recipient_type,
+        recipient_payload=json.dumps({"TYPE": recipient_type}),
         access_token=access_token,
     )
     with sqlite_session_factory.begin() as session:
@@ -514,7 +519,7 @@ def test_get_form_definition_reads_real_form_via_session_factory(
     handler = unwrap(api.get)
 
     with app.test_request_context("/console/api/form/human_input/console-get-token", method="GET"):
-        response = handler(api, "tenant-1", form_token="console-get-token")
+        response = handler(api, "tenant-1", _account(), form_token="console-get-token")
 
     parsed = FormDefinition.model_validate_json(response.get_data(as_text=True))
     assert parsed.form_content == "# Approve release"
@@ -523,7 +528,7 @@ def test_get_form_definition_reads_real_form_via_session_factory(
 
     with app.test_request_context("/console/api/form/human_input/console-get-token", method="GET"):
         with pytest.raises(NotFoundError):
-            handler(api, "tenant-other", form_token="console-get-token")
+            handler(api, "tenant-other", _account(), form_token="console-get-token")
 
 
 def test_post_form_submits_real_form_via_session_factory(
@@ -569,6 +574,106 @@ def test_post_form_submits_real_form_via_session_factory(
         assert persisted.status == HumanInputFormStatus.SUBMITTED
         assert persisted.selected_action_id == "approve"
         assert persisted.submission_user_id == account.id
+
+
+def _persist_backstage_form(sqlite_session_factory: sessionmaker[Session]) -> None:
+    _persist_console_form(
+        sqlite_session_factory,
+        form_id="form-backstage",
+        tenant_id="tenant-1",
+        access_token="backstage-token",
+        definition=FormDefinition(
+            form_content="# Release",
+            rendered_content="# Release",
+            user_actions=[UserActionConfig(id="approve", title="Approve")],
+            expiration_time=datetime(2099, 1, 1, tzinfo=UTC),
+        ),
+        recipient_type=RecipientType.BACKSTAGE,
+    )
+
+
+@pytest.mark.parametrize("role", [TenantAccountRole.OWNER, TenantAccountRole.ADMIN])
+# spec: human-input-classic-forms/only-workspace-admins-handle-a-backstage-link
+def test_backstage_form_is_readable_and_submittable_by_workspace_admins(
+    app: Flask, sqlite_session_factory: sessionmaker[Session], role: TenantAccountRole
+) -> None:
+    _persist_backstage_form(sqlite_session_factory)
+    api = ConsoleHumanInputFormApi()
+    account = _account(account_id="admin-1", role=role)
+
+    with app.test_request_context("/console/api/form/human_input/backstage-token", method="GET"):
+        response = unwrap(api.get)(api, "tenant-1", account, form_token="backstage-token")
+    assert json.loads(response.get_data(as_text=True))["rendered_content"] == "# Release"
+
+    with app.test_request_context("/console/api/form/human_input/backstage-token", method="POST"):
+        unwrap(api.post)(
+            api,
+            HumanInputFormSubmitPayload(inputs={}, action="approve"),
+            "tenant-1",
+            account,
+            form_token="backstage-token",
+        )
+    with sqlite_session_factory() as session:
+        persisted = session.get(HumanInputForm, "form-backstage")
+        assert persisted is not None
+        assert persisted.status == HumanInputFormStatus.SUBMITTED
+        assert persisted.submission_user_id == "admin-1"
+
+
+@pytest.mark.parametrize(
+    "role", [TenantAccountRole.EDITOR, TenantAccountRole.NORMAL, TenantAccountRole.DATASET_OPERATOR, None]
+)
+# spec: human-input-classic-forms/only-workspace-admins-handle-a-backstage-link
+def test_backstage_form_is_missing_for_other_members_and_stays_open(
+    app: Flask, sqlite_session_factory: sessionmaker[Session], role: TenantAccountRole | None
+) -> None:
+    _persist_backstage_form(sqlite_session_factory)
+    api = ConsoleHumanInputFormApi()
+    account = _account(role=role)
+
+    with app.test_request_context("/console/api/form/human_input/backstage-token", method="GET"):
+        with pytest.raises(NotFoundError):
+            unwrap(api.get)(api, "tenant-1", account, form_token="backstage-token")
+    with app.test_request_context("/console/api/form/human_input/backstage-token", method="POST"):
+        with pytest.raises(NotFoundError):
+            unwrap(api.post)(
+                api,
+                HumanInputFormSubmitPayload(inputs={}, action="approve"),
+                "tenant-1",
+                account,
+                form_token="backstage-token",
+            )
+    with sqlite_session_factory() as session:
+        persisted = session.get(HumanInputForm, "form-backstage")
+        assert persisted is not None
+        assert persisted.status == HumanInputFormStatus.WAITING
+        assert persisted.submitted_at is None
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_backstage_form_requires_sign_in(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    _persist_backstage_form(sqlite_session_factory)
+    apply_config_overrides(monkeypatch, LOGIN_DISABLED=False, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    app = Flask(__name__)
+    manager = DifyLoginManager()
+    manager.init_app(app)
+    manager.request_loader(lambda _request: None)
+    manager.unauthorized_handler(unauthorized_handler)
+    ExternalApi(app).add_resource(ConsoleHumanInputFormApi, "/form/<string:form_token>")
+
+    response = app.test_client().open(
+        "/form/backstage-token",
+        method=method,
+        json={"inputs": {}, "action": "approve"} if method == "POST" else None,
+    )
+
+    assert response.status_code == 401
+    with sqlite_session_factory() as session:
+        persisted = session.get(HumanInputForm, "form-backstage")
+        assert persisted is not None
+        assert persisted.status == HumanInputFormStatus.WAITING
 
 
 def test_workflow_events_finished_reads_real_run_and_app_via_session_factory(

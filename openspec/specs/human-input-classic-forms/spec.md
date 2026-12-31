@@ -8,14 +8,21 @@ Define how recipients open, attach files to and submit classic Human Input forms
 
 ### Requirement: Present the appropriate recipient link for each caller
 
-A paused run SHALL expose an actionable form link only for a recipient the caller’s surface may use. Console SHALL prefer Backstage over Console when both are available. Web App, Service API and OpenAPI pause responses SHALL expose only a standalone Web App recipient link. Other recipients SHALL be represented by their distinct approval channels.
+A paused run SHALL expose an actionable form link only for a recipient the caller’s surface may use. Live, reconnected and restored Console conversations SHALL expose only the Console link; run logs and pause details SHALL expose only the Backstage link. Web App, Service API and OpenAPI responses SHALL expose only a standalone Web App link. No surface SHALL substitute another recipient’s link. Other recipients SHALL be represented by their distinct approval channels.
 
 #### Scenario: A mixed-recipient pause offers different links by surface
 
 - **GIVEN** a classic form has Backstage, Console, standalone Web App and email recipients
-- **WHEN** an editor sees the Console pause and a caller receives a Web App, Service API or OpenAPI pause response
-- **THEN** the editor receives the Backstage link and the other caller receives the standalone Web App link
+- **WHEN** an editor sees the pause in a Console conversation and a caller receives a Web App, Service API or OpenAPI pause response
+- **THEN** the editor receives the Console link and the other caller receives the standalone Web App link
 - **AND** neither response exposes an email recipient’s private link
+
+#### Scenario: Pause details link to the Backstage page
+
+- **GIVEN** a paused run awaits one classic form with a Backstage recipient and another with only a Console recipient
+- **WHEN** a workspace member opens the run’s pause details
+- **THEN** the first form links to its dedicated signed-in Backstage page
+- **AND** the second form has no link
 
 #### Scenario: An email-only pause exposes the channel without a public response link
 
@@ -25,21 +32,33 @@ A paused run SHALL expose an actionable form link only for a recipient the calle
 
 ### Requirement: Resolve Console and public form views separately
 
-Console SHALL require a signed-in account in the owning workspace and a Console or Backstage recipient. A direct public link SHALL accept standalone Web App, member email, external email and classic Backstage recipients. An unknown or ineligible link SHALL appear missing. The public view SHALL require an active form and an available site in an unarchived workspace.
+Console SHALL require a signed-in account in the owning workspace and a Console or Backstage recipient. A Backstage recipient SHALL also require a workspace owner or admin. A direct public link SHALL accept only standalone Web App, member email and external email recipients. An unknown or ineligible link SHALL appear missing. The public view SHALL require an active form and an available site in an unarchived workspace.
 
 #### Scenario: Console reveals only the owning workspace’s form definition
 
-- **GIVEN** a signed-in editor in the owning workspace has a Console or Backstage link for an unsubmitted form
+- **GIVEN** a signed-in editor in the owning workspace has a Console link for an unsubmitted form
 - **WHEN** the editor opens the link and then tries from a different active workspace
 - **THEN** the first view exposes the form definition, inputs, actions and expiration time
 - **AND** the other workspace cannot find the form and a standalone Web App link is also unavailable through Console
 
+#### Scenario: Only workspace admins handle a Backstage link
+
+- **GIVEN** a waiting form in the owning workspace has a Backstage link
+- **WHEN** a signed-in owner or admin opens and submits it
+- **THEN** the form is shown and the response is accepted
+- **AND** any other member finds no form when reading or submitting, and the form stays open
+
+#### Scenario: A signed-in link is refused on the public page
+
+- **GIVEN** a waiting form has a Backstage or Console link
+- **WHEN** someone uses that link to read, submit or request an upload grant through the public page
+- **THEN** each attempt finds no form and the form stays open
+
 #### Scenario: A public page shows the rendered task and site
 
 - **GIVEN** the app has an available site and an active classic form with defaults and actions
-- **WHEN** a recipient opens the standalone Web App, member email, external email or Backstage link directly
+- **WHEN** a recipient opens the standalone Web App, member email or external email link directly
 - **THEN** the page provides the rendered content, input definitions, resolved default values as text, configured actions, expiry and app site information
-- **AND** a Console-only link returns no public form
 
 #### Scenario: A missing site or archived workspace prevents public viewing
 
@@ -55,8 +74,8 @@ Console SHALL require a signed-in account in the owning workspace and a Console 
 
 #### Scenario: An unsubmitted but expired form differs between views
 
-- **GIVEN** the deadline has passed for an unsubmitted form with a Backstage recipient
-- **WHEN** a signed-in editor in the owning workspace retrieves the definition and the direct public link is opened
+- **GIVEN** the deadline has passed for an unsubmitted form with Console and standalone Web App recipients
+- **WHEN** a signed-in editor in the owning workspace opens the Console link and a recipient opens the public link
 - **THEN** Console can still return the definition with its original expiration time, the public view reports expiry and neither surface accepts a submission
 
 ### Requirement: Authorize attachments for an active public form

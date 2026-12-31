@@ -39,6 +39,7 @@ from enums.creator import CreatorUserRole
 from libs.external_api import error_responses
 from libs.login import login_required
 from models import Account, App
+from models.human_input import RecipientType
 from models.model import AppMode
 from models.workflow import WorkflowRun
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -94,13 +95,24 @@ class ConsoleHumanInputFormApi(Resource):
         if not is_recipient_type_allowed_for_surface(form.recipient_type, HumanInputSurface.CONSOLE):
             raise NotFoundError("form not found")
 
+    @staticmethod
+    def _ensure_backstage_access(form: Form, current_user: Account) -> None:
+        """Backstage forms additionally require an owner or admin of the form's workspace.
+
+        The caller must already have matched the form to the account's current workspace.
+        Other accounts see the form as missing, like any other ineligible token.
+        """
+        if form.recipient_type == RecipientType.BACKSTAGE and not current_user.is_admin_or_owner:
+            raise NotFoundError("form not found")
+
     @error_responses(FormSubmittedError)
     @setup_required
     @login_required
     @account_initialization_required
     @console_ns.response(200, "Success", console_ns.models[ConsoleHumanInputFormDefinitionResponse.__name__])
+    @with_current_user
     @with_current_tenant_id
-    def get(self, current_tenant_id: str, form_token: str):
+    def get(self, current_tenant_id: str, current_user: Account, form_token: str):
         """
         Get human input form definition by form token.
 
@@ -112,12 +124,13 @@ class ConsoleHumanInputFormApi(Resource):
             raise NotFoundError(f"form not found, token={form_token}")
 
         self._ensure_console_access(form, current_tenant_id)
+        self._ensure_backstage_access(form, current_user)
 
         return _jsonify_form_definition(form, inputs=service.resolve_form_inputs(form))
 
     @error_responses(FormExpiredError, FormSubmittedError, InvalidFormDataError)
-    @account_initialization_required
     @login_required
+    @account_initialization_required
     @with_current_user
     @with_current_tenant_id
     @model_validate(HumanInputFormSubmitPayload)
@@ -150,6 +163,7 @@ class ConsoleHumanInputFormApi(Resource):
 
         self._ensure_console_access(form, current_tenant_id)
         self._ensure_console_recipient_type(form)
+        self._ensure_backstage_access(form, current_user)
         recipient_type = form.recipient_type
         # The type checker is not smart enough to validate the following invariant.
         # So we need to assert it manually.

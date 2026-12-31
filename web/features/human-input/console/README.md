@@ -6,16 +6,20 @@ It reuses the Console authentication boundary and the existing form
 presentation in [form]. Login redirects preserve the form URL. The backend remains the
 authority for workspace access and recipient eligibility.
 
-- `form.tsx` owns fetching, submission, expiry, and completion/error states.
+- `approval-form.tsx` owns expiry, submission and completion/error states.
+- `form.tsx` supplies the V2 requests for `/human-input/[formToken]`.
+- `backstage-form.tsx` supplies the classic V1 requests for
+  `/human-input/backstage/[formToken]`, the administrative page that pause details link
+  to. The backend limits it to workspace owners and admins, and it is available whether
+  or not the V2 release gate is on. `backstage-definition.ts` validates its response.
 - `definition.ts` validates the generated Console response, then maps ordered
   `resolved_form.parts`, field defaults, actions and expiration to the shared UI.
 - `links.ts` maps backstage links from Console pause details to this page.
   Public V2 and unrelated links are left unchanged.
 
-Reads and submissions use the generated GET/POST contract for
+V2 reads and submissions use the generated GET/POST contract for
 `/console/api/form/human-input/v2/{form_token}`. Submission sends `inputs` and
 `action`. Errors never fall back to the old form endpoint or another auth surface.
-No generated contracts or backend code are modified here.
 
 Public `/form/[token]` and `/form-v2/[token]` pages keep their existing behavior.
 This Console page retains its current authenticated upload path. Form-scoped

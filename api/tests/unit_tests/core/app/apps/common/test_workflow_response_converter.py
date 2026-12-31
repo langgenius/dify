@@ -912,8 +912,8 @@ def _build_paused_human_input_response(
         (InvokeFrom.WEB_APP, "web-app-token"),
         (InvokeFrom.SERVICE_API, "web-app-token"),
         (InvokeFrom.OPENAPI, "web-app-token"),
-        (InvokeFrom.DEBUGGER, "backstage-token"),
-        (InvokeFrom.EXPLORE, "backstage-token"),
+        (InvokeFrom.DEBUGGER, "console-token"),
+        (InvokeFrom.EXPLORE, "console-token"),
         (InvokeFrom.TRIGGER, None),
         (InvokeFrom.VALIDATION, None),
         (InvokeFrom.PUBLISHED_PIPELINE, None),
@@ -946,6 +946,8 @@ def test_pause_response_selects_token_for_invocation_surface(
         (InvokeFrom.OPENAPI, RecipientType.BACKSTAGE),
         (InvokeFrom.DEBUGGER, RecipientType.STANDALONE_WEB_APP),
         (InvokeFrom.EXPLORE, RecipientType.STANDALONE_WEB_APP),
+        (InvokeFrom.DEBUGGER, RecipientType.BACKSTAGE),
+        (InvokeFrom.EXPLORE, RecipientType.BACKSTAGE),
     ],
 )
 def test_pause_response_without_surface_recipient_has_no_token(

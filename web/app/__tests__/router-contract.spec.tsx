@@ -579,6 +579,7 @@ describe('startup screen', () => {
       '/form/:token',
       '/form-v2/:token',
       '/human-input/:formToken',
+      '/human-input/backstage/:formToken',
       '/agent/:token',
       '/chat/:token',
       '/chatbot/:token',
