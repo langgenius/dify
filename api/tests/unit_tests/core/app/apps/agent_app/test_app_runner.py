@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import replace
 from datetime import timedelta
@@ -83,6 +84,7 @@ from core.app.apps.agent_chat.generate_response_converter import AgentChatAppGen
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.execution_coordinator import AppExecutionState
+from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, DifyRunContext, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import (
     AppQueueEvent,
@@ -94,6 +96,7 @@ from core.app.entities.queue_entities import (
     QueueRetrieverResourcesEvent,
 )
 from core.app.llm.model_access import ModelRuntimeProfile
+from core.moderation.output_moderation import ModerationRule, OutputModeration
 from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentToolLayers
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
@@ -128,6 +131,7 @@ from services.agent_calls.contracts import (
 )
 from services.agent_calls.logs import AgentCallLogs
 from services.agent_calls.service import AgentCallService
+from services.errors.file import UploadFileReferenceNotFoundError
 from tests.unit_tests.core.app.task_pipeline.test_easy_ui_based_generate_task_pipeline import (
     _make_entity,
     _make_pipeline,
@@ -488,6 +492,7 @@ def _run(
     agent_soul: AgentSoulConfig | None = None,
     inputs: Mapping[str, str | int] | None = None,
     difyctl_pat_encrypted: str | None = None,
+    output_moderator: Callable[[str], str] | None = None,
 ) -> None:
     runner.run(
         dify_context=_dify_ctx(),
@@ -502,6 +507,7 @@ def _run(
         model_name="gpt-4o-mini",
         queue_manager=qm,
         difyctl_pat_encrypted=difyctl_pat_encrypted,
+        output_moderator=output_moderator,
     )
 
 
@@ -660,6 +666,315 @@ def test_successful_turn_persists_usage_without_a_queue_consumer(sqlite_session:
     _assert_persisted_usage(
         sqlite_session, prompt_tokens=3, answer_tokens=5, total_price=Decimal("0.000165"), total_tokens=8
     )
+    sqlite_session.expire_all()
+    assert sqlite_session.get_one(Message, "msg-1").answer == "hello agent"
+
+
+def test_successful_turn_persists_answer_without_usage_and_escapes_templates(sqlite_session: Session) -> None:
+    _add_message(sqlite_session)
+    client = _ScriptedAgentBackendRunClient(_text_delta("hi {{user}}"), _succeeded({"text": "hi {{user}}"}))
+
+    _run(_runner(client, _FakeSessionStore()), _FakeQueueManager())
+
+    sqlite_session.expire_all()
+    assert sqlite_session.get_one(Message, "msg-1").answer == "hi {user}"
+
+
+def test_successful_turn_persists_answer_when_stop_races_after_terminal(sqlite_session: Session) -> None:
+    _add_message(sqlite_session)
+    qm = _FakeQueueManager(reject_when_stopped=True)
+
+    class _StopAfterTerminalClient(_ScriptedAgentBackendRunClient):
+        @override
+        def stream_events(
+            self,
+            run_id: str,
+            *,
+            after: str | None = None,
+            should_stop: Callable[[], bool] | None = None,
+        ) -> Iterator[RunEvent]:
+            for run_event in super().stream_events(run_id, after=after, should_stop=should_stop):
+                if isinstance(run_event, RunSucceededEvent):
+                    qm.request_stop()
+                yield run_event
+
+    client = _StopAfterTerminalClient(
+        _text_delta("hello "),
+        _text_delta("agent"),
+        _succeeded(
+            {"text": "hello agent"},
+            usage=AgentRunUsage(prompt_tokens=3, completion_tokens=5, total_price=Decimal("0.000165"), latency=0.5),
+        ),
+    )
+
+    with pytest.raises(GenerateTaskStoppedError):
+        _run(_runner(client, _FakeSessionStore()), qm)
+
+    sqlite_session.expire_all()
+    stored = sqlite_session.get_one(Message, "msg-1")
+    assert stored.answer == "hello agent"
+    assert stored.message_tokens == 3
+    assert stored.answer_tokens == 5
+    metadata = json.loads(stored.message_metadata or "{}")
+    assert "agent_stop_confirmed" not in metadata
+
+
+@pytest.mark.parametrize(
+    ("existing_answer", "existing_metadata", "expected_answer"),
+    [
+        ("", json.dumps({"agent_stop_confirmed": True}), ""),
+        ("already moderated", "{}", "already moderated"),
+    ],
+    ids=["confirmed-stop", "existing-answer"],
+)
+def test_successful_turn_does_not_overwrite_confirmed_stop_or_existing_answer(
+    sqlite_session: Session,
+    existing_answer: str,
+    existing_metadata: str,
+    expected_answer: str,
+) -> None:
+    message = _message_record()
+    message.answer = existing_answer
+    message.message_metadata = existing_metadata
+    sqlite_session.add(message)
+    sqlite_session.commit()
+
+    _run(_runner(_hello_agent_client(), _FakeSessionStore()), _FakeQueueManager())
+
+    sqlite_session.expire_all()
+    assert sqlite_session.get_one(Message, "msg-1").answer == expected_answer
+
+
+def test_successful_turn_with_output_moderator_moderates_once_and_marks_queue_events(
+    sqlite_session: Session,
+) -> None:
+    _add_message(sqlite_session)
+    qm = _FakeQueueManager()
+    calls: list[str] = []
+
+    def moderator(text: str) -> str:
+        calls.append(text)
+        return f"moderated:{text}"
+
+    _run(_runner(_hello_agent_client(), _FakeSessionStore()), qm, output_moderator=moderator)
+
+    sqlite_session.expire_all()
+    stored = sqlite_session.get_one(Message, "msg-1")
+    assert calls == ["hello agent"]
+    assert stored.answer == "moderated:hello agent"
+    assert stored.message_tokens == 3
+    assert stored.answer_tokens == 5
+    chunks = [event for event in qm.events if isinstance(event, QueueLLMChunkEvent)]
+    ends = [event for event in qm.events if isinstance(event, QueueMessageEndEvent)]
+    assert len(chunks) == 1
+    assert chunks[0].output_moderated is True
+    assert chunks[0].chunk.delta.message.content == "moderated:hello agent"
+    assert len(ends) == 1
+    assert ends[0].output_moderated is True
+    assert ends[0].llm_result is not None
+    assert ends[0].llm_result.message.content == "moderated:hello agent"
+
+
+def test_successful_turn_with_output_moderator_failure_persists_usage_and_fails_closed(
+    sqlite_session: Session,
+) -> None:
+    _add_message(sqlite_session)
+    qm = _FakeQueueManager()
+
+    def failing_evaluator(_text: str) -> None:
+        raise RuntimeError("moderation unavailable")
+
+    handler = OutputModeration(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        rule=ModerationRule(type="keywords", config={"keywords": "secret"}),
+        output_evaluator=failing_evaluator,
+    )
+
+    def moderator(text: str) -> str:
+        moderated, flagged = handler.moderation_completion(completion=text)
+        return moderated if flagged else text
+
+    with pytest.raises(RuntimeError, match="moderation unavailable"):
+        _run(_runner(_hello_agent_client(), _FakeSessionStore()), qm, output_moderator=moderator)
+
+    sqlite_session.expire_all()
+    stored = sqlite_session.get_one(Message, "msg-1")
+    assert stored.answer == ""
+    assert stored.message_tokens == 3
+    assert stored.answer_tokens == 5
+    assert not any(isinstance(e, (QueueLLMChunkEvent, QueueMessageEndEvent)) for e in qm.events)
+
+
+def test_real_output_moderation_backend_failure_preserves_existing_fail_open_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _FailingBackend:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def moderation_for_outputs(self, _text: str) -> Any:
+            raise RuntimeError("provider timeout")
+
+    monkeypatch.setattr("core.moderation.output_moderation.ModerationFactory", _FailingBackend)
+    handler = OutputModeration(
+        tenant_id="tenant-1",
+        app_id="app-1",
+        rule=ModerationRule(type="keywords", config={"keywords": "secret"}),
+    )
+
+    moderated, flagged = handler.moderation_completion(completion="hello agent")
+
+    assert moderated == "hello agent"
+    assert flagged is False
+
+
+def test_cancel_returning_succeeded_enforces_output_moderator(sqlite_session: Session) -> None:
+    _add_message(sqlite_session)
+    qm = _FakeQueueManager()
+    calls: list[str] = []
+
+    class _CancelReturnsSucceededClient(_StopBeforeSecondDeltaClient):
+        @override
+        def cancel_run_and_wait(
+            self,
+            run_id: str,
+            request: CancelRunRequest | None = None,
+            *,
+            after: str | None = None,
+        ) -> RunCancelledEvent:
+            self.cancel_after.append(after)
+            self.cancel_run(run_id, request)
+            return _succeeded(  # type: ignore[return-value]
+                {"text": "completed on cancel"},
+                usage=AgentRunUsage(prompt_tokens=9, completion_tokens=4, total_price=Decimal("0.05"), latency=0.2),
+            )
+
+    def moderator(text: str) -> str:
+        calls.append(text)
+        return f"moderated:{text}"
+
+    client = _CancelReturnsSucceededClient(qm, _text_delta("hello "), _text_delta("agent"))
+
+    with pytest.raises(GenerateTaskStoppedError):
+        _run(_runner(client, _FakeSessionStore()), qm, output_moderator=moderator)
+
+    sqlite_session.expire_all()
+    stored = sqlite_session.get_one(Message, "msg-1")
+    assert calls == ["completed on cancel"]
+    assert stored.answer == "moderated:completed on cancel"
+    assert stored.message_tokens == 9
+    assert stored.answer_tokens == 4
+    metadata = json.loads(stored.message_metadata or "{}")
+    assert "agent_stop_confirmed" not in metadata
+
+
+@pytest.mark.parametrize("error_kind", ["validation", "unexpected-db"])
+def test_persist_message_usage_handles_upload_validation_and_propagates_db_errors(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    error_kind: str,
+) -> None:
+    _add_message(sqlite_session)
+    sqlite_session.commit()
+    answer_with_file = "/files/00000000-0000-4000-8000-000000000001/file-preview?timestamp=1&nonce=a&sign=b"
+    usage = LLMUsage.from_metadata({"prompt_tokens": 4, "completion_tokens": 6, "total_price": Decimal("0.10")})
+
+    def fail_upload_validation(*_args: Any, **_kwargs: Any) -> Any:
+        if error_kind == "validation":
+            raise UploadFileReferenceNotFoundError({"00000000-0000-4000-8000-000000000001"})
+        raise RuntimeError("db connection lost")
+
+    monkeypatch.setattr(app_runner_module, "trusted_upload_file_ids", lambda text: {"file-1"} if text else set())
+    monkeypatch.setattr(
+        app_runner_module,
+        "lock_and_validate_owned_upload_files_in_session",
+        fail_upload_validation,
+    )
+
+    if error_kind == "unexpected-db":
+        with pytest.raises(RuntimeError, match="db connection lost"):
+            AgentAppRunner._persist_message_usage(
+                message_id="msg-1",
+                usage=usage,
+                answer=answer_with_file,
+                tenant_id="tenant-1",
+            )
+        sqlite_session.expire_all()
+        stored = sqlite_session.get_one(Message, "msg-1")
+        assert stored.answer == ""
+        assert stored.message_tokens == 0
+    else:
+        AgentAppRunner._persist_message_usage(
+            message_id="msg-1",
+            usage=usage,
+            answer=answer_with_file,
+            tenant_id="tenant-1",
+        )
+        sqlite_session.expire_all()
+        stored = sqlite_session.get_one(Message, "msg-1")
+        assert stored.answer == ""
+        assert stored.message_tokens == 4
+        assert stored.answer_tokens == 6
+
+
+def test_real_message_based_queue_manager_detach_after_publish_still_persists_moderated_answer(
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _add_message(sqlite_session)
+    fake_redis = type(
+        "_FakeRedis",
+        (),
+        {
+            "setex": lambda self, *_args, **_kwargs: None,
+            "get": lambda self, *_args, **_kwargs: None,
+            "delete": lambda self, *_args, **_kwargs: None,
+        },
+    )()
+    monkeypatch.setattr("core.app.apps.base_app_queue_manager.redis_client", fake_redis)
+    monkeypatch.setattr("core.app.apps.execution_coordinator.redis_client", fake_redis)
+
+    qm = MessageBasedAppQueueManager(
+        task_id="task-real-1",
+        user_id="user-1",
+        invoke_from=InvokeFrom.WEB_APP,
+        conversation_id="conv-1",
+        app_mode=AppMode.AGENT.value,
+        message_id="msg-1",
+    )
+    listener_saw_chunk = threading.Event()
+    calls: list[str] = []
+
+    def listener() -> None:
+        gen = qm.listen()
+        for msg in gen:
+            if isinstance(msg.event, QueueLLMChunkEvent):
+                listener_saw_chunk.set()
+                # Simulate client disconnecting right after publish_text_answer() called
+                # stop_listen(TERMINAL) and before QueueMessageEndEvent is saved.
+                gen.close()
+                return
+
+    def moderator(text: str) -> str:
+        calls.append(text)
+        return f"moderated:{text}"
+
+    listener_thread = threading.Thread(target=listener, daemon=True)
+    listener_thread.start()
+    try:
+        _run(_runner(_hello_agent_client(), _FakeSessionStore()), qm, output_moderator=moderator)
+        assert listener_saw_chunk.wait(timeout=5)
+    finally:
+        listener_thread.join(timeout=5)
+
+    assert qm.execution_state is AppExecutionState.TERMINAL
+    assert calls == ["hello agent"]
+    sqlite_session.expire_all()
+    stored = sqlite_session.get_one(Message, "msg-1")
+    assert stored.answer == "moderated:hello agent"
+    assert stored.message_tokens == 3
+    assert stored.answer_tokens == 5
 
 
 @pytest.mark.parametrize(

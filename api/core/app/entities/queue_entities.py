@@ -74,6 +74,7 @@ class QueueLLMChunkEvent(AppQueueEvent):
 
     event: QueueEvent = QueueEvent.LLM_CHUNK
     chunk: LLMResultChunk
+    output_moderated: bool = False
 
 
 @dataclass(kw_only=True, slots=True)
@@ -283,6 +284,7 @@ class QueueMessageEndEvent(AppQueueEvent):
 
     event: QueueEvent = QueueEvent.MESSAGE_END
     llm_result: LLMResult | None = None
+    output_moderated: bool = False
 
 
 @dataclass(kw_only=True, slots=True)

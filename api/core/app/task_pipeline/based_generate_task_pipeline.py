@@ -1,5 +1,6 @@
 import logging
 import time
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,6 +30,37 @@ from models.model import AppMode, Message
 from repositories.conversation_access import require_web_message_owner
 
 logger = logging.getLogger(__name__)
+
+
+def create_output_moderation(
+    application_generate_entity: AppGenerateEntity,
+    moderation: Any | None = None,
+) -> OutputModeration | None:
+    """Bind an enabled app output check unless the platform owns the rule's OpenAI checks."""
+    app_config = application_generate_entity.app_config
+    rule = app_config.sensitive_word_avoidance
+    if rule is None:
+        return None
+    outputs_config = rule.config.get("outputs_config")
+    if isinstance(outputs_config, dict) and outputs_config.get("enabled") is False:
+        return None
+
+    resolved_moderation = moderation if moderation is not None else get_app_moderation()
+    platform_owned = rule.type == "openai_moderation" and platform_owns_openai_moderation(application_generate_entity)
+    if resolved_moderation is not None:
+        output_evaluator = resolved_moderation.output_evaluator(app_config, platform_owned=platform_owned)
+        if output_evaluator is None:
+            return None
+    elif platform_owned:
+        return None
+    else:
+        output_evaluator = None
+    return OutputModeration(
+        tenant_id=app_config.tenant_id,
+        app_id=app_config.app_id,
+        rule=ModerationRule(type=rule.type, config=rule.config),
+        output_evaluator=output_evaluator,
+    )
 
 
 class BasedGenerateTaskPipeline[AppGenerateEntityT: AppGenerateEntity]:
@@ -146,32 +178,7 @@ class BasedGenerateTaskPipeline[AppGenerateEntityT: AppGenerateEntity]:
 
     def _init_output_moderation(self) -> OutputModeration | None:
         """Bind an enabled app output check unless the platform owns the rule's OpenAI checks."""
-        app_config = self._application_generate_entity.app_config
-        rule = app_config.sensitive_word_avoidance
-        if rule is None:
-            return None
-        outputs_config = rule.config.get("outputs_config")
-        if isinstance(outputs_config, dict) and outputs_config.get("enabled") is False:
-            return None
-
-        platform_owned = rule.type == "openai_moderation" and platform_owns_openai_moderation(
-            self._application_generate_entity
-        )
-        moderation = self._moderation
-        if moderation is not None:
-            output_evaluator = moderation.output_evaluator(app_config, platform_owned=platform_owned)
-            if output_evaluator is None:
-                return None
-        elif platform_owned:
-            return None
-        else:
-            output_evaluator = None
-        return OutputModeration(
-            tenant_id=app_config.tenant_id,
-            app_id=app_config.app_id,
-            rule=ModerationRule(type=rule.type, config=rule.config),
-            output_evaluator=output_evaluator,
-        )
+        return create_output_moderation(self._application_generate_entity, self._moderation)
 
     def moderation_replacement(self, error: Exception) -> tuple[str, str] | None:
         """Render platform verdicts using a matching app preset or chat default; never hide backend failures."""

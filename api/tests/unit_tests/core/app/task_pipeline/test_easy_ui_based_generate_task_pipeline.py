@@ -924,6 +924,100 @@ class TestSaveMessage:
             **({"agent_stop_requested": True} if app_mode == AppMode.AGENT else {}),
         }
 
+    def test_agent_stop_preserves_already_committed_answer(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
+    ) -> None:
+        stored_message(
+            _message_row(
+                answer="completed answer",
+                message_tokens=13,
+                answer_tokens=8,
+                total_price=Decimal("0.21"),
+                currency="GBP",
+                provider_response_latency=7,
+                message_metadata=json.dumps({"usage": {"total_tokens": 21}}),
+            )
+        )
+        pipeline = _make_pipeline(_make_entity(ChatAppGenerateEntity, AppMode.AGENT))
+        priced_model(pipeline)
+
+        _stream(pipeline, QueueStopEvent(stopped_by=QueueStopEvent.StopBy.USER_MANUAL))
+
+        saved = _saved(sqlite_session)
+        assert saved.answer == "completed answer"
+        assert (saved.message_tokens, saved.answer_tokens, saved.total_price) == (13, 8, Decimal("0.21"))
+        assert (saved.currency, saved.provider_response_latency) == ("GBP", 7)
+        assert _metadata(saved) == {
+            "annotation_reply": None,
+            "retriever_resources": [],
+            "usage": {"total_tokens": 21},
+            "reasoning": {},
+            "agent_stop_requested": True,
+        }
+
+    def test_agent_message_end_does_not_overwrite_confirmed_stop(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
+    ) -> None:
+        stored_message(
+            _message_row(
+                answer="partial before cancel",
+                message_tokens=13,
+                answer_tokens=8,
+                total_price=Decimal("0.21"),
+                currency="GBP",
+                provider_response_latency=7,
+                message_metadata=json.dumps({"agent_stop_confirmed": True, "usage": {"total_tokens": 21}}),
+            )
+        )
+        pipeline = _make_pipeline(_make_entity(ChatAppGenerateEntity, AppMode.AGENT))
+        priced_model(pipeline)
+
+        _stream(pipeline, _end("late completed answer"))
+
+        saved = _saved(sqlite_session)
+        assert saved.answer == "partial before cancel"
+        assert (saved.message_tokens, saved.answer_tokens, saved.total_price) == (13, 8, Decimal("0.21"))
+        assert (saved.currency, saved.provider_response_latency) == ("GBP", 7)
+        assert _metadata(saved)["agent_stop_confirmed"] is True
+        assert _metadata(saved)["usage"] == {"total_tokens": 21}
+
+    def test_output_moderated_queue_events_skip_consumer_moderation(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        priced_model: Callable[[EasyUIBasedGenerateTaskPipeline], None],
+    ) -> None:
+        stored_message()
+        rule = SensitiveWordAvoidanceEntity(
+            type="keywords",
+            config={
+                "keywords": "secret",
+                "inputs_config": {"enabled": False},
+                "outputs_config": {"enabled": True, "preset_response": "Blocked."},
+            },
+        )
+        pipeline = _make_pipeline(_make_entity(ChatAppGenerateEntity, AppMode.AGENT, sensitive_word_avoidance=rule))
+        priced_model(pipeline)
+        calls: list[str] = []
+        assert pipeline.output_moderation_handler is not None
+        pipeline.output_moderation_handler.output_evaluator = lambda text: calls.append(text) or None
+
+        chunk = _llm("moderated:hello")
+        chunk.output_moderated = True
+        end = _end("moderated:hello")
+        end.output_moderated = True
+        responses = _stream(pipeline, chunk, end)
+
+        assert calls == []
+        assert any(isinstance(response, MessageEndStreamResponse) for response in responses)
+        assert _saved(sqlite_session).answer == "moderated:hello"
+
     @pytest.mark.parametrize("metadata", ["{", "[]"])
     def test_stop_recovers_invalid_existing_metadata(
         self,
