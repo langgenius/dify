@@ -85,11 +85,17 @@ def dataset_admission[**P, R](
     return declare
 
 
-def _admit_dataset_request[R](view: Callable[..., R]) -> Callable[..., R]:
-    """Apply a view's declared policy once; reject invalid decorator metadata before serving requests."""
+def get_dataset_admission_policy(view: Callable[..., object]) -> DatasetAdmissionPolicy:
+    """Return a view's declared dataset admission policy, rejecting invalid metadata."""
     policy = vars(view).get("__dataset_admission_policy__", DatasetAdmissionPolicy())
     if not isinstance(policy, DatasetAdmissionPolicy):
         raise TypeError("View admission policy must be a DatasetAdmissionPolicy.")
+    return policy
+
+
+def _admit_dataset_request[R](view: Callable[..., R]) -> Callable[..., R]:
+    """Apply a view's declared policy once; reject invalid decorator metadata before serving requests."""
+    policy = get_dataset_admission_policy(view)
 
     @wraps(view)
     def admitted(*args: Any, **kwargs: Any) -> R:

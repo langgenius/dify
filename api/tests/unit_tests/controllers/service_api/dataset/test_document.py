@@ -33,6 +33,7 @@ from controllers.service_api.dataset.document import (
     DocumentUpdateByTextApi,
 )
 from controllers.service_api.dataset.error import ArchivedDocumentImmutableError
+from controllers.service_api.flask_admission import get_dataset_admission_policy
 from enums.knowledge import KnowledgeProviderFailure
 from fields.service_api.document import DocumentListQuery, DocumentTextCreatePayload, DocumentTextUpdate
 from libs.exception import BaseHTTPException
@@ -592,13 +593,13 @@ class TestDocumentControllerDelegation:
 
 class TestDocumentAdmissionPolicies:
     def test_create_by_text_declares_rate_and_billing_checks(self) -> None:
-        policy = DocumentAddByTextApi.post.__dataset_admission_policy__
+        policy = get_dataset_admission_policy(DocumentAddByTextApi.post)
 
         assert policy.rate_limit is True
         assert policy.billing_resources == ("vector_space", "documents")
 
     def test_delete_declares_rate_limit(self) -> None:
-        policy = DocumentApi.delete.__dataset_admission_policy__
+        policy = get_dataset_admission_policy(DocumentApi.delete)
 
         assert policy.rate_limit is True
         assert policy.billing_resources == ()
@@ -665,7 +666,11 @@ def test_download_stream_retains_archive_until_response_closes(
         assert response.mimetype == "application/zip"
         assert "selection.zip" in response.headers["Content-Disposition"]
         assert archive.exists()
-        assert b"".join(response.response) == b"PK\x03\x04payload"
+        chunks: list[bytes] = []
+        for chunk in response.response:
+            assert isinstance(chunk, bytes)
+            chunks.append(chunk)
+        assert b"".join(chunks) == b"PK\x03\x04payload"
         response.close()
         assert not archive.exists()
     assert documents.calls == [
@@ -677,7 +682,8 @@ def test_batch_status_preserves_empty_results_and_maps_a_missing_dataset(
     app: Flask, request_context: RequestContext, documents: RecordingDocuments
 ) -> None:
     dataset_id = uuid4()
-    documents.responses["get_batch_indexing_status"] = {"data": []}
+    empty_batch: list[object] = []
+    documents.responses["get_batch_indexing_status"] = {"data": empty_batch}
     with app.test_request_context():
         assert DocumentIndexingStatusApi().get(request_context, dataset_id, "batch") == {"data": []}
         documents.errors["get_batch_indexing_status"] = DatasetNotFoundError()
