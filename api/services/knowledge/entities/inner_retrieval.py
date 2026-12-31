@@ -14,12 +14,12 @@ adapter owns the response envelope and serialization.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, NotRequired
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from services.knowledge.entities.metadata import SupportedComparisonOperator
-from services.knowledge.entities.retrieval import Source
+from services.knowledge.entities.retrieval import AttachmentInfoDict, Source
 from services.knowledge.entities.retrieval_settings import KeywordSetting, VectorSetting, WeightsDict
 
 type JsonScalar = str | int | float | bool | None
@@ -37,6 +37,21 @@ class InnerKnowledgeRetrieveCaller(BaseModel):
     app_id: str = Field(min_length=1)
     user_from: Literal["account", "end-user"]
     invoke_from: str = Field(min_length=1)
+    # Both identifiers are supplied only by the Agent App execution layer.
+    conversation_id: str | None = Field(default=None, min_length=1)
+    agent_run_id: str | None = Field(default=None, min_length=1)
+
+
+class InnerAttachmentInfo(AttachmentInfoDict):
+    """Only the trusted bridge may publish a run-scoped image handle."""
+
+    knowledge_ref: NotRequired[str]
+
+
+class InnerKnowledgeSource(Source[InnerAttachmentInfo]):
+    """Project detached sources without adding handles to public citation schemas."""
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class InnerKnowledgeRetrieveModelConfig(BaseModel):
@@ -236,5 +251,5 @@ class InnerKnowledgeRetrieveResult(BaseModel):
         protected_namespaces=(),
     )
 
-    results: list[Source]
+    results: list[InnerKnowledgeSource]
     usage: InnerKnowledgeRetrieveUsage

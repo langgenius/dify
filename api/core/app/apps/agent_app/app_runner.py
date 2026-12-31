@@ -84,7 +84,11 @@ from graphon.model_runtime.errors.invoke import (
 from models.agent import AgentConfigVersionKind
 from models.agent_config_entities import AgentSoulConfig
 from models.model import Message, MessageAgentThought
-from services.agent.knowledge_citations import knowledge_sources_from_tool_part
+from services.agent.knowledge_citations import (
+    knowledge_sources_from_tool_part,
+    render_knowledge_images,
+    split_knowledge_image_delta,
+)
 from services.agent.streamed_answer import FileReplyText, without_transfer_links
 from services.agent_calls.logs import CALL_TOOL_NAMES, AgentCallThinking
 
@@ -1051,7 +1055,9 @@ class AgentAppRunner:
                 self._publish_terminal_answer(
                     queue_manager=queue_manager,
                     model_name=model_name,
-                    answer=answer,
+                    answer=render_knowledge_images(
+                        answer, context=dify_context, conversation_id=conversation_id, run_id=terminal.run_id
+                    ),
                     query=query,
                     usage=terminal_usage,
                 )
@@ -1179,35 +1185,43 @@ class AgentAppRunner:
         )
         text_delta_debouncer = _TextDeltaDebouncer(debounce_seconds=self._text_delta_debounce_seconds)
         last_event_id: str | None = None
+        pending_image_text = ""
 
-        def persist_answer_text(content_delta: str) -> None:
-            if process_recorder.file_reply is not None:
+        def persist_answer_text(content_delta: str, *, flush: bool = False) -> None:
+            if content_delta and process_recorder.file_reply is not None:
                 content_delta = process_recorder.file_reply.push(content_delta)
-            if content_delta:
-                publish_safe_text(content_delta)
+            if content_delta or (flush and pending_image_text):
+                publish_safe_text(content_delta, flush=flush)
 
-        def publish_safe_text(content_delta: str) -> None:
-            try:
-                process_recorder.append_answer_text(content_delta)
-            except Exception:
-                db.session.rollback()
-                logger.warning(
-                    "Failed to persist Agent App answer text: run_id=%s message_id=%s",
-                    run_id,
-                    message_id,
-                    exc_info=True,
-                )
+        def publish_safe_text(content_delta: str, *, flush: bool = False) -> None:
+            """Keep raw text for suffix trimming; only the provisional SSE hides split markers."""
+            nonlocal pending_image_text
+            if content_delta:
+                try:
+                    process_recorder.append_answer_text(content_delta)
+                except Exception:
+                    db.session.rollback()
+                    logger.warning(
+                        "Failed to persist Agent App answer text: run_id=%s message_id=%s",
+                        run_id,
+                        message_id,
+                        exc_info=True,
+                    )
+            visible, pending_image_text = split_knowledge_image_delta(pending_image_text + content_delta)
+            if flush:
+                visible += pending_image_text
+                pending_image_text = ""
             publish_agent_message_delta(
                 queue_manager=queue_manager,
                 model_name=model_name,
-                delta=content_delta,
+                delta=visible,
                 user_query=query,
             )
 
         def flush_pending_agent_message_text() -> None:
             pending_text = text_delta_debouncer.flush()
-            if pending_text:
-                persist_answer_text(pending_text)
+            if pending_text or pending_image_text:
+                persist_answer_text(pending_text or "", flush=True)
 
         cancellation_attempted = False
 
@@ -1309,7 +1323,7 @@ class AgentAppRunner:
         try:
             flush_pending_agent_message_text()
             if process_recorder.file_reply is not None and (tail := process_recorder.file_reply.finish()):
-                publish_safe_text(tail)
+                publish_safe_text(tail, flush=True)
         except GenerateTaskStoppedError:
             if terminal is not None:
                 if close_delegation is not None:

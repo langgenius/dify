@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from core.app.file_access import DatabaseFileAccessController
 from core.rag.entities import ParentMode, Rule
 from models.dataset import ChildChunk, Dataset, Document, DocumentSegment, SegmentAttachmentBinding
-from models.model import UploadFile
+from models.model import App, AppMode, UploadFile
 from models.tools import ToolFile
 from repositories.knowledge.document_query_repository import get_document_process_rule
 from services.entities.file_access import FileAccessScopeView
@@ -133,6 +133,39 @@ def retrieved_segment_statement(*, tenant_id: str, dataset_ids: Sequence[str]) -
             DocumentSegment.enabled.is_(True),
         )
     )
+
+
+def get_retrieved_image(
+    session: Session,
+    *,
+    tenant_id: str,
+    app_id: str,
+    dataset_id: str,
+    document_id: str,
+    segment_id: str,
+    upload_id: str,
+) -> tuple[UploadFile, str, dict[str, object] | None] | None:
+    """Require an open read session and a prior hit; return image, owning text and document metadata, else None.
+
+    Check the entire chain in one statement, so revoking a binding invalidates even a still-live handle.
+    """
+    statement = (
+        retrieved_segment_statement(tenant_id=tenant_id, dataset_ids=[dataset_id])
+        .join(SegmentAttachmentBinding, SegmentAttachmentBinding.segment_id == DocumentSegment.id)
+        .join(UploadFile, UploadFile.id == SegmentAttachmentBinding.attachment_id)
+        .where(
+            DocumentSegment.id == segment_id,
+            DocumentSegment.document_id == document_id,
+            SegmentAttachmentBinding.tenant_id == tenant_id,
+            SegmentAttachmentBinding.dataset_id == dataset_id,
+            SegmentAttachmentBinding.document_id == document_id,
+            UploadFile.tenant_id == tenant_id,
+            UploadFile.id == upload_id,
+            select(App.id).where(App.id == app_id, App.tenant_id == tenant_id, App.mode == AppMode.AGENT).exists(),
+        )
+        .with_only_columns(UploadFile, DocumentSegment.content, Document.doc_metadata, maintain_column_froms=True)
+    )
+    return session.execute(statement).tuples().first()
 
 
 def get_segment_dataset(segment: DocumentSegment, *, session: Session) -> Dataset | None:

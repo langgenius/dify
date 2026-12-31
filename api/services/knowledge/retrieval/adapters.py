@@ -11,7 +11,7 @@ from core.rag.index_processor.constant.query_type import QueryType
 from core.rag.models.document import Document
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from models.dataset import Dataset
-from models.model import App
+from models.model import App, AppMode
 from services.errors.knowledge_retrieval import (
     InnerKnowledgeRetrieveAppNotFoundError,
     InnerKnowledgeRetrieveAppTenantMismatchError,
@@ -31,12 +31,13 @@ class SQLAlchemyInnerKnowledgeRetrievalScope:
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._sessions = session_factory
 
-    def validate_inner_retrieval_scope(self, *, tenant_id: str, app_id: str, dataset_ids: list[str]) -> None:
+    def validate_inner_retrieval_scope(self, *, tenant_id: str, app_id: str, dataset_ids: list[str]) -> bool:
+        """Check trusted claims, raising on invalid owners; return whether the persisted app is an Agent App."""
         with self._sessions() as session:
-            app_tenant_id = session.scalar(select(App.tenant_id).where(App.id == app_id).limit(1))
-            if app_tenant_id is None:
+            app = session.execute(select(App.tenant_id, App.mode).where(App.id == app_id)).one_or_none()
+            if app is None:
                 raise InnerKnowledgeRetrieveAppNotFoundError(f"App '{app_id}' not found")
-            if app_tenant_id != tenant_id:
+            if app.tenant_id != tenant_id:
                 raise InnerKnowledgeRetrieveAppTenantMismatchError(
                     f"App '{app_id}' does not belong to tenant '{tenant_id}'"
                 )
@@ -51,6 +52,7 @@ class SQLAlchemyInnerKnowledgeRetrievalScope:
                 raise InnerKnowledgeRetrieveDatasetTenantMismatchError(
                     f"Datasets do not belong to tenant '{tenant_id}': {', '.join(mismatched_ids)}"
                 )
+            return app.mode == AppMode.AGENT
 
 
 class DatasetCandidateRetriever(InternalDatasetCandidateRetriever):

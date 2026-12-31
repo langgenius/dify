@@ -84,7 +84,12 @@ def _placeholder(item: MediaUrl, rejection_reason: str | None) -> str:
     meta = item.vendor_metadata or {}
     filename = meta.get("filename", "media")
     mime_type = meta.get("mime_type", "unknown MIME")
-    locator = json.dumps(meta.get("locator", {}), ensure_ascii=False, separators=(",", ":"))
+    source = meta.get("locator", {})
+    if isinstance(source, dict) and "knowledge_ref" in source:
+        if rejection_reason is not None:
+            return "[read_media fallback: knowledge image rejected. Proceed with the retrieved text.]"
+        return f"[Historical read_media content omitted ({filename}, {mime_type}). Retrieve the image again if needed.]"
+    locator = json.dumps(source, ensure_ascii=False, separators=(",", ":"))
     if rejection_reason is not None:
         return (
             f"[read_media fallback: the model provider rejected multimodal {meta.get('modality', 'media')} "

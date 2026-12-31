@@ -231,6 +231,7 @@ class DifyKnowledgeEagerResult(BaseModel):
     query: str
     observation: str
     status: Literal["success", "empty", "temporarily_unavailable"]
+    has_run_scoped_images: bool = Field(default=False, exclude_if=lambda value: not value)
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
