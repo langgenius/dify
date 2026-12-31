@@ -509,6 +509,7 @@ class CandidateSearch:
                         "dataset": dataset,
                         "query": query or "",
                         "top_k": request.top_k,
+                        "expand_top_k": len(request.dataset_ids) == 1,
                         "document_filter": document_filter,
                         "metadata_condition": metadata_condition,
                         "attachment_ids": [attachment_id] if attachment_id else None,
@@ -559,6 +560,7 @@ class CandidateSearch:
         metadata_condition: MetadataFilteringCondition | None,
         attachment_ids: list[str] | None,
         all_documents: list[Document],
+        expand_top_k: bool = False,
     ) -> None:
         try:
             with flask_app.app_context():
@@ -567,6 +569,7 @@ class CandidateSearch:
                         dataset=dataset,
                         query=query,
                         top_k=top_k,
+                        expand_top_k=expand_top_k,
                         document_filter=document_filter,
                         metadata_condition=metadata_condition,
                         attachment_ids=attachment_ids,
@@ -596,6 +599,7 @@ class CandidateSearch:
         metadata_condition: MetadataFilteringCondition | None,
         attachment_ids: list[str] | None,
         override_top_k: bool = False,
+        expand_top_k: bool = False,
         configure_economy_reranking: bool = False,
     ) -> list[Document]:
         if dataset.provider == "external" and query:
@@ -644,6 +648,9 @@ class CandidateSearch:
                 else 4
             )
         )
+        if expand_top_k:
+            # Keep extra candidates for authorization and filtering before the final result limit.
+            effective_top_k = max(effective_top_k, top_k)
         physical_document_ids = (
             list(document_filter.physical_document_ids)
             if document_filter and document_filter.physical_document_ids is not None
