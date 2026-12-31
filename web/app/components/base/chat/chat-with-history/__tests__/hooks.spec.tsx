@@ -102,6 +102,14 @@ const setInputUrl = (inputs: Record<string, string>) => {
   window.history.replaceState({}, '', `/?${new URLSearchParams(inputs)}`)
 }
 
+const compressAndEncodeBase64 = async (value: string) => {
+  const stream = new Response(new TextEncoder().encode(value)).body!.pipeThrough(
+    new CompressionStream('gzip'),
+  )
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer())
+  return btoa(String.fromCharCode(...bytes))
+}
+
 const createConversationItem = (overrides: Partial<ConversationItem> = {}): ConversationItem => ({
   id: 'conversation-1',
   name: 'Conversation 1',
@@ -2431,6 +2439,36 @@ describe('useChatWithHistory', () => {
       // Assert
       await waitFor(() => {
         expect(result.current.conversationList[0]!.name).toBe('Updated Name')
+      })
+    })
+  })
+
+  // Scenario: URL-provided sys.conversation_id deep-links /chat and /agent webapps (issue #41997).
+  describe('URL conversation_id deep linking', () => {
+    it('should prioritize URL conversation_id over localStorage', async () => {
+      setConversationIdInfo('app-1', 'stored-conv-id')
+      setInputUrl({
+        'sys.conversation_id': await compressAndEncodeBase64('url-conv-id'),
+      })
+      mockFetchConversations.mockResolvedValue(createConversationData())
+      mockFetchChatList.mockResolvedValue({ data: [] })
+
+      const { result } = await renderWithClient(() => useChatWithHistory())
+
+      await waitFor(() => {
+        expect(result!.current.currentConversationId).toBe('url-conv-id')
+      })
+    })
+
+    it('should fall back to localStorage when no URL conversation_id is provided', async () => {
+      setConversationIdInfo('app-1', 'stored-conv-id')
+      mockFetchConversations.mockResolvedValue(createConversationData())
+      mockFetchChatList.mockResolvedValue({ data: [] })
+
+      const { result } = await renderWithClient(() => useChatWithHistory())
+
+      await waitFor(() => {
+        expect(result!.current.currentConversationId).toBe('stored-conv-id')
       })
     })
   })
