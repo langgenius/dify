@@ -433,16 +433,7 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
         self, run_id: str, tenant_id: str, app_id: str
     ) -> WorkflowRun | None:
         """Fallback to PostgreSQL query for records not in LogStore (with tenant isolation)."""
-        from sqlalchemy import select
-        from sqlalchemy.orm import sessionmaker
-
-        from extensions.ext_database import db
-
-        with sessionmaker(db.engine).begin() as session:
-            stmt = select(WorkflowRun).where(
-                WorkflowRun.id == run_id, WorkflowRun.tenant_id == tenant_id, WorkflowRun.app_id == app_id
-            )
-            return session.scalar(stmt)
+        return self._control_repository.get_workflow_run_by_id(tenant_id, app_id, run_id)
 
     @override
     def get_workflow_run_by_id_without_tenant(
@@ -523,14 +514,7 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
 
     def _fallback_get_workflow_run_by_id(self, run_id: str) -> WorkflowRun | None:
         """Fallback to PostgreSQL query for records not in LogStore."""
-        from sqlalchemy import select
-        from sqlalchemy.orm import sessionmaker
-
-        from extensions.ext_database import db
-
-        with sessionmaker(db.engine).begin() as session:
-            stmt = select(WorkflowRun).where(WorkflowRun.id == run_id)
-            return session.scalar(stmt)
+        return self._control_repository.get_workflow_run_by_id_without_tenant(run_id)
 
     @override
     def get_workflow_runs_count(
