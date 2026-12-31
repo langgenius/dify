@@ -18,6 +18,7 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
+from repositories.app.inner_query_repository import SQLAlchemyInnerAppQueryRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -37,6 +38,8 @@ from services.app.discovery_gateway import EnterpriseAppDiscoveryAccess
 from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
+from services.app.inner_end_user_service import InnerEndUserService
+from services.app.inner_query_service import InnerAppQueryService
 from services.app.query_service import AppDiscoveryService
 from services.app.run_access import AppRunAccessService
 from services.app.run_access_gateway import MemberAppPermissions
@@ -70,6 +73,8 @@ class AppServices:
     webapp_access_settings: WebAppAccessSettingsService
     console: ConsoleAppService
     enterprise: EnterpriseAppService
+    inner_queries: InnerAppQueryService
+    inner_end_users: InnerEndUserService
     triggers: AppTriggerStore
     trigger_status: AppTriggerService
     create_trigger_publication_service: Callable[[Session], AppTriggerPublicationService]
@@ -124,6 +129,7 @@ def build_app_services(
         recommended_packages=recommended_packages,
     )
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
+    inner_apps = SQLAlchemyInnerAppQueryRepository(session_factory=database_client)
     workspaces = WorkspaceRepository(database_client)
     member_permissions = MemberAppPermissions(resources=rbac_resources, workspaces=workspaces)
     return AppServices(
@@ -170,6 +176,12 @@ def build_app_services(
             ),
             workflow_runs=WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker=database_client),
             now=naive_utc_now,
+        ),
+        inner_queries=InnerAppQueryService(
+            repository=inner_apps,
+        ),
+        inner_end_users=InnerEndUserService(
+            repository=inner_apps,
         ),
         triggers=triggers,
         trigger_status=AppTriggerService(triggers=triggers),

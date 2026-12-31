@@ -17,6 +17,7 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.resource_cleanup_repository import WorkspaceResourceCleanupRepository
+from repositories.workspace.resource_transfer_repository import WorkspaceResourceTransferRepository
 from repositories.workspace.workspace_repository import WorkspaceMemberRemovalRepository, WorkspaceRepository
 from services.account.adapters import RedisInvitationTokenStore
 from services.api_token_service import ApiTokenCache
@@ -39,6 +40,8 @@ from services.workspace.gateways import (
     WorkspaceOwnerTransferGateway,
     WorkspaceProvisioningEffectsGateway,
 )
+from services.workspace.inner_command_service import InnerWorkspaceCommandService
+from services.workspace.inner_query_service import InnerWorkspaceQueryService
 from services.workspace.member_service import (
     InvitedAccountRegistration,
     WorkspaceInvitationService,
@@ -64,6 +67,8 @@ class WorkspaceServices:
     identity: WorkspaceIdentityGateway
     resource_cleanup: WorkspaceResourceCleanupService
     plugin_parameters: PluginParameterService
+    inner_queries: InnerWorkspaceQueryService
+    inner_commands: InnerWorkspaceCommandService
 
 
 @contextmanager
@@ -166,5 +171,12 @@ def build_workspace_services(
             subscriptions=trigger_subscriptions,
             builders=trigger_builders,
             plugins=DaemonPluginParameterGateway(providers=trigger_providers),
+        ),
+        inner_queries=InnerWorkspaceQueryService(
+            repository=workspaces,
+        ),
+        inner_commands=InnerWorkspaceCommandService(
+            repository=workspaces,
+            resource_transfers=WorkspaceResourceTransferRepository(session_factory=database_client),
         ),
     )

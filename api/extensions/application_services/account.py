@@ -59,6 +59,8 @@ from services.account.forgot_password_adapters import (
     SystemFeatureServiceForgotPasswordRegistrationPolicy,
 )
 from services.account.forgot_password_service import AccountForgotPasswordService
+from services.account.inner_command_service import InnerAccountCommandService
+from services.account.inner_query_service import InnerAccountQueryService
 from services.account.login_adapters import (
     AccountActivationConsoleAuthInvitationGateway,
     DeploymentConsoleAuthPolicyGateway,
@@ -123,6 +125,8 @@ class AccountServices:
     profile: AccountProfileService
     lifecycle: AccountService
     identity: AccountIdentityGateway
+    inner_queries: InnerAccountQueryService
+    inner_commands: InnerAccountCommandService
 
 
 def _build_account_oauth_service(
@@ -379,4 +383,11 @@ def build_account_services(
             passwords=passwords,
         ),
         profile=AccountProfileService(accounts=accounts),
+        inner_queries=InnerAccountQueryService(
+            repository=accounts,
+        ),
+        inner_commands=InnerAccountCommandService(
+            repository=accounts,
+            invalidate_token_cache=partial(invalidate_oauth_token_cache, redis),
+        ),
     )

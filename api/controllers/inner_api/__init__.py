@@ -41,6 +41,14 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     from .knowledge import retrieval
     from .knowledge_fs import background, storage, texts, tidb_binding, vectors
     from .plugin import agent_config, plugin, skills
+    from .v1 import accounts as v1_accounts
+    from .v1 import apps as v1_apps
+    from .v1 import credentials as v1_credentials
+    from .v1 import datasets as v1_datasets
+    from .v1 import end_users as v1_end_users
+    from .v1 import oauth_tokens as v1_oauth_tokens
+    from .v1 import workflows as v1_workflows
+    from .v1 import workspaces as v1_workspaces
     from .workspace import workspace
 
     return (
@@ -74,6 +82,14 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         human_input_contact,
         human_input_channel,
         human_input_sync,
+        v1_accounts,
+        v1_apps,
+        v1_credentials,
+        v1_datasets,
+        v1_end_users,
+        v1_oauth_tokens,
+        v1_workflows,
+        v1_workspaces,
     )
 
 
@@ -108,6 +124,14 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     _human_input_contact,
     _human_input_channel,
     _human_input_sync,
+    _v1_accounts,
+    _v1_apps,
+    _v1_credentials,
+    _v1_datasets,
+    _v1_end_users,
+    _v1_oauth_tokens,
+    _v1_workflows,
+    _v1_workspaces,
 ) = _register_controllers()
 
 api.add_namespace(inner_api_ns)
@@ -138,6 +162,14 @@ __all__ = [
     "_plugin",
     "_runtime_credentials",
     "_skills",
+    "_v1_accounts",
+    "_v1_apps",
+    "_v1_credentials",
+    "_v1_datasets",
+    "_v1_end_users",
+    "_v1_oauth_tokens",
+    "_v1_workflows",
+    "_v1_workspaces",
     "_workspace",
     "api",
     "bp",

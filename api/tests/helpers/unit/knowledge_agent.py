@@ -65,6 +65,7 @@ from services.authorization_server.contracts import (
     Reach,
 )
 from services.authorization_server.errors import OAuthError
+from services.authorization_server.inner_token_service import InnerOAuthTokenService
 from services.authorization_server.registry import ProtectedResource, ResourceRegistry
 from services.authorization_server.verify import TokenVerifier
 from services.knowledge_agent.authentication import KnowledgeAgentBearerAuthentication
@@ -570,6 +571,9 @@ def world_application_services(
         # A world that does not register the openapi server does not offer it.
         openapi=openapi
         or ProtectedResource(spec=OPENAPI_RESOURCE, policy=OpenApiResourcePolicy(enabled=lambda: False)),
+        inner_tokens=InnerOAuthTokenService(
+            repository=SQLAlchemyOAuthAccessTokenRepository(session_factory=world.sessions, redis_client=world.redis)
+        ),
     )
     return KnowledgeAgentApplicationServices(
         authorization_server=authorization_server,
