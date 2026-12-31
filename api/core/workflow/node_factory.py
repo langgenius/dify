@@ -87,6 +87,7 @@ from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from graphon.nodes.tool.entities import ToolProviderType
+from graphon.runtime import RuntimeState
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from models.model import Conversation
 from services.file_service import UploadFileCreator
@@ -102,7 +103,7 @@ if TYPE_CHECKING:
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from core.tools.workflow_as_tool.tool import WorkflowTool
     from core.workflow.nodes.agent_v2.output_file_access import WorkflowOutputFileAuthority
-    from graphon.runtime import InitParams, RuntimeState
+    from graphon.runtime import InitParams
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 LATEST_VERSION = "latest"
@@ -359,17 +360,15 @@ def _paused_v1_form_ids_from_runtime_state(runtime_state: "RuntimeState") -> Map
 
     The engine clears ``graph_execution.pause_reasons`` when a resumed run starts,
     before Loop / Iteration / Workflow Tool child frames build their nodes, so the
-    mapping is captured while the restored state still carries the reasons. States
-    without a restored execution (test doubles) map to nothing.
+    mapping is captured while the restored state still carries the reasons. Test
+    doubles that stand in for a runtime state carry no execution and map to nothing.
     """
-    execution = getattr(runtime_state, "graph_execution", None)
-    reasons = getattr(execution, "pause_reasons", None)
-    if not isinstance(reasons, list):
+    if not isinstance(runtime_state, RuntimeState):
         return {}
     return paused_v1_form_ids_by_node(
         [
             (reason.node_id, reason.session_id)
-            for reason in reasons
+            for reason in runtime_state.graph_execution.pause_reasons
             if isinstance(reason, HitlRequired)  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
         ]
     )
