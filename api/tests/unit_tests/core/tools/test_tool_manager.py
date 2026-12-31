@@ -190,7 +190,6 @@ def _setup_list_providers_from_api_mocks(
     api_controller: SimpleNamespace,
     workflow_controller: SimpleNamespace,
 ):
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     monkeypatch.setattr(
         "core.tools.tool_manager.dify_config",
         SimpleNamespace(
@@ -404,7 +403,6 @@ def test_get_tool_runtime_builtin_with_credentials_decrypts_and_forks(
     )
     tool_database.session.add(builtin_provider)
     tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
 
     with patch.object(ToolManager, "get_builtin_provider", return_value=controller):
         with patch("core.helper.credential_utils.check_credential_policy_compliance"):
@@ -492,7 +490,6 @@ def test_get_tool_runtime_builtin_refreshes_expired_oauth_credentials(
 
     tool_database.session.add(builtin_provider)
     tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     encrypter = Mock()
     encrypter.decrypt.return_value = {"token": "old"}
     encrypter.encrypt.return_value = {"token": "encrypted"}
@@ -542,7 +539,6 @@ def test_get_tool_runtime_builtin_maps_oauth_refresh_failure_to_credential_error
     )
     tool_database.session.add(builtin_provider)
     tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
 
     encrypter = Mock()
     encrypter.decrypt.return_value = {"token": "expired"}
@@ -631,7 +627,6 @@ def test_get_tool_runtime_builtin_plugin_credential_deleted_raises(
 ):
     plugin_controller = _plugin_controller_for_credential_test("time", "weekday")
 
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch.object(ToolManager, "get_builtin_provider", return_value=plugin_controller):
         with pytest.raises(ToolProviderCredentialValidationError, match="credential .* has been deleted"):
             ToolManager.get_tool_runtime(
@@ -648,7 +643,6 @@ def test_get_tool_runtime_builtin_plugin_without_workspace_credential_raises(
 ):
     plugin_controller = _plugin_controller_for_credential_test("dify-gmail", "send_draft")
 
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch.object(ToolManager, "get_builtin_provider", return_value=plugin_controller):
         with pytest.raises(ToolProviderCredentialValidationError, match="No workspace credential is configured"):
             ToolManager.get_tool_runtime(
@@ -667,7 +661,6 @@ def test_get_tool_runtime_hardcoded_provider_without_credential_raises(
         need_credentials=True,
     )
 
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch.object(ToolManager, "get_builtin_provider", return_value=controller):
         with pytest.raises(ToolProviderCredentialValidationError, match="No credential is configured"):
             ToolManager.get_tool_runtime(
@@ -705,7 +698,6 @@ def test_get_tool_runtime_workflow_path(monkeypatch: pytest.MonkeyPatch, tool_da
     workflow_provider = _workflow_provider(provider_id=provider_id, tenant_id=tenant_id)
     tool_database.session.add(workflow_provider)
     tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     workflow_tool = WorkflowTool(
         workflow_app_id=workflow_provider.app_id,
         workflow_as_tool_id=provider_id,
@@ -1109,7 +1101,6 @@ def test_list_default_builtin_providers_uses_persisted_defaults(
     older_provider.created_at = datetime(2026, 1, 1)
     tool_database.session.add_all([default_provider, older_provider, other_tenant_provider])
     tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     monkeypatch.setattr(
         "core.tools.tool_manager.dify_config",
         SimpleNamespace(SQLALCHEMY_DATABASE_URI_SCHEME=database_scheme),
@@ -1289,7 +1280,6 @@ def test_user_get_api_provider_rejects_another_tenants_provider(tool_database: _
 def test_get_mcp_provider_controller_returns_controller(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
     provider_entity = SimpleNamespace(provider_icon={"background": "#111", "content": "M"})
     controller = Mock()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch("core.tools.tool_manager.MCPToolManageService") as mock_service_cls:
         mock_service = mock_service_cls.return_value
         mock_service.get_provider_by_persisted_reference.return_value = provider_entity
@@ -1303,7 +1293,6 @@ def test_generate_mcp_tool_icon_url_returns_provider_icon(
     monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
 ):
     provider_entity = SimpleNamespace(provider_icon={"background": "#111", "content": "M"})
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch("core.tools.tool_manager.MCPToolManageService") as mock_service_cls:
         mock_service = mock_service_cls.return_value
         mock_service.get_provider_entity_by_persisted_reference.return_value = provider_entity
@@ -1312,7 +1301,6 @@ def test_generate_mcp_tool_icon_url_returns_provider_icon(
 
 
 def test_get_mcp_provider_controller_missing_raises(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch("core.tools.tool_manager.MCPToolManageService") as mock_service_cls:
         mock_service_cls.return_value.get_provider_by_persisted_reference.side_effect = ValueError("missing")
         with pytest.raises(ToolProviderNotFoundError, match="mcp provider mcp-1 not found"):
@@ -1341,7 +1329,6 @@ def test_generate_tool_icon_urls_for_workflow_and_api(monkeypatch: pytest.Monkey
     )
     tool_database.session.add_all([workflow_provider, api_provider])
     tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
 
     assert ToolManager.generate_workflow_tool_icon_url(tenant_id, workflow_provider.id) == {
         "background": "#222",
@@ -1367,7 +1354,6 @@ def test_generate_tool_icon_urls_missing_workflow_and_api_use_default(
         ]
     )
     tool_database.session.commit()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
 
     assert ToolManager.generate_workflow_tool_icon_url(tenant_id, workflow_provider_id)["background"] == "#252525"
     assert ToolManager.generate_api_tool_icon_url(tenant_id, api_provider_id)["background"] == "#252525"

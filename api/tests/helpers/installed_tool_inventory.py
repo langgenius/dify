@@ -25,7 +25,7 @@ import httpx
 import pytest
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.plugin.entities.plugin_daemon import CredentialType
 from models.credential_permission import CredentialPermission
@@ -41,11 +41,6 @@ ACCOUNT_B = "bbbbbbbb-0000-4000-8000-00000000000b"
 ACCOUNT_C = "bbbbbbbb-0000-4000-8000-00000000000c"
 
 SECRET_MARKER = "ENCRYPTED-SECRET-MUST-NOT-BE-READ"
-
-
-@dataclass(frozen=True)
-class InventoryDatabase:
-    engine: Engine
 
 
 @dataclass(frozen=True)
@@ -334,11 +329,11 @@ def install_fake_daemon(monkeypatch: pytest.MonkeyPatch, daemon: FakeToolDaemon)
 
 
 def bind_database(monkeypatch: pytest.MonkeyPatch, engine: Engine) -> None:
-    """Point inventory database handles at SQLite."""
-    import core.tools.tool_manager as tool_manager_module
+    """Point the shared session factory at the per-test SQLite engine."""
+    import core.db.session_factory as session_factory_module
 
-    database = InventoryDatabase(engine=engine)
-    monkeypatch.setattr(tool_manager_module, "db", database)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(session_factory_module, "_session_maker", factory)
 
 
 def add_credential(

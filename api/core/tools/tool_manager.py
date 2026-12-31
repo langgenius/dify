@@ -53,7 +53,6 @@ from core.tools.utils.encryption import create_tool_provider_encrypter
 from core.tools.utils.uuid_utils import is_valid_uuid
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
-from extensions.ext_database import db
 from graphon.runtime import VariablePool
 from graphon.variables.template_resolution import convert_template
 from models.provider_ids import ToolProviderID
@@ -314,7 +313,7 @@ class ToolManager:
                 workflow_provider_stmt = select(WorkflowToolProvider).where(
                     WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == provider_id
                 )
-                with Session(db.engine, expire_on_commit=False) as session, session.begin():
+                with session_factory.create_session() as session, session.begin():
                     workflow_provider = session.scalar(workflow_provider_stmt)
 
                 if workflow_provider is None:
@@ -711,7 +710,7 @@ class ToolManager:
                 ) ranked WHERE rn = 1
                 """
 
-        with Session(db.engine, autoflush=False) as session:
+        with session_factory.create_session() as session:
             ids = [row.id for row in session.execute(sa.text(sql), {"tenant_id": tenant_id}).all()]
             return list(session.scalars(select(BuiltinToolProvider).where(BuiltinToolProvider.id.in_(ids))))
 
@@ -728,7 +727,7 @@ class ToolManager:
             filters.append(typ)
 
         # Use a single session for all database operations to reduce connection overhead
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             if "builtin" in filters:
                 builtin_providers = list(cls.list_builtin_providers(tenant_id))
 
@@ -895,7 +894,7 @@ class ToolManager:
 
         :return: the provider controller, the credentials
         """
-        with Session(db.engine) as session:
+        with session_factory.create_session() as session:
             mcp_service = MCPToolManageService(session=session)
             try:
                 provider = mcp_service.get_provider_by_persisted_reference(
@@ -1018,7 +1017,7 @@ class ToolManager:
             # Use a short-lived session to avoid holding a database transaction
             # during long-running nested workflow execution.
             # Fixes: idle in transaction when Workflow Tool runs (#36902)
-            with Session(db.engine, expire_on_commit=False) as session:
+            with session_factory.create_session() as session:
                 workflow_provider: WorkflowToolProvider | None = session.scalar(
                     select(WorkflowToolProvider)
                     .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == provider_id)
@@ -1038,7 +1037,7 @@ class ToolManager:
         try:
             # Use a short-lived session to avoid holding a database transaction
             # during long-running tool execution.
-            with Session(db.engine, expire_on_commit=False) as session:
+            with session_factory.create_session() as session:
                 api_provider: ApiToolProvider | None = session.scalar(
                     select(ApiToolProvider)
                     .where(ApiToolProvider.tenant_id == tenant_id, ApiToolProvider.id == provider_id)
@@ -1056,7 +1055,7 @@ class ToolManager:
     @classmethod
     def generate_mcp_tool_icon_url(cls, tenant_id: str, provider_id: str) -> EmojiIconDict | str:
         try:
-            with Session(db.engine) as session:
+            with session_factory.create_session() as session:
                 mcp_service = MCPToolManageService(session=session)
                 try:
                     mcp_provider = mcp_service.get_provider_entity_by_persisted_reference(
