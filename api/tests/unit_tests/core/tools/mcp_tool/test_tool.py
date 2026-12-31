@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from unittest.mock import patch
@@ -11,7 +12,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.entities.mcp_provider import IdentityMode
+from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
 from core.mcp.types import (
     AudioContent,
     BlobResourceContents,
@@ -19,6 +20,7 @@ from core.mcp.types import (
     ContentBlock,
     EmbeddedResource,
     ImageContent,
+    OAuthTokens,
     TextContent,
     TextResourceContents,
 )
@@ -53,6 +55,32 @@ def _build_mcp_tool(*, with_output_schema: bool = True) -> MCPTool:
         server_url="https://mcp.example.com",
         server_identifier="mcp_server",
         headers={"x-auth": "token"},
+    )
+
+
+def _build_oauth_provider_entity() -> MCPProviderEntity:
+    """Real provider entity for invoke-path OAuth header tests.
+
+    Decryption is stubbed per-test via ``patch.object`` so no ``MagicMock``
+    doubles are introduced (see ``scripts/check_no_new_test_doubles.py``).
+    """
+    now = datetime(2024, 1, 1)
+    return MCPProviderEntity(
+        id="db-id",
+        server_identifier="mcp_server",
+        name="MCP Provider",
+        tenant_id="tenant-1",
+        user_id="user-1",
+        server_url="https://mcp.example.com/mcp/",
+        headers={"X-Tenant": "abc"},
+        timeout=30,
+        sse_read_timeout=300,
+        authed=True,
+        credentials={},
+        tools=[],
+        icon="icon.svg",
+        created_at=now,
+        updated_at=now,
     )
 
 
@@ -341,6 +369,91 @@ class TestMcpToolCases:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
         with pytest.raises(ToolInvokeError, match="no end-user context"):
             tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None)
+
+    @staticmethod
+    def test_invoke_merges_oauth_token_when_custom_headers_present() -> None:
+        """Invoke must apply OAuth tokens even when custom headers are configured.
+
+        ``list_provider_tools`` always merges tokens via ``_prepare_auth_headers``.
+        The invoke path historically gated token injection behind ``if not headers``,
+        so any non-empty custom header (e.g. ``X-Tenant``) silently dropped OAuth
+        and sent unauthenticated requests while tool listing still succeeded.
+        """
+        from services.tools.mcp_tools_manage_service import MCPToolManageService
+
+        tool = _build_mcp_tool()
+        provider_entity = _build_oauth_provider_entity()
+
+        with (
+            patch.object(MCPProviderEntity, "decrypt_server_url", return_value="https://mcp.example.com/mcp/"),
+            patch.object(MCPProviderEntity, "decrypt_headers", return_value={"X-Tenant": "abc"}),
+            patch.object(
+                MCPProviderEntity,
+                "retrieve_tokens",
+                return_value=OAuthTokens(
+                    access_token="oauth-access-token",
+                    token_type="bearer",
+                    expires_in=3600,
+                    refresh_token="",
+                ),
+            ),
+            patch("core.tools.mcp_tool.tool.MCPClientWithAuthRetry") as client_cls,
+            patch("extensions.ext_database.db") as mock_db,
+            patch.object(
+                MCPToolManageService,
+                "get_provider_entity_by_server_identifier",
+                return_value=provider_entity,
+            ),
+        ):
+            client_cls.return_value.__enter__.return_value.invoke_tool.return_value = CallToolResult(
+                content=[TextContent(type="text", text="ok")],
+                _meta=None,
+            )
+            mock_db.engine = object()
+            tool.invoke_remote_mcp_tool({}, user_id="user-1")
+
+        headers_passed = client_cls.call_args.kwargs["headers"]
+        assert headers_passed["X-Tenant"] == "abc"
+        assert headers_passed["Authorization"] == "Bearer oauth-access-token"
+
+    @staticmethod
+    def test_invoke_applies_oauth_token_when_headers_empty() -> None:
+        """Empty custom headers still receive the OAuth Authorization header."""
+        from services.tools.mcp_tools_manage_service import MCPToolManageService
+
+        tool = _build_mcp_tool()
+        provider_entity = _build_oauth_provider_entity()
+
+        with (
+            patch.object(MCPProviderEntity, "decrypt_server_url", return_value="https://mcp.example.com/mcp/"),
+            patch.object(MCPProviderEntity, "decrypt_headers", return_value={}),
+            patch.object(
+                MCPProviderEntity,
+                "retrieve_tokens",
+                return_value=OAuthTokens(
+                    access_token="only-oauth",
+                    token_type="bearer",
+                    expires_in=3600,
+                    refresh_token="",
+                ),
+            ),
+            patch("core.tools.mcp_tool.tool.MCPClientWithAuthRetry") as client_cls,
+            patch("extensions.ext_database.db") as mock_db,
+            patch.object(
+                MCPToolManageService,
+                "get_provider_entity_by_server_identifier",
+                return_value=provider_entity,
+            ),
+        ):
+            client_cls.return_value.__enter__.return_value.invoke_tool.return_value = CallToolResult(
+                content=[],
+                _meta=None,
+            )
+            mock_db.engine = object()
+            tool.invoke_remote_mcp_tool({}, user_id="user-1")
+
+        headers_passed = client_cls.call_args.kwargs["headers"]
+        assert headers_passed["Authorization"] == "Bearer only-oauth"
 
 
 def _make_mcp_tool(output_schema: dict[str, Any] | None = None) -> MCPTool:
