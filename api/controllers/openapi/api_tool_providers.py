@@ -49,17 +49,22 @@ def _api_tool_errors() -> Generator[None]:
         raise BadRequest(str(error)) from error
 
 
-def _require_provider(workspace_id: str, provider_name: str) -> None:
+def _require_provider(ctx: Context, provider_name: str) -> None:
     """Raise ProviderNotFound when `provider_name` names no API tool provider of the workspace."""
-    if all(provider.name != provider_name for provider in ApiToolManageService.list_api_tools(workspace_id)):
+    providers = ApiToolManageService.list_api_tools(
+        ctx.workspace.id,
+        session=ctx.session,
+        decrypt_credentials=False,
+    )
+    if all(provider.name != provider_name for provider in providers):
         raise ProviderNotFound(f"you have not added provider {provider_name}")
 
 
 def _describe(ctx: Context, provider_name: str) -> ApiToolProviderResponse:
-    _require_provider(ctx.workspace.id, provider_name)
-    with _api_tool_errors(), session_factory.create_session() as session:
+    _require_provider(ctx, provider_name)
+    with _api_tool_errors():
         provider = ApiToolManageService.get_api_tool_provider(
-            ctx.account.id, ctx.workspace.id, provider_name, session=session
+            ctx.account.id, ctx.workspace.id, provider_name, session=ctx.session
         )
     return ApiToolProviderResponse(
         name=provider_name,
@@ -103,7 +108,14 @@ class ApiToolProvidersApi(Resource):
         Every entry carries the provider name, icon, description, labels, and
         the names of the tools its schema defines — never credential values.
         """
-        rows = [_row(provider) for provider in ApiToolManageService.list_api_tools(ctx.workspace.id)]
+        rows = [
+            _row(provider)
+            for provider in ApiToolManageService.list_api_tools(
+                ctx.workspace.id,
+                session=ctx.session,
+                decrypt_credentials=False,
+            )
+        ]
         return ApiToolProviderListResponse.page_of(rows, query=query)
 
     @endpoint(
@@ -147,6 +159,7 @@ class ApiToolProvidersApi(Resource):
                 body.privacy_policy or "",
                 body.custom_disclaimer or "",
                 body.labels or [],
+                session_factory=session_factory.get_session_maker(),
             )
         return _describe(ctx, body.name), HTTPStatus.CREATED
 
@@ -213,6 +226,7 @@ class ApiToolProviderApi(Resource):
                 body.privacy_policy,
                 body.custom_disclaimer or "",
                 body.labels or [],
+                session_factory=session_factory.get_session_maker(),
             )
         return _describe(ctx, body.name)
 
@@ -232,7 +246,12 @@ class ApiToolProviderApi(Resource):
         Apps that used the provider's tools lose them; the credential is gone
         for good. Answers 404 when `provider_name` names no provider.
         """
-        _require_provider(ctx.workspace.id, provider_name)
+        _require_provider(ctx, provider_name)
         with _api_tool_errors():
-            ApiToolManageService.delete_api_tool_provider(ctx.account.id, ctx.workspace.id, provider_name)
+            ApiToolManageService.delete_api_tool_provider(
+                ctx.account.id,
+                ctx.workspace.id,
+                provider_name,
+                session_factory=session_factory.get_session_maker(),
+            )
         return SimpleResultResponse(result="success")

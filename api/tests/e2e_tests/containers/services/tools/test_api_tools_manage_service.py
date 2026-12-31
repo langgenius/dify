@@ -9,6 +9,7 @@ from faker import Faker
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
+from core.db.session_factory import sessionmaker_for
 from core.tools.entities.tool_entities import ApiProviderSchemaType
 from core.tools.errors import ApiToolProviderNotFoundError
 from core.tools.tool_label_manager import ToolLabelManager
@@ -350,6 +351,7 @@ class TestApiToolManageService:
             privacy_policy=privacy_policy,
             custom_disclaimer=custom_disclaimer,
             labels=labels,
+            session_factory=sessionmaker_for(db_session_with_containers),
         )
 
         # Assert: Verify the result
@@ -419,6 +421,7 @@ class TestApiToolManageService:
             privacy_policy=privacy_policy,
             custom_disclaimer=custom_disclaimer,
             labels=labels,
+            session_factory=sessionmaker_for(db_session_with_containers),
         )
 
         # Act & Assert: Try to create duplicate provider
@@ -434,6 +437,7 @@ class TestApiToolManageService:
                 privacy_policy=privacy_policy,
                 custom_disclaimer=custom_disclaimer,
                 labels=labels,
+                session_factory=sessionmaker_for(db_session_with_containers),
             )
 
         assert f"provider {provider_name} already exists" in str(exc_info.value)
@@ -510,6 +514,7 @@ class TestApiToolManageService:
                 privacy_policy=privacy_policy,
                 custom_disclaimer=custom_disclaimer,
                 labels=labels,
+                session_factory=sessionmaker_for(db_session_with_containers),
             )
 
         assert "auth_type is required" in str(exc_info.value)
@@ -555,6 +560,7 @@ class TestApiToolManageService:
             privacy_policy=privacy_policy,
             custom_disclaimer=custom_disclaimer,
             labels=labels,
+            session_factory=sessionmaker_for(db_session_with_containers),
         )
 
         # Assert: Verify the result
@@ -603,6 +609,7 @@ class TestApiToolManageService:
             privacy_policy="",
             custom_disclaimer="",
             labels=[],
+            session_factory=sessionmaker_for(db_session_with_containers),
         )
 
         provider = (
@@ -612,7 +619,12 @@ class TestApiToolManageService:
         )
         assert provider is not None
 
-        result = ApiToolManageService.delete_api_tool_provider(account.id, tenant.id, provider_name)
+        result = ApiToolManageService.delete_api_tool_provider(
+            account.id,
+            tenant.id,
+            provider_name,
+            session_factory=sessionmaker_for(db_session_with_containers),
+        )
 
         assert result == {"result": "success"}
         deleted = (
@@ -632,7 +644,12 @@ class TestApiToolManageService:
         )
 
         with pytest.raises(ValueError, match="you have not added provider"):
-            ApiToolManageService.delete_api_tool_provider(account.id, tenant.id, "nonexistent")
+            ApiToolManageService.delete_api_tool_provider(
+                account.id,
+                tenant.id,
+                "nonexistent",
+                session_factory=sessionmaker_for(db_session_with_containers),
+            )
 
     def test_update_api_tool_provider_success(
         self,
@@ -666,6 +683,7 @@ class TestApiToolManageService:
             privacy_policy="",
             custom_disclaimer="",
             labels=["old-label"],
+            session_factory=sessionmaker_for(db_session_with_containers),
         )
 
         # new provide name and new labels for update
@@ -695,6 +713,7 @@ class TestApiToolManageService:
             custom_disclaimer="New disclaimer",
             # new labels            - changed 5 (However, we will not verify this, not this layer responsibility.)
             labels=new_labels,
+            session_factory=sessionmaker_for(db_session_with_containers),
         )
 
         # Assert: Verify the result
@@ -780,6 +799,7 @@ class TestApiToolManageService:
             privacy_policy="https://existing-policy.com",
             custom_disclaimer="Existing disclaimer",
             labels=["existing-label"],
+            session_factory=sessionmaker_for(db_session_with_containers),
         )
 
         # Reset mock history so assertions focus on update failure path only
@@ -803,6 +823,7 @@ class TestApiToolManageService:
                 privacy_policy="https://new-policy.com",
                 custom_disclaimer="New disclaimer",
                 labels=["new-label"],
+                session_factory=sessionmaker_for(db_session_with_containers),
             )
 
         error = exc_info.value
@@ -857,6 +878,7 @@ class TestApiToolManageService:
             privacy_policy="",
             custom_disclaimer="",
             labels=[],
+            session_factory=sessionmaker_for(db_session_with_containers),
         )
 
         with pytest.raises(ValueError, match="auth_type is required"):
@@ -872,6 +894,7 @@ class TestApiToolManageService:
                 privacy_policy=None,
                 custom_disclaimer="",
                 labels=[],
+                session_factory=sessionmaker_for(db_session_with_containers),
             )
 
     def test_list_api_tool_provider_tools_not_found(
@@ -884,7 +907,9 @@ class TestApiToolManageService:
         )
 
         with pytest.raises(ValueError, match="you have not added provider"):
-            ApiToolManageService.list_api_tool_provider_tools(account.id, tenant.id, "nonexistent")
+            ApiToolManageService.list_api_tool_provider_tools(
+                account.id, tenant.id, "nonexistent", session=db_session_with_containers
+            )
 
     def test_test_api_tool_preview_invalid_schema_type(
         self, db_session_with_containers: Session, mock_external_service_dependencies: MockDependencies
@@ -904,4 +929,5 @@ class TestApiToolManageService:
                 parameters={},
                 schema_type="bad-schema-type",
                 schema="schema",
+                session_factory=sessionmaker_for(db_session_with_containers),
             )

@@ -1076,7 +1076,9 @@ class TestToolProvidersCases:
             resp = controller_module.ToolApiProviderListToolsApi().get()
 
         assert resp == [expected_response]
-        service_mock.assert_called_once_with(user.id, "tenant-11", "foo")
+        service_mock.assert_called_once()
+        assert service_mock.call_args.args == (user.id, "tenant-11", "foo")
+        assert isinstance(service_mock.call_args.kwargs["session"], Session)
 
     @staticmethod
     def test_api_provider_get(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
