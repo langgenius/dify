@@ -72,8 +72,10 @@ class ExcelExtractor(BaseExtractor):
             # Worksheet drawing objects, including embedded images, are not available in read-only mode.
             wb = load_workbook(self._file_path, data_only=True)
             try:
-                for sheet_name in wb.sheetnames:
-                    sheet = wb[sheet_name]
+                # wb.worksheets excludes chart sheets, which have no cells to
+                # index and no iter_rows(); wb.sheetnames would include them.
+                for sheet in wb.worksheets:
+                    sheet_name = sheet.title
                     header_row_idx, column_map, max_col_idx = self._find_header_and_columns(sheet)
                     if not column_map:
                         continue
