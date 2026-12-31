@@ -13,7 +13,7 @@ from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
 from sqlalchemy import Connection, Engine, event
 from sqlalchemy.engine.interfaces import DBAPICursor, ExecutionContext
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import (
     AppAdditionalFeatures,
@@ -50,13 +50,6 @@ from models.model import AppMode, Conversation, MessageAnnotation, MessageFile
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user
-
-
-@dataclass(frozen=True)
-class _SQLiteDb:
-    """Stand in for the Flask-SQLAlchemy extension, which unit tests do not register."""
-
-    engine: Engine
 
 
 class _SilentTraceEmitter:
@@ -618,22 +611,25 @@ class TestRetrieverResources:
 
 class TestMessageFileResponse:
     @pytest.fixture(autouse=True)
-    def database(
-        self, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-    ) -> None:
-        monkeypatch.setattr(message_cycle_manager_module, "db", _SQLiteDb(sqlite_engine))
+    def database(self, config_overrides: Callable[..., None]) -> None:
         config_overrides(FILES_URL="https://files.example.com")
 
     @pytest.mark.parametrize("scheme", ["http", "https"])
     def test_external_url_is_returned_unchanged(
-        self, sqlite_session: Session, statements: list[str], scheme: str
+        self,
+        sqlite_session: Session,
+        sqlite_session_factory: sessionmaker[Session],
+        statements: list[str],
+        scheme: str,
     ) -> None:
         url = f"{scheme}://example.com/image.png"
         sqlite_session.add(_message_file(url=url, belongs_to=MessageFileBelongsTo.ASSISTANT))
         sqlite_session.commit()
         manager = _manager()
 
-        response = manager.message_file_to_stream_response(QueueMessageFileEvent(message_file_id="file-1"))
+        response = manager.message_file_to_stream_response(
+            QueueMessageFileEvent(message_file_id="file-1"), session_factory=sqlite_session_factory
+        )
 
         assert response == MessageFileStreamResponse(
             task_id="task-1",
@@ -657,11 +653,15 @@ class TestMessageFileResponse:
         ],
         ids=["path", "no-extension", "longest-extension", "overlong-extension"],
     )
-    def test_stored_tool_file_is_signed(self, sqlite_session: Session, url: str, path: str) -> None:
+    def test_stored_tool_file_is_signed(
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], url: str, path: str
+    ) -> None:
         sqlite_session.add(_message_file(url=url))
         sqlite_session.commit()
 
-        response = _manager().message_file_to_stream_response(QueueMessageFileEvent(message_file_id="file-1"))
+        response = _manager().message_file_to_stream_response(
+            QueueMessageFileEvent(message_file_id="file-1"), session_factory=sqlite_session_factory
+        )
 
         assert response is not None
         # Files without a recorded owner are treated as the user's.
@@ -671,10 +671,15 @@ class TestMessageFileResponse:
         assert "sign=" in signed.query
 
     @pytest.mark.parametrize("message_file_id", ["file-1", "missing"])
-    def test_file_without_a_url_or_row_is_skipped(self, sqlite_session: Session, message_file_id: str) -> None:
+    def test_file_without_a_url_or_row_is_skipped(
+        self, sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], message_file_id: str
+    ) -> None:
         sqlite_session.add(_message_file(url=None))
         sqlite_session.commit()
 
         assert (
-            _manager().message_file_to_stream_response(QueueMessageFileEvent(message_file_id=message_file_id)) is None
+            _manager().message_file_to_stream_response(
+                QueueMessageFileEvent(message_file_id=message_file_id), session_factory=sqlite_session_factory
+            )
+            is None
         )

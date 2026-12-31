@@ -297,6 +297,7 @@ class TestChatAppGenerator:
             "mode": model_config.mode,
         }
         handled_entities: list[ChatAppGenerateEntity] = []
+        handled_sessions: list[Session] = []
 
         class _NoOpThread:
             def __init__(self, *, target: object) -> None:
@@ -312,8 +313,10 @@ class TestChatAppGenerator:
             conversation: Conversation,
             message: Message,
             stream: bool = False,
+            session: Session,
         ) -> dict[str, bool]:
             handled_entities.append(application_generate_entity)
+            handled_sessions.append(session)
             return {"response": True}
 
         with (
@@ -347,6 +350,7 @@ class TestChatAppGenerator:
 
         assert result == {"ok": True}
         assert len(handled_entities) == 1
+        assert handled_sessions == [sqlite_session]
         entity = handled_entities[0]
         assert entity.conversation_id == conversation.id
         assert entity.extras == expected_extras

@@ -1450,7 +1450,9 @@ def test_chatbot_claim_rejects_inflight_answer_and_error_writes(
         assert conversation is not None
         assert message is not None
         original = (message.answer, message.status, message.error)
-    pipeline = EasyUIBasedGenerateTaskPipeline(entity, queue, conversation, message, stream=True)
+    pipeline = EasyUIBasedGenerateTaskPipeline(
+        entity, queue, conversation, message, stream=True, session_factory=base.sessions
+    )
     queue.publish(
         QueueMessageEndEvent() if terminal == "answer" else QueueErrorEvent(error=ValueError("Late failure")),
         PublishFrom.APPLICATION_MANAGER,
@@ -1508,7 +1510,9 @@ def test_chatbot_completion_releases_ownership_fence_before_notifying_subscriber
         message = session.get(Message, message_id)
         assert conversation is not None
         assert message is not None
-    pipeline = EasyUIBasedGenerateTaskPipeline(entity, queue, conversation, message, stream=True)
+    pipeline = EasyUIBasedGenerateTaskPipeline(
+        entity, queue, conversation, message, stream=True, session_factory=base.sessions
+    )
     queue.publish(
         QueueMessageEndEvent(
             llm_result=LLMResult(

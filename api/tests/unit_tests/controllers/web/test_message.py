@@ -463,7 +463,9 @@ def _sse(history: EndUserHistory, rows: list[MessageAgentThought]) -> list[dict[
     queue = MessageBasedAppQueueManager(
         "task", history.user.id, history.invoke_from, history.conversation.id, AppMode.AGENT, history.message.id
     )
-    pipeline = EasyUIBasedGenerateTaskPipeline(entity, queue, history.conversation, history.message, stream=True)
+    pipeline = EasyUIBasedGenerateTaskPipeline(
+        entity, queue, history.conversation, history.message, stream=True, session_factory=history.sessions
+    )
 
     def chunks() -> Generator[ChatbotAppStreamResponse]:
         """Yield real SQL-backed thought DTOs and a metadata filtering sentinel."""

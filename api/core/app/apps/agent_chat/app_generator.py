@@ -260,6 +260,7 @@ class AgentChatAppGenerator(MessageBasedAppGenerator):
                 conversation=conversation,
                 message=message,
                 stream=streaming,
+                session=session,
             )
             return AgentChatAppGenerateResponseConverter.convert(response=response, invoke_from=invoke_from)
 

@@ -337,6 +337,7 @@ def test_live_agent_message_end_attaches_a_downloadable_card_after_the_call_even
             session.get_one(Conversation, reply.conversation_id),
             session.get_one(Message, reply.message_id),
             stream=True,
+            session_factory=reply.sessions,
         )
         # Delivery remains authoritative even if the optional Thinking observer misses its event.
         assert len(pipeline._message_end_to_stream_response().files) == 1

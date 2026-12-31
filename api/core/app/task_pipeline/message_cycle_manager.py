@@ -4,7 +4,7 @@ from threading import Thread, Timer
 
 from flask import Flask, current_app
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import (
@@ -32,7 +32,6 @@ from core.app.entities.task_entities import (
 from core.db.session_factory import session_factory
 from core.llm_generator.llm_generator import LLMGenerator
 from core.tools.signature import sign_tool_file
-from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from models.enums import MessageFileBelongsTo
 from models.model import App, AppMode, Conversation, MessageAnnotation, MessageFile
@@ -244,13 +243,19 @@ class MessageCycleManager:
 
             self._task_state.metadata.retriever_resources = merged_resources
 
-    def message_file_to_stream_response(self, event: QueueMessageFileEvent) -> MessageFileStreamResponse | None:
+    def message_file_to_stream_response(
+        self,
+        event: QueueMessageFileEvent,
+        *,
+        session_factory: sessionmaker[Session],
+    ) -> MessageFileStreamResponse | None:
         """
         Message file to stream response.
         :param event: event
+        :param session_factory: maker derived from the caller's session
         :return:
         """
-        with Session(db.engine, expire_on_commit=False) as session:
+        with session_factory() as session:
             message_file = session.scalar(select(MessageFile).where(MessageFile.id == event.message_file_id))
 
         if message_file and message_file.url is not None:

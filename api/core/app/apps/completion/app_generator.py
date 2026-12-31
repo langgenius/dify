@@ -190,7 +190,7 @@ class CompletionAppGenerator(MessageBasedAppGenerator):
                 session=session,
             )
 
-            response = self._start_generation(application_generate_entity, conversation, message)
+            response = self._start_generation(application_generate_entity, conversation, message, session=session)
             return CompletionAppGenerateResponseConverter.convert(response=response, invoke_from=invoke_from)
 
     def generate_from_entity(
@@ -207,7 +207,7 @@ class CompletionAppGenerator(MessageBasedAppGenerator):
         """
         with session_factory(expire_on_commit=False) as session:
             conversation, message = self._init_generate_records(application_generate_entity, session=session)
-        response = self._start_generation(application_generate_entity, conversation, message)
+        response = self._start_generation(application_generate_entity, conversation, message, session=session)
         return CompletionAppGenerateResponseConverter.convert(
             response=response, invoke_from=application_generate_entity.invoke_from
         )
@@ -217,6 +217,8 @@ class CompletionAppGenerator(MessageBasedAppGenerator):
         application_generate_entity: CompletionAppGenerateEntity,
         conversation: Conversation,
         message: Message,
+        *,
+        session: Session,
     ) -> AppBlockingResponse | Generator[AppStreamResponse]:
         queue_manager = MessageBasedAppQueueManager(
             task_id=application_generate_entity.task_id,
@@ -247,6 +249,7 @@ class CompletionAppGenerator(MessageBasedAppGenerator):
             conversation=conversation,
             message=message,
             stream=application_generate_entity.stream,
+            session=session,
         )
 
     def _generate_worker(
