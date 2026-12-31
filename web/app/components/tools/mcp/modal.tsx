@@ -50,6 +50,7 @@ type MCPFormValues = {
   authentication?: {
     client_id: string
     client_secret?: string
+    scope?: string
   }
   configuration: {
     timeout: number
@@ -132,6 +133,7 @@ function MCPForm({ data, isSaving, onSave }: MCPDialogContentProps) {
       authentication: {
         client_id: state.clientID,
         client_secret: state.credentials,
+        scope: state.scope || undefined,
       },
       configuration: {
         timeout: state.timeout || 30,
@@ -316,6 +318,8 @@ function MCPForm({ data, isSaving, onSave }: MCPDialogContentProps) {
               onClientIDChange={actions.setClientID}
               credentials={state.credentials}
               onCredentialsChange={actions.setCredentials}
+              scope={state.scope}
+              onScopeChange={actions.setScope}
             />
           )}
           {state.authMethod === MCPAuthMethod.headers && (

@@ -57,6 +57,7 @@ type MCPModalFormState = {
   isDynamicRegistration: boolean
   clientID: string
   credentials: string
+  scope: string
   forwardUserIdentity: boolean
 }
 type MCPModalFormActions = {
@@ -71,6 +72,7 @@ type MCPModalFormActions = {
   setIsDynamicRegistration: (value: boolean) => void
   setClientID: (id: string) => void
   setCredentials: (credentials: string) => void
+  setScope: (scope: string) => void
   setForwardUserIdentity: (value: boolean) => void
   handleUrlBlur: (url: string) => Promise<void>
   resetIcon: () => void
@@ -104,6 +106,7 @@ export const useMCPModalForm = (data?: ToolWithProvider) => {
   )
   const [clientID, setClientID] = useState(() => data?.authentication?.client_id || '')
   const [credentials, setCredentials] = useState(() => data?.authentication?.client_secret || '')
+  const [scope, setScope] = useState(() => data?.authentication?.scope || '')
   // M3 — user-identity forwarding. The UI toggle is true iff the persisted
   // identity_mode is anything other than "off" — currently just "idp_token".
   const [forwardUserIdentity, setForwardUserIdentity] = useState(
@@ -167,6 +170,7 @@ export const useMCPModalForm = (data?: ToolWithProvider) => {
       isDynamicRegistration,
       clientID,
       credentials,
+      scope,
       forwardUserIdentity,
     } satisfies MCPModalFormState,
     // Actions
@@ -182,6 +186,7 @@ export const useMCPModalForm = (data?: ToolWithProvider) => {
       setIsDynamicRegistration,
       setClientID,
       setCredentials,
+      setScope,
       setForwardUserIdentity,
       handleUrlBlur,
       resetIcon,

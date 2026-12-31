@@ -10,6 +10,7 @@ it('enables manual OAuth credentials with callback guidance and preserves them w
     const [dynamic, setDynamic] = useState(true)
     const [clientID, setClientID] = useState('')
     const [credentials, setCredentials] = useState('')
+    const [scope, setScope] = useState('')
     return (
       <AuthenticationSection
         isDynamicRegistration={dynamic}
@@ -18,6 +19,8 @@ it('enables manual OAuth credentials with callback guidance and preserves them w
         onClientIDChange={setClientID}
         credentials={credentials}
         onCredentialsChange={setCredentials}
+        scope={scope}
+        onScopeChange={setScope}
       />
     )
   }
@@ -28,18 +31,27 @@ it('enables manual OAuth credentials with callback guidance and preserves them w
   expect(mode).toBeChecked()
   expect(id).toBeDisabled()
   expect(secret).toBeDisabled()
+  expect(screen.queryByRole('textbox', { name: 'tools.mcp.modal.scope' })).not.toBeInTheDocument()
   expect(screen.queryByText('tools.mcp.modal.redirectUrlWarning')).not.toBeInTheDocument()
   await user.click(mode)
   expect(id).toBeEnabled()
   expect(secret).toBeEnabled()
+  const scopeInput = screen.getByRole('textbox', { name: 'tools.mcp.modal.scope' })
+  expect(scopeInput).toBeEnabled()
   expect(screen.getByText(`${API_PREFIX}/mcp/oauth/callback`)).toBeInTheDocument()
   await user.type(id, 'client-id')
   await user.type(secret, 'client-secret')
+  await user.type(scopeInput, 'gateway:invoke')
+  expect(scopeInput).toHaveValue('gateway:invoke')
   await user.click(mode)
   expect(id).toBeDisabled()
   expect(secret).toBeDisabled()
+  expect(screen.queryByRole('textbox', { name: 'tools.mcp.modal.scope' })).not.toBeInTheDocument()
   expect(screen.queryByText('tools.mcp.modal.redirectUrlWarning')).not.toBeInTheDocument()
   await user.click(mode)
   expect(id).toHaveValue('client-id')
   expect(secret).toHaveValue('client-secret')
+  expect(screen.getByRole('textbox', { name: 'tools.mcp.modal.scope' })).toHaveValue(
+    'gateway:invoke',
+  )
 })
