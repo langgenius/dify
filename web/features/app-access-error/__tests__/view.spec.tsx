@@ -83,7 +83,7 @@ it.each([
       <AppNotAccessible syncDocument={syncDocument} clientIp="203.0.113.8" />,
     )
     await user.click(await screen.findByRole('button', { name: 'English' }))
-    await user.click(screen.getByRole('menuitemradio', { name: 'العربية (تونس)' }))
+    await user.click(screen.getByRole('menuitemradio', { name: 'العربية' }))
     expect(
       await screen.findByRole('heading', { name: arShare['appNotAccessible.title'] }),
     ).toBeInTheDocument()
@@ -118,7 +118,7 @@ it('keeps an embedded error language and its portaled menus local to the dialog'
   render(<AppNotAccessible embedded />)
   const heading = await screen.findByRole('heading', { name: arShare['appNotAccessible.title'] })
   expect(heading.closest('[dir]')).toHaveAttribute('dir', 'rtl')
-  await user.click(screen.getByRole('button', { name: 'العربية (تونس)' }))
+  await user.click(screen.getByRole('button', { name: 'العربية' }))
   expect(screen.getByRole('menu')).toHaveAttribute('dir', 'rtl')
   await user.keyboard('{Escape}')
   await user.click(screen.getByRole('button', { name: arCommon['theme.label'] }))

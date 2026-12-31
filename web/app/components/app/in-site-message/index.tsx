@@ -1,5 +1,6 @@
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
+import { dir } from 'i18next'
 import { useEffect, useState } from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { MarkdownWithDirective } from '@/app/components/base/markdown-with-directive'
@@ -20,6 +21,7 @@ type InSiteMessageProps = {
   actions: InSiteMessageActionItem[]
   className?: string
   headerBgUrl?: string
+  lang: string
   main: string
   onAction?: (action: InSiteMessageActionItem) => void
   subtitle: string
@@ -60,6 +62,7 @@ function InSiteMessage({
   actions,
   className,
   headerBgUrl = DEFAULT_HEADER_BG_URL,
+  lang,
   main,
   onAction,
   subtitle,
@@ -68,6 +71,7 @@ function InSiteMessage({
   const [visible, setVisible] = useState(true)
   const normalizedTitle = normalizeLineBreaks(title)
   const normalizedSubtitle = normalizeLineBreaks(subtitle)
+  const direction = dir(lang)
 
   const headerStyle = {
     backgroundImage: `url(${headerBgUrl || DEFAULT_HEADER_BG_URL})`,
@@ -99,6 +103,8 @@ function InSiteMessage({
       )}
     >
       <div
+        lang={lang}
+        dir={direction}
         className="flex min-h-32 flex-col justify-end gap-0.5 bg-cover px-4 pt-6 pb-3 text-text-primary-on-surface"
         style={headerStyle}
       >
@@ -106,7 +112,11 @@ function InSiteMessage({
         <div className="body-md-regular whitespace-pre-line">{normalizedSubtitle}</div>
       </div>
 
-      <div className="px-4 pt-4 pb-2 body-md-regular text-text-secondary">
+      <div
+        lang={lang}
+        dir={direction}
+        className="px-4 pt-4 pb-2 body-md-regular text-text-secondary"
+      >
         <MarkdownWithDirective markdown={main} />
       </div>
 
