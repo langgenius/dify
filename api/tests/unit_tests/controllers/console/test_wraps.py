@@ -917,7 +917,7 @@ class TestBillingPaidPlanRequired:
                 paid_view()
 
         assert exc_info.value.code == 403
-        assert "requires a paid plan" in str(exc_info.value.description)
+        assert "requires a paid plan" in exc_info.value.description
 
     def test_should_return_service_unavailable_when_billing_lookup_fails(self) -> None:
         app = create_app_with_login()
@@ -1242,7 +1242,7 @@ class TestBillingResourceLimits:
                     with pytest.raises(HTTPException) as exc_info:
                         add_member()
                     assert exc_info.value.code == 403
-                    assert "members has reached the limit" in str(exc_info.value.description)
+                    assert "members has reached the limit" in exc_info.value.description
 
     @config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
     def test_should_check_source_for_documents_limit(self):

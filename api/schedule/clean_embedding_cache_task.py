@@ -59,7 +59,7 @@ def clean_embedding_cache_task():
     ``clean_embedding_cache`` for the batching and failure behavior.
     """
     click.echo(click.style("Start clean embedding cache.", fg="green"))
-    clean_days = int(dify_config.PLAN_SANDBOX_CLEAN_DAY_SETTING)
+    clean_days = dify_config.PLAN_SANDBOX_CLEAN_DAY_SETTING
     start_at = time.perf_counter()
     thirty_days_ago = datetime.datetime.now() - datetime.timedelta(days=clean_days)
     clean_embedding_cache(session_factory.get_session_maker(), cutoff=thirty_days_ago)

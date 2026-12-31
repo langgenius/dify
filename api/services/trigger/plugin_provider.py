@@ -175,7 +175,7 @@ class PluginTriggerProvider:
         response = manager.validate_provider_credentials(
             tenant_id=self.tenant_id,
             user_id=user_id,
-            provider=str(provider_id),
+            provider=provider_id,
             credentials=credentials,
         )
         if not response:
@@ -285,7 +285,7 @@ class PluginTriggerProvider:
 
         response: TriggerDispatchResponse = manager.dispatch_event(
             tenant_id=self.tenant_id,
-            provider=str(provider_id),
+            provider=provider_id,
             subscription=subscription.model_dump(),
             request=request,
             credentials=credentials,
@@ -317,7 +317,7 @@ class PluginTriggerProvider:
         response: TriggerSubscriptionResponse = manager.subscribe(
             tenant_id=self.tenant_id,
             user_id=user_id,
-            provider=str(provider_id),
+            provider=provider_id,
             endpoint=endpoint,
             parameters=parameters,
             credentials=credentials,
@@ -348,7 +348,7 @@ class PluginTriggerProvider:
         response: TriggerSubscriptionResponse = manager.unsubscribe(
             tenant_id=self.tenant_id,
             user_id=user_id,
-            provider=str(provider_id),
+            provider=provider_id,
             subscription=subscription,
             credentials=credentials,
             credential_type=credential_type,
@@ -372,7 +372,7 @@ class PluginTriggerProvider:
         response: TriggerSubscriptionResponse = manager.refresh(
             tenant_id=self.tenant_id,
             user_id="system",  # System refresh
-            provider=str(provider_id),
+            provider=provider_id,
             subscription=subscription,
             credentials=credentials,
             credential_type=credential_type,

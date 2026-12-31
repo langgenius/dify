@@ -114,7 +114,7 @@ def _serve_node_detail(session: Session, app_model: App, run_id: UUID, node_id: 
     try:
         view = _service().node_detail(
             app_model=app_model,
-            workflow_run_id=str(run_id),
+            workflow_run_id=run_id,
             node_id=node_id,
             session=session,
         )
@@ -131,7 +131,7 @@ def _serve_output_preview(session: Session, app_model: App, run_id: UUID, node_i
     try:
         preview = _service().output_preview(
             app_model=app_model,
-            workflow_run_id=str(run_id),
+            workflow_run_id=run_id,
             node_id=node_id,
             output_name=output_name,
             session=session,
@@ -345,7 +345,7 @@ def _stream_inspector_events(
     any other refresh failure becomes an ``error`` event and the stream continues.
     """
     service = _service()
-    run_id_str = str(run_id)
+    run_id_str = run_id
 
     event_id = 0
     yield _sse_envelope("snapshot", snapshot.model_dump(mode="json"), event_id)

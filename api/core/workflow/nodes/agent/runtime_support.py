@@ -64,7 +64,7 @@ class AgentRuntimeSupport:
                         continue
                     variable = variable_pool.get(agent_input.value)  # type: ignore[arg-type]
                     if variable is None:
-                        raise AgentVariableNotFoundError(str(agent_input.value))
+                        raise AgentVariableNotFoundError(agent_input.value)
                     parameter_value = variable.value
                 case "mixed" | "constant":
                     parameter_value = self._resolve_template_value(

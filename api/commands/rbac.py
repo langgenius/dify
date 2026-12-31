@@ -104,9 +104,8 @@ def _iter_tenant_ids(tenant_id: str | None, *, batch_size: int) -> Iterator[str]
             rows = session.execute(stmt).scalars().all()
         if not rows:
             return
-        for row in rows:
-            yield str(row)
-        last_id = str(rows[-1])
+        yield from rows
+        last_id = rows[-1]
 
 
 def _emit_agent_migration_event(payload: dict[str, object]) -> None:
@@ -218,7 +217,7 @@ def _iter_tenant_member_batches(
                 batches = []
                 batch = []
             current_tenant_id = workspace_id
-            account_id = str(row.account_id)
+            account_id = row.account_id
             role = str(row.role)
             if role == TenantAccountRole.OWNER.value:
                 owner_account_id = account_id
@@ -413,7 +412,7 @@ def _owner_account_id(tenant_id: str, *, session: Session) -> str:
     )
     if not account_id:
         raise ValueError(f"Workspace owner not found for tenant={tenant_id}")
-    return str(account_id)
+    return account_id
 
 
 def _workspace_member_account_id_batches(tenant_id: str, batch_size: int) -> Iterator[list[str]]:
@@ -1021,7 +1020,7 @@ def migrate_dataset_permissions_to_rbac(
             if not dataset_rows:
                 break
 
-            dataset_ids = [str(row.id) for row in dataset_rows]
+            dataset_ids = [row.id for row in dataset_rows]
             partial_members_by_dataset_id: dict[str, list[str]] = {item: [] for item in dataset_ids}
             permission_rows = session.execute(
                 select(DatasetPermission.dataset_id, DatasetPermission.account_id).where(
@@ -1029,11 +1028,11 @@ def migrate_dataset_permissions_to_rbac(
                 )
             ).all()
             for row in permission_rows:
-                partial_members_by_dataset_id[str(row.dataset_id)].append(str(row.account_id))
+                partial_members_by_dataset_id[str(row.dataset_id)].append(row.account_id)
 
         for dataset in dataset_rows:
-            workspace_id = str(dataset.tenant_id)
-            current_dataset_id = str(dataset.id)
+            workspace_id = dataset.tenant_id
+            current_dataset_id = dataset.id
             operator_account_id = str(dataset.created_by)
             permission_value = _dataset_permission_enum(dataset.permission)
             scope = _rbac_dataset_scope_for_legacy_permission(permission_value)

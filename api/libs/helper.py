@@ -255,9 +255,9 @@ def parse_uuid_str_or_none(value: str | None) -> str | None:
     Keep non-empty values unchanged to avoid changing behavior in paths that
     currently pass placeholder IDs in tests/mocks.
     """
-    if value is None or not str(value).strip():
+    if value is None or not value.strip():
         return None
-    return str(value)
+    return value
 
 
 def alphanumeric(value: str):
@@ -366,7 +366,7 @@ def extract_remote_ip(request: Request) -> str:
 
 
 def generate_text_hash(text: str) -> str:
-    hash_text = str(text) + "None"
+    hash_text = text + "None"
     return sha256(hash_text.encode()).hexdigest()
 
 

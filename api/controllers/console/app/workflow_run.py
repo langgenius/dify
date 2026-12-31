@@ -334,7 +334,7 @@ class WorkflowRunNodeExecutionListApi(Resource):
         node_executions = application_services().workflow_runs.get_workflow_run_node_executions(
             request_context,
             app_id=app_model.id,
-            run_id=str(run_id),
+            run_id=run_id,
         )
 
         return dump_response(WorkflowRunNodeExecutionListResponse, {"data": node_executions})

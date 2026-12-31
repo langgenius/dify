@@ -51,7 +51,7 @@ class ToolFileApi(Resource):
         """Validate the signed request before streaming; active content is sandboxed."""
         try:
             download = application_services().tool_file_downloads.get_signed_file(
-                file_id=str(file_id),
+                file_id=file_id,
                 timestamp=args.timestamp,
                 nonce=args.nonce,
                 sign=args.sign,

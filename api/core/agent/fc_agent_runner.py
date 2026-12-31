@@ -71,7 +71,7 @@ class FunctionCallAgentRunner(BaseAgentRunner):
             scope=scope,
         )
         upload_files = session.scalars(stmt).all()
-        upload_file_map = {str(upload_file.id): upload_file for upload_file in upload_files}
+        upload_file_map = {upload_file.id: upload_file for upload_file in upload_files}
         ordered_upload_files = [
             upload_file_map[upload_file_id]
             for upload_file_id in authorized_upload_file_ids
@@ -103,7 +103,7 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                 file_type=FileType.IMAGE,
                 transfer_method=FileTransferMethod.LOCAL_FILE,
                 remote_url=upload_file.source_url,
-                reference=build_file_reference(record_id=str(upload_file.id)),
+                reference=build_file_reference(record_id=upload_file.id),
                 size=upload_file.size,
                 storage_key=upload_file.key,
                 url=sign_upload_file_preview_url(upload_file.id, upload_file.extension),

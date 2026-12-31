@@ -1362,5 +1362,5 @@ def _parse_resource_permission_keys_batch(data: Any, *, resource_id_key: str) ->
         if not resource_id:
             continue
         permission_keys = item.get("permission_keys") or []
-        result[str(resource_id)] = [str(permission_key) for permission_key in permission_keys]
+        result[resource_id] = [str(permission_key) for permission_key in permission_keys]
     return result

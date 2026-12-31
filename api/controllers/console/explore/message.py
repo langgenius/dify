@@ -179,7 +179,7 @@ class MessageFeedbackApi(Resource):
             app_owner_tenant_id=installed_app.app_owner_tenant_id,
             actor=MessageAccount(account_id=request_context.account_id),
             installed_app=installed_app,
-            message_id=str(message_id),
+            message_id=message_id,
             rating=FeedbackRating(payload.rating) if payload.rating is not None else None,
             content=payload.content,
         )
@@ -220,7 +220,7 @@ class MessageMoreLikeThisApi(Resource):
             app_id=installed_app.app_id,
             app_owner_tenant_id=installed_app.app_owner_tenant_id,
             actor=MessageAccount(account_id=request_context.account_id),
-            message_id=str(message_id),
+            message_id=message_id,
             streaming=query.response_mode == "streaming",
         )
         # response-contract:ignore compact_generate_response

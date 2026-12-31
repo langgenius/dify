@@ -202,7 +202,7 @@ class MessageFeedbackApi(Resource):
 
         Allows users to rate messages as like/dislike and provide optional feedback content.
         """
-        message_id_str = str(message_id)
+        message_id_str = message_id
 
         try:
             application_services().message_feedbacks.set_feedback(
@@ -334,7 +334,7 @@ class MessageSuggestedApi(Resource):
         model call fails. History token-counting invocation failures return
         HTTP 400 with completion_request_error.
         """
-        message_id_str = str(message_id)
+        message_id_str = message_id
         app_mode = AppMode.value_of(context.app_mode)
         if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
             raise NotChatAppError()

@@ -346,7 +346,7 @@ class BasePluginClient:
         if isinstance(data, dict):
             prepared_data = json.dumps(data) if prepared_headers.get("Content-Type") == "application/json" else data
 
-        return str(url), prepared_headers, prepared_data, params, files
+        return url, prepared_headers, prepared_data, params, files
 
     def _inject_trace_headers(self, headers: dict[str, str]) -> contextlib.AbstractContextManager[trace.Span | None]:
         """Inject W3C headers and return the context to enter while sending the prepared request.
@@ -554,7 +554,7 @@ class BasePluginClient:
             rep = PluginDaemonBasicResponse[type_].model_validate(json_response)  # type: ignore
         except Exception as e:
             msg = (
-                f"Failed to parse response from plugin daemon to PluginDaemonBasicResponse [{str(type_.__name__)}],"
+                f"Failed to parse response from plugin daemon to PluginDaemonBasicResponse [{(type_.__name__)}],"
                 f" url: {path}"
             )
             _log_daemon_failure(e)

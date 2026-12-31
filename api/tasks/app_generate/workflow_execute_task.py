@@ -532,7 +532,7 @@ def _publish_streaming_response(
     A broken pipe drops only that publication so the generator can still save the message.
     Iteration and other publish errors produce a fallback when possible, then propagate.
     """
-    normalized_workflow_run_id = str(workflow_run_id)
+    normalized_workflow_run_id = workflow_run_id
 
     def _publish(payload: bytes) -> bool:
         """Publish once, returning False only for a broken pipe. Propagate all other errors."""

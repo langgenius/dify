@@ -775,7 +775,7 @@ class _AgentProcessRecorder:
         self._next_position += 1
         db.session.add(row)
         db.session.commit()
-        thought_id = str(row.id)
+        thought_id = row.id
         if tool_activity is not None:
             self._activities[thought_id] = tool_activity
         self._publish_thought(thought_id)

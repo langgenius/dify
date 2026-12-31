@@ -149,7 +149,7 @@ class MessageFeedbackApi(WebApiResource):
     def post(
         self, payload: MessageFeedbackPayload, app_model: App, end_user: EndUser, message_id: UUID
     ) -> dict[str, object]:
-        message_id_str = str(message_id)
+        message_id_str = message_id
 
         try:
             application_services().message_feedbacks.set_feedback(
@@ -208,7 +208,7 @@ class MessageMoreLikeThisApi(WebApiResource):
         if app_model.mode != AppMode.COMPLETION:
             raise NotCompletionAppError()
 
-        message_id_str = str(message_id)
+        message_id_str = message_id
 
         streaming = query.response_mode == "streaming"
 
@@ -290,7 +290,7 @@ class MessageSuggestedQuestionApi(WebApiResource):
         if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
             raise NotChatAppError()
 
-        message_id_str = str(message_id)
+        message_id_str = message_id
 
         try:
             questions = application_services().message_suggested_questions.get_suggested_questions(

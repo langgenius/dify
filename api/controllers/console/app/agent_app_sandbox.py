@@ -277,7 +277,7 @@ class WorkflowAgentSandboxListResource(Resource):
         try:
             result = application_services().agent_apps.sandbox.list_files(
                 context,
-                WorkflowSandboxCaller(str(app_id), str(workflow_run_id), node_id, query.node_execution_id),
+                WorkflowSandboxCaller(app_id, workflow_run_id, node_id, query.node_execution_id),
                 query.path,
             )
         except Exception as exc:
@@ -313,7 +313,7 @@ class WorkflowAgentSandboxReadResource(Resource):
         try:
             result = application_services().agent_apps.sandbox.read_file(
                 context,
-                WorkflowSandboxCaller(str(app_id), str(workflow_run_id), node_id, query.node_execution_id),
+                WorkflowSandboxCaller(app_id, workflow_run_id, node_id, query.node_execution_id),
                 query.path,
             )
         except Exception as exc:
@@ -343,7 +343,7 @@ class WorkflowAgentSandboxDownloadResource(Resource):
         try:
             result = application_services().agent_apps.sandbox.download_file(
                 context,
-                WorkflowSandboxCaller(str(app_id), str(workflow_run_id), node_id, query.node_execution_id),
+                WorkflowSandboxCaller(app_id, workflow_run_id, node_id, query.node_execution_id),
                 query.path,
             )
         except Exception as exc:

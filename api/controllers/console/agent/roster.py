@@ -223,7 +223,7 @@ class AgentLogMessagesQuery(BaseModel):
         if value in (None, ""):
             return []
         if isinstance(value, list):
-            return [str(item).strip() for item in value if str(item).strip()]
+            return [item.strip() for item in value if item.strip()]
         raise ValueError("Unsupported query list type.")
 
     @field_validator("sort_by")
@@ -714,7 +714,7 @@ class AgentApiKeyListApi(Resource):
     )
     def get(self, request_context: RequestContext, agent_id: UUID) -> dict[str, object]:
         with api_key_errors():
-            keys = application_services().app_api_keys.list_agent_keys(request_context, str(agent_id))
+            keys = application_services().app_api_keys.list_agent_keys(request_context, agent_id)
         return dump_response(ApiKeyList, {"data": keys})
 
     @error_responses(AgentAccessNotReadyError, ApiKeyLimitExceededHTTPError)
@@ -726,7 +726,7 @@ class AgentApiKeyListApi(Resource):
     )
     def post(self, request_context: RequestContext, agent_id: UUID) -> tuple[dict[str, object], int]:
         with app_api_key_create_errors():
-            key = application_services().app_api_keys.create_agent_key(request_context, str(agent_id))
+            key = application_services().app_api_keys.create_agent_key(request_context, agent_id)
         return dump_response(ApiKeyItem, key), 201
 
 
@@ -744,7 +744,7 @@ class AgentApiKeyApi(Resource):
         api_key_id: UUID,
     ) -> tuple[str, int]:
         with api_key_errors():
-            application_services().app_api_keys.delete_agent_key(request_context, str(agent_id), str(api_key_id))
+            application_services().app_api_keys.delete_agent_key(request_context, agent_id, str(api_key_id))
         return "", 204
 
 

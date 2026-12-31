@@ -85,11 +85,11 @@ class PluginTriggerClient(BasePluginClient):
             transformer=transformer,
         )
 
-        response.declaration.identity.name = str(provider_id)
+        response.declaration.identity.name = provider_id
 
         # override the provider name for each trigger to plugin_id/provider_name
         for event in response.declaration.events:
-            event.identity.provider = str(provider_id)
+            event.identity.provider = provider_id
 
         return response
 
