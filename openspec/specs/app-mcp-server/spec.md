@@ -22,6 +22,12 @@ Reading an app's MCP server configuration SHALL require app layout view permissi
 - **WHEN** an editor attempts to create another MCP server for that app
 - **THEN** creation is rejected as a conflict and the existing server code remains unchanged
 
+#### Scenario: EE - Access Point explains missing layout permission
+
+- **GIVEN** RBAC is enabled and a member can open an app's Access Point page but cannot view the app layout
+- **WHEN** the member opens the page
+- **THEN** the MCP server and trigger cards state that permission is required, without loading indefinitely or showing an error notification
+
 ### Requirement: Admit public MCP requests with opaque lookup and revalidated identity
 
 The public App MCP endpoint SHALL admit requests only when the server code resolves to an `active` server (`normal` and `inactive` servers SHALL NOT serve calls) whose backing app matches in the same workspace, revalidating identity in the execution transaction. Any missing, inactive, or mismatched identity SHALL return an identical uncached not-found JSON-RPC `-32600` (`Server Not Found`) error with bounded request ID extraction (64 KiB body, depth 64).
