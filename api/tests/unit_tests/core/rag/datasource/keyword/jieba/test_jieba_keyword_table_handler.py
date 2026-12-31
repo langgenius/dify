@@ -6,8 +6,10 @@ from typing import override
 import pytest
 from jieba.analyse import TFIDF
 
+from core.rag.datasource.keyword.jieba.jieba import Jieba
 from core.rag.datasource.keyword.jieba.jieba_keyword_table_handler import JiebaKeywordTableHandler
 from core.rag.datasource.keyword.jieba.stopwords import STOPWORDS
+from tests.helpers.unit.model_factories import make_dataset
 
 
 class _RecordingTFIDF(TFIDF):
@@ -96,14 +98,31 @@ def test_init_imports_tfidf_from_submodule_when_class_is_missing(fake_jieba: Cal
     assert analyse.default_tfidf is handler._tfidf
 
 
-def test_init_builds_fallback_tfidf_when_jieba_has_none(fake_jieba: Callable[..., types.ModuleType]) -> None:
+@pytest.mark.parametrize(
+    ("sentence", "top_k", "expected"),
+    [
+        # Ranked by frequency; "and" is dropped as a stopword.
+        ("one two two and three", 1, ["two"]),
+        # Hyphenated identifiers stay atomic instead of splitting into "st" and "771".
+        ("serial number st-771 foo", 20, ["serial", "number", "st-771", "foo"]),
+        ("a-b-c", 20, ["a-b-c"]),
+        # A lone hyphen surrounded by spaces is a separator, not a token.
+        ("hello - world", 20, ["hello", "world"]),
+    ],
+)
+def test_init_builds_fallback_tfidf_when_jieba_has_none(
+    fake_jieba: Callable[..., types.ModuleType],
+    sentence: str,
+    top_k: int,
+    expected: list[str],
+) -> None:
     # The fake package exposes neither lcut nor cut, which is the fallback's other branch.
     fake_jieba()
 
     handler = JiebaKeywordTableHandler()
 
     assert type(handler._tfidf).__name__ == "_SimpleTFIDF"
-    assert handler._tfidf.extract_tags("one two two and three", topK=1) == ["two"]
+    assert handler._tfidf.extract_tags(sentence, topK=top_k) == expected
 
 
 def test_extract_keywords_asks_for_top_k_and_returns_expanded_keywords(
@@ -170,10 +189,6 @@ class TestExpandTokensWithSubtokens:
         assert "test" not in result
         assert "value" not in result
 
-    def test_plain_token_is_kept(self, handler: JiebaKeywordTableHandler) -> None:
-        result = handler._expand_tokens_with_subtokens({"hello"})
-        assert result == {"hello"}
-
     def test_multiple_tokens_processed_independently(self, handler: JiebaKeywordTableHandler) -> None:
         """Each token in the set is handled independently."""
         result = handler._expand_tokens_with_subtokens({"st-771", "world"})
@@ -181,52 +196,6 @@ class TestExpandTokensWithSubtokens:
         assert "world" in result
         assert "st" not in result
         assert "771" not in result
-
-    def test_non_hyphen_separator_still_splits(self, handler: JiebaKeywordTableHandler) -> None:
-        """A token that jieba returns with a slash is still expanded into subtokens."""
-        # e.g. "foo/bar" → sub_tokens ["foo", "bar"] → len > 1 → expansion
-        result = handler._expand_tokens_with_subtokens({"foo/bar"})
-        assert "foo/bar" in result
-        assert "foo" in result
-        assert "bar" in result
-
-
-class TestSimpleTFIDFFallbackRegex:
-    """_build_fallback_tfidf tokeniser preserves hyphenated terms."""
-
-    def test_hyphenated_term_is_a_single_token(self) -> None:
-        """The last-resort regex path must not break hyphenated identifiers."""
-        import re
-
-        # This is the exact expression now used in _SimpleTFIDF when neither
-        # jieba.lcut nor jieba.cut is available.
-        pattern = r"\w+(?:-\w+)*"
-        tokens = re.findall(pattern, "serial number st-771 foo")
-        assert "st-771" in tokens
-        assert "st" not in tokens
-        assert "771" not in tokens
-
-    def test_plain_words_are_still_returned(self) -> None:
-        import re
-
-        pattern = r"\w+(?:-\w+)*"
-        tokens = re.findall(pattern, "hello world")
-        assert tokens == ["hello", "world"]
-
-    def test_multiple_hyphens_kept_together(self) -> None:
-        import re
-
-        pattern = r"\w+(?:-\w+)*"
-        tokens = re.findall(pattern, "a-b-c")
-        assert tokens == ["a-b-c"]
-
-    def test_standalone_hyphen_is_ignored(self) -> None:
-        """A lone ' - ' separator (spaces on both sides) should not produce tokens."""
-        import re
-
-        pattern = r"\w+(?:-\w+)*"
-        tokens = re.findall(pattern, "hello - world")
-        assert tokens == ["hello", "world"]
 
 
 class TestExtractKeywordsHyphenatedFromRawText:
@@ -273,37 +242,35 @@ class TestExtractKeywordsHyphenatedFromRawText:
     def test_plain_text_without_hyphens_unaffected(self, handler: JiebaKeywordTableHandler) -> None:
         """Normal keyword extraction still works for non-hyphenated text."""
         result = handler.extract_keywords("Dogs have remarkable ability to detect certain cancers")
-        assert isinstance(result, set)
-        assert len(result) > 0
+        assert {"Dogs", "remarkable", "ability", "detect", "certain", "cancers"} <= result
+        # Stopwords are still filtered out of the keyword set.
+        assert "have" not in result
+        assert "to" not in result
 
 
 class TestExtractKeywordsEndToEnd:
-    """extract_keywords round-trip: hyphenated keywords survive indexing + query expansion."""
+    """Hyphenated keywords survive indexing and are recalled by a matching query."""
 
-    def test_hyphenated_keyword_in_extracted_set(self, handler: JiebaKeywordTableHandler) -> None:
-        """When jieba TFIDF itself returns a hyphenated token, it must survive expansion."""
-        # Directly exercise the expansion layer with a known hyphenated input.
-        result = handler._expand_tokens_with_subtokens({"st-771", "report"})
-        assert "st-771" in result
-        assert "report" in result
-        # subtokens of "st-771" must not pollute the result set
-        assert "st" not in result
-        assert "771" not in result
+    def test_hyphenated_tfidf_tag_survives_extraction(self, fake_jieba: Callable[..., types.ModuleType]) -> None:
+        """A hyphenated token returned by TF-IDF itself must survive expansion whole."""
+        fake_jieba(default_tfidf=_RecordingTFIDF(keywords=["st-771", "report"]))
 
-    def test_query_expansion_produces_hyphenated_keyword(self, handler: JiebaKeywordTableHandler) -> None:
-        """A manually indexed keyword 'st-771' must be findable when the query contains 'st-771'.
+        handler = JiebaKeywordTableHandler()
+        result = handler.extract_keywords("st-771 report", max_keywords_per_chunk=10)
 
-        This tests the critical path: manually stored keyword "st-771" in the keyword_table
-        must match the query-side expansion of "st-771".
+        # Neither the compound recovery nor the expansion step may split "st-771".
+        assert result == {"st-771", "report"}
+
+    def test_indexed_hyphenated_keyword_is_retrieved_for_matching_query(self) -> None:
+        """A manually indexed "st-771" keyword must be found by a query containing it.
+
+        This exercises the real retrieval path: the query runs through
+        ``extract_keywords`` and the resulting keywords are looked up in the
+        keyword table, which is what failed before this fix.
         """
-        # Simulate what _retrieve_ids_by_query does:
-        #   1. index stores "st-771" as-is (manually added)
-        #   2. query "st-771" is passed through _expand_tokens_with_subtokens
-        #   3. the expanded set must contain "st-771" so the lookup succeeds
-        expanded_query_keywords = handler._expand_tokens_with_subtokens({"st-771"})
-        indexed_keywords = {"st-771"}  # what was stored via create_segment_keywords
-        overlap = expanded_query_keywords & indexed_keywords
-        assert overlap, (
-            "Query expansion of 'st-771' produced no tokens that overlap with "
-            "the indexed keyword 'st-771'; the hyphenated identifier would never match."
-        )
+        keyword_store = Jieba(dataset=make_dataset())
+        keyword_table = {"st-771": {"node-1"}, "report": {"node-2"}}
+
+        node_ids = keyword_store._retrieve_ids_by_query(keyword_table, "st-771")
+
+        assert node_ids == ["node-1"]
