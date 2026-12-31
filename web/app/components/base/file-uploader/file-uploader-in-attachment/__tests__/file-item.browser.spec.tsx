@@ -166,6 +166,28 @@ it.each([
   },
 )
 
+it('previews video, audio and PDF attachments inline instead of only offering download', async () => {
+  await render(
+    <FileInAttachmentItem
+      file={createFile({
+        name: 'clip.mp4',
+        type: 'video/mp4',
+        supportFileType: 'video',
+        url: 'https://example.com/clip.mp4',
+      })}
+      canPreview
+    />,
+  )
+  await action('view', 'clip.mp4').click()
+  const dialog = page.getByRole('dialog', { name: 'clip.mp4' })
+  await expect.element(dialog).toBeVisible()
+  await expect
+    .poll(() => dialog.element().querySelector('video source')?.getAttribute('src'))
+    .toBe('https://example.com/clip.mp4')
+  await dialog.getByRole('button', { name: 'common.operation.close' }).click()
+  await expect.element(dialog).not.toBeInTheDocument()
+})
+
 it('uses the local fallback URL for actual download attributes and new-page navigation', async () => {
   const open = vi.spyOn(window, 'open').mockReturnValue(null)
   const downloads = captureDownloads()

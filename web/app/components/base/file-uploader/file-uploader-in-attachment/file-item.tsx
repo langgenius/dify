@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { FileAppearanceType, FileEntity } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { ProgressCircle } from '@langgenius/dify-ui/progress'
 import { memo } from 'react'
@@ -11,8 +12,14 @@ import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { downloadUrl } from '@/utils/download'
 import { formatFileSize } from '@/utils/format'
 import FileImageRender from '../file-image-render'
+import { FilePreviewContent } from '../file-preview-content'
 import FileTypeIcon from '../file-type-icon'
-import { fileIsUploaded, getFileAppearanceType, getFileExtension } from '../utils'
+import {
+  fileIsUploaded,
+  getFileAppearanceType,
+  getFileExtension,
+  getFilePreviewKind,
+} from '../utils'
 
 type FileInAttachmentItemProps = {
   file: FileEntity
@@ -44,7 +51,16 @@ const FileInAttachmentItem = ({
   const fileUrl = url || base64Url
   const isImageFile = supportFileType === SupportUploadFileTypes.image
   const imageUrl = isImageFile && (base64Url || url)
+  const previewKind = canPreview && !isImageFile ? getFilePreviewKind(file) : undefined
   const canOpenNewPage = Boolean(canPreview && previewMode === PreviewMode.NewPage && fileUrl)
+  const viewButton = (
+    <IconButton
+      aria-label={`${t(($) => $['operation.view'], { ns: 'common' })} ${name}`}
+      className="me-1"
+    >
+      <span aria-hidden="true" className="i-ri-eye-line size-4" />
+    </IconButton>
+  )
   const fileInfoContent = (
     <>
       <span className="flex size-12 shrink-0 items-center justify-center">
@@ -129,17 +145,20 @@ const FileInAttachmentItem = ({
               value={id}
               disabled={!fileUrl}
               onClick={(e) => e.stopPropagation()}
-              render={
-                <IconButton
-                  aria-label={`${t(($) => $['operation.view'], { ns: 'common' })} ${name}`}
-                  className="me-1"
-                >
-                  <span aria-hidden="true" className="i-ri-eye-line size-4" />
-                </IconButton>
-              }
+              render={viewButton}
             />
             <LightboxContent />
           </Lightbox>
+        )}
+        {previewKind && (
+          <Dialog disablePointerDismissal>
+            <DialogTrigger
+              disabled={!fileUrl}
+              onClick={(e) => e.stopPropagation()}
+              render={viewButton}
+            />
+            <FilePreviewContent file={file} kind={previewKind} />
+          </Dialog>
         )}
         {showDownloadAction && (
           <IconButton
