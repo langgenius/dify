@@ -248,10 +248,14 @@ def test_round_trip(repository: WebsiteCrawlJobRepository) -> None:
 def test_results_stored_sparsely_by_an_earlier_release_stay_readable(
     repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
 ) -> None:
-    storage.objects[RESULTS_KEY] = b'[{"title": null, "source_url": "https://e.com/b"}]'
+    storage.objects[RESULTS_KEY] = (
+        b'[{"title": null, "source_url": "https://e.com/b"},'
+        b' {"source_url": "https://e.com/c", "markdown": null, "extra": 1}]'
+    )
 
     assert repository.load_retained_results(_ref()) == (
         CrawledPage(title=None, description=None, source_url="https://e.com/b", markdown=""),
+        CrawledPage(title=None, description=None, source_url="https://e.com/c", markdown=None),
     )
 
 
@@ -289,22 +293,23 @@ def test_a_storage_failure_while_saving_is_reported(
 
 
 @pytest.mark.parametrize(
-    ("stored", "message"),
+    "stored",
     [
-        (b'{"title": "A"}', "Invalid crawl cache data"),
-        (b'["page"]', "Invalid Firecrawl crawl cache document"),
-        (b"{not json", "Expecting property name enclosed in double quotes"),
-        (b"\xff\xfe", "'utf-8' codec can't decode byte 0xff"),
-        (b'[{"title": 5, "source_url": "u"}]', "Invalid Firecrawl crawl cache field: title"),
-        (b'[{"title": "A", "source_url": "u", "markdown": 5}]', "Invalid Firecrawl crawl cache field: markdown"),
+        pytest.param(b'{"title": "A"}', id="not-a-list"),
+        pytest.param(b'["page"]', id="non-object-element"),
+        pytest.param(b"{not json", id="invalid-json"),
+        pytest.param(b"\xff\xfe", id="invalid-utf8"),
+        pytest.param(b'[{"title": 5, "source_url": "u"}]', id="invalid-title"),
+        pytest.param(b'[{"source_url": []}]', id="invalid-source-url"),
+        pytest.param(b'[{"title": "A", "source_url": "u", "markdown": 5}]', id="invalid-markdown"),
     ],
 )
 def test_corrupt_results_are_rejected(
-    repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage, stored: bytes, message: str
+    repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage, stored: bytes
 ) -> None:
     storage.objects[RESULTS_KEY] = stored
 
-    with pytest.raises(WebsiteCrawlStorageError, match=message):
+    with pytest.raises(WebsiteCrawlStorageError, match="Invalid crawl cache data"):
         repository.load_retained_results(_ref())
 
 

@@ -14,7 +14,7 @@ from hashlib import sha256
 from itertools import islice
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, field_validator
 from redis.exceptions import RedisError
 
 from domain.website_crawl.job_ref import WebsiteJobRef
@@ -89,6 +89,31 @@ class _StoredReceipt(BaseModel):
             and stored.provider_instance_id == ref.provider_instance_id
             and stored.job_id == ref.job_id
         )
+
+
+class _StoredPage(BaseModel):
+    """One page stored in retained crawl results.
+
+    Earlier releases stored some pages without ``markdown``; such a page reads as empty, not as missing.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: str | None = None
+    description: str | None = None
+    source_url: str | None = None
+    markdown: str | None = ""
+
+    def to_crawled_page(self) -> CrawledPage:
+        return CrawledPage(
+            title=self.title,
+            description=self.description,
+            source_url=self.source_url,
+            markdown=self.markdown,
+        )
+
+
+_STORED_PAGES_ADAPTER = TypeAdapter(list[_StoredPage])
 
 
 class WebsiteCrawlJobRepository:
@@ -189,12 +214,10 @@ class WebsiteCrawlJobRepository:
         if not stored:
             return ()
         try:
-            decoded = json.loads(stored.decode("utf-8"))
-        except ValueError as error:
-            raise WebsiteCrawlStorageError(str(error)) from error
-        if not isinstance(decoded, list):
-            raise WebsiteCrawlStorageError("Invalid crawl cache data")
-        return tuple(_retained_page(item) for item in decoded)
+            pages = _STORED_PAGES_ADAPTER.validate_json(stored)
+        except (ValidationError, UnicodeDecodeError) as error:
+            raise WebsiteCrawlStorageError(f"Invalid crawl cache data: {error}") from error
+        return tuple(page.to_crawled_page() for page in pages)
 
     def claim_cleanup_turn(
         self, *, workspace_id: str, provider: WebsiteCrawlProvider, provider_instance_id: str
@@ -278,28 +301,6 @@ def _stored_page(page: CrawledPage) -> dict[str, str | None]:
         "source_url": page.source_url,
         "markdown": page.markdown,
     }
-
-
-def _retained_page(value: object) -> CrawledPage:
-    """Validate one stored page without trusting decoded JSON types.
-
-    Earlier releases stored some pages without ``markdown``; such a page reads as empty, not as missing.
-    """
-    if not isinstance(value, dict):
-        raise WebsiteCrawlStorageError("Invalid Firecrawl crawl cache document")
-    return CrawledPage(
-        title=_optional_string(value, "title"),
-        description=_optional_string(value, "description"),
-        source_url=_optional_string(value, "source_url"),
-        markdown=_optional_string(value, "markdown") if "markdown" in value else "",
-    )
-
-
-def _optional_string(document: dict[object, object], field: str) -> str | None:
-    field_value = document.get(field)
-    if field_value is not None and not isinstance(field_value, str):
-        raise WebsiteCrawlStorageError(f"Invalid Firecrawl crawl cache field: {field}")
-    return field_value
 
 
 def _job_prefix(ref: WebsiteJobRef) -> str:
