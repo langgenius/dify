@@ -7,7 +7,6 @@ import click
 from pydantic import TypeAdapter
 from sqlalchemy import delete, func, select
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants.end_user_connections import OAuthClientSource
@@ -53,7 +52,7 @@ def setup_system_tool_oauth_client(provider: str, client_params: str):
         click.echo(click.style("Invalid OAuth Client parameters.", fg="red"), err=True)
         return
 
-    with Session(db.engine) as session, session.begin():
+    with session_factory.create_session() as session, session.begin():
         client = session.scalar(
             select(ToolOAuthSystemClient)
             .where(ToolOAuthSystemClient.provider == provider_name, ToolOAuthSystemClient.plugin_id == plugin_id)
