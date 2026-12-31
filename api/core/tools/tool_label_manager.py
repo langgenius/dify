@@ -1,12 +1,14 @@
+from collections.abc import Sequence
+
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.custom_tool.provider import ApiToolProviderController
+from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.entities.values import default_tool_label_name_list
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
-from extensions.ext_database import db
 from models.tools import ToolLabelBinding
 
 
@@ -20,15 +22,13 @@ class ToolLabelManager:
         return list(set(tool_labels))
 
     @classmethod
-    def update_tool_labels(
-        cls, controller: ToolProviderController, labels: list[str], session: Session | None = None
-    ) -> None:
+    def update_tool_labels(cls, controller: ToolProviderController, labels: list[str], session: Session) -> None:
         """
         Update tool labels
 
         :param controller: tool provider controller
         :param labels: list of tool labels
-        :param session: database session, if None, a new session will be created
+        :param session: caller-owned database session
         :return: None
         """
 
@@ -39,11 +39,7 @@ class ToolLabelManager:
         else:
             raise ValueError("Unsupported tool type")
 
-        if session is not None:
-            cls._update_tool_labels_logics(session, provider_id, controller, labels)
-        else:
-            with sessionmaker(db.engine).begin() as _session:
-                cls._update_tool_labels_logics(_session, provider_id, controller, labels)
+        cls._update_tool_labels_logics(session, provider_id, controller, labels)
 
     @classmethod
     def _update_tool_labels_logics(
@@ -71,11 +67,12 @@ class ToolLabelManager:
             session.add(ToolLabelBinding(tool_id=provider_id, tool_type=controller.provider_type, label_name=label))
 
     @classmethod
-    def get_tool_labels(cls, controller: ToolProviderController) -> list[str]:
+    def get_tool_labels(cls, controller: ToolProviderController, *, session: Session | None = None) -> list[str]:
         """
         Get tool labels
 
         :param controller: tool provider controller
+        :param session: caller-owned database session, required for persistent tool providers
         :return: list of tool labels (str)
         """
 
@@ -86,22 +83,48 @@ class ToolLabelManager:
                 return controller.tool_labels
             case _:
                 raise ValueError("Unsupported tool type")
-        stmt = select(ToolLabelBinding.label_name).where(
-            ToolLabelBinding.tool_id == provider_id,
-            ToolLabelBinding.tool_type == controller.provider_type,
-        )
-
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
-            labels: list[str] = list(_session.scalars(stmt).all())
-
-        return labels
+        if session is None:
+            raise ValueError("session is required for persistent tool providers")
+        return cls.get_provider_tool_labels(provider_id, controller.provider_type, session=session)
 
     @classmethod
-    def get_tools_labels(cls, tool_providers: list[ToolProviderController]) -> dict[str, list[str]]:
+    def get_provider_tool_labels(
+        cls, provider_id: str, provider_type: ToolProviderType, *, session: Session
+    ) -> list[str]:
+        if provider_type not in (ToolProviderType.API, ToolProviderType.WORKFLOW):
+            raise ValueError("Unsupported tool type")
+        stmt = select(ToolLabelBinding.label_name).where(
+            ToolLabelBinding.tool_id == provider_id,
+            ToolLabelBinding.tool_type == provider_type,
+        )
+        return list(session.scalars(stmt).all())
+
+    @classmethod
+    def get_providers_tool_labels(
+        cls, provider_ids: Sequence[str], provider_type: ToolProviderType, *, session: Session
+    ) -> dict[str, list[str]]:
+        if provider_type not in (ToolProviderType.API, ToolProviderType.WORKFLOW):
+            raise ValueError("Unsupported tool type")
+        tool_labels: dict[str, list[str]] = {provider_id: [] for provider_id in provider_ids}
+        if not provider_ids:
+            return tool_labels
+        stmt = select(ToolLabelBinding).where(
+            ToolLabelBinding.tool_id.in_(provider_ids),
+            ToolLabelBinding.tool_type == provider_type,
+        )
+        for label in session.scalars(stmt).all():
+            tool_labels[label.tool_id].append(label.label_name)
+        return tool_labels
+
+    @classmethod
+    def get_tools_labels(
+        cls, tool_providers: list[ToolProviderController], *, session: Session
+    ) -> dict[str, list[str]]:
         """
         Get tools labels
 
         :param tool_providers: list of tool providers
+        :param session: caller-owned database session
 
         :return: dict of tool labels
             :key: tool id
@@ -119,13 +142,11 @@ class ToolLabelManager:
             provider_ids.append(controller.provider_id)
             provider_types.add(controller.provider_type)
 
-        labels: list[ToolLabelBinding] = []
+        stmt = select(ToolLabelBinding).where(
+            ToolLabelBinding.tool_id.in_(provider_ids), ToolLabelBinding.tool_type.in_(list(provider_types))
+        )
 
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
-            stmt = select(ToolLabelBinding).where(
-                ToolLabelBinding.tool_id.in_(provider_ids), ToolLabelBinding.tool_type.in_(list(provider_types))
-            )
-            labels = list(_session.scalars(stmt).all())
+        labels = list(session.scalars(stmt).all())
 
         tool_labels: dict[str, list[str]] = {label.tool_id: [] for label in labels}
 
