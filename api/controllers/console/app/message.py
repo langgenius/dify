@@ -120,7 +120,9 @@ class ChatMessageListApi(Resource):
     @console_ns.doc("list_chat_messages")
     @console_ns.doc(description="Get chat messages for a conversation with pagination")
     @console_ns.doc(params={"app_id": "Application ID", **query_params_from_model(ChatMessagesQuery)})
-    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[MessageInfiniteScrollPaginationResponse.__name__])
+    @console_ns.response(
+        HTTPStatus.OK, "Success", console_basemodel[MessageInfiniteScrollPaginationResponse.__name__]
+    )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Conversation not found")
     @console_account_admission(
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
@@ -144,7 +146,9 @@ class AgentChatMessageListApi(Resource):
     @console_ns.doc(description="Get Agent App chat messages for a conversation with pagination")
     @console_ns.doc(params={"agent_id": "Agent ID"})
     @console_ns.doc(params=query_params_from_model(ChatMessagesQuery))
-    @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[MessageInfiniteScrollPaginationResponse.__name__])
+    @console_ns.response(
+        HTTPStatus.OK, "Success", console_basemodel[MessageInfiniteScrollPaginationResponse.__name__]
+    )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or conversation not found")
     @console_account_admission(
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
@@ -165,9 +169,9 @@ class MessageFeedbackApi(Resource):
     @console_ns.doc("create_message_feedback")
     @console_ns.doc(description="Create or update message feedback (like/dislike)")
     @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.expect(console_ns.models[AppMessageFeedbackPayload.__name__])
+    @console_ns.expect(console_basemodel[AppMessageFeedbackPayload.__name__])
     @console_ns.response(
-        HTTPStatus.OK, "Feedback updated successfully", console_ns.models[SimpleResultResponse.__name__]
+        HTTPStatus.OK, "Feedback updated successfully", console_basemodel[SimpleResultResponse.__name__]
     )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Message not found")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
@@ -187,9 +191,9 @@ class AgentMessageFeedbackApi(Resource):
     @console_ns.doc("create_agent_message_feedback")
     @console_ns.doc(description="Create or update Agent App message feedback")
     @console_ns.doc(params={"agent_id": "Agent ID"})
-    @console_ns.expect(console_ns.models[AppMessageFeedbackPayload.__name__])
+    @console_ns.expect(console_basemodel[AppMessageFeedbackPayload.__name__])
     @console_ns.response(
-        HTTPStatus.OK, "Feedback updated successfully", console_ns.models[SimpleResultResponse.__name__]
+        HTTPStatus.OK, "Feedback updated successfully", console_basemodel[SimpleResultResponse.__name__]
     )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or message not found")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),))
@@ -220,7 +224,7 @@ class MessageSuggestedQuestionApi(Resource):
     @console_ns.response(
         HTTPStatus.OK,
         "Suggested questions retrieved successfully",
-        console_ns.models[SuggestedQuestionsResponse.__name__],
+        console_basemodel[SuggestedQuestionsResponse.__name__],
     )
     @console_ns.response(HTTPStatus.BAD_REQUEST, "App or model provider unavailable, or generation failed")
     @console_ns.response(HTTPStatus.UNAUTHORIZED, "Account authentication required")
@@ -258,7 +262,7 @@ class AgentMessageSuggestedQuestionApi(Resource):
     @console_ns.response(
         HTTPStatus.OK,
         "Suggested questions retrieved successfully",
-        console_ns.models[SuggestedQuestionsResponse.__name__],
+        console_basemodel[SuggestedQuestionsResponse.__name__],
     )
     @console_ns.response(HTTPStatus.BAD_REQUEST, "App or model provider unavailable, or generation failed")
     @console_ns.response(HTTPStatus.UNAUTHORIZED, "Account authentication required")
@@ -283,7 +287,7 @@ class MessageApi(Resource):
     @console_ns.doc(description="Get message details by ID")
     @console_ns.doc(params={"app_id": "Application ID", "message_id": "Message ID"})
     @console_ns.response(
-        HTTPStatus.OK, "Message retrieved successfully", console_ns.models[MessageDetailResponse.__name__]
+        HTTPStatus.OK, "Message retrieved successfully", console_basemodel[MessageDetailResponse.__name__]
     )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Message not found")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
@@ -307,7 +311,7 @@ class AgentMessageApi(Resource):
     @console_ns.doc(description="Get Agent App message details by ID")
     @console_ns.doc(params={"agent_id": "Agent ID", "message_id": "Message ID"})
     @console_ns.response(
-        HTTPStatus.OK, "Message retrieved successfully", console_ns.models[MessageDetailResponse.__name__]
+        HTTPStatus.OK, "Message retrieved successfully", console_basemodel[MessageDetailResponse.__name__]
     )
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or message not found")
     @console_account_admission(

@@ -105,7 +105,7 @@ class ChatMessageAudioApi(Resource):
     @console_ns.response(
         200,
         "Audio transcription successful",
-        console_ns.models[AudioTranscriptResponse.__name__],
+        console_basemodel[AudioTranscriptResponse.__name__],
     )
     @console_ns.response(400, "Bad request - No audio uploaded or unsupported type")
     @console_ns.response(413, "Audio file too large")
@@ -137,7 +137,7 @@ class ChatMessageTextApi(Resource):
     @console_ns.doc("chat_message_text_to_speech")
     @console_ns.doc(description="Convert text to speech for chat messages")
     @console_ns.doc(params={"app_id": "App ID"})
-    @console_ns.expect(console_ns.models[TextToSpeechPayload.__name__])
+    @console_ns.expect(console_basemodel[TextToSpeechPayload.__name__])
     @binary_response(console_ns, SUPPORTED_TTS_AUDIO_MIME_TYPES, json_null=True)
     @console_ns.response(200, "Text to speech conversion successful", console_ns.models[AudioBinaryResponse.__name__])
     @console_ns.response(400, "Bad request - Invalid parameters")
@@ -169,7 +169,7 @@ class TextModesApi(Resource):
     @console_ns.response(
         200,
         "TTS voices retrieved successfully",
-        console_ns.models[TextToSpeechVoiceListResponse.__name__],
+        console_basemodel[TextToSpeechVoiceListResponse.__name__],
     )
     @console_ns.response(400, "Invalid language parameter")
     @console_account_admission(
