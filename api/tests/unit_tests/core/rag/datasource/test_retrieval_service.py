@@ -1432,9 +1432,9 @@ class TestRetrievalServiceInternals:
             lambda futures, timeout=None: iter(futures),
         )
 
-        text_doc = create_mock_document("text", "text-doc", 0.81)
-        image_doc = create_mock_document("image", "image-doc", 0.72)
-        fulltext_doc = create_mock_document("full", "full-doc", 0.65)
+        text_doc = create_mock_document("text", "text-doc", 0.81, additional_metadata={"doc_type": DocType.TEXT})
+        image_doc = create_mock_document("image", "image-doc", 0.72, additional_metadata={"doc_type": DocType.IMAGE})
+        fulltext_doc = create_mock_document("full", "full-doc", 0.65, additional_metadata={"doc_type": DocType.TEXT})
         processed_doc = create_mock_document("processed", "processed-doc", 0.99)
 
         with (
@@ -1496,10 +1496,106 @@ class TestRetrievalServiceInternals:
                 top_k=2,
             )
 
-        assert len(all_documents) == 4
-        assert any(doc.metadata["doc_id"] == "processed-doc" for doc in all_documents)
+        assert [doc.metadata["doc_id"] for doc in all_documents] == ["processed-doc", "image-doc"]
         assert len(processor_instance.calls) == 1
         assert processor_instance.calls[0][3] == 3
+
+    def test_retrieve_internal_hybrid_weighted_score_skipped_images_respect_threshold(
+        self, monkeypatch: pytest.MonkeyPatch, internal_dataset, internal_flask_app, vector_engine
+    ):
+        executor = _ImmediateExecutor()
+        monkeypatch.setattr(retrieval_service_module, "ThreadPoolExecutor", lambda *args, **kwargs: executor)
+        monkeypatch.setattr(
+            retrieval_service_module.concurrent.futures,
+            "as_completed",
+            lambda futures, timeout=None: iter(futures),
+        )
+
+        text_doc = create_mock_document("text", "text-doc", 0.9, additional_metadata={"doc_type": DocType.TEXT})
+        image_high = create_mock_document(
+            "image-high", "image-high", 0.6, additional_metadata={"doc_type": DocType.IMAGE}
+        )
+        image_low = create_mock_document("image-low", "image-low", 0.4, additional_metadata={"doc_type": DocType.IMAGE})
+        processed_doc = create_mock_document("processed", "processed-doc", 0.99)
+
+        with (
+            patch("core.rag.datasource.retrieval_service.RetrievalService.embedding_search") as mock_embedding_search,
+            patch("core.rag.datasource.retrieval_service.RetrievalService.full_text_index_search") as mock_fulltext,
+            patch("core.rag.datasource.retrieval_service.DataPostProcessor") as mock_processor_class,
+        ):
+
+            def embedding_side_effect(*args, query_type=QueryType.TEXT_QUERY, all_documents, **kwargs):
+                if query_type == QueryType.IMAGE_QUERY:
+                    all_documents.extend([image_high, image_low])
+                else:
+                    all_documents.append(text_doc)
+
+            mock_embedding_search.side_effect = embedding_side_effect
+
+            def fulltext_side_effect(*args, all_documents, **kwargs):
+                all_documents.append(text_doc)
+
+            mock_fulltext.side_effect = fulltext_side_effect
+            mock_processor_class.return_value = _RecordingDataPostProcessor([processed_doc])
+
+            all_documents: list[Document] = []
+            RetrievalService()._retrieve(
+                flask_app=internal_flask_app,
+                retrieval_method=RetrievalMethod.HYBRID_SEARCH,
+                dataset=internal_dataset,
+                all_documents=all_documents,
+                exceptions=[],
+                query="query",
+                attachment_id="file-1",
+                reranking_mode=RerankMode.WEIGHTED_SCORE,
+                top_k=5,
+                score_threshold=0.5,
+            )
+
+        assert [doc.metadata["doc_id"] for doc in all_documents] == ["processed-doc", "image-high"]
+
+    def test_retrieve_internal_hybrid_weighted_attachment_only_respects_threshold(
+        self, monkeypatch: pytest.MonkeyPatch, internal_dataset, internal_flask_app, vector_engine
+    ):
+        executor = _ImmediateExecutor()
+        monkeypatch.setattr(retrieval_service_module, "ThreadPoolExecutor", lambda *args, **kwargs: executor)
+        monkeypatch.setattr(
+            retrieval_service_module.concurrent.futures,
+            "as_completed",
+            lambda futures, timeout=None: iter(futures),
+        )
+
+        image_high = create_mock_document(
+            "image-high", "image-high", 0.9, additional_metadata={"doc_type": DocType.IMAGE}
+        )
+        image_low = create_mock_document("image-low", "image-low", 0.2, additional_metadata={"doc_type": DocType.IMAGE})
+
+        with (
+            patch("core.rag.datasource.retrieval_service.RetrievalService.embedding_search") as mock_embedding_search,
+            patch("core.rag.datasource.retrieval_service.DataPostProcessor") as mock_processor_class,
+        ):
+
+            def embedding_side_effect(*args, all_documents, **kwargs):
+                all_documents.extend([image_high, image_low])
+
+            mock_embedding_search.side_effect = embedding_side_effect
+            mock_processor_class.return_value = _RecordingDataPostProcessor([image_high])
+
+            all_documents: list[Document] = []
+            RetrievalService()._retrieve(
+                flask_app=internal_flask_app,
+                retrieval_method=RetrievalMethod.HYBRID_SEARCH,
+                dataset=internal_dataset,
+                all_documents=all_documents,
+                exceptions=[],
+                query=None,
+                attachment_id="file-1",
+                reranking_mode=RerankMode.WEIGHTED_SCORE,
+                top_k=5,
+                score_threshold=0.5,
+            )
+
+        assert [doc.metadata["doc_id"] for doc in all_documents] == ["image-high"]
 
     def test_get_segment_attachment_infos_requires_both_the_upload_and_its_binding(self, sqlite_session: Session):
         sqlite_session.add_all(
