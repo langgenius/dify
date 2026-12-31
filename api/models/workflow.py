@@ -93,12 +93,32 @@ SerializedWorkflowVariables = dict[str, SerializedWorkflowValue]
 
 
 def _resolve_workflow_app_tenant_id(session: Session, app_id: str) -> str:
+    """Resolve the tenant that owns the workflow owner identified by ``app_id``.
+
+    ``app_id`` holds an app id, a RAG pipeline id or a snippet id.
+    Pipelines and snippets have no ``apps`` row, so when the app lookup misses, look up
+    the tenant by primary key in ``pipelines``, then in ``customized_snippets``.
+    Raises ``ValueError`` when none of these lookups finds a tenant.
+    """
     from .model import App
 
     tenant_id = session.scalar(select(App.tenant_id).where(App.id == app_id))
-    if not tenant_id:
-        raise ValueError(f"Unable to resolve tenant_id for app {app_id}")
-    return tenant_id
+    if tenant_id:
+        return tenant_id
+
+    from .dataset import Pipeline
+
+    tenant_id = session.scalar(select(Pipeline.tenant_id).where(Pipeline.id == app_id))
+    if tenant_id:
+        return tenant_id
+
+    from .snippet import CustomizedSnippet
+
+    tenant_id = session.scalar(select(CustomizedSnippet.tenant_id).where(CustomizedSnippet.id == app_id))
+    if tenant_id:
+        return tenant_id
+
+    raise ValueError(f"Unable to resolve tenant_id for app {app_id}")
 
 
 class WorkflowContentDict(TypedDict):

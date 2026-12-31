@@ -34,8 +34,10 @@ from graphon.variables.segments import Segment
 from models import ConversationVariable
 from models import Workflow as _workflow_feature_compatibility_Workflow
 from models.account import Account
+from models.dataset import Pipeline
 from models.enums import CreatorUserRole, EndUserType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser, UploadFile
+from models.snippet import CustomizedSnippet, SnippetType
 from models.tools import WorkflowToolProvider
 from models.workflow import (
     Workflow as _workflow_Workflow,
@@ -1192,3 +1194,83 @@ def test_resolve_workflow_app_tenant_id_reads_through_caller_session(sqlite_sess
 
     with pytest.raises(ValueError, match="Unable to resolve tenant_id"):
         _resolve_workflow_app_tenant_id(sqlite_session, "missing-app")
+
+
+def _make_owner_workflow(
+    *, tenant_id: str, app_id: str, workflow_type: ModelWorkflowType, version: str
+) -> _workflow_Workflow:
+    return _workflow_Workflow.new(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        type=workflow_type,
+        version=version,
+        graph="{}",
+        features="{}",
+        created_by=str(uuid4()),
+        environment_variables=[],
+        conversation_variables=[],
+        rag_pipeline_variables=[],
+    )
+
+
+def test_resolve_workflow_app_tenant_id_falls_back_to_snippet(sqlite_session: Session) -> None:
+    snippet_id = str(uuid4())
+    tenant_id = str(uuid4())
+    sqlite_session.add(
+        CustomizedSnippet(
+            id=snippet_id,
+            tenant_id=tenant_id,
+            name="Snippet",
+            type=SnippetType.NODE,
+        )
+    )
+    sqlite_session.add(
+        _make_owner_workflow(
+            tenant_id=tenant_id,
+            app_id=snippet_id,
+            workflow_type=ModelWorkflowType.SNIPPET,
+            version="2026-01-01 00:00:00",
+        )
+    )
+    sqlite_session.flush()
+
+    assert _resolve_workflow_app_tenant_id(sqlite_session, snippet_id) == tenant_id
+
+
+def test_pipeline_file_draft_variable_decodes_with_pipeline_tenant(sqlite_session: Session) -> None:
+    # RAG pipelines keep their workflows under the pipeline id and have no apps row (#46195).
+    pipeline_id = str(uuid4())
+    tenant_id = str(uuid4())
+    pipeline = Pipeline(tenant_id=tenant_id, name="Pipeline", description="")
+    pipeline.id = pipeline_id
+    sqlite_session.add(pipeline)
+    sqlite_session.add(
+        _make_owner_workflow(
+            tenant_id=tenant_id,
+            app_id=pipeline_id,
+            workflow_type=ModelWorkflowType.RAG_PIPELINE,
+            version="draft",
+        )
+    )
+    sqlite_session.flush()
+    stored = File(
+        file_id="file-1",
+        file_type=FileType.DOCUMENT,
+        transfer_method=FileTransferMethod.LOCAL_FILE,
+        reference=build_file_reference(record_id=str(uuid4())),
+        filename="source.txt",
+        extension=".txt",
+        mime_type="text/plain",
+        size=12,
+    )
+    encoded = WorkflowDraftVariable(app_id=pipeline_id)
+    encoded.set_value(build_segment(stored))
+    draft_var = WorkflowDraftVariable(app_id=pipeline_id)
+    draft_var.value = encoded.value
+    draft_var.value_type = encoded.value_type
+
+    with mock.patch("models.workflow.build_file_from_stored_mapping", return_value=stored) as rebuild_file:
+        segment = draft_var.get_value(session=sqlite_session)
+
+    assert segment.value == stored
+    assert rebuild_file.call_args.kwargs["tenant_id"] == tenant_id
