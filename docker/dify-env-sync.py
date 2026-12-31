@@ -142,6 +142,31 @@ def create_backup(work_dir: Path) -> None:
     log_success(f"Backed up existing .env to {backup_file}")
 
 
+SENSITIVE_KEY_MARKERS = (
+    "TOKEN",
+    "SECRET",
+    "PASSWORD",
+    "PASSWD",
+    "API_KEY",
+    "PRIVATE_KEY",
+    "ACCESS_KEY",
+    "CREDENTIAL",
+)
+
+
+def is_sensitive_key(key: str) -> bool:
+    """Return True when an env var name looks like it holds a secret."""
+    upper_key = key.upper()
+    return any(marker in upper_key for marker in SENSITIVE_KEY_MARKERS)
+
+
+def display_value(key: str, value: str) -> str:
+    """Mask secret-looking values so the sync report is safe to share."""
+    if value and is_sensitive_key(key):
+        return "********"
+    return value
+
+
 def analyze_value_change(current: str, recommended: str) -> str | None:
     """Analyse what kind of change occurred between two env values.
 
@@ -245,15 +270,21 @@ def show_differences_detail(diffs: dict[str, tuple[str, str]]) -> None:
 
     for count, (key, (env_value, example_value)) in enumerate(diffs.items(), start=1):
         print()
+        shown_env_value = display_value(key, env_value)
+        shown_example_value = display_value(key, example_value)
         if use_colors:
             print(f"{YELLOW}[{count}] {key}{NC}")
-            print(f"  {GREEN}.env (current){NC}             : {env_value}")
-            print(f"  {BLUE}.env.example (recommended){NC} : {example_value}")
+            print(f"  {GREEN}.env (current){NC}             : {shown_env_value}")
+            print(f"  {BLUE}.env.example (recommended){NC} : {shown_example_value}")
         else:
             print(f"[{count}] {key}")
-            print(f"  .env (current)             : {env_value}")
-            print(f"  .env.example (recommended) : {example_value}")
+            print(f"  .env (current)             : {shown_env_value}")
+            print(f"  .env.example (recommended) : {shown_example_value}")
 
+        if is_sensitive_key(key):
+            # Skip value analysis: it can disclose the secret's length.
+            print("  -> Sensitive value differs (masked)")
+            continue
         analysis = analyze_value_change(env_value, example_value)
         if analysis:
             print(analysis)

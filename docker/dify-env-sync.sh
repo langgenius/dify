@@ -187,6 +187,29 @@ parse_env_line() {
     return 1
 }
 
+# Return success when an env var name looks like it holds a secret.
+is_sensitive_key() {
+    local upper_key
+    upper_key=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')
+    case "$upper_key" in
+        *TOKEN*|*SECRET*|*PASSWORD*|*PASSWD*|*API_KEY*|*PRIVATE_KEY*|*ACCESS_KEY*|*CREDENTIAL*)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+# Mask secret-looking values so the sync report is safe to share.
+display_value() {
+    if [[ -n "$2" ]] && is_sensitive_key "$1"; then
+        printf '%s' "********"
+    else
+        printf '%s' "$2"
+    fi
+}
+
 # Show detailed differences
 show_differences_detail() {
     log_info ""
@@ -203,11 +226,16 @@ show_differences_detail() {
     while IFS=$'\x01' read -r key env_value example_value; do
         echo ""
         echo -e "${YELLOW}[$count] $key${NC}"
-        echo -e "  ${GREEN}.env (current)${NC}      : ${env_value}"
-        echo -e "  ${BLUE}.env.example (recommended)${NC}: ${example_value}"
+        echo -e "  ${GREEN}.env (current)${NC}      : $(display_value "$key" "$env_value")"
+        echo -e "  ${BLUE}.env.example (recommended)${NC}: $(display_value "$key" "$example_value")"
 
-        # Analyze value changes
-        analyze_value_change "$env_value" "$example_value"
+        if is_sensitive_key "$key"; then
+            # Skip value analysis: it can disclose the secret's length.
+            echo "  -> Sensitive value differs (masked)"
+        else
+            # Analyze value changes
+            analyze_value_change "$env_value" "$example_value"
+        fi
         ((count++))
     done < "$DIFF_FILE"
 
