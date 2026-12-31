@@ -2,6 +2,7 @@ import threading
 import time
 from collections.abc import Callable, Generator
 from datetime import timedelta
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -34,7 +35,7 @@ class FakeRateLimitClock(RateLimitClock):
 
 
 def _store_active_requests(redis_patch: MagicMock) -> None:
-    """Back the active-request hash commands with a thread-safe in-memory store."""
+    """Back the active-request hash commands and admission script with a thread-safe in-memory store."""
     lock = threading.Lock()
     hashes: dict[str, dict[str, bytes]] = {}
 
@@ -60,9 +61,25 @@ def _store_active_requests(redis_patch: MagicMock) -> None:
                 return count
             return 0
 
+    def mock_admit_script(keys: list[str] | None = None, args: list[Any] | None = None, **_kwargs: Any) -> int | None:
+        assert keys is not None
+        assert args is not None
+        key = keys[0]
+        field = str(args[0])
+        value = str(args[1]).encode("utf-8")
+        cap = int(args[2])
+        with lock:
+            bucket = hashes.setdefault(key, {})
+            if len(bucket) >= cap:
+                return None
+            is_new = field not in bucket
+            bucket[field] = value
+            return 1 if is_new else 0
+
     redis_patch.hlen.side_effect = mock_hlen
     redis_patch.hset.side_effect = mock_hset
     redis_patch.hdel.side_effect = mock_hdel
+    redis_patch.register_script.return_value = MagicMock(side_effect=mock_admit_script)
 
 
 class TestRateLimit:
@@ -157,31 +174,50 @@ class TestRateLimit:
 class TestRateLimitEnterExit:
     """Rate limiting enter/exit logic tests."""
 
-    @pytest.mark.parametrize("active_requests", [0, 2, 4])
-    def test_should_enter_with_generated_id_within_limit(self, redis_patch: MagicMock, active_requests: int) -> None:
+    def _make_admit_script_mock(
+        self, redis_patch: MagicMock, results: list[int | None] | None = None
+    ) -> MagicMock:
+        """Wire the registered admission script to return `results` in order."""
+        admit_script = MagicMock(side_effect=results)
+        redis_patch.register_script.return_value = admit_script
+        return admit_script
+
+    def test_should_enter_with_generated_id_within_limit(self, redis_patch: MagicMock) -> None:
         """Test requests below the limit are recorded under a generated ID."""
-        redis_patch.hlen.return_value = active_requests
+        admit_script = self._make_admit_script_mock(redis_patch, [1])
 
         rate_limit = RateLimit("test_client", 5)
         request_id = rate_limit.enter()
 
         assert request_id != RateLimit._UNLIMITED_REQUEST_ID
         assert len(request_id) == 36  # UUID format
-        redis_patch.hset.assert_called_once()
+        admit_script.assert_called_once()
 
     def test_should_use_provided_request_id(self, redis_patch: MagicMock) -> None:
         """Test using provided request ID."""
-        redis_patch.hlen.return_value = 0
+        self._make_admit_script_mock(redis_patch, [1])
 
         rate_limit = RateLimit("test_client", 5)
-        custom_id = "custom_request_123"
-        request_id = rate_limit.enter(custom_id)
+        request_id = rate_limit.enter("custom_request_123")
 
-        assert request_id == custom_id
+        assert request_id == "custom_request_123"
+
+    def test_should_pass_request_id_cap_and_timestamp_to_script(self, redis_patch: MagicMock) -> None:
+        """The admission script receives the hash key, request id, timestamp
+        and cap — the inputs the atomic Lua check-and-set depends on."""
+        admit_script = self._make_admit_script_mock(redis_patch, [1])
+        clock = FakeRateLimitClock(1000.0)
+
+        rate_limit = RateLimit("test_client", 5, clock=clock)
+        rate_limit.enter("req-1")
+
+        call = admit_script.call_args
+        assert call.kwargs["keys"] == ["dify:rate_limit:test_client:active_requests"]
+        assert call.kwargs["args"] == ["req-1", "1000.0", 5]
 
     def test_should_raise_quota_exceeded_when_at_limit(self, redis_patch: MagicMock) -> None:
-        """Test quota exceeded error when at limit."""
-        redis_patch.hlen.return_value = 5
+        """Test quota exceeded error when the atomic admission is refused."""
+        self._make_admit_script_mock(redis_patch, [None])
 
         rate_limit = RateLimit("test_client", 5)
 
@@ -218,7 +254,7 @@ class TestRateLimitEnterExit:
         assert request_id == RateLimit._UNLIMITED_REQUEST_ID
 
     def test_enter_with_wait_retries_until_a_slot_is_available(self, redis_patch: MagicMock) -> None:
-        redis_patch.hlen.side_effect = [1, 1, 0]
+        admit_script = self._make_admit_script_mock(redis_patch, [None, None, 1])
 
         clock = FakeRateLimitClock(current_time=1000.0)
         rate_limit = RateLimit("waiting-client", 1, clock=clock)
@@ -231,10 +267,10 @@ class TestRateLimitEnterExit:
 
         assert request_id == "evaluation-request"
         assert clock.sleeps == [0.25, 0.25]
-        redis_patch.hset.assert_called_once()
+        assert admit_script.call_count == 3
 
     def test_enter_with_wait_raises_after_the_deadline(self, redis_patch: MagicMock) -> None:
-        redis_patch.hlen.return_value = 1
+        admit_script = self._make_admit_script_mock(redis_patch, [None, None])
 
         clock = FakeRateLimitClock(current_time=1000.0, monotonic_time=10.0)
         rate_limit = RateLimit("timed-out-client", 1, clock=clock)
@@ -243,9 +279,10 @@ class TestRateLimitEnterExit:
             rate_limit.enter_with_wait(timeout_seconds=0.5)
 
         assert clock.sleeps == [0.5]
-        redis_patch.hset.assert_not_called()
+        assert admit_script.call_count == 2
 
     def test_enter_with_wait_observes_cancellation_before_acquiring(self, redis_patch: MagicMock) -> None:
+        admit_script = self._make_admit_script_mock(redis_patch, [1])
         rate_limit = RateLimit("cancelled-client", 1)
 
         def cancel() -> None:
@@ -254,8 +291,7 @@ class TestRateLimitEnterExit:
         with pytest.raises(RuntimeError, match="evaluation cancelled"):
             rate_limit.enter_with_wait(timeout_seconds=5, cancellation_check=cancel)
 
-        redis_patch.hlen.assert_not_called()
-        redis_patch.hset.assert_not_called()
+        admit_script.assert_not_called()
 
     @pytest.mark.parametrize(
         ("timeout_seconds", "poll_interval_seconds", "expected_message"),
@@ -277,6 +313,48 @@ class TestRateLimitEnterExit:
                 timeout_seconds=timeout_seconds,
                 poll_interval_seconds=poll_interval_seconds,
             )
+
+    def test_concurrent_enter_never_exceeds_cap(self, redis_patch: MagicMock) -> None:
+        """Regression for #39177: with the atomic admission script, N racing
+        callers can never over-admit beyond max_active_requests.
+
+        The mock emulates Redis's serial execution of the Lua script with a
+        lock around the check-and-increment, so interleavings cannot lose an
+        HLEN between two HSETs as the old two-call implementation allowed.
+        """
+        counter = {"active": 0}
+        lock = threading.Lock()
+
+        def atomic_admit(keys: list[str] | None = None, args: list[Any] | None = None, **_kwargs: Any) -> int | None:
+            assert args is not None
+            with lock:
+                if counter["active"] >= int(args[2]):
+                    return None
+                counter["active"] += 1
+                return counter["active"]
+
+        admit_script = self._make_admit_script_mock(redis_patch)
+        admit_script.side_effect = atomic_admit
+
+        rate_limit = RateLimit("test_client", 5)
+        admitted: list[str] = []
+        rejected: list[int] = []
+
+        def worker() -> None:
+            try:
+                admitted.append(rate_limit.enter())
+            except AppInvokeQuotaExceededError:
+                rejected.append(1)
+
+        threads = [threading.Thread(target=worker) for _ in range(20)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        assert len(admitted) == 5
+        assert len(rejected) == 15
+        assert counter["active"] == 5
 
 
 class TestRateLimitGenerator:
@@ -370,24 +448,11 @@ class TestRateLimitConcurrency:
 
     def test_should_handle_concurrent_enter_requests(self, redis_patch: MagicMock) -> None:
         """Test concurrent enter requests handling."""
-        # Setup mock to simulate realistic Redis behavior
-        request_count = 0
-
-        def mock_hlen(key: str) -> int:
-            nonlocal request_count
-            return request_count
-
-        def mock_hset(key: str, field: str, value: str) -> bool:
-            nonlocal request_count
-            request_count += 1
-            return True
-
-        redis_patch.hlen.side_effect = mock_hlen
-        redis_patch.hset.side_effect = mock_hset
+        _store_active_requests(redis_patch)
 
         rate_limit = RateLimit("concurrent_client", 3)
-        results = []
-        errors = []
+        results: list[str] = []
+        errors: list[AppInvokeQuotaExceededError] = []
 
         def try_enter() -> None:
             try:
