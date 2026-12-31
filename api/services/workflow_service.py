@@ -223,7 +223,18 @@ HumanInputNode = _DebugHumanInputNode
 _file_access_controller = DatabaseFileAccessController()
 
 
-__all__ = ["DraftWorkflowDeletionError", "WorkflowInUseError", "WorkflowService"]
+@dataclass(frozen=True, slots=True)
+class PreparedHumanInputDeliveryTest:
+    delivery_method: DeliveryChannelConfig
+    context: DeliveryTestContext
+
+
+__all__ = [
+    "DraftWorkflowDeletionError",
+    "PreparedHumanInputDeliveryTest",
+    "WorkflowInUseError",
+    "WorkflowService",
+]
 
 
 class WorkflowService:
@@ -1912,7 +1923,7 @@ class WorkflowService:
 
         return outputs
 
-    def test_human_input_delivery(
+    def prepare_human_input_delivery_test(
         self,
         *,
         app_model: App,
@@ -1921,7 +1932,8 @@ class WorkflowService:
         delivery_method_id: str,
         inputs: Mapping[str, Any] | None = None,
         session: Session,
-    ) -> None:
+    ) -> PreparedHumanInputDeliveryTest:
+        """Read and persist delivery test inputs so callers can close the DB session before sending."""
         draft_workflow = self.get_draft_workflow(app_model=app_model, session=session)
         if not draft_workflow:
             raise ValueError("Workflow not initialized")
@@ -1970,7 +1982,6 @@ class WorkflowService:
             rendered_content=rendered_content,
             resolved_default_values=resolved_default_values,
         )
-        test_service = HumanInputDeliveryTestService()
         context = DeliveryTestContext(
             tenant_id=app_model.tenant_id,
             app_id=app_model.id,
@@ -1981,12 +1992,37 @@ class WorkflowService:
             recipients=recipients,
             variable_pool=variable_pool,
         )
+        return PreparedHumanInputDeliveryTest(delivery_method=delivery_method, context=context)
+
+    def send_human_input_delivery_test(self, prepared: PreparedHumanInputDeliveryTest) -> None:
+        """Dispatch a previously prepared delivery test without requiring the caller's DB session."""
+        test_service = HumanInputDeliveryTestService()
         try:
-            test_service.send_test(context=context, method=delivery_method)
+            test_service.send_test(context=prepared.context, method=prepared.delivery_method)
         except DeliveryTestUnsupportedError as exc:
             raise ValueError("Delivery method does not support test send.") from exc
         except DeliveryTestError as exc:
             raise ValueError(str(exc)) from exc
+
+    def test_human_input_delivery(
+        self,
+        *,
+        app_model: App,
+        account: Account,
+        node_id: str,
+        delivery_method_id: str,
+        inputs: Mapping[str, Any] | None = None,
+        session: Session,
+    ) -> None:
+        prepared = self.prepare_human_input_delivery_test(
+            app_model=app_model,
+            account=account,
+            node_id=node_id,
+            delivery_method_id=delivery_method_id,
+            inputs=inputs,
+            session=session,
+        )
+        self.send_human_input_delivery_test(prepared)
 
     @staticmethod
     def _resolve_human_input_delivery_method(
