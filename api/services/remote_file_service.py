@@ -71,7 +71,13 @@ class RemoteFileService:
         response = self._request("HEAD", url=url)
         if response.status_code != httpx.codes.OK:
             response.close()
-            response = self._request("GET", url=url, timeout=3, stream_response=True)
+            response = self._request(
+                "GET",
+                url=url,
+                timeout=3,
+                follow_redirects=True,
+                stream_response=True,
+            )
         try:
             self._ensure_success(response)
             return RemoteFileInfoResult(
