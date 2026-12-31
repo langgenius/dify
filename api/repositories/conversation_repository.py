@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from typing import cast
+from uuid import UUID
 
 import sqlalchemy as sa
 from pydantic import JsonValue
@@ -77,6 +78,33 @@ _CONSOLE_APP_MODES_BY_KIND: dict[ConsoleConversationKind, frozenset[AppMode]] = 
 }
 _CONSOLE_LOG_APP_MODES = _CONSOLE_APP_MODES_BY_KIND["completion"] | _CONSOLE_APP_MODES_BY_KIND["chat"]
 _CONVERSATION_EXPORT_APP_MODES = _CONSOLE_LOG_APP_MODES - {AppMode.AGENT}
+
+
+def _build_conversation_id_search_condition(keyword: str | None, keyword_filter: str) -> sa.ColumnElement[bool]:
+    """
+    Build a search condition for Conversation.id based on the keyword.
+
+    If the keyword is a valid UUID, performs an exact match (case-insensitive).
+    Otherwise, performs a fuzzy ILIKE search on the casted UUID string.
+
+    Args:
+        keyword: The search keyword provided by the user
+        keyword_filter: The escaped keyword with wildcards (e.g., "%keyword%") for ILIKE searches
+
+    Returns:
+        A SQLAlchemy column element representing the search condition
+    """
+    if keyword is not None:
+        try:
+            UUID(keyword)
+            # Exact match on conversation ID (normalized to lowercase for case-insensitive comparison)
+            return Conversation.id == keyword.lower()
+        except (ValueError, AttributeError, TypeError):
+            # If keyword is not a valid UUID, treat it as a regular search keyword for fuzzy matching
+            pass
+
+    # Fuzzy match on casted UUID string with wildcards
+    return sa.cast(Conversation.id, sa.String).ilike(keyword_filter, escape="\\")
 
 
 class ConversationRepository:
@@ -309,6 +337,7 @@ class ConversationRepository:
                         Conversation.name.ilike(pattern, escape="\\"),
                         Conversation.introduction.ilike(pattern, escape="\\"),
                         EndUser.session_id.ilike(pattern, escape="\\"),
+                        _build_conversation_id_search_condition(filters.keyword, pattern),
                     ]
                 )
                 statement = statement.group_by(Conversation.id)
