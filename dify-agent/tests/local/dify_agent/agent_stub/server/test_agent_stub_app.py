@@ -10,8 +10,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dify_agent.agent_stub.server.app import create_agent_stub_app
-from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.server.settings import ServerSettings
+from tests.local.dify_agent.execution_context_support import workflow_execution_context
 
 
 @pytest.fixture(autouse=True)
@@ -28,16 +28,6 @@ def _isolated_agent_stub_settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _base64url_secret(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-
-def _execution_context() -> DifyExecutionContextLayerConfig:
-    return DifyExecutionContextLayerConfig(
-        tenant_id="tenant-1",
-        user_id="user-1",
-        user_from="account",
-        agent_mode="workflow_run",
-        invoke_from="service-api",
-    )
 
 
 def test_create_agent_stub_app_exposes_same_stub_routes_as_module_app() -> None:
@@ -80,7 +70,7 @@ def test_create_agent_stub_app_wires_configured_file_handler_for_upload_requests
     )
     token_codec = settings.create_agent_stub_token_codec()
     assert token_codec is not None
-    token = token_codec.encode_connection_token(_execution_context(), now=int(time.time()) - 1)
+    token = token_codec.encode_connection_token(workflow_execution_context(), now=int(time.time()) - 1)
 
     original_async_client = httpx.AsyncClient
 

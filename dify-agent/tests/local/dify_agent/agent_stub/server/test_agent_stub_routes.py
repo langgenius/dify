@@ -12,7 +12,7 @@ from dify_agent.agent_stub.protocol.agent_stub import AgentStubFileDownloadRespo
 from dify_agent.agent_stub.server.agent_stub_files import AgentStubFileRequestError, AgentStubFileRequestHandler
 from dify_agent.agent_stub.server.routes.agent_stub import create_agent_stub_http_router
 from dify_agent.agent_stub.server.tokens.agent_stub import AGENT_STUB_TOKEN_TTL_SECONDS, AgentStubTokenCodec
-from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
+from tests.local.dify_agent.execution_context_support import workflow_execution_context
 
 
 def _base64url_secret(value: bytes) -> str:
@@ -23,16 +23,6 @@ def _token_codec() -> AgentStubTokenCodec:
     return AgentStubTokenCodec.from_server_secret(_base64url_secret(secrets.token_bytes(32)))
 
 
-def _execution_context() -> DifyExecutionContextLayerConfig:
-    return DifyExecutionContextLayerConfig(
-        tenant_id="tenant-1",
-        user_id="user-1",
-        user_from="account",
-        agent_mode="workflow_run",
-        invoke_from="service-api",
-    )
-
-
 def _reference(record_id: str) -> str:
     encoded = base64.urlsafe_b64encode(f'{{"record_id":"{record_id}"}}'.encode()).decode()
     return f"dify-file-ref:{encoded}"
@@ -40,7 +30,7 @@ def _reference(record_id: str) -> str:
 
 def test_agent_stub_connections_route_returns_connected_for_valid_bearer_jwe() -> None:
     codec = _token_codec()
-    token = codec.encode_connection_token(_execution_context(), session_id="abc12ff", now=int(time.time()) - 1)
+    token = codec.encode_connection_token(workflow_execution_context(), session_id="abc12ff", now=int(time.time()) - 1)
     app = FastAPI()
     app.include_router(create_agent_stub_http_router(codec))
     client = TestClient(app)
@@ -87,7 +77,7 @@ def test_agent_stub_connections_route_returns_401_for_invalid_bearer_token() -> 
 def test_agent_stub_connections_route_returns_structured_401_for_expired_bearer_token() -> None:
     codec = _token_codec()
     token = codec.encode_connection_token(
-        _execution_context(),
+        workflow_execution_context(),
         now=int(time.time()) - AGENT_STUB_TOKEN_TTL_SECONDS - 1,
     )
     app = FastAPI()
@@ -110,7 +100,7 @@ def test_agent_stub_connections_route_returns_structured_401_for_expired_bearer_
 def test_agent_stub_file_upload_route_exposes_expiration_when_requested() -> None:
     codec = _token_codec()
     token = codec.encode_connection_token(
-        _execution_context(),
+        workflow_execution_context(),
         now=int(time.time()) - AGENT_STUB_TOKEN_TTL_SECONDS - 1,
     )
     app = FastAPI()
@@ -133,7 +123,7 @@ def test_agent_stub_file_upload_route_exposes_expiration_when_requested() -> Non
 def test_agent_stub_file_download_and_config_routes_return_structured_401_for_expired_token() -> None:
     codec = _token_codec()
     token = codec.encode_connection_token(
-        _execution_context(),
+        workflow_execution_context(),
         now=int(time.time()) - AGENT_STUB_TOKEN_TTL_SECONDS - 1,
     )
     app = FastAPI()
@@ -178,7 +168,7 @@ def test_agent_stub_connections_route_returns_503_when_server_has_no_token_codec
 
 def test_agent_stub_connections_route_returns_422_for_invalid_request_body() -> None:
     codec = _token_codec()
-    token = codec.encode_connection_token(_execution_context(), session_id="abc12ff", now=int(time.time()) - 1)
+    token = codec.encode_connection_token(workflow_execution_context(), session_id="abc12ff", now=int(time.time()) - 1)
     app = FastAPI()
     app.include_router(create_agent_stub_http_router(codec))
     client = TestClient(app)
@@ -194,7 +184,7 @@ def test_agent_stub_connections_route_returns_422_for_invalid_request_body() -> 
 
 def test_agent_stub_file_upload_route_forwards_authenticated_request() -> None:
     codec = _token_codec()
-    token = codec.encode_connection_token(_execution_context(), now=int(time.time()) - 1)
+    token = codec.encode_connection_token(workflow_execution_context(), now=int(time.time()) - 1)
 
     class FakeHandler:
         async def create_upload_request(self, *, principal, request):
@@ -223,7 +213,7 @@ def test_agent_stub_file_upload_route_forwards_authenticated_request() -> None:
 
 def test_agent_stub_file_download_route_forwards_authenticated_request() -> None:
     codec = _token_codec()
-    token = codec.encode_connection_token(_execution_context(), now=int(time.time()) - 1)
+    token = codec.encode_connection_token(workflow_execution_context(), now=int(time.time()) - 1)
 
     class FakeHandler:
         async def create_download_request(self, *, principal, request):
@@ -263,7 +253,7 @@ def test_agent_stub_file_download_route_forwards_authenticated_request() -> None
 
 def test_agent_stub_file_routes_return_503_when_file_api_is_unconfigured() -> None:
     codec = _token_codec()
-    token = codec.encode_connection_token(_execution_context(), now=int(time.time()) - 1)
+    token = codec.encode_connection_token(workflow_execution_context(), now=int(time.time()) - 1)
     app = FastAPI()
     app.include_router(create_agent_stub_http_router(codec, None))
     client = TestClient(app)
@@ -287,7 +277,7 @@ def test_agent_stub_file_routes_return_503_when_file_api_is_unconfigured() -> No
 
 def test_agent_stub_file_route_maps_handler_errors_to_http_errors() -> None:
     codec = _token_codec()
-    token = codec.encode_connection_token(_execution_context(), now=int(time.time()) - 1)
+    token = codec.encode_connection_token(workflow_execution_context(), now=int(time.time()) - 1)
 
     class FakeHandler:
         async def create_upload_request(self, *, principal, request):
@@ -315,7 +305,7 @@ def test_agent_stub_file_route_maps_handler_errors_to_http_errors() -> None:
 
 def test_agent_stub_file_route_preserves_structured_handler_error_details() -> None:
     codec = _token_codec()
-    token = codec.encode_connection_token(_execution_context(), now=int(time.time()) - 1)
+    token = codec.encode_connection_token(workflow_execution_context(), now=int(time.time()) - 1)
 
     class FakeHandler:
         async def create_upload_request(self, *, principal, request):

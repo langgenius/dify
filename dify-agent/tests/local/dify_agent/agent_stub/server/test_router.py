@@ -8,21 +8,11 @@ from fastapi.testclient import TestClient
 
 from dify_agent.agent_stub.server.router import create_agent_stub_router
 from dify_agent.agent_stub.server.tokens.agent_stub import AgentStubTokenCodec
-from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
+from tests.local.dify_agent.execution_context_support import workflow_execution_context
 
 
 def _base64url_secret(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-
-def _execution_context() -> DifyExecutionContextLayerConfig:
-    return DifyExecutionContextLayerConfig(
-        tenant_id="tenant-1",
-        user_id="user-1",
-        user_from="account",
-        agent_mode="workflow_run",
-        invoke_from="service-api",
-    )
 
 
 def _token_codec() -> AgentStubTokenCodec:
@@ -57,7 +47,7 @@ def test_create_agent_stub_router_returns_503_for_unconfigured_services() -> Non
 
 def test_create_agent_stub_router_wires_configured_token_codec_for_connections() -> None:
     token_codec = _token_codec()
-    token = token_codec.encode_connection_token(_execution_context(), now=int(time.time()) - 1)
+    token = token_codec.encode_connection_token(workflow_execution_context(), now=int(time.time()) - 1)
 
     app = FastAPI()
     app.include_router(create_agent_stub_router(token_codec=token_codec))
