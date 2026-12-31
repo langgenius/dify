@@ -618,7 +618,10 @@ class SQLAlchemySegmentRepository:
                     DocumentSegment.id.in_(segment_ids),
                 )
             ).all()
-            return tuple(SegmentIndexTarget(segment.id, segment.index_node_id, segment.enabled) for segment in segments)
+            return tuple(
+                SegmentIndexTarget(segment.id, segment.index_node_id, segment.enabled, str(segment.status))
+                for segment in segments
+            )
 
     def stage_segment_status(
         self,

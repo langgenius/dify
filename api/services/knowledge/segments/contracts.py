@@ -134,6 +134,7 @@ class SegmentIndexTarget:
     id: str
     index_node_id: str | None
     enabled: bool
+    status: str = "completed"
 
 
 class SegmentStatusAction(StrEnum):

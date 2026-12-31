@@ -1031,6 +1031,7 @@ class VectorProbe:
     active_transactions: set[Connection]
     child_publication_depth: int = 0
     fail: bool = False
+    dispatch_unavailable: bool = False
     writes: int = 0
     deleted_ids: list[str] = field(default_factory=list)
     tasks: list[tuple[str, tuple[object, ...]]] = field(default_factory=list)
@@ -1136,6 +1137,8 @@ def indexing_probe(
 
     def dispatch(kind: str, *args: object) -> None:
         assert not active
+        if probe.dispatch_unavailable:
+            raise RuntimeError("broker unavailable")
         probe.tasks.append((kind, args))
 
     gateway = indexing_module.SegmentIndexingGateway(
@@ -1586,6 +1589,150 @@ def test_child_query_escapes_wildcards_and_enforces_complete_scope(
     assert page is not None
     assert page.total == 1
     assert [child.content for child in page.items] == ["50%_literal"]
+
+
+@pytest.mark.parametrize("action", [SegmentStatusAction.ENABLE, SegmentStatusAction.DISABLE])
+@pytest.mark.parametrize("mixed_batch", [False, True], ids=["single", "mixed-batch"])
+def test_status_retry_after_dispatch_failure_reaches_index(
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+    action: SegmentStatusAction,
+    mixed_batch: bool,
+) -> None:
+    """Retry the same scoped batch after failed dispatch and reconcile repeated status requests."""
+    app, _, probe = indexing_probe
+    context = RequestContext("request", None, "author", "workspace-1")
+    requested_ids = ["segment-1", "foreign"]
+    expected_ids = {"segment-1"}
+    previous_disabled_at = datetime(2025, 1, 1) if action == SegmentStatusAction.DISABLE else None
+    previous_disabled_by = "previous-editor" if action == SegmentStatusAction.DISABLE else None
+    with sqlite_session_factory.begin() as session:
+        segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
+        segment.enabled = action != SegmentStatusAction.ENABLE
+        session.add(segment)
+        session.add(_segment("foreign", "workspace-2", "dataset-1", "document-1"))
+        if mixed_batch:
+            already_target = _segment("already-target", "workspace-1", "dataset-1", "document-1")
+            already_target.enabled = action == SegmentStatusAction.ENABLE
+            already_target.disabled_at = previous_disabled_at
+            already_target.disabled_by = previous_disabled_by
+            session.add(already_target)
+            requested_ids.append(already_target.id)
+            expected_ids.add(already_target.id)
+
+    probe.dispatch_unavailable = True
+    with pytest.raises(SegmentStatusUpdateError, match="broker unavailable"):
+        app.change_segment_status(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_ids=requested_ids,
+            action=action,
+        )
+    with sqlite_session_factory() as session:
+        segment = session.get(DocumentSegment, "segment-1")
+        assert segment is not None
+        assert segment.enabled == (action != SegmentStatusAction.ENABLE)
+        assert segment.disabled_at is None
+        assert segment.disabled_by is None
+    assert probe.tasks == []
+
+    probe.dispatch_unavailable = False
+    app.change_segment_status(
+        context, dataset_id="dataset-1", document_id="document-1", segment_ids=requested_ids, action=action
+    )
+    assert len(probe.tasks) == 1
+    kind, task_args = probe.tasks[0]
+    assert kind == action
+    assert isinstance(task_args[0], list)
+    assert len(task_args[0]) == len(expected_ids)
+    assert set(task_args[0]) == expected_ids
+    assert task_args[1:] == ("dataset-1", "document-1")
+    with sqlite_session_factory() as session:
+        segment = session.get(DocumentSegment, "segment-1")
+        assert segment is not None
+        assert segment.enabled == (action == SegmentStatusAction.ENABLE)
+        disabled_at = segment.disabled_at
+        disabled_by = segment.disabled_by
+        assert disabled_by == ("author" if action == SegmentStatusAction.DISABLE else None)
+        assert (disabled_at is not None) == (action == SegmentStatusAction.DISABLE)
+
+        if mixed_batch:
+            already_target = session.get(DocumentSegment, "already-target")
+            assert already_target is not None
+            assert already_target.enabled == (action == SegmentStatusAction.ENABLE)
+            assert (already_target.disabled_at, already_target.disabled_by) == (
+                previous_disabled_at,
+                previous_disabled_by,
+            )
+
+    # Repeated status request when all segments already match target state still reconciles the index.
+    app.change_segment_status(
+        context, dataset_id="dataset-1", document_id="document-1", segment_ids=requested_ids, action=action
+    )
+    assert len(probe.tasks) == 2
+    repeat_kind, repeat_args = probe.tasks[1]
+    assert repeat_kind == action
+    assert isinstance(repeat_args[0], list)
+    assert set(repeat_args[0]) == expected_ids
+    assert repeat_args[1:] == ("dataset-1", "document-1")
+    with sqlite_session_factory() as session:
+        segment = session.get(DocumentSegment, "segment-1")
+        assert segment is not None
+        assert (segment.disabled_at, segment.disabled_by) == (disabled_at, disabled_by)
+
+
+def test_status_target_lookup_failure_restores_staged_changes_before_retry(
+    indexing_probe: IndexingProbe,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unavailable target lookup must not leave a committed disable without an index task."""
+    app, repository, probe = indexing_probe
+    context = RequestContext("request", None, "author", "workspace-1")
+    with sqlite_session_factory.begin() as session:
+        segment = _segment("segment-1", "workspace-1", "dataset-1", "document-1")
+        segment.enabled = True
+        segment.error = "previous error"
+        session.add(segment)
+        unchanged = _segment("already-disabled", "workspace-1", "dataset-1", "document-1")
+        unchanged.enabled = False
+        unchanged.disabled_by = "previous-editor"
+        session.add(unchanged)
+
+    def disable(*segment_ids: str) -> None:
+        app.change_segment_status(
+            context,
+            dataset_id="dataset-1",
+            document_id="document-1",
+            segment_ids=list(segment_ids),
+            action=SegmentStatusAction.DISABLE,
+        )
+
+    def fail_lookup(_document_ref: object, segment_ids: Sequence[str]) -> None:
+        assert tuple(segment_ids) == ("already-disabled",)
+        raise RuntimeError("target lookup unavailable")
+
+    monkeypatch.setattr(repository, "get_segments", fail_lookup)
+    with pytest.raises(SegmentStatusUpdateError, match="target lookup unavailable"):
+        disable("segment-1", "already-disabled", "segment-1")
+
+    assert probe.tasks == []
+    with sqlite_session_factory() as session:
+        restored = session.get(DocumentSegment, "segment-1")
+        assert restored is not None
+        assert restored.enabled is True
+        assert restored.disabled_at is None
+        assert restored.disabled_by is None
+        assert restored.error == "previous error"
+        untouched = session.get(DocumentSegment, "already-disabled")
+        assert untouched is not None
+        assert not untouched.enabled
+        assert untouched.disabled_by == "previous-editor"
+
+    # A request that changes every segment needs no second read, even during an outage.
+    disable("segment-1", "segment-1")
+    assert probe.tasks == [("disable", (["segment-1"], "dataset-1", "document-1"))]
 
 
 def test_csv_import_reports_match_persisted_segments(
