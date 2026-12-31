@@ -218,9 +218,10 @@ export type BlockingUsageResponse = {
   prompt_price_unit?: string | null
   prompt_tokens?: number | null
   prompt_unit_price?: string | null
+  time_to_first_token?: number | null
+  time_to_generate?: number | null
   total_price?: string | null
   total_tokens?: number | null
-  [key: string]: unknown
 }
 
 export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'

@@ -153,6 +153,8 @@ export const zBlockingUsageResponse = z.object({
   prompt_price_unit: z.string().nullish(),
   prompt_tokens: z.int().nullish(),
   prompt_unit_price: z.string().nullish(),
+  time_to_first_token: z.number().nullish(),
+  time_to_generate: z.number().nullish(),
   total_price: z.string().nullish(),
   total_tokens: z.int().nullish(),
 })

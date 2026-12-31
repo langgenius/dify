@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { zFileResponse } from './generated/api/console/files/zod.gen.ts'
 import {
+  zBlockingMetadataResponse,
   zCompletionRequestPayloadWithUser,
   zHitTestingResponse,
   zParameters,
@@ -21,6 +22,18 @@ describe('generated Service API schemas', () => {
     }
 
     expect(zHitTestingResponse.parse(response)).toEqual(response)
+  })
+
+  // spec: service-api-clients/read-usage-timings-in-a-blocking-answer
+  it('preserves optional usage timings in blocking responses', () => {
+    for (const usage of [
+      { time_to_first_token: 0.25, time_to_generate: 1.5 },
+      { time_to_first_token: 0, time_to_generate: null },
+      { time_to_first_token: null, time_to_generate: 0 },
+      { total_tokens: 42 },
+    ]) {
+      expect(zBlockingMetadataResponse.parse({ usage })).toEqual({ usage })
+    }
   })
 
   it('keeps JSON int64 values as numbers', () => {

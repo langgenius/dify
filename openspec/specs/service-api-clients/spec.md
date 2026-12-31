@@ -44,6 +44,13 @@ The Service API SHALL distinguish blocking results from an event stream. A stop 
 - **WHEN** a client requests a blocking reply and a separate streaming reply
 - **THEN** the first returns the completed answer in one response and the second exposes incremental events with identifiers that tie them to the run
 
+#### Scenario: Read usage timings in a blocking answer
+
+- **GIVEN** a blocking chat or text generation answer includes usage information
+- **WHEN** a client reads the answer
+- **THEN** it retains the time to first token and generation time when reported, including zero
+- **AND** it accepts answers where either timing is null or absent
+
 #### Scenario: Use the wrong app mode
 
 - **GIVEN** a client has a valid key for a text generation app
