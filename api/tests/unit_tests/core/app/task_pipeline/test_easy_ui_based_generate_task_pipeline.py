@@ -7,6 +7,7 @@ Only speech synthesis and the model plugin daemon are replaced.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import MessageCompleted, TraceCorrelation, TraceEvent
 from sqlalchemy import Connection, Engine, event
 from sqlalchemy.engine.interfaces import DBAPICursor, ExecutionContext
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import (
@@ -83,6 +85,7 @@ from core.entities.provider_entities import CustomConfiguration, CustomProviderC
 from core.moderation.output_moderation import ModerationRule, OutputModeration
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.workflow.file_reference import build_file_reference
+from events.event_handlers import update_provider_when_message_created
 from extensions.ext_code_based_extension import code_based_extension
 from fields.conversation_fields import AgentThought
 from graphon.file import FileTransferMethod, FileType
@@ -1018,6 +1021,37 @@ class TestSaveMessage:
             _stream(_make_pipeline(), _end("lost"))
 
         assert _saved(sqlite_session).answer == ""
+
+    def test_message_end_keeps_answer_when_provider_last_used_write_fails(
+        self,
+        sqlite_session: Session,
+        stored_message: _StoreMessage,
+        created_messages: Signal,
+        config_overrides: Callable[..., None],
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A failed provider last_used write must not roll back the saved answer."""
+        config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=False)
+        stored_message()
+
+        def fail_last_used_write(_updates: object) -> None:
+            raise SQLAlchemyError("provider last_used update failed")
+
+        monkeypatch.setattr(
+            update_provider_when_message_created,
+            "_execute_provider_updates",
+            fail_last_used_write,
+        )
+
+        with (
+            created_messages.connected_to(update_provider_when_message_created.handle),
+            caplog.at_level(logging.WARNING, logger="events.event_handlers.update_provider_when_message_created"),
+        ):
+            _stream(_make_pipeline(), _end("streamed answer"))
+
+        assert _saved(sqlite_session).answer == "streamed answer"
+        assert "saved answer will be kept" in caplog.text
 
 
 class TestOutputModeration:
