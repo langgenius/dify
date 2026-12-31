@@ -60,3 +60,43 @@ export function normalizeConsoleOpenAPIURL(url: string | URL) {
 
   return normalizedUrl.href
 }
+
+const mcpProviderDeletePath = /\/workspaces\/current\/tool-provider\/mcp$/
+
+async function readProviderIdFromBody(input: Request, init?: RequestInit): Promise<string | undefined> {
+  try {
+    let payload: unknown
+    if (input.body !== null) payload = await input.clone().json()
+    else if (typeof init?.body === 'string') payload = JSON.parse(init.body)
+    if (
+      typeof payload === 'object' &&
+      payload !== null &&
+      'provider_id' in payload &&
+      typeof payload.provider_id === 'string' &&
+      payload.provider_id.length > 0
+    ) {
+      return payload.provider_id
+    }
+  } catch {
+    // Leave the URL unchanged when the request body is empty or not JSON.
+  }
+  return undefined
+}
+
+/**
+ * Normalizes a Console OpenAPI request URL for legacy Python backend parsers, including
+ * forwarding `provider_id` as a DELETE query param for API <= 1.17.0 while keeping the JSON body.
+ */
+export async function normalizeConsoleOpenAPIRequestURL(input: Request, init?: RequestInit) {
+  const normalizedUrl = new URL(normalizeConsoleOpenAPIURL(input.url))
+  const method = (init?.method ?? input.method).toUpperCase()
+  if (
+    method === 'DELETE' &&
+    mcpProviderDeletePath.test(normalizedUrl.pathname) &&
+    !normalizedUrl.searchParams.has('provider_id')
+  ) {
+    const providerId = await readProviderIdFromBody(input, init)
+    if (providerId) normalizedUrl.searchParams.set('provider_id', providerId)
+  }
+  return normalizedUrl.href
+}

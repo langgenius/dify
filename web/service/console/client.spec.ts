@@ -12,7 +12,7 @@ import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppDetailFixture, createAppSiteFixture } from '@/test/fixtures/app'
 import { createMutationInvalidation } from './mutation-invalidation'
-import { normalizeConsoleOpenAPIURL } from './openapi-url'
+import { normalizeConsoleOpenAPIRequestURL, normalizeConsoleOpenAPIURL } from './openapi-url'
 
 const clients: QueryClient[] = []
 const createQueryClient = (...args: ConstructorParameters<typeof QueryClient>) => {
@@ -390,6 +390,26 @@ describe('consoleQuery transport context', () => {
     expect(new Uint8Array(await audio.arrayBuffer())).toEqual(bytes)
   })
 
+  it('sends provider_id in query params and JSON body when deleting an MCP provider', async () => {
+    const request = vi.fn().mockResolvedValue(Response.json({ result: 'success' }))
+    const consoleQuery = await loadConsoleQueryWithRequest(request)
+    const mutation = new MutationObserver(
+      createQueryClient(),
+      consoleQuery.workspaces.current.toolProvider.mcp.delete.mutationOptions(),
+    )
+
+    await expect(mutation.mutate({ body: { provider_id: 'provider-uuid-1' } })).resolves.toEqual({
+      result: 'success',
+    })
+
+    const outgoing = request.mock.calls[0]?.[2]?.request as Request
+    const url = new URL(outgoing.url)
+    expect(outgoing.method).toBe('DELETE')
+    expect(url.pathname).toContain('/workspaces/current/tool-provider/mcp')
+    expect(url.searchParams.get('provider_id')).toBe('provider-uuid-1')
+    expect(await outgoing.json()).toEqual({ provider_id: 'provider-uuid-1' })
+  })
+
   it('should forward keepalive context to the base request transport', async () => {
     const request = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({}), {
@@ -747,6 +767,29 @@ describe('normalizeConsoleOpenAPIURL', () => {
 
     expect(searchParams.getAll('annotation_id')).toEqual(['a-1', 'a-2'])
     expect(searchParams.has('annotation_id[0]')).toBe(false)
+  })
+
+  it('appends provider_id query param for MCP provider DELETE without overwriting existing params or non-DELETE methods', async () => {
+    const deleteReq = new Request(
+      'https://example.com/console/api/workspaces/current/tool-provider/mcp',
+      {
+        method: 'DELETE',
+        body: JSON.stringify({ provider_id: 'provider-uuid-1' }),
+        headers: { 'content-type': 'application/json' },
+      },
+    )
+    const deleteUrl = await normalizeConsoleOpenAPIRequestURL(deleteReq)
+    expect(new URL(deleteUrl).searchParams.get('provider_id')).toBe('provider-uuid-1')
+
+    const postReq = new Request(
+      'https://example.com/console/api/workspaces/current/tool-provider/mcp',
+      {
+        method: 'POST',
+        body: JSON.stringify({ provider_id: 'provider-uuid-1' }),
+        headers: { 'content-type': 'application/json' },
+      },
+    )
+    expect(await normalizeConsoleOpenAPIRequestURL(postReq)).toBe(postReq.url)
   })
 })
 
