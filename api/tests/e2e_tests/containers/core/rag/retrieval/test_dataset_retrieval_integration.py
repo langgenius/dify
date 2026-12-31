@@ -50,7 +50,7 @@ def _dataset_retrieval(
     session_factory = _session_factory(session)
     repository = SQLAlchemyRetrievalRepository(session_factory=session_factory)
     candidate_search = CandidateSearch(
-        internal_retrieval=DatasetCandidateRetriever(),
+        internal_retrieval=DatasetCandidateRetriever(session_factory=session_factory),
         external_retrieval=ExternalDatasetRetrievalService(
             repository=SQLAlchemyExternalKnowledgeRepository(session_factory=session_factory),
             gateway=ExternalKnowledgeGateway(),

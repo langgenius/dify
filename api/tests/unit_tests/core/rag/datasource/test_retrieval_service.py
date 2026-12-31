@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import MagicMock, Mock, PropertyMock, patch
+from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
 import pytest
@@ -10,7 +10,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import (
@@ -201,11 +201,12 @@ class TestRetrievalServiceInternals:
         return app
 
     @pytest.fixture
-    def vector_engine(self, mocker: MockerFixture, sqlite_engine: Engine) -> Engine:
-        mocker.patch.object(
-            type(retrieval_service_module.db), "engine", new_callable=PropertyMock, return_value=sqlite_engine
-        )
+    def vector_engine(self, sqlite_engine: Engine) -> Engine:
         return sqlite_engine
+
+    @pytest.fixture(autouse=True)
+    def _bind_retrieval_session_factory(self, sqlite_session_factory: sessionmaker[Session]) -> None:
+        self._session_factory = sqlite_session_factory
 
     def test_retrieve_with_attachment_ids_only(self, monkeypatch: pytest.MonkeyPatch, internal_dataset):
         with (
@@ -235,6 +236,7 @@ class TestRetrievalServiceInternals:
                 document_ids_filter=None,
                 allowed_document_ids_filter=None,
                 attachment_id=None,
+                session_factory=None,
             ):
                 all_documents.append(create_mock_document(f"content-{attachment_id}", attachment_id or "none", 0.9))
 
@@ -245,6 +247,7 @@ class TestRetrievalServiceInternals:
                 dataset_id=internal_dataset.id,
                 query="",
                 attachment_ids=["att-1", "att-2"],
+                session_factory=self._session_factory,
             )
 
         assert len(results) == 2
@@ -284,7 +287,7 @@ class TestRetrievalServiceInternals:
         monkeypatch.setattr(
             RetrievalService,
             "_get_dataset",
-            classmethod(lambda cls, dataset_id: internal_dataset),
+            classmethod(lambda cls, dataset_id, **_kwargs: internal_dataset),
         )
 
         def retrieve_modality(
@@ -310,6 +313,7 @@ class TestRetrievalServiceInternals:
                 query="query",
                 attachment_ids=["image-1", "image-2"],
                 top_k=4,
+                session_factory=self._session_factory,
             )
 
         assert produced_count == 12
@@ -360,7 +364,9 @@ class TestRetrievalServiceInternals:
                 if filter_values is None or document.metadata["document_id"] in filter_values
             )
 
-        monkeypatch.setattr(RetrievalService, "_get_dataset", classmethod(lambda cls, dataset_id: internal_dataset))
+        monkeypatch.setattr(
+            RetrievalService, "_get_dataset", classmethod(lambda cls, dataset_id, **_kwargs: internal_dataset)
+        )
         monkeypatch.setattr(RetrievalService, "_retrieve", retrieve_with_provider_filter)
         monkeypatch.setattr(
             retrieval_service_module, "ThreadPoolExecutor", lambda *args, **kwargs: _ImmediateExecutor()
@@ -380,6 +386,7 @@ class TestRetrievalServiceInternals:
                 document_ids_filter=["document-b", "shared-file-f"],
                 allowed_document_ids_filter=("document-b",),
                 top_k=2,
+                session_factory=self._session_factory,
             )
 
         assert observed_filters == [("document-b", "shared-file-f")]
@@ -405,7 +412,7 @@ class TestRetrievalServiceInternals:
         monkeypatch.setattr(
             RetrievalService,
             "_get_dataset",
-            classmethod(lambda cls, dataset_id: internal_dataset),
+            classmethod(lambda cls, dataset_id, **_kwargs: internal_dataset),
         )
 
         def retrieve_modality(
@@ -428,6 +435,7 @@ class TestRetrievalServiceInternals:
                 query="query",
                 attachment_ids=["image-1", "image-2"],
                 top_k=3,
+                session_factory=self._session_factory,
             )
 
         assert [
@@ -448,7 +456,7 @@ class TestRetrievalServiceInternals:
         monkeypatch.setattr(
             RetrievalService,
             "_get_dataset",
-            classmethod(lambda cls, dataset_id: internal_dataset),
+            classmethod(lambda cls, dataset_id, **_kwargs: internal_dataset),
         )
 
         def retrieve_query(self, *, all_documents: list[Document], **kwargs) -> None:
@@ -463,6 +471,7 @@ class TestRetrievalServiceInternals:
                 dataset_id=internal_dataset.id,
                 query="query",
                 top_k=1,
+                session_factory=self._session_factory,
             )
 
         assert results == [stale_high, current_low]
@@ -473,7 +482,7 @@ class TestRetrievalServiceInternals:
         monkeypatch.setattr(
             RetrievalService,
             "_get_dataset",
-            classmethod(lambda cls, dataset_id: internal_dataset),
+            classmethod(lambda cls, dataset_id, **_kwargs: internal_dataset),
         )
 
         def fail_retrieve(self, **kwargs):
@@ -486,17 +495,15 @@ class TestRetrievalServiceInternals:
                 retrieval_method=RetrievalMethod.SEMANTIC_SEARCH,
                 dataset_id=internal_dataset.id,
                 query="query",
+                session_factory=self._session_factory,
             )
 
-    def test_get_dataset_queries_by_id(self, mocker: MockerFixture, sqlite_session: Session, sqlite_engine: Engine):
+    def test_get_dataset_queries_by_id(self, sqlite_session: Session, sqlite_engine: Engine):
         expected_dataset = _dataset(dataset_id="dataset-123")
         sqlite_session.add(expected_dataset)
         sqlite_session.commit()
-        mocker.patch.object(
-            type(retrieval_service_module.db), "engine", new_callable=PropertyMock, return_value=sqlite_engine
-        )
 
-        result = RetrievalService._get_dataset("dataset-123")
+        result = RetrievalService._get_dataset("dataset-123", session_factory=self._session_factory)
 
         assert result is not None
         assert result.id == expected_dataset.id
@@ -509,7 +516,9 @@ class TestRetrievalServiceInternals:
     ):
         mock_get_dataset.return_value = internal_dataset
         keyword_instance = Mock()
-        keyword_instance.search.return_value = [create_mock_document("keyword-content", "kw-1", 0.91)]
+        keyword_instance.search_with_keyword_table_payload.return_value = [
+            create_mock_document("keyword-content", "kw-1", 0.91)
+        ]
         mock_keyword_class.return_value = keyword_instance
         all_documents: list[Document] = []
         exceptions: list[str] = []
@@ -520,12 +529,13 @@ class TestRetrievalServiceInternals:
             top_k=5,
             all_documents=all_documents,
             exceptions=exceptions,
+            session_factory=self._session_factory,
         )
 
         assert len(all_documents) == 1
         assert exceptions == []
-        keyword_instance.search.assert_called_once()
-        used_session = keyword_instance.search.call_args.kwargs["session"]
+        keyword_instance.search_with_keyword_table_payload.assert_called_once()
+        used_session = keyword_instance.search_with_keyword_table_payload.call_args.kwargs["session"]
         assert isinstance(used_session, Session)
         assert used_session.bind is vector_engine
 
@@ -542,6 +552,7 @@ class TestRetrievalServiceInternals:
             top_k=2,
             all_documents=all_documents,
             exceptions=exceptions,
+            session_factory=self._session_factory,
         )
 
         assert all_documents == []
@@ -554,7 +565,7 @@ class TestRetrievalServiceInternals:
     ):
         mock_get_dataset.return_value = internal_dataset
         keyword_instance = Mock()
-        keyword_instance.search.side_effect = RuntimeError("keyword failed")
+        keyword_instance.search_with_keyword_table_payload.side_effect = RuntimeError("keyword failed")
         mock_keyword_class.return_value = keyword_instance
         all_documents: list[Document] = []
         exceptions: list[str] = []
@@ -565,11 +576,12 @@ class TestRetrievalServiceInternals:
             top_k=2,
             all_documents=all_documents,
             exceptions=exceptions,
+            session_factory=self._session_factory,
         )
 
         assert all_documents == []
         assert exceptions == ["keyword failed"]
-        used_session = keyword_instance.search.call_args.kwargs["session"]
+        used_session = keyword_instance.search_with_keyword_table_payload.call_args.kwargs["session"]
         assert isinstance(used_session, Session)
         assert used_session.bind is vector_engine
 
@@ -605,6 +617,7 @@ class TestRetrievalServiceInternals:
             exceptions=exceptions,
             document_ids_filter=["doc-1"],
             query_type=QueryType.TEXT_QUERY,
+            session_factory=self._session_factory,
         )
 
         assert len(all_documents) == 1
@@ -643,6 +656,7 @@ class TestRetrievalServiceInternals:
             retrieval_method=RetrievalMethod.SEMANTIC_SEARCH,
             exceptions=exceptions,
             query_type=QueryType.IMAGE_QUERY,
+            session_factory=self._session_factory,
         )
 
         assert all_documents == []
@@ -690,6 +704,7 @@ class TestRetrievalServiceInternals:
                 retrieval_method=RetrievalMethod.SEMANTIC_SEARCH,
                 exceptions=exceptions,
                 query_type=QueryType.IMAGE_QUERY,
+                session_factory=self._session_factory,
             )
 
         assert all_documents == []
@@ -755,6 +770,7 @@ class TestRetrievalServiceInternals:
             retrieval_method=RetrievalMethod.SEMANTIC_SEARCH,
             exceptions=exceptions,
             query_type=QueryType.IMAGE_QUERY,
+            session_factory=self._session_factory,
         )
 
         assert all_documents == reranked_docs
@@ -828,6 +844,7 @@ class TestRetrievalServiceInternals:
             retrieval_method=RetrievalMethod.SEMANTIC_SEARCH,
             exceptions=exceptions,
             query_type=QueryType.IMAGE_QUERY,
+            session_factory=self._session_factory,
         )
 
         assert all_documents == original_docs
@@ -880,6 +897,7 @@ class TestRetrievalServiceInternals:
             document_ids_filter=["document-1", "physical-attachment-1"],
             allowed_document_ids_filter=("document-1",),
             query_type=QueryType.TEXT_QUERY,
+            session_factory=self._session_factory,
         )
 
         assert all_documents == reranked_docs
@@ -913,6 +931,7 @@ class TestRetrievalServiceInternals:
             retrieval_method=RetrievalMethod.SEMANTIC_SEARCH,
             exceptions=exceptions,
             query_type=QueryType.TEXT_QUERY,
+            session_factory=self._session_factory,
         )
 
         assert all_documents == []
@@ -941,6 +960,7 @@ class TestRetrievalServiceInternals:
             all_documents=all_documents,
             retrieval_method=RetrievalMethod.FULL_TEXT_SEARCH,
             exceptions=exceptions,
+            session_factory=self._session_factory,
         )
 
         assert len(all_documents) == 1
@@ -993,6 +1013,7 @@ class TestRetrievalServiceInternals:
             all_documents=all_documents,
             retrieval_method=RetrievalMethod.FULL_TEXT_SEARCH,
             exceptions=exceptions,
+            session_factory=self._session_factory,
         )
 
         assert all_documents == reranked_docs
@@ -1015,6 +1036,7 @@ class TestRetrievalServiceInternals:
             all_documents=all_documents,
             retrieval_method=RetrievalMethod.FULL_TEXT_SEARCH,
             exceptions=exceptions,
+            session_factory=self._session_factory,
         )
 
         assert all_documents == []
@@ -1043,6 +1065,7 @@ class TestRetrievalServiceInternals:
             all_documents=all_documents,
             retrieval_method=RetrievalMethod.FULL_TEXT_SEARCH,
             exceptions=exceptions,
+            session_factory=self._session_factory,
         )
 
         assert all_documents == []
@@ -1362,6 +1385,7 @@ class TestRetrievalServiceInternals:
             exceptions=exceptions,
             query=None,
             attachment_id=None,
+            session_factory=self._session_factory,
         )
 
         assert all_documents == []
@@ -1393,6 +1417,7 @@ class TestRetrievalServiceInternals:
                 exceptions=[],
                 query="query",
                 attachment_id="file-1",
+                session_factory=self._session_factory,
             )
 
         assert len(executor.futures) == 2
@@ -1419,6 +1444,7 @@ class TestRetrievalServiceInternals:
                     all_documents=[],
                     exceptions=["keyword error"],
                     query="query",
+                    session_factory=self._session_factory,
                 )
 
     def test_retrieve_internal_hybrid_weighted_attachment_flow(
@@ -1456,6 +1482,7 @@ class TestRetrievalServiceInternals:
                 document_ids_filter=None,
                 allowed_document_ids_filter=None,
                 query_type=QueryType.TEXT_QUERY,
+                session_factory=None,
             ):
                 if query_type == QueryType.IMAGE_QUERY:
                     all_documents.append(image_doc)
@@ -1476,6 +1503,7 @@ class TestRetrievalServiceInternals:
                 exceptions,
                 document_ids_filter=None,
                 allowed_document_ids_filter=None,
+                session_factory=None,
             ):
                 all_documents.append(fulltext_doc)
 
@@ -1494,6 +1522,7 @@ class TestRetrievalServiceInternals:
                 attachment_id="file-1",
                 reranking_mode=RerankMode.WEIGHTED_SCORE,
                 top_k=2,
+                session_factory=self._session_factory,
             )
 
         assert len(all_documents) == 4

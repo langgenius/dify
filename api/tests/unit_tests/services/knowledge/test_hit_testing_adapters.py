@@ -368,6 +368,7 @@ def test_network_releases_read_connection_and_records_text_and_attachments(
         attachments: list[str] | None,
         document_filter: list[str] | None,
         allowed_document_filter: list[str] | None,
+        **_kwargs: object,
     ) -> list[Document]:
         assert not checked_out
         assert dataset_id == "dataset"
@@ -404,7 +405,7 @@ def test_network_releases_read_connection_and_records_text_and_attachments(
 def test_foreign_dataset_is_rejected_before_retrieval(
     gateway: DatasetHitTestingGateway, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def retrieve(*_args: object) -> list[Document]:
+    def retrieve(*_args: object, **_kwargs: object) -> list[Document]:
         pytest.fail("foreign dataset reached retrieval")
 
     monkeypatch.setattr(DatasetHitTestingGateway, "_retrieve_documents", staticmethod(retrieve))
@@ -419,7 +420,7 @@ def test_invocation_failure_is_neutral_and_does_not_record_history(
 ) -> None:
     invocation_error = InvokeError("provider unavailable")
 
-    def retrieve(*_args: object) -> list[Document]:
+    def retrieve(*_args: object, **_kwargs: object) -> list[Document]:
         raise invocation_error
 
     monkeypatch.setattr(DatasetHitTestingGateway, "_retrieve_documents", staticmethod(retrieve))
@@ -494,7 +495,9 @@ def test_retrieval_configuration_precedence(
         assert options["weights"] == requested_model["weights"]
 
 
-def test_disabled_retrieval_features_ignore_inapplicable_legacy_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_disabled_retrieval_features_ignore_inapplicable_legacy_settings(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     """Disabled features ignore malformed historical payload fragments and publish neutral provider options."""
     retrieval = create_autospec(RetrievalService.retrieve, spec_set=True, return_value=[])
     monkeypatch.setattr(RetrievalService, "retrieve", retrieval)
@@ -515,6 +518,7 @@ def test_disabled_retrieval_features_ignore_inapplicable_legacy_settings(monkeyp
         None,
         None,
         None,
+        session_factory=sqlite_session_factory,
     )
 
     options = retrieval.call_args.kwargs

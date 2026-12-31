@@ -279,6 +279,7 @@ class DatasetHitTestingGateway:
                     request.attachment_ids,
                     provider_document_filter,
                     document_filter,
+                    session_factory=self._session_factory,
                 )
                 if has_metadata_matches
                 else []
@@ -502,6 +503,8 @@ class DatasetHitTestingGateway:
         attachment_ids: list[str] | None,
         document_filter: list[str] | None,
         allowed_document_filter: list[str] | None,
+        *,
+        session_factory: sessionmaker[Session],
     ) -> list[Document]:
         """Execute one internal retrieval using only effective configuration.
 
@@ -549,4 +552,5 @@ class DatasetHitTestingGateway:
             weights=_weights(model.get("weights")) if weighted_reranking else None,
             document_ids_filter=document_filter,
             allowed_document_ids_filter=allowed_document_filter,
+            session_factory=session_factory,
         )

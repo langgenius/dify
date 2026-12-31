@@ -22,7 +22,7 @@ from core.rag.index_processor.constant.query_type import QueryType
 from core.rag.models.document import Document
 from core.rag.rerank.rerank_type import RerankMode
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from extensions.ext_database import db
+from extensions.ext_storage import storage
 from extensions.otel import propagate_context, trace_span
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.dataset import (
@@ -38,6 +38,10 @@ from models.model import UploadFile
 from repositories.knowledge.dataset_retrieval_repository import (
     get_dataset_retrieval_target,
     verify_dataset_retrieval_target,
+)
+from repositories.knowledge.keyword_table_repository import (
+    load_dataset_keyword_table_payload,
+    read_dataset_keyword_table_location,
 )
 from services.knowledge.entities.retrieval import AttachmentInfoDict
 from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict
@@ -112,10 +116,12 @@ class RetrievalService:
         document_ids_filter: list[str] | None = None,
         allowed_document_ids_filter: Sequence[str] | None = None,
         attachment_ids: list[str] | None = None,
+        *,
+        session_factory: sessionmaker[Session],
     ):
         if not query and not attachment_ids:
             return []
-        dataset = cls._get_dataset(dataset_id)
+        dataset = cls._get_dataset(dataset_id, session_factory=session_factory)
         if not dataset:
             return []
 
@@ -153,6 +159,7 @@ class RetrievalService:
                         attachment_id=None,
                         all_documents=all_documents,
                         exceptions=exceptions,
+                        session_factory=session_factory,
                     )
                 )
             if attachment_ids:
@@ -174,6 +181,7 @@ class RetrievalService:
                             attachment_id=attachment_id,
                             all_documents=all_documents,
                             exceptions=exceptions,
+                            session_factory=session_factory,
                         )
                     )
 
@@ -191,7 +199,7 @@ class RetrievalService:
             raise ValueError(";\n".join(exceptions))
 
         if target is not None:
-            with Session(db.engine) as readiness_session:
+            with session_factory() as readiness_session:
                 verify_dataset_retrieval_target(readiness_session, target)
 
         for document in all_documents:
@@ -275,8 +283,8 @@ class RetrievalService:
         return [chosen[k] for k in order]
 
     @classmethod
-    def _get_dataset(cls, dataset_id: str) -> Dataset | None:
-        with Session(db.engine) as session:
+    def _get_dataset(cls, dataset_id: str, *, session_factory: sessionmaker[Session]) -> Dataset | None:
+        with session_factory() as session:
             return session.scalar(select(Dataset).where(Dataset.id == dataset_id).limit(1))
 
     @classmethod
@@ -290,19 +298,32 @@ class RetrievalService:
         all_documents: list[Document],
         exceptions: list[str],
         document_ids_filter: list[str] | None = None,
+        *,
+        session_factory: sessionmaker[Session],
     ):
         with flask_app.app_context():
             try:
-                dataset = cls._get_dataset(dataset_id)
+                dataset = cls._get_dataset(dataset_id, session_factory=session_factory)
                 if not dataset:
                     raise ValueError("dataset not found")
 
                 keyword = Keyword(dataset=dataset)
+                with session_factory() as session:
+                    keyword_table_location = read_dataset_keyword_table_location(dataset, session=session, current=True)
+                keyword_table_payload = (
+                    load_dataset_keyword_table_payload(
+                        storage=storage,
+                        location=keyword_table_location,
+                    )
+                    if keyword_table_location is not None
+                    else None
+                )
 
-                with Session(db.engine) as session:
-                    documents = keyword.search(
+                with session_factory() as session:
+                    documents = keyword.search_with_keyword_table_payload(
                         cls.escape_query_for_search(query),
                         session=session,
+                        keyword_table_payload=keyword_table_payload,
                         top_k=top_k,
                         document_ids_filter=document_ids_filter,
                     )
@@ -327,10 +348,12 @@ class RetrievalService:
         document_ids_filter: list[str] | None = None,
         allowed_document_ids_filter: Sequence[str] | None = None,
         query_type: QueryType = QueryType.TEXT_QUERY,
+        *,
+        session_factory: sessionmaker[Session],
     ):
         with flask_app.app_context():
             try:
-                dataset = cls._get_dataset(dataset_id)
+                dataset = cls._get_dataset(dataset_id, session_factory=session_factory)
                 if not dataset:
                     raise ValueError("dataset not found")
 
@@ -346,7 +369,7 @@ class RetrievalService:
                     return
 
                 query_file_key: str | None = None
-                with Session(db.engine) as session:
+                with session_factory() as session:
                     vector_type = Vector.resolve_vector_type(
                         dataset,
                         session=session,
@@ -401,7 +424,7 @@ class RetrievalService:
                             reranking_model,
                             None,
                             False,
-                            session_factory=sessionmaker(bind=db.engine),
+                            session_factory=session_factory,
                             dataset_document_filters={dataset.id: allowed_document_ids_filter},
                         )
                         if dataset.is_multimodal:
@@ -456,14 +479,16 @@ class RetrievalService:
         exceptions: list[str],
         document_ids_filter: list[str] | None = None,
         allowed_document_ids_filter: Sequence[str] | None = None,
+        *,
+        session_factory: sessionmaker[Session],
     ):
         with flask_app.app_context():
             try:
-                dataset = cls._get_dataset(dataset_id)
+                dataset = cls._get_dataset(dataset_id, session_factory=session_factory)
                 if not dataset:
                     raise ValueError("dataset not found")
 
-                with Session(db.engine) as session:
+                with session_factory() as session:
                     vector_type = Vector.resolve_vector_type(
                         dataset,
                         session=session,
@@ -488,7 +513,7 @@ class RetrievalService:
                             reranking_model,
                             None,
                             False,
-                            session_factory=sessionmaker(bind=db.engine),
+                            session_factory=session_factory,
                             dataset_document_filters={dataset.id: allowed_document_ids_filter},
                         )
                         all_documents.extend(
@@ -904,6 +929,8 @@ class RetrievalService:
         document_ids_filter: list[str] | None = None,
         allowed_document_ids_filter: Sequence[str] | None = None,
         attachment_id: str | None = None,
+        *,
+        session_factory: sessionmaker[Session],
     ):
         if not query and not attachment_id:
             return
@@ -926,6 +953,7 @@ class RetrievalService:
                             all_documents=all_documents_item,
                             exceptions=exceptions,
                             document_ids_filter=document_ids_filter,
+                            session_factory=session_factory,
                         )
                     )
                 if RetrievalMethod.is_support_semantic_search(retrieval_method):
@@ -945,6 +973,7 @@ class RetrievalService:
                                 document_ids_filter=document_ids_filter,
                                 allowed_document_ids_filter=allowed_document_ids_filter,
                                 query_type=QueryType.TEXT_QUERY,
+                                session_factory=session_factory,
                             )
                         )
                     if attachment_id:
@@ -963,6 +992,7 @@ class RetrievalService:
                                 document_ids_filter=document_ids_filter,
                                 allowed_document_ids_filter=allowed_document_ids_filter,
                                 query_type=QueryType.IMAGE_QUERY,
+                                session_factory=session_factory,
                             )
                         )
                 if RetrievalMethod.is_support_fulltext_search(retrieval_method) and query:
@@ -980,6 +1010,7 @@ class RetrievalService:
                             exceptions=exceptions,
                             document_ids_filter=document_ids_filter,
                             allowed_document_ids_filter=allowed_document_ids_filter,
+                            session_factory=session_factory,
                         )
                     )
                 # Use as_completed for early error propagation - cancel remaining futures on first error
@@ -1016,7 +1047,7 @@ class RetrievalService:
                     reranking_model,
                     weights,
                     False,
-                    session_factory=sessionmaker(bind=db.engine),
+                    session_factory=session_factory,
                     dataset_document_filters={dataset.id: allowed_document_ids_filter},
                 )
                 all_documents_item = data_post_processor.invoke(

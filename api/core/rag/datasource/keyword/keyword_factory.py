@@ -7,6 +7,7 @@ from core.rag.datasource.keyword.keyword_base import BaseKeyword
 from core.rag.datasource.keyword.keyword_type import KeyWordType
 from core.rag.models.document import Document
 from models.dataset import Dataset
+from repositories.knowledge.keyword_table_repository import KeywordTablePayload
 
 
 class Keyword:
@@ -46,6 +47,21 @@ class Keyword:
 
     def search(self, query: str, *, session: Session, **kwargs: Any) -> list[Document]:
         return self._keyword_processor.search(query, session=session, **kwargs)
+
+    def search_with_keyword_table_payload(
+        self,
+        query: str,
+        *,
+        session: Session,
+        keyword_table_payload: KeywordTablePayload | None,
+        **kwargs: Any,
+    ) -> list[Document]:
+        return self._keyword_processor.search_with_keyword_table_payload(
+            query,
+            session=session,
+            keyword_table_payload=keyword_table_payload,
+            **kwargs,
+        )
 
     def __getattr__(self, name):
         if self._keyword_processor is not None:

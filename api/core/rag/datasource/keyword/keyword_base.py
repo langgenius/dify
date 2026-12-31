@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from core.rag.models.document import Document
 from models.dataset import Dataset
+from repositories.knowledge.keyword_table_repository import KeywordTablePayload
 
 
 class BaseKeyword(ABC):
@@ -35,6 +36,16 @@ class BaseKeyword(ABC):
 
     @abstractmethod
     def search(self, query: str, *, session: Session, **kwargs: Any) -> list[Document]:
+        raise NotImplementedError
+
+    def search_with_keyword_table_payload(
+        self,
+        query: str,
+        *,
+        session: Session,
+        keyword_table_payload: KeywordTablePayload | None,
+        **kwargs: Any,
+    ) -> list[Document]:
         raise NotImplementedError
 
     def _filter_duplicate_texts(self, texts: list[Document], *, session: Session) -> list[Document]:
