@@ -36,9 +36,9 @@ const nodeDefault: NodeDefault<ListFilterNodeType> = {
       size: 10,
     },
   },
-  checkValid(payload: ListFilterNodeType, t: TFunction<['workflow']>) {
+  checkValid(payload: ListFilterNodeType, t: TFunction<['workflow', 'workflowLogic']>) {
     let errorMessages = ''
-    const { variable, var_type, filter_by, item_var_type } = payload
+    const { variable, var_type, filter_by, item_var_type, extract_by } = payload
 
     if (!errorMessages && !variable?.length)
       errorMessages = t(($) => $[`${i18nPrefix}.fieldRequired`], {
@@ -74,6 +74,17 @@ const nodeDefault: NodeDefault<ListFilterNodeType> = {
           field: t(($) => $['nodes.listFilter.filterConditionComparisonValue'], { ns: 'workflow' }),
         })
     }
+
+    if (
+      !errorMessages &&
+      extract_by?.enabled &&
+      typeof extract_by.serial === 'string' &&
+      !extract_by.serial.trim()
+    )
+      errorMessages = t(($) => $[`${i18nPrefix}.fieldRequired`], {
+        ns: 'workflow',
+        field: t(($) => $['nodes.listFilter.extractsCondition'], { ns: 'workflowLogic' }),
+      })
 
     return {
       isValid: !errorMessages,
