@@ -25,6 +25,7 @@ def _build_fake_elasticsearch_modules() -> dict[str, FakeModule]:
             self.index = MagicMock()
             self.exists = MagicMock(return_value=False)
             self.delete = MagicMock()
+            self.delete_by_query = MagicMock()
             self.search = MagicMock(return_value={"hits": {"hits": []}})
             self.indices = SimpleNamespace(
                 refresh=MagicMock(), delete=MagicMock(), exists=MagicMock(return_value=False), create=MagicMock()
@@ -97,18 +98,39 @@ def test_crud_methods(huawei_module: ModuleType) -> None:
     vector.delete_by_ids(["id-1"])
     vector._client.delete.assert_called_once_with(index="collection", id="id-1")
 
-    vector._client.search.return_value = {"hits": {"hits": [{"_id": "id-1"}]}}
-    vector.delete_by_ids = MagicMock()
-    vector.delete_by_metadata_field("doc_id", "x")
-    vector.delete_by_ids.assert_called_once_with(["id-1"])
-
-    vector.delete_by_ids.reset_mock()
-    vector._client.search.return_value = {"hits": {"hits": list[dict[str, object]]()}}
-    vector.delete_by_metadata_field("doc_id", "x")
-    vector.delete_by_ids.assert_not_called()
-
     vector.delete()
     vector._client.indices.delete.assert_called_once_with(index="collection")
+
+
+def test_delete_by_metadata_field_uses_exact_terms(huawei_module: ModuleType) -> None:
+    vector = huawei_module.HuaweiCloudVector("collection", _config(huawei_module))
+
+    cases = [
+        ("doc_id", "d1"),
+        ("annotation_id", "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"),
+        ("app_id", "app-1"),
+    ]
+    for key, value in cases:
+        vector.delete_by_metadata_field(key, value)
+
+    calls = vector._client.delete_by_query.call_args_list
+    assert len(calls) == len(cases)
+    for call, (key, value) in zip(calls, cases, strict=True):
+        field = f"metadata.{key}"
+        assert call.kwargs["index"] == "collection"
+        assert call.kwargs["conflicts"] == "proceed"
+        assert call.kwargs["refresh"] is True
+        assert call.kwargs["body"] == {
+            "query": {
+                "bool": {
+                    "should": [
+                        {"term": {field: value}},
+                        {"term": {f"{field}.keyword": value}},
+                    ],
+                    "minimum_should_match": 1,
+                }
+            }
+        }
 
 
 def test_search_by_vector_and_full_text(huawei_module: ModuleType) -> None:

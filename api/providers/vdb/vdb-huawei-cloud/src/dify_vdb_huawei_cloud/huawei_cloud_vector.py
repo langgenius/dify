@@ -102,11 +102,31 @@ class HuaweiCloudVector(BaseVector):
 
     @override
     def delete_by_metadata_field(self, key: str, value: str):
-        query_str = {"query": {"match": {f"metadata.{key}": f"{value}"}}}
-        results = self._client.search(index=self._collection_name, body=query_str)
-        ids = [hit["_id"] for hit in results["hits"]["hits"]]
-        if ids:
-            self.delete_by_ids(ids)
+        """Delete every document whose metadata field equals ``value``.
+
+        Preconditions: ``key`` names a metadata field and ``value`` is the exact value to remove.
+        Postconditions: all matching documents are deleted, however many there are. The value is
+        matched as an exact keyword (directly or through its ``.keyword`` subfield), not as
+        analyzed text, so ids that share a token are not deleted.
+        """
+        field = f"metadata.{key}"
+        query_str = {
+            "query": {
+                "bool": {
+                    "should": [
+                        {"term": {field: value}},
+                        {"term": {f"{field}.keyword": value}},
+                    ],
+                    "minimum_should_match": 1,
+                }
+            }
+        }
+        self._client.delete_by_query(
+            index=self._collection_name,
+            body=query_str,
+            conflicts="proceed",
+            refresh=True,
+        )
 
     @override
     def delete(self):
