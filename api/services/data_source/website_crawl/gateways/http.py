@@ -7,7 +7,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from core.tools.errors import ToolSSRFError
+from libs.ssrf_errors import ToolSSRFError
 from services.data_source.website_crawl.errors import WebsiteCrawlProviderAnswerError, WebsiteCrawlProviderError
 
 
