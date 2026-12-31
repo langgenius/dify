@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.plugin.impl.plugin import PluginInstaller
 from models.account import (
@@ -64,9 +64,21 @@ class PluginAutoUpgradeService:
             return None
 
     @staticmethod
-    def _get_installed_plugin_categories(tenant_id: str) -> dict[str, PluginCategory]:
-        """Build a plugin_id -> category map for splitting legacy include/exclude lists."""
-        installed_plugins = PluginInstaller().list_plugins(tenant_id)
+    def _get_installed_plugin_categories(
+        tenant_id: str,
+        *,
+        plugin_installer: PluginInstaller | None,
+    ) -> dict[str, PluginCategory]:
+        """Build a plugin_id -> category map for splitting legacy include/exclude lists.
+
+        Precondition: callers invoke this outside any active database session or transaction.
+        ``plugin_installer`` is either an injected ``PluginInstaller`` instance or ``None`` to
+        create a default ``PluginInstaller`` lazily for this call.
+        Postcondition: queries the plugin daemon and returns recognized
+        ``plugin_id -> category`` mappings.
+        """
+        installer = plugin_installer if plugin_installer is not None else PluginInstaller()
+        installed_plugins = installer.list_plugins(tenant_id)
         plugin_categories: dict[str, PluginCategory] = {}
 
         for plugin in installed_plugins:
@@ -138,16 +150,16 @@ class PluginAutoUpgradeService:
         return source_strategy.upgrade_time_of_day
 
     @staticmethod
-    def backfill_strategy_categories(
+    def _load_strategy_backfill_source(
         tenant_id: str,
         *,
         session: Session,
-    ) -> PluginAutoUpgradeBackfillResult:
-        """Create missing category strategies and split include/exclude lists when needed.
+    ) -> tuple[list[TenantPluginAutoUpgradeStrategy], TenantPluginAutoUpgradeStrategy | None]:
+        """Load a tenant's auto-upgrade rows and pick the legacy source strategy.
 
-        The historical row is treated as the workspace-level source strategy.
-        New category rows copy it first, then plugin lists are narrowed by real
-        plugin category when the source strategy contains include/exclude IDs.
+        Precondition: ``session`` is an open SQLAlchemy session scoped to the target database.
+        Postcondition: returns all rows for ``tenant_id`` plus the ``tool`` row (or first row)
+        as the source strategy, or ``None`` when the tenant has no rows.
         """
         strategies = list(
             session.scalars(
@@ -155,22 +167,39 @@ class PluginAutoUpgradeService:
             ).all()
         )
         if not strategies:
-            return PluginAutoUpgradeBackfillResult(created_count=0, normalized=False)
+            return strategies, None
 
         # Schema migration marks the historical workspace-level row as tool.
         source_strategy = next(
             (strategy for strategy in strategies if strategy.category == PluginCategory.TOOL),
             strategies[0],
         )
+        return strategies, source_strategy
+
+    @staticmethod
+    def _apply_backfill_strategy_categories(
+        tenant_id: str,
+        *,
+        strategies: list[TenantPluginAutoUpgradeStrategy],
+        source_strategy: TenantPluginAutoUpgradeStrategy,
+        session: Session,
+        plugin_categories: dict[str, PluginCategory],
+    ) -> PluginAutoUpgradeBackfillResult:
+        """Apply category backfill and commit within a single write session.
+
+        Precondition: ``session`` is an open write session; ``strategies`` and ``source_strategy``
+        were loaded from ``session`` for ``tenant_id``; when ``source_strategy`` has non-empty
+        include/exclude lists, ``plugin_categories`` holds the daemon mapping fetched outside any
+        database session.
+        Postcondition: creates missing category rows, updates pure defaults, narrows include and
+        exclude lists when non-empty, commits ``session``, and returns the backfill summary. On
+        failure, raises without leaving partial committed rows for ``tenant_id``.
+        """
         source_has_default_strategy = PluginAutoUpgradeService._has_default_strategy(source_strategy)
         strategies_by_category = {strategy.category: strategy for strategy in strategies}
         exclude_plugins = source_strategy.exclude_plugins
         include_plugins = source_strategy.include_plugins
         should_split_plugin_lists = bool(exclude_plugins or include_plugins)
-        # Query daemon only for tenants that actually customized plugin lists.
-        plugin_categories = (
-            PluginAutoUpgradeService._get_installed_plugin_categories(tenant_id) if should_split_plugin_lists else {}
-        )
         if should_split_plugin_lists:
             PluginAutoUpgradeService._log_unknown_plugin_ids(
                 tenant_id,
@@ -211,23 +240,99 @@ class PluginAutoUpgradeService:
                 )
                 strategy.upgrade_time_of_day = PluginAutoUpgradeService.default_upgrade_time_of_day(tenant_id)
 
-            if not should_split_plugin_lists:
-                continue
-
-            # Narrow include/exclude lists to the current category after all rows exist.
-            strategy.exclude_plugins = PluginAutoUpgradeService._filter_plugin_ids_for_category(
-                exclude_plugins,
-                strategy.category,
-                plugin_categories,
-            )
-            strategy.include_plugins = PluginAutoUpgradeService._filter_plugin_ids_for_category(
-                include_plugins,
-                strategy.category,
-                plugin_categories,
-            )
+            if should_split_plugin_lists:
+                # Narrow include/exclude lists to the current category after all rows exist.
+                strategy.exclude_plugins = PluginAutoUpgradeService._filter_plugin_ids_for_category(
+                    exclude_plugins,
+                    strategy.category,
+                    plugin_categories,
+                )
+                strategy.include_plugins = PluginAutoUpgradeService._filter_plugin_ids_for_category(
+                    include_plugins,
+                    strategy.category,
+                    plugin_categories,
+                )
 
         session.commit()
         return PluginAutoUpgradeBackfillResult(created_count=created_count, normalized=should_split_plugin_lists)
+
+    @staticmethod
+    def backfill_strategy_categories(
+        tenant_id: str,
+        *,
+        session_maker: sessionmaker[Session],
+        plugin_installer: PluginInstaller | None = None,
+    ) -> PluginAutoUpgradeBackfillResult:
+        """Create missing category strategies and split include/exclude lists when needed.
+
+        The historical row is treated as the workspace-level source strategy.
+        New category rows copy it first, then plugin lists are narrowed by real
+        plugin category when the source strategy contains include/exclude IDs.
+
+        Precondition: ``session_maker`` returns short-lived sessions bound to the target
+        database. ``plugin_installer`` is used for daemon metadata calls when provided; when
+        ``None``, a default ``PluginInstaller`` is created only if daemon metadata is needed.
+        Postcondition: runs a short read session and closes it before any daemon HTTP call,
+        then applies and commits the backfill in a separate short write session (closing that
+        session and fetching metadata once outside any session if plugin lists became non-empty
+        between read and write). All opened sessions are closed on success and failure; a write
+        failure rolls back cleanly without holding connections across daemon I/O.
+        """
+        with session_maker() as session:
+            _, source_strategy = PluginAutoUpgradeService._load_strategy_backfill_source(
+                tenant_id,
+                session=session,
+            )
+            if source_strategy is None:
+                return PluginAutoUpgradeBackfillResult(created_count=0, normalized=False)
+            should_split_plugin_lists = bool(source_strategy.exclude_plugins or source_strategy.include_plugins)
+
+        # Query daemon only after closing the read session so no connection is held across HTTP.
+        plugin_categories = (
+            PluginAutoUpgradeService._get_installed_plugin_categories(
+                tenant_id,
+                plugin_installer=plugin_installer,
+            )
+            if should_split_plugin_lists
+            else None
+        )
+
+        with session_maker() as session:
+            strategies, source_strategy = PluginAutoUpgradeService._load_strategy_backfill_source(
+                tenant_id,
+                session=session,
+            )
+            if source_strategy is None:
+                return PluginAutoUpgradeBackfillResult(created_count=0, normalized=False)
+            write_needs_split = bool(source_strategy.exclude_plugins or source_strategy.include_plugins)
+            if not write_needs_split or plugin_categories is not None:
+                return PluginAutoUpgradeService._apply_backfill_strategy_categories(
+                    tenant_id,
+                    strategies=strategies,
+                    source_strategy=source_strategy,
+                    session=session,
+                    plugin_categories=plugin_categories if plugin_categories is not None else {},
+                )
+
+        # Plugin lists became non-empty after the initial read; fetch metadata with no active session.
+        fetched_categories = PluginAutoUpgradeService._get_installed_plugin_categories(
+            tenant_id,
+            plugin_installer=plugin_installer,
+        )
+        with session_maker() as session:
+            strategies, source_strategy = PluginAutoUpgradeService._load_strategy_backfill_source(
+                tenant_id,
+                session=session,
+            )
+            if source_strategy is None:
+                return PluginAutoUpgradeBackfillResult(created_count=0, normalized=False)
+            return PluginAutoUpgradeService._apply_backfill_strategy_categories(
+                tenant_id,
+                strategies=strategies,
+                source_strategy=source_strategy,
+                session=session,
+                plugin_categories=fetched_categories,
+            )
 
     @staticmethod
     def _get_strategy(
