@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.app.features.rate_limiting.rate_limit import RateLimit
-from core.db.session_factory import session_factory
+from core.db.session_factory import session_factory, sessionmaker_for
 from core.errors.error import AppInvokeQuotaWaitTimeoutError
 from core.evaluation.agent.customized_workflow_adapter import (
     AGENT_CUSTOM_EVALUATOR_DATASET_COLUMNS,
@@ -2856,6 +2856,7 @@ class EvaluationService:
             generator = WorkflowAppGenerator(
                 execution_driver=WorkflowRunAgg.run,
                 knowledge_retrieval=application_services().knowledge.retrieval,
+                repository_session_factory=sessionmaker_for(session),
             )
             response = cls.run_app_for_evaluation(
                 app=app,

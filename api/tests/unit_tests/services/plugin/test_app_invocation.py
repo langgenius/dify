@@ -392,6 +392,7 @@ class TestPluginAppInvocationService:
         generator.assert_called_once_with(
             execution_driver=WorkflowRunAgg.run,
             knowledge_retrieval=self.knowledge_retrieval,
+            repository_session_factory=self.session_factory,
         )
         call_kwargs = generator.return_value.generate.call_args.kwargs
         pause_state_config = call_kwargs.get("pause_state_config")

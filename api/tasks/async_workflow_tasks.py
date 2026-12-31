@@ -304,6 +304,7 @@ def _execute_workflow_common(task_data: WorkflowTaskData, *, knowledge_retrieval
                 generator = WorkflowAppGenerator(
                     execution_driver=WorkflowRunAgg.run,
                     knowledge_retrieval=knowledge_retrieval,
+                    repository_session_factory=sessions,
                 )
                 pause_config = PauseStateLayerConfig(
                     session_factory=sessions,

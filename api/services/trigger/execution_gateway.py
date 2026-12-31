@@ -43,7 +43,9 @@ class WorkflowTriggerExecutionGateway:
     def run(self, execution: TriggerExecution, started_at: datetime) -> None:
         app_model, workflow, actor = self._models.get_execution_models(execution)
         generator = WorkflowAppGenerator(
-            execution_driver=WorkflowRunAgg.run, knowledge_retrieval=self._knowledge_retrieval
+            execution_driver=WorkflowRunAgg.run,
+            knowledge_retrieval=self._knowledge_retrieval,
+            repository_session_factory=self._session_factory,
         )
         generator.generate(
             app_model=app_model,
