@@ -1246,6 +1246,8 @@ export const useChatWithHistory = (
           context.sequence,
         )
       ) {
+        if (variables.conversationId === pendingNameConversationIdRef.current)
+          pendingNameConversationIdRef.current = ''
         // Cancel intervening list reads and reapply the persisted name across both lists.
         await cancelConversationListFetches(queryClient, pinnedKey, unpinnedKey, ledger)
         applyConversationNameToLists(
