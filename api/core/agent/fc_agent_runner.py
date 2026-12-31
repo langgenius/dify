@@ -14,6 +14,7 @@ from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.entities.queue_entities import QueueAgentThoughtEvent, QueueMessageEndEvent, QueueMessageFileEvent
 from core.app.file_access import DatabaseFileAccessController
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
+from core.db.session_factory import sessionmaker_for
 from core.model_context import use_credit_usage_metadata
 from core.prompt.agent_history_prompt_transform import AgentHistoryPromptTransform
 from core.tools.entities.tool_entities import ToolInvokeMeta
@@ -318,11 +319,12 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                 outputs_by_name[tool_call_name] = tool_invoke_response
                 meta_by_name[tool_call_name] = meta
                 if tool_response_text is not None:
-                    dataset_image_contents = self._build_dataset_tool_image_contents(
-                        session=session,
-                        tool_response=tool_response_text,
-                        tool_instance=tool_instance,
-                    )
+                    with sessionmaker_for(session)() as image_session:
+                        dataset_image_contents = self._build_dataset_tool_image_contents(
+                            session=image_session,
+                            tool_response=tool_response_text,
+                            tool_instance=tool_instance,
+                        )
                     self._current_thoughts.append(
                         ToolPromptMessage(
                             content=tool_response_text,

@@ -217,10 +217,9 @@ def _dataset_tool(name: str) -> DatasetRetrieverTool:
 
 
 @pytest.fixture
-def database_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Session:
-    """Bind legacy global-session writes to a real SQLite Session."""
+def database_session(sqlite_session: Session) -> Session:
+    """Expose a real SQLite Session backed by the configured session factory."""
 
-    monkeypatch.setattr(module.db, "session", sqlite_session)
     return sqlite_session
 
 
@@ -378,6 +377,7 @@ def test_save_agent_thought_full_update(
         usage,
     )
 
+    database_session.expire_all()
     stored = database_session.get(MessageAgentThought, thought.id)
     assert stored is not None
     assert stored.thought == "thought"
@@ -402,6 +402,7 @@ def test_save_agent_thought_uses_label_fallback(
 
     runner.save_agent_thought(thought.id, None, None, None, None, None, None, [], None)
 
+    database_session.expire_all()
     stored = database_session.get(MessageAgentThought, thought.id)
     assert stored is not None
     assert json.loads(stored.tool_labels_str) == {"unknown_tool": {"en_US": "unknown_tool", "zh_Hans": "unknown_tool"}}
@@ -417,6 +418,7 @@ def test_save_agent_thought_preserves_existing_labels(
 
     runner.save_agent_thought(thought.id, None, None, None, None, None, None, [], None)
 
+    database_session.expire_all()
     stored = database_session.get(MessageAgentThought, thought.id)
     assert stored is not None
     assert json.loads(stored.tool_labels_str) == {"tool1": {"en_US": "existing"}}
@@ -453,6 +455,7 @@ def test_save_agent_thought_serialization_fallbacks(
         None,
     )
 
+    database_session.expire_all()
     stored = database_session.get(MessageAgentThought, thought.id)
     assert stored is not None
     assert stored.tool_input == '{"a": 1}'
@@ -470,6 +473,7 @@ def test_save_agent_thought_accepts_empty_message_ids(
     thought = _persist_thought(database_session)
     runner.save_agent_thought(thought.id, None, None, None, None, "meta_string", None, messages_ids, None)  # type: ignore[arg-type]
 
+    database_session.expire_all()
     stored = database_session.get(MessageAgentThought, thought.id)
     assert stored is not None
     assert stored.tool_meta_str == "meta_string"
