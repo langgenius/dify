@@ -9,8 +9,13 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 from yarl import URL
 
 from configs.app_config import DifyConfig
-from configs.feature import EvaluationConfig, OpsTraceConfig
+from configs.feature import EvaluationConfig, FeatureConfig, OpsTraceConfig
 from enums import DeploymentEdition
+
+
+def test_code_execution_pool_timeout_rejects_infinity() -> None:
+    with pytest.raises(ValidationError):
+        FeatureConfig(CODE_EXECUTION_POOL_TIMEOUT=float("inf"))
 
 
 def test_ops_trace_export_attempts_must_be_positive() -> None:

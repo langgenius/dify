@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
+from math import isfinite
 from typing import Any, cast
 
 import httpx
@@ -122,3 +123,28 @@ def test_execute_code_reports_sandbox_failures(
         )
 
     assert str(exc_info.value) == message
+
+
+@pytest.mark.parametrize("pool_timeout", [1.25, 4.5])
+def test_execute_code_sets_a_finite_pool_timeout(
+    sandbox_client: Callable[[httpx.Response | Exception], list[httpx.Request]],
+    config_overrides: Callable[..., None],
+    pool_timeout: float,
+) -> None:
+    config_overrides(CODE_EXECUTION_POOL_TIMEOUT=pool_timeout)
+    response = httpx.Response(200, json={"code": 0, "message": "ok", "data": {"stdout": "done", "error": None}})
+    requests = sandbox_client(response)
+
+    code_executor_module.CodeExecutor.execute_code(
+        code_executor_module.CodeLanguage.PYTHON3, preload="", code="print(1)"
+    )
+
+    assert len(requests) == 1
+    timeout = requests[0].extensions["timeout"]
+    assert timeout["pool"] is not None
+    assert isfinite(timeout["pool"])
+    assert timeout["pool"] > 0
+    assert timeout["pool"] == pool_timeout
+    assert timeout["connect"] == code_executor_module.dify_config.CODE_EXECUTION_CONNECT_TIMEOUT
+    assert timeout["read"] == code_executor_module.dify_config.CODE_EXECUTION_READ_TIMEOUT
+    assert timeout["write"] == code_executor_module.dify_config.CODE_EXECUTION_WRITE_TIMEOUT
