@@ -20,7 +20,7 @@ from typing import TypedDict
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from extensions.ext_database import db
+from core.db.session_factory import get_session_maker
 from libs.archive_storage import ArchiveStorage, ArchiveStorageNotConfiguredError, get_archive_storage
 from models.workflow import WorkflowArchiveLog, WorkflowRun
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository, RunsWithRelatedCountsDict
@@ -132,7 +132,7 @@ class ArchivedWorkflowRunDeletion:
         result = DeleteResult(run_id=run_id, tenant_id="", success=False)
 
         repo = self._get_workflow_run_repo()
-        session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_maker = get_session_maker()
         with session_maker() as session:
             run = session.get(WorkflowRun, run_id)
             if not run:
@@ -158,7 +158,7 @@ class ArchivedWorkflowRunDeletion:
         end_date: datetime,
         limit: int = 100,
     ) -> list[DeleteResult]:
-        session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_maker = get_session_maker()
         results: list[DeleteResult] = []
 
         repo = self._get_workflow_run_repo()
@@ -371,7 +371,7 @@ class ArchivedWorkflowRunDeletion:
         )
 
     def _verify_post_delete(self, run_id: str) -> None:
-        with sessionmaker(bind=db.engine, expire_on_commit=False)() as session:
+        with get_session_maker()() as session:
             if session.get(WorkflowRun, run_id) is not None:
                 raise RuntimeError(f"Post-delete verification failed: workflow run {run_id} still exists")
 
@@ -389,7 +389,7 @@ class ArchivedWorkflowRunDeletion:
         # Reuse restore's dry-run path so the runbook exercises the actual restore code.
         result = restorer._restore_from_run(
             archive_log,
-            session_maker=sessionmaker(bind=db.engine, expire_on_commit=False),
+            session_maker=get_session_maker(),
         )
         return result.success
 
@@ -452,6 +452,6 @@ class ArchivedWorkflowRunDeletion:
         from repositories.workflow.factory import WorkflowRepositoryFactory
 
         self.workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(
-            sessionmaker(bind=db.engine, expire_on_commit=False)
+            get_session_maker()
         )
         return self.workflow_run_repo

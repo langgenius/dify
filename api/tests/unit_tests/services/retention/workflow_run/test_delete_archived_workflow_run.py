@@ -4,6 +4,7 @@ import zipfile
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy.orm import Session, sessionmaker
 
 from libs.archive_storage import ArchiveStorage
 from services.retention.workflow_run.constants import ARCHIVE_SCHEMA_VERSION
@@ -59,6 +60,15 @@ def _build_archive_bundle(
         for table_name, payload in table_payloads.items():
             archive.writestr(f"{table_name}.jsonl", payload)
     return buffer.getvalue()
+
+
+def test_delete_by_run_id_reports_missing_run_via_shared_session_factory(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    result = ArchivedWorkflowRunDeletion().delete_by_run_id("missing-run")
+
+    assert result.success is False
+    assert result.error == "Workflow run missing-run not found"
 
 
 def test_validate_archive_bundle_accepts_valid_archive() -> None:
