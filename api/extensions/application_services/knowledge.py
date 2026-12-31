@@ -30,6 +30,7 @@ from services.data_source.credential_gateway import (
     ActorAwareDatasourceCredentialGateway,
     TrustedStoredDatasourceCredentialGateway,
 )
+from services.dataset_model_usage_query_service import DatasetModelUsageQueryService
 from services.extraction.contracts import DatasourceType
 from services.feature_service import FeatureService
 from services.file_scan.admission import reject_dataset_upload_file
@@ -113,6 +114,7 @@ class KnowledgeServices:
     admission: DatasetAdmissionService
     metadata: MetadataService
     datasets: DatasetApplicationService
+    dataset_model_usage: DatasetModelUsageQueryService
     external: ExternalKnowledgeApplicationService
     retrieval: KnowledgeRetriever
     hit_testing: HitTestingApplicationService
@@ -287,6 +289,7 @@ def build_knowledge_services(
             queries=datasets,
         ),
         datasets=dataset_application,
+        dataset_model_usage=DatasetModelUsageQueryService(sources=dataset_application),
         external=external_application,
         retrieval=retrieval,
         documents=DatasetDocumentApplicationService(

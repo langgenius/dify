@@ -637,20 +637,22 @@ describe('MainNav', () => {
     )
   })
 
-  it.each(['/datasets/create', '/datasets/create-from-pipeline', '/datasets/connect'])(
-    'keeps global navigation on dataset creation route %s',
-    (pathname) => {
-      testNavigation.navigate(pathname)
+  it.each([
+    '/datasets/create',
+    '/datasets/create-from-pipeline',
+    '/datasets/connect',
+    '/datasets/model-usage',
+  ])('keeps global navigation on dataset collection route %s', (pathname) => {
+    testNavigation.navigate(pathname)
 
-      renderMainNav()
+    renderMainNav()
 
-      expect(screen.getByRole('button', { name: workspaceMenuAccessibleName })).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: /navigation.menus.datasets/ })).toHaveAttribute(
-        'href',
-        '/datasets',
-      )
-    },
-  )
+    expect(screen.getByRole('button', { name: workspaceMenuAccessibleName })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /navigation.menus.datasets/ })).toHaveAttribute(
+      'href',
+      '/datasets',
+    )
+  })
 
   it.each(['/marketplace', '/plugins', '/templates', '/templates/marketing'])(
     'marks marketplace active on route %s',

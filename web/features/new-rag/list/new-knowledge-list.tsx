@@ -24,6 +24,7 @@ import { getAdjacentResourceCardEntries } from '@/app/components/base/resource-c
 import { SearchInput } from '@/app/components/base/search-input'
 import { CreatorFilter } from '@/app/components/datasets/creator-filter'
 import { creatorIdsParser } from '@/app/components/datasets/creator-filter-query'
+import { KnowledgeModelUsageEntryLink } from '@/app/components/datasets/model-usage/entry-link'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
 import { TagFilter } from '@/features/tag-management/tag-filter'
@@ -275,6 +276,7 @@ export function NewKnowledgeList() {
           />
         </div>
         <div className="flex items-center gap-2">
+          <KnowledgeModelUsageEntryLink />
           {canCreate && (
             <Link
               to="/datasets/new/create"

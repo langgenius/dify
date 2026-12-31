@@ -653,6 +653,53 @@ def list_visible_datasets(
     return result.items, result.total
 
 
+def list_visible_dataset_model_configurations(
+    session: Session,
+    *,
+    tenant_id: str,
+    actor_id: str | None,
+    actor_role: TenantAccountRole | None,
+    rbac_enabled: bool,
+    include_all: bool,
+    accessible_dataset_ids: Sequence[str] | None,
+    include_own_datasets: bool,
+    account_visibility: bool,
+) -> Sequence[Dataset]:
+    """List every dataset visible to the account actor without paginating.
+
+    The model-usage inventory aggregates a whole workspace, so it cannot reuse
+    the paginated list. Visibility is the same policy as :func:`list_visible_datasets`
+    with the same account-ACL meaning; only the limit and the tag/creator filters
+    differ.
+
+    Precondition: ``tenant_id`` identifies the active workspace and the scope
+    arguments were resolved by the application adapter for the same actor.
+    Postcondition: every returned row belongs to ``tenant_id`` and satisfies both
+    the resolved scope and, when ``account_visibility`` is true, the legacy
+    dataset ACL. The result is ordered by creation time and id so repeated reads
+    are stable.
+    """
+
+    statement = select(Dataset).where(Dataset.tenant_id == tenant_id).order_by(Dataset.created_at, Dataset.id)
+    statement = _apply_resolved_dataset_scope(
+        statement,
+        actor_id=actor_id,
+        accessible_dataset_ids=accessible_dataset_ids,
+        include_own_datasets=include_own_datasets,
+    )
+    if account_visibility:
+        statement = _apply_legacy_dataset_visibility(
+            statement,
+            session,
+            tenant_id=tenant_id,
+            actor_id=actor_id,
+            actor_role=actor_role,
+            rbac_enabled=rbac_enabled,
+            include_all=include_all,
+        )
+    return session.scalars(statement).all()
+
+
 def get_dataset_process_rules(
     session: Session, *, tenant_id: str, dataset_id: str
 ) -> tuple[ProcessRuleMode, dict[str, Any]]:

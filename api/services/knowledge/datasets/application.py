@@ -28,7 +28,12 @@ from services.knowledge.datasets.contracts import (
     RagPipelineDatasetSettings,
 )
 from services.knowledge.datasets.retrieval import retrieval_methods
-from services.knowledge.entities.datasets import DatasetCleanupRecord, DatasetDetailRecord, DatasetPage
+from services.knowledge.entities.datasets import (
+    DatasetCleanupRecord,
+    DatasetDetailRecord,
+    DatasetModelConfigurationRecord,
+    DatasetPage,
+)
 from services.knowledge.entities.model_configuration import EmbeddingModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
 
@@ -52,6 +57,13 @@ class DatasetOperations(Protocol):
     ) -> DatasetPage:
         """List workspace datasets bounded only by tenant and ``resource_ids``; no account ACL."""
         ...
+
+    def list_dataset_model_configurations(
+        self,
+        context: RequestContext,
+        accessible_ids: list[str] | None,
+        include_own: bool,
+    ) -> Sequence[DatasetModelConfigurationRecord]: ...
 
     def embedding_models(self, workspace_id: str) -> set[str]: ...
     def get_dataset(self, context: RequestContext, ref: DatasetRef) -> DatasetDetailRecord: ...
@@ -283,6 +295,21 @@ class DatasetApplicationService:
         dataset IDs.
         """
         return self._list_datasets(context, query, accessible_ids=None, include_own=False, account_visibility=False)
+
+    def list_model_usage_sources(self, context: RequestContext) -> Sequence[DatasetModelConfigurationRecord]:
+        """Return the model-bearing rows of every dataset the account actor may see.
+
+        Precondition: ``context`` carries an active workspace and an account id.
+        Postcondition: the rows cover exactly the datasets the account-facing list
+        returns across every page for the same visibility settings, including the
+        RBAC resource scope and the legacy permission rules that apply when RBAC is
+        disabled. Nothing is paginated, because the caller aggregates the whole
+        visible set into one inventory.
+        """
+
+        visibility = self._operations.visibility(context)
+        accessible_ids, include_own = visibility.list_scope(rbac_enabled=self._rbac_enabled)
+        return self._operations.list_dataset_model_configurations(context, accessible_ids, include_own)
 
     def get_dataset(
         self,

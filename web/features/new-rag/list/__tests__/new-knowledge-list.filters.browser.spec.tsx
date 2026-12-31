@@ -55,6 +55,14 @@ describe('NewKnowledgeList filters', () => {
     await page.viewport(1000, 760)
   })
 
+  it('links to the knowledge-base model usage inventory from the action row', async () => {
+    await setup()
+
+    await expect
+      .element(page.getByRole('link', { name: 'modelUsage.entry' }))
+      .toHaveAttribute('href', '/datasets/model-usage')
+  })
+
   describe('filters', () => {
     it('syncs tag and search filters to the URL and collection request', async () => {
       const user = userEvent
