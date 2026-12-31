@@ -36,7 +36,6 @@ from controllers.console.workspace.plugin import (
     PluginAutoUpgradeExcludePluginApi,
     PluginCategoryListApi,
     PluginChangeAutoUpgradeApi,
-    PluginChangePermissionApi,
     PluginDebuggingKeyApi,
     PluginDeleteAllInstallTaskItemsApi,
     PluginDeleteInstallTaskApi,
@@ -46,7 +45,6 @@ from controllers.console.workspace.plugin import (
     PluginFetchInstallTasksApi,
     PluginFetchManifestApi,
     PluginFetchMarketplacePkgApi,
-    PluginFetchPermissionApi,
     PluginInstalledIdsApi,
     PluginInstalledIdsQuery,
     PluginInstallFromGithubApi,
@@ -86,9 +84,6 @@ from models.account import (
     TenantPluginAutoUpgradeMode,
     TenantPluginAutoUpgradeStrategy,
     TenantPluginAutoUpgradeStrategySetting,
-    TenantPluginDebugPermission,
-    TenantPluginInstallPermission,
-    TenantPluginPermission,
 )
 from repositories.account.repository import SQLAlchemyAccountRepository
 from services.errors.billing import BillingUpstreamUnavailableError
@@ -671,33 +666,6 @@ class TestPluginUninstallApi:
         )
 
 
-class TestPluginFetchPermissionApi:
-    def test_fetch_permission_saved_for_tenant(self, app: Flask, sqlite_session: Session) -> None:
-        api = PluginFetchPermissionApi()
-        method = unwrap(api.get)
-        sqlite_session.add_all(
-            [
-                TenantPluginPermission(
-                    tenant_id="t1",
-                    install_permission=TenantPluginInstallPermission.NOBODY,
-                    debug_permission=TenantPluginDebugPermission.ADMINS,
-                ),
-                TenantPluginPermission(
-                    tenant_id="t2",
-                    install_permission=TenantPluginInstallPermission.EVERYONE,
-                    debug_permission=TenantPluginDebugPermission.EVERYONE,
-                ),
-            ]
-        )
-        sqlite_session.commit()
-
-        with app.test_request_context("/"):
-            result = method(api, sqlite_session, "t1")
-
-        assert result["install_permission"] == TenantPluginInstallPermission.NOBODY
-        assert result["debug_permission"] == TenantPluginDebugPermission.ADMINS
-
-
 class TestPluginListInstallationsFromIdsApi:
     def test_success(self, app: Flask, user: Account) -> None:
         api = PluginListInstallationsFromIdsApi()
@@ -971,8 +939,6 @@ def _get_plugin_session_app() -> Flask:
 
         blueprint = Blueprint("console", __name__, url_prefix="/console/api")
         api = ExternalApi(blueprint)
-        api.add_resource(PluginChangePermissionApi, "/workspaces/current/plugin/permission/change")
-        api.add_resource(PluginFetchPermissionApi, "/workspaces/current/plugin/permission/fetch")
         api.add_resource(PluginChangeAutoUpgradeApi, "/workspaces/current/plugin/auto-upgrade/change")
         api.add_resource(PluginAutoUpgradeExcludePluginApi, "/workspaces/current/plugin/auto-upgrade/exclude")
         api.add_resource(PluginDebuggingKeyApi, "/workspaces/current/plugin/debugging-key")
@@ -1043,72 +1009,6 @@ def _make_plugin_session_harness(
 
 
 class TestPluginSessionRoutes:
-    def test_permission_fetch_and_change_use_request_scoped_sessions(
-        self,
-        sqlite_session_factory: sessionmaker[Session],
-        config_overrides: Callable[..., None],
-    ) -> None:
-        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
-
-        default_resp = harness.client.get(
-            "/console/api/workspaces/current/plugin/permission/fetch",
-            headers=harness.headers,
-        )
-        assert default_resp.status_code == HTTPStatus.OK
-        assert default_resp.get_json() == {
-            "install_permission": TenantPluginInstallPermission.ADMINS,
-            "debug_permission": TenantPluginDebugPermission.EVERYONE,
-        }
-
-        change_resp = harness.client.post(
-            "/console/api/workspaces/current/plugin/permission/change",
-            headers=harness.headers,
-            json={
-                "install_permission": TenantPluginInstallPermission.NOBODY,
-                "debug_permission": TenantPluginDebugPermission.ADMINS,
-            },
-        )
-        assert change_resp.status_code == HTTPStatus.OK
-        assert change_resp.get_json() == {"success": True}
-
-        fetched_resp = harness.client.get(
-            "/console/api/workspaces/current/plugin/permission/fetch",
-            headers=harness.headers,
-        )
-        assert fetched_resp.status_code == HTTPStatus.OK
-        assert fetched_resp.get_json() == {
-            "install_permission": TenantPluginInstallPermission.NOBODY,
-            "debug_permission": TenantPluginDebugPermission.ADMINS,
-        }
-
-    def test_permission_change_rejects_non_admin_without_writing(
-        self,
-        sqlite_session_factory: sessionmaker[Session],
-        config_overrides: Callable[..., None],
-    ) -> None:
-        harness = _make_plugin_session_harness(
-            sqlite_session_factory,
-            config_overrides,
-            role=TenantAccountRole.NORMAL,
-        )
-
-        resp = harness.client.post(
-            "/console/api/workspaces/current/plugin/permission/change",
-            headers=harness.headers,
-            json={
-                "install_permission": TenantPluginInstallPermission.EVERYONE,
-                "debug_permission": TenantPluginDebugPermission.EVERYONE,
-            },
-        )
-        assert resp.status_code == HTTPStatus.FORBIDDEN
-        with harness.session_factory() as verify_session:
-            assert (
-                verify_session.scalar(
-                    select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == harness.tenant_id)
-                )
-                is None
-            )
-
     def test_auto_upgrade_change_and_exclude_persist_through_with_session(
         self,
         sqlite_session_factory: sessionmaker[Session],
