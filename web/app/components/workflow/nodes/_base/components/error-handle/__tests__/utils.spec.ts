@@ -30,6 +30,7 @@ describe('external agent error defaults', () => {
             outputs: {
               enabled: { type: VarType.boolean },
               items: { type: VarType.array },
+              page: { type: VarType.integer },
             },
           },
         }).data,
@@ -37,6 +38,7 @@ describe('external agent error defaults', () => {
     ).toEqual([
       { key: 'enabled', type: VarType.boolean, value: false },
       { key: 'items', type: VarType.array, value: '[]' },
+      { key: 'page', type: VarType.integer, value: 0 },
     ])
   })
 
