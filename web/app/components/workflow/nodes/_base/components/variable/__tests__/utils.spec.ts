@@ -223,7 +223,10 @@ describe('variable utils', () => {
         expect.arrayContaining([
           expect.objectContaining({
             nodeId: 'node-1',
-            vars: [{ variable: 'text', type: VarType.string }],
+            vars: [
+              { variable: 'text', type: VarType.string },
+              { variable: 'usage', type: VarType.object },
+            ],
           }),
         ]),
       )
@@ -265,6 +268,7 @@ describe('variable utils', () => {
             nodeId: 'node-1',
             vars: [
               { variable: 'text', type: VarType.string },
+              { variable: 'usage', type: VarType.object },
               { variable: 'summary', type: VarType.string },
               { variable: 'attachments', type: VarType.arrayFile },
             ],

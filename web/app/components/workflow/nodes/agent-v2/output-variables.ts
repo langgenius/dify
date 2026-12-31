@@ -13,8 +13,16 @@ export const agentV2SystemTextOutput: DeclaredOutputConfig = Object.freeze({
   description: 'Free-form text answer.',
 })
 
+export const agentV2SystemUsageOutput: DeclaredOutputConfig = Object.freeze({
+  name: 'usage',
+  type: 'object',
+  required: false,
+  description: 'LLM usage reported by the agent run.',
+})
+
 export const AGENT_V2_RESERVED_OUTPUT_NAMES: ReadonlySet<string> = new Set([
   'text',
+  'usage',
   'switch',
   '_session',
 ])
@@ -52,7 +60,10 @@ export function normalizeAgentV2DeclaredOutputs(
   outputs: readonly DeclaredOutputConfig[],
   routes?: WorkflowOutputRoutes,
 ) {
-  const systemOutputs: DeclaredOutputConfig[] = [agentV2SystemTextOutput]
+  const systemOutputs: DeclaredOutputConfig[] = [
+    agentV2SystemTextOutput,
+    agentV2SystemUsageOutput,
+  ]
   if (routes?.enabled)
     systemOutputs.push({
       name: 'switch',

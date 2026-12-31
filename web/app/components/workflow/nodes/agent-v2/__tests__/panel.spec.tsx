@@ -61,7 +61,9 @@ describe('Agent task and declared outputs', () => {
     expect(outputs.getByText('array[file]')).toBeVisible()
     expect(outputs.getByText('Generated files')).toBeVisible()
     expect(outputs.getByText('workflow.nodes.agent.outputVars.text')).toBeVisible()
-    expect(outputs.queryByText('usage')).not.toBeInTheDocument()
+    expect(outputs.getByText('usage')).toBeVisible()
+    expect(outputs.getByText('object')).toBeVisible()
+    expect(outputs.getByText('LLM usage reported by the agent run.')).toBeVisible()
   })
 
   it('links the task explanation to the Agent documentation', async () => {
