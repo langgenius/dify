@@ -1,5 +1,6 @@
 import logging
 import queue
+import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError
 from datetime import timedelta
@@ -35,6 +36,14 @@ logger = logging.getLogger(__name__)
 
 
 DEFAULT_RESPONSE_READ_TIMEOUT = 1.0
+
+
+class RequestHTTPStatusError(HTTPStatusError):
+    """HTTPStatusError associated with a specific JSON-RPC request ID."""
+
+    def __init__(self, exc: HTTPStatusError, request_id: RequestId) -> None:
+        super().__init__(str(exc), request=exc.request, response=exc.response)
+        self.request_id: RequestId = request_id
 
 
 class RequestResponder[ReceiveRequestT: ClientRequest | ServerRequest, SendResultT: ClientResult | ServerResult]:
@@ -161,10 +170,15 @@ class BaseSession[
         # Initialize executor and future to None for proper cleanup checks
         self._executor: ThreadPoolExecutor | None = None
         self._receiver_future: Future | None = None
+        self._receiver_exception: BaseException | None = None
+        self._streams_lock = threading.Lock()
+        self._receive_loop_closed = False
 
     def __enter__(self) -> Self:
         # The thread pool is dedicated to running `_receive_loop`. Setting `max_workers` to 1
         # ensures no unnecessary threads are created.
+        self._receiver_exception = None
+        self._receive_loop_closed = False
         self._executor = ThreadPoolExecutor(max_workers=1)
         self._receiver_future = self._executor.submit(self._receive_loop)
         return self
@@ -196,6 +210,16 @@ class BaseSession[
             # The receiver thread should have already exited due to the None message in the queue
             self._executor.shutdown(wait=False)
 
+    def _raise_if_receiver_closed(self) -> None:
+        """Raise MCPConnectionError if the receive loop has already stopped."""
+        if self._receive_loop_closed or (self._receiver_future is not None and self._receiver_future.done()):
+            raise MCPConnectionError(
+                ErrorData(
+                    code=500,
+                    message="No response received",
+                )
+            )
+
     def send_request[T: BaseModel](
         self,
         request: SendRequestT,
@@ -213,11 +237,13 @@ class BaseSession[
         """
         self.check_receiver_status()
 
-        request_id = self._request_id
-        self._request_id = request_id + 1
+        with self._streams_lock:
+            self._raise_if_receiver_closed()
+            request_id = self._request_id
+            self._request_id = request_id + 1
 
-        response_queue: queue.Queue[JSONRPCResponse | JSONRPCError | HTTPStatusError | None] = queue.Queue()
-        self._response_streams[request_id] = response_queue
+            response_queue: queue.Queue[JSONRPCResponse | JSONRPCError | HTTPStatusError | None] = queue.Queue()
+            self._response_streams[request_id] = response_queue
 
         try:
             jsonrpc_request = JSONRPCRequest(
@@ -238,10 +264,14 @@ class BaseSession[
                     break
                 except queue.Empty:
                     self.check_receiver_status()
+                    with self._streams_lock:
+                        self._raise_if_receiver_closed()
                     continue
 
             match response_or_error:
                 case None:
+                    if self._receiver_exception is not None:
+                        raise self._receiver_exception
                     raise MCPConnectionError(
                         ErrorData(
                             code=500,
@@ -311,6 +341,16 @@ class BaseSession[
         Main message processing loop.
         In a real synchronous implementation, this would likely run in a separate thread.
         """
+        try:
+            self._run_receive_loop()
+        finally:
+            with self._streams_lock:
+                self._receive_loop_closed = True
+                pending_streams = list(self._response_streams.values())
+            for response_queue in pending_streams:
+                response_queue.put(None)
+
+    def _run_receive_loop(self):
         while True:
             try:
                 # Attempt to receive a message (this would be blocking in a synchronous context)
@@ -319,7 +359,10 @@ class BaseSession[
                     break
                 match message:
                     case HTTPStatusError():
-                        response_queue = self._response_streams.get(self._request_id - 1)
+                        target_id: RequestId = (
+                            message.request_id if isinstance(message, RequestHTTPStatusError) else self._request_id - 1
+                        )
+                        response_queue = self._response_streams.get(target_id)
                         if response_queue is not None:
                             # For 401 errors, pass the HTTPStatusError directly to preserve response object
                             if message.response.status_code == 401:
@@ -328,7 +371,7 @@ class BaseSession[
                                 response_queue.put(
                                     JSONRPCError(
                                         jsonrpc="2.0",
-                                        id=self._request_id - 1,
+                                        id=target_id,
                                         error=ErrorData(code=message.response.status_code, message=message.args[0]),
                                     )
                                 )
@@ -392,8 +435,9 @@ class BaseSession[
                             self._handle_incoming(RuntimeError(f"Server Error: {message}"))
             except queue.Empty:
                 continue
-            except Exception:
+            except Exception as exc:
                 logger.exception("Error in message processing loop")
+                self._receiver_exception = exc
                 raise
 
     def _received_request(self, responder: RequestResponder[ReceiveRequestT, SendResultT]):
