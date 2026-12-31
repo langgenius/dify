@@ -251,7 +251,8 @@ class AccountOAuthService:
         self._integrations.link(invitation.account_id, provider=command.provider, open_id=identity.id)
         identity_claim.ensure_owned()
         with self._account_claims.acquire_account(invitation.account_id) as account_claim:
-            if not self._memberships.has_active_membership(invitation.account_id):
+            has_active_workspace = self._memberships.has_active_membership(invitation.account_id)
+            if not has_active_workspace:
                 account_claim.ensure_owned()
                 if self._workspace_policy.is_creation_allowed():
                     with suppress(OAuthWorkspaceCreationNotAllowedError):

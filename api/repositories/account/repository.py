@@ -302,7 +302,8 @@ class SQLAlchemyAccountRepository(
             if account is None or account.status != AccountStatus.UNINITIALIZED:
                 return
             account.status = AccountStatus.ACTIVE
-            account.initialized_at = initialized_at
+            if account.initialized_at is None:
+                account.initialized_at = initialized_at
 
     @override
     def get_credentials(self, account_id: str) -> AccountCredentials | None:
@@ -382,7 +383,8 @@ class SQLAlchemyAccountRepository(
                 account.status = AccountStatus.ACTIVE
             if preparation.activate_uninitialized_account and account.status == AccountStatus.UNINITIALIZED:
                 account.status = AccountStatus.ACTIVE
-                account.initialized_at = preparation.logged_in_at
+                if account.initialized_at is None:
+                    account.initialized_at = preparation.logged_in_at
             session.flush()
             return True
 

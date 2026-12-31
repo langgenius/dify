@@ -892,3 +892,20 @@ def test_end_user_oauth_does_not_consume_workspace_invitation() -> None:
         harness.service.complete_authorization(_command(mode=LoginMode.END_USER, invite_token="invite"))
     assert harness.invitations.resolutions == []
     assert harness.provider.codes == []
+
+
+@pytest.mark.parametrize("defer_workspace_creation", [True, False])
+def test_console_oauth_recovers_uninitialized_account_with_existing_workspace(
+    defer_workspace_creation: bool,
+) -> None:
+    harness = _harness(defer_workspace_creation=defer_workspace_creation)
+    _bind_identity(harness, _account(status="uninitialized"))
+    harness.memberships.workspace_ids = ("invited-workspace",)
+
+    result = harness.service.complete_authorization(_command(mode=LoginMode.CONSOLE))
+
+    assert isinstance(result, OAuthSignInResult)
+    assert result.oauth_new_user is False
+    assert harness.runtime.workspace_operations == []
+    assert harness.accounts.activations == []
+    assert harness.accounts.uninitialized_activations == [("account-1", NOW)]

@@ -790,6 +790,8 @@ class TestMemberServiceCases:
             name="Uninitialized",
             email="uninitialized@example.com",
             status=AccountStatus.UNINITIALIZED,
+            initialized_at=None,
+            first_workspace_created_at=None,
         )
         sqlite_session.add(account)
         sqlite_session.commit()
@@ -810,6 +812,7 @@ class TestMemberServiceCases:
         assert persisted is not None
         assert persisted.status == AccountStatus.ACTIVE
         assert persisted.initialized_at is not None
+        assert persisted.first_workspace_created_at is None
 
     @staticmethod
     def test_active_member_is_reported_without_sending_invitation(
