@@ -151,6 +151,12 @@ function validateLoginRedirectTarget(
   return { kind: 'absolute', href: url.href }
 }
 
+export function normalizeBasePath(value: string) {
+  if (!value || value === '/') return ''
+  const withLeadingSlash = value.startsWith('/') ? value : `/${value}`
+  return withLeadingSlash.replace(/\/+$/, '')
+}
+
 export function resolveLoginRedirectTarget(
   raw: string | null | undefined,
   options: ResolveLoginRedirectOptions = {},
