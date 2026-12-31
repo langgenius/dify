@@ -71,7 +71,10 @@ def test_each_branch_applies_only_the_missing_parent_and_merge(starting: str, pe
 @pytest.mark.parametrize(
     ("starting", "pending"),
     [
-        (END_USER_AUTH_MERGE_REVISION, [EXTERNAL_AGENT_REVISION, FILE_TRANSFER_REVISION, FINAL_MERGE_REVISION]),
+        (
+            END_USER_AUTH_MERGE_REVISION,
+            [EXTERNAL_AGENT_REVISION, FILE_TRANSFER_REVISION, FINAL_MERGE_REVISION],
+        ),
         (
             EXTERNAL_AGENT_REVISION,
             [
@@ -84,7 +87,12 @@ def test_each_branch_applies_only_the_missing_parent_and_merge(starting: str, pe
         ),
         (
             FILE_TRANSFER_REVISION,
-            [BUILDER_REVISION, BUILDER_MERGE_REVISION, END_USER_AUTH_MERGE_REVISION, FINAL_MERGE_REVISION],
+            [
+                BUILDER_REVISION,
+                BUILDER_MERGE_REVISION,
+                END_USER_AUTH_MERGE_REVISION,
+                FINAL_MERGE_REVISION,
+            ],
         ),
     ],
 )
