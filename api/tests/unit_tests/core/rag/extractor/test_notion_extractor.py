@@ -266,6 +266,65 @@ class TestNotionBlocks:
             if line.startswith("|"):
                 assert line.count("|") == 4
 
+    def test_read_table_rows_pagination_treats_continuation_rows_as_data(self, mocker: MockerFixture) -> None:
+        # Notion returns the header row only on the first page; every row of
+        # a continuation page is a data row.
+        page_one = {
+            "results": [
+                {
+                    "table_row": {
+                        "cells": [
+                            [{"text": {"content": "H1"}}],
+                            [{"text": {"content": "H2"}}],
+                        ]
+                    }
+                },
+                {
+                    "table_row": {
+                        "cells": [
+                            [{"text": {"content": "R1C1"}}],
+                            [{"text": {"content": "R1C2"}}],
+                        ]
+                    }
+                },
+            ],
+            "next_cursor": "next",
+        }
+        page_two = {
+            "results": [
+                {
+                    "table_row": {
+                        "cells": [
+                            [{"text": {"content": "R2C1"}}],
+                            [{"text": {"content": "R2C2"}}],
+                        ]
+                    }
+                },
+                {
+                    "table_row": {
+                        "cells": [
+                            [{"text": {"content": "R3C1"}}],
+                            [{"text": {"content": "R3C2"}}],
+                        ]
+                    }
+                },
+            ],
+            "next_cursor": None,
+        }
+
+        mocker.patch("httpx.request", side_effect=[_response(page_one), _response(page_two)])
+
+        markdown = _extractor()._read_table_rows("tbl-1")
+
+        lines = markdown.splitlines()
+        # Exactly one header line and one separator for the whole table:
+        # continuation pages must not turn their first data row into a
+        # repeated header, and rows must stay inside a single table.
+        assert lines.count("| --- | --- |") == 1
+        assert lines[0] == "| H1 | H2 |"
+        assert "| R2C1 | R2C2 |" in lines
+        assert "| R3C1 | R3C2 |" in lines
+
 
 def _table_extractor() -> notion_extractor.NotionExtractor:
     """Return a page extractor with a synthetic access token and no external state."""
