@@ -42,8 +42,10 @@ from services.agent.package_resource import (
     AgentPackageResourceImporter,
     PackageStorageReader,
 )
-from services.agent.package_soul import resolve_package_soul
+from services.agent.package_soul import resolve_package_soul, workspace_skill_import_warnings
 from services.agent.package_store import (
+    AgentAppYamlImportResult,
+    AgentAppYamlImportStore,
     AgentPackageSourceMissingError,
     AgentPackageVersionMissingError,
     RosterAgentPackageImportStore,
@@ -59,10 +61,13 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageManifest,
 )
 from services.agent.roster_package_reader import RosterAgentPackageReader
+from services.agent.workspace_skills import WorkspaceSkillReader
+from services.app.initial_access import InitialAccessNotSavedError
 from services.app_import_source import download_app_import_source
 from services.entities.app_entities import AppEvent
 from services.entities.dsl_entities import DslImportWarning, serialize_app_dsl
 from services.entities.site_dsl import SiteDsl
+from services.errors.app import AgentAppMetadataTooLongError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.recommended_app_package_service import RecommendedAgentPackageSource
 
@@ -76,11 +81,13 @@ class RosterAgentPackageExporter:
         self,
         *,
         store: RosterAgentPackageStore,
+        workspace_skills: WorkspaceSkillReader,
         storage_backend: PackageStorageReader,
         dependency_provider: Callable[[str, list[str]], list[PluginDependency]] | None = None,
     ) -> None:
         """Inject the source of export data and external dependency discovery."""
         self._store = store
+        self._workspace_skills = workspace_skills
         self._storage = storage_backend
         self._dependency_provider = dependency_provider or DependenciesAnalysisService.generate_dependencies
 
@@ -141,7 +148,7 @@ class RosterAgentPackageExporter:
             app.site = SiteDsl.model_validate(site_data)
         dependency_ids = extract_agent_soul_dependencies(package.soul)
 
-        resources.collect_workspace_skills()
+        resources.collect_workspace_skills(self._workspace_skills)
         app.dependencies = self._dependency_provider(tenant_id, dependency_ids)
         return app, resources
 
@@ -375,11 +382,25 @@ class RosterAgentPackageImporter:
         agent_package = app_dsl.package
         self._resources.validate(resources=resources, agent_package=agent_package)
         overrides = {
-            key: value for key, value in {"name": name, "description": description}.items() if value is not None
+            key: value
+            for key, value in {
+                "name": name,
+                "description": description,
+                "icon_type": icon_type,
+                "icon": icon,
+                "icon_background": icon_background,
+            }.items()
+            if value is not None
         }
         try:
             agent_package.metadata = AgentPackageMetadata.model_validate(
                 {**agent_package.metadata.model_dump(), **overrides}
+            )
+            app_metadata = AgentPackageMetadata(
+                name=agent_package.metadata.name,
+                icon_type=icon_type if icon_type is not None else app_dsl.app.get("icon_type"),
+                icon=icon if icon is not None else app_dsl.app.get("icon"),
+                icon_background=icon_background if icon_background is not None else app_dsl.app.get("icon_background"),
             )
         except ValidationError as exc:
             raise InvalidRosterAgentPackageError("Invalid Agent metadata overrides") from exc
@@ -392,12 +413,6 @@ class RosterAgentPackageImporter:
             )
             if agent_package.metadata.icon_type == "image" and agent_package.metadata.icon in materialized_icons:
                 agent_package.metadata.icon = materialized_icons[agent_package.metadata.icon]
-            app_metadata = AgentPackageMetadata(
-                name=agent_package.metadata.name,
-                icon_type=app_dsl.app.get("icon_type"),
-                icon=app_dsl.app.get("icon"),
-                icon_background=app_dsl.app.get("icon_background"),
-            )
             if app_metadata.icon_type == "image" and app_metadata.icon in materialized_icons:
                 app_metadata.icon = materialized_icons[app_metadata.icon]
             site_data = app_dsl.site.model_copy(deep=True) if app_dsl.site is not None else None
@@ -405,14 +420,6 @@ class RosterAgentPackageImporter:
                 site_icon = site_data.icon
                 if site_icon is not None and site_icon in materialized_icons:
                     site_data = site_data.model_copy(update={"icon": materialized_icons[site_icon]})
-            for field_name, value in {
-                "icon_type": icon_type,
-                "icon": icon,
-                "icon_background": icon_background,
-            }.items():
-                if value is not None:
-                    setattr(agent_package.metadata, field_name, value)
-                    setattr(app_metadata, field_name, value)
             materialized, skill_warnings = self._resources.materialize_resources(
                 read_member=read_member,
                 invalid_skills=invalid_skills,
@@ -441,6 +448,8 @@ class RosterAgentPackageImporter:
         except Exception as exc:
             if isinstance(exc, AgentAppNameConflictError):
                 raise AgentNameConflictError() from exc
+            if isinstance(exc, AgentAppMetadataTooLongError):
+                raise InvalidRosterAgentPackageError(str(exc)) from exc
             if isinstance(
                 exc,
                 (
@@ -455,6 +464,21 @@ class RosterAgentPackageImporter:
 
         try:
             self._notify_created(AppEvent(app_id, tenant_id, "agent"), account_id, agent_id)
+        except InitialAccessNotSavedError:
+            logger.warning(
+                "Web app access of imported Agent App could not be saved: tenant_id=%s app_id=%s",
+                tenant_id,
+                app_id,
+                exc_info=True,
+            )
+            warnings.append(
+                DslImportWarning(
+                    code="web_app_access_not_saved",
+                    path="agent",
+                    message="The app is offline because its web app access could not be saved. "
+                    "Set who may open it before you turn it on.",
+                )
+            )
         except Exception:
             logger.warning(
                 "Imported Agent App post-commit initialization failed: tenant_id=%s app_id=%s",
@@ -475,4 +499,35 @@ class RosterAgentPackageImporter:
         return RosterAgentPackageImportResult(app_id=app_id, agent_id=agent_id, warnings=warnings)
 
 
-__all__ = ["RosterAgentPackageExporter", "RosterAgentPackageImportResult", "RosterAgentPackageImporter"]
+def import_agent_app_yaml_package(
+    *,
+    store: AgentAppYamlImportStore,
+    tenant_id: str,
+    package: AgentPackage,
+) -> AgentAppYamlImportResult:
+    """Resolve and stage an imported YAML Agent App package through ``store``.
+
+    Preconditions: ``store`` participates in the caller's App DSL import transaction for
+    ``tenant_id`` and ``package`` has already passed schema validation.
+    Postconditions: localizes ``package.soul`` against destination workspace facts, stages
+    the backing Agent, initial unpublished draft, and workspace skill bindings through
+    ``store`` without committing, and returns detached identifiers with ordered warnings.
+    """
+    facts = store.load_package_soul_facts(tenant_id=tenant_id, soul=package.soul)
+    soul, warnings = resolve_package_soul(package=package, package_path="agent", facts=facts)
+    agent_id, snapshot_id, missing_skills = store.stage_imported_agent_app(
+        metadata=package.metadata,
+        soul=soul,
+        workspace_skills=package.workspace_skills,
+    )
+    warnings.extend(workspace_skill_import_warnings(missing_skills))
+    return AgentAppYamlImportResult(agent_id=agent_id, snapshot_id=snapshot_id, warnings=warnings)
+
+
+__all__ = [
+    "AgentAppYamlImportResult",
+    "RosterAgentPackageExporter",
+    "RosterAgentPackageImportResult",
+    "RosterAgentPackageImporter",
+    "import_agent_app_yaml_package",
+]

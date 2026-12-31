@@ -3,12 +3,16 @@ import { act, renderHook, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryWrapper, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createKnowledgeSpaceFixture, KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { CARDS_PER_PAGE } from '../findings-list'
 import { TidyPage } from '../page'
 import { OPEN_FINDING_PAGE_CAP, useTidyScans } from '../use-tidy'
+
+const renderWithConsoleQuery = createRouterTestRenderer(renderWithConsoleQueryWithoutRouter)
 
 const service = vi.hoisted(() => ({
   settings: vi.fn(),

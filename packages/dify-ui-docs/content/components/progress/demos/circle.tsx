@@ -21,7 +21,7 @@ export function ProgressCircleDemo() {
           <ProgressCircle
             value={file.value}
             color={file.color}
-            size="medium"
+            size="md"
             aria-label={`${file.status} ${file.name}`}
           />
           <span className="min-w-0 flex-1 truncate system-sm-regular text-text-secondary">

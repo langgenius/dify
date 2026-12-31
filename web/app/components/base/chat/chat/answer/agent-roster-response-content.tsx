@@ -1,22 +1,35 @@
+import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
+import type { ReactNode } from 'react'
 import type { ToolActivity } from './tool-activity-item'
-import type { ThoughtItem } from '@/app/components/base/chat/chat/type'
+import type { AgentResponsePart, ThoughtItem } from '@/app/components/base/chat/chat/type'
 import type { ChatItem } from '@/app/components/base/chat/types'
 import type { Locale } from '@/i18n/locale'
+import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
 import { Markdown } from '@/app/components/base/markdown'
 import { getPluginLanguage, renderI18nObject } from '@/i18n/metadata'
+import styles from './agent-activity.module.css'
 import { resolveKnowledgeCitationLinks } from './knowledge-citation-links'
 import { SHELL_TOOL_NAMES, ToolActivityItem } from './tool-activity-item'
+
+const AgentCallActivity = lazy(async () => ({
+  default: (await import('./agent-call-activity')).AgentCallActivity,
+}))
+
+type AgentCallGroup = [ConsoleCallLogDetail, ...ConsoleCallLogDetail[]]
 
 type AgentRosterResponseContentProps = {
   item: ChatItem
   responding?: boolean
   content?: string
   showThoughts?: boolean
+  additionalActivity?: ReactNode
+  onThinkingOpen?: () => void
+  renderAgentCall?: (calls: AgentCallGroup, responding?: boolean) => ReactNode
 }
 
 type AgentActivityEntry =
@@ -24,10 +37,16 @@ type AgentActivityEntry =
       type: 'message'
       content: string
       key: string
+      createdAt?: number
     }
   | {
       type: 'thought'
       thought: ThoughtItem
+      key: string
+    }
+  | {
+      type: 'agent_call'
+      calls: AgentCallGroup
       key: string
     }
 
@@ -114,73 +133,139 @@ function getThoughtKey(thought: ThoughtItem) {
   return thought.id || `${thought.message_id}-${thought.position}`
 }
 
-function hashString(value: string) {
-  let hash = 5381
-  for (let i = 0; i < value.length; i++) hash = ((hash << 5) + hash) ^ value.charCodeAt(i)
-
-  return (hash >>> 0).toString(36)
-}
-
 function hasVisibleActivity(thought: ThoughtItem, showThoughts: boolean) {
   return (
     (showThoughts && !!thought.thought?.trim()) || !!thought.tool || !!thought.message_files?.length
   )
 }
 
-function getAgentActivityEntries(item: ChatItem, showThoughts: boolean): AgentActivityEntry[] {
-  if (item.agent_response_parts?.length) {
-    const keyOccurrences = new Map<string, number>()
+function getAgentCallEntries(calls: ConsoleCallLogDetail[]) {
+  const byCallId = new Map<string, AgentCallGroup>()
+  const entries = new Map<string, Extract<AgentActivityEntry, { type: 'agent_call' }>>()
 
-    return item.agent_response_parts.flatMap<AgentActivityEntry>((part) => {
-      const baseKey =
-        part.type === 'message'
-          ? `message-${part.content.length}-${hashString(part.content)}`
-          : `thought-${getThoughtKey(part.thought)}`
-      const occurrence = keyOccurrences.get(baseKey) ?? 0
-      keyOccurrences.set(baseKey, occurrence + 1)
-      const key = occurrence ? `${baseKey}-${occurrence}` : baseKey
+  for (const call of calls) {
+    const previous = call.previous_call_id ? byCallId.get(call.previous_call_id) : undefined
+    if (
+      previous &&
+      previous[0].target_id === call.target_id &&
+      previous[0].target_kind === call.target_kind
+    ) {
+      previous.push(call)
+      byCallId.set(call.call_id, previous)
+      continue
+    }
 
-      if (part.type === 'message')
-        return part.content ? [{ type: 'message', content: part.content, key }] : []
-
-      return hasVisibleActivity(part.thought, showThoughts)
-        ? [{ type: 'thought', thought: part.thought, key }]
-        : []
-    })
+    const group: AgentCallGroup = [call]
+    byCallId.set(call.call_id, group)
+    entries.set(call.call_id, { type: 'agent_call', calls: group, key: `call-${call.call_id}` })
   }
 
-  return [...(item.agent_thoughts ?? [])]
+  return entries
+}
+
+function getActivityTime(entry: AgentActivityEntry) {
+  if (entry.type === 'agent_call') return Date.parse(entry.calls[0].created_at) || 0
+  if (entry.type === 'thought') return (entry.thought.created_at ?? 0) * 1000
+  return entry.createdAt ?? 0
+}
+
+// The answer is the last text, unless activity follows it. Hidden thinking counts as activity too.
+function splitLiveParts(parts: AgentResponsePart[]): {
+  activityParts: AgentResponsePart[]
+  answer?: string
+} {
+  let activityCount = parts.length
+  let answer: string | undefined
+
+  for (const [index, part] of parts.entries()) {
+    if (part.type === 'message') {
+      activityCount = index
+      answer = part.content
+    } else if (part.type === 'agent_call' || hasVisibleActivity(part.thought, true)) {
+      activityCount = parts.length
+      answer = undefined
+    }
+  }
+
+  return { activityParts: parts.slice(0, activityCount), answer }
+}
+
+function getAgentActivityEntries(
+  item: ChatItem,
+  activityParts: AgentResponsePart[] | undefined,
+  showThoughts: boolean,
+): AgentActivityEntry[] {
+  const calls = getAgentCallEntries(item.agent_calls ?? [])
+  if (activityParts) {
+    const entries = activityParts.flatMap<AgentActivityEntry>((part, index) => {
+      if (part.type === 'agent_call') {
+        const entry = calls.get(part.callId)
+        calls.delete(part.callId)
+        return entry ? [entry] : []
+      }
+
+      // Parts are only ever appended, so the index identifies a part while its content grows.
+      if (part.type === 'message')
+        return part.content
+          ? [{ type: 'message', content: part.content, key: `message-${index}` }]
+          : []
+
+      return hasVisibleActivity(part.thought, showThoughts)
+        ? [
+            {
+              type: 'thought',
+              thought: part.thought,
+              key: `thought-${getThoughtKey(part.thought)}`,
+            },
+          ]
+        : []
+    })
+    return calls.size ? entries.concat([...calls.values()]) : entries
+  }
+
+  const entries = [...(item.agent_thoughts ?? [])]
     .sort((left, right) => left.position - right.position)
     .flatMap((thought) => {
       const parts: AgentActivityEntry[] = []
       const key = getThoughtKey(thought)
       const answer = thought.answer
-      if (answer?.trim()) parts.push({ type: 'message', content: answer, key: `message-${key}` })
+      if (answer?.trim()) {
+        parts.push({
+          type: 'message',
+          content: answer,
+          key: `message-${key}`,
+          createdAt: (thought.created_at ?? 0) * 1000,
+        })
+      }
 
       if (hasVisibleActivity(thought, showThoughts))
         parts.push({ type: 'thought', thought, key: `thought-${key}` })
 
       return parts
     })
+  if (!calls.size) return entries
+
+  return entries
+    .concat([...calls.values()])
+    .sort((left, right) => getActivityTime(left) - getActivityTime(right))
 }
 
 function useWorkingDuration(enabled?: boolean) {
   const startedAtRef = useRef<number | null>(null)
-  const [now, setNow] = useState(0)
+  const [duration, setDuration] = useState(0)
 
   useEffect(() => {
     if (!enabled) return
 
-    startedAtRef.current ??= Date.now()
+    const startedAt = (startedAtRef.current ??= Date.now())
     const timer = window.setInterval(() => {
-      setNow(Date.now())
+      setDuration(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)))
     }, 1000)
 
     return () => window.clearInterval(timer)
   }, [enabled])
 
-  if (!enabled || startedAtRef.current === null) return 0
-  return Math.max(0, Math.floor((now - startedAtRef.current) / 1000))
+  return enabled ? duration : 0
 }
 
 function ResponseMessage({ content }: { content: string }) {
@@ -232,17 +317,30 @@ function AgentActivityItem({
 function AgentActivityDisclosure({
   item,
   entries,
+  live,
   responding,
-  defaultOpen,
   showThoughts,
+  renderAgentCall,
+  additionalActivity,
+  onThinkingOpen,
 }: {
   item: ChatItem
   entries: AgentActivityEntry[]
+  live: boolean
   responding?: boolean
-  defaultOpen?: boolean
   showThoughts: boolean
+  renderAgentCall?: AgentRosterResponseContentProps['renderAgentCall']
+  additionalActivity?: ReactNode
+  onThinkingOpen?: () => void
 }) {
   const { t } = useTranslation(['agentV2'])
+  const defaultOpen = !!responding || (live && entries.length > 0)
+  const [open, setOpen] = useState(defaultOpen)
+  const [previousLive, setPreviousLive] = useState(live)
+  if (previousLive !== live) {
+    setPreviousLive(live)
+    setOpen(defaultOpen)
+  }
   const workingDuration = useWorkingDuration(responding)
   const latency = Number(item.more?.latency)
   const duration = responding
@@ -254,10 +352,20 @@ function AgentActivityDisclosure({
   const title = duration ? `${thinking} · ${duration}` : thinking
 
   return (
-    <Collapsible className="w-full max-w-full items-start gap-1" defaultOpen={defaultOpen}>
+    <Collapsible
+      className="w-full max-w-full items-start gap-1"
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        if (nextOpen) onThinkingOpen?.()
+      }}
+    >
       <CollapsibleTrigger
         aria-label={title}
-        className="group/thinking flex h-6 min-h-0 max-w-full touch-manipulation items-center justify-start gap-1 rounded-md p-1 text-start system-xs-medium text-text-tertiary select-none hover:bg-state-base-hover hover:text-text-primary focus-visible:bg-state-base-hover data-panel-open:text-text-primary"
+        className={cn(
+          'group/thinking flex h-6 min-h-0 max-w-full touch-manipulation items-center justify-start gap-1 rounded-md p-1 text-start system-xs-medium text-text-tertiary select-none hover:bg-state-base-hover hover:text-text-primary focus-visible:bg-state-base-hover',
+          !additionalActivity && 'data-panel-open:text-text-primary',
+        )}
       >
         <span>{thinking}</span>
         {duration && (
@@ -267,27 +375,51 @@ function AgentActivityDisclosure({
           </>
         )}
         <span
-          className="i-ri-arrow-right-s-line size-4 transition-transform duration-100 ease-out group-data-panel-open/thinking:rotate-90 motion-reduce:transition-none"
+          className={cn(
+            'i-ri-arrow-right-s-line size-4 transition-transform duration-100 ease-out group-data-panel-open/thinking:rotate-90 motion-reduce:transition-none',
+            !!additionalActivity && 'text-text-quaternary',
+          )}
           aria-hidden
         />
       </CollapsibleTrigger>
       <CollapsiblePanel className="w-full max-w-full">
-        <div className="flex w-full max-w-full min-w-0 flex-col gap-1 overflow-hidden">
-          {entries.map((entry) =>
-            entry.type === 'message' ? (
-              <ResponseMessage
-                key={entry.key}
-                content={resolveKnowledgeCitationLinks(entry.content, item.citation)}
-              />
-            ) : (
+        <div
+          className={cn(
+            styles.activityList,
+            'flex w-full max-w-full min-w-0 flex-col overflow-hidden',
+          )}
+        >
+          {entries.map((entry) => {
+            if (entry.type === 'agent_call') {
+              return (
+                <Fragment key={entry.key}>
+                  {renderAgentCall ? (
+                    renderAgentCall(entry.calls, responding)
+                  ) : (
+                    <Suspense fallback={null}>
+                      <AgentCallActivity calls={entry.calls} responding={responding} />
+                    </Suspense>
+                  )}
+                </Fragment>
+              )
+            }
+            if (entry.type === 'message')
+              return (
+                <ResponseMessage
+                  key={entry.key}
+                  content={resolveKnowledgeCitationLinks(entry.content, item.citation)}
+                />
+              )
+            return (
               <AgentActivityItem
                 key={entry.key}
                 thought={entry.thought}
                 responding={responding}
                 showThoughts={showThoughts}
               />
-            ),
-          )}
+            )
+          })}
+          {additionalActivity}
         </div>
       </CollapsiblePanel>
     </Collapsible>
@@ -299,6 +431,9 @@ export function AgentRosterResponseContent({
   responding,
   content,
   showThoughts = false,
+  renderAgentCall,
+  additionalActivity,
+  onThinkingOpen,
 }: AgentRosterResponseContentProps) {
   if (item.annotation?.logAnnotation) {
     return (
@@ -309,20 +444,16 @@ export function AgentRosterResponseContent({
     )
   }
 
-  const entries = getAgentActivityEntries(item, showThoughts)
-  const hasLiveResponseParts = !!item.agent_response_parts?.length
+  const liveResponse = item.agent_response_parts?.length
+    ? splitLiveParts(item.agent_response_parts)
+    : undefined
+  const entries = getAgentActivityEntries(item, liveResponse?.activityParts, showThoughts)
+  const answer = liveResponse ? liveResponse.answer : content
   const hasThinkingStatus =
-    entries.length === 0 && !!item.agent_response_parts?.some((part) => part.type === 'thought')
-  const hasActivity =
-    hasThinkingStatus ||
-    (hasLiveResponseParts ? entries.some((entry) => entry.type === 'thought') : entries.length > 0)
-  const standaloneMessages = hasLiveResponseParts
-    ? hasActivity
-      ? []
-      : entries.flatMap((entry) => (entry.type === 'message' ? [entry] : []))
-    : content
-      ? [{ type: 'message' as const, content, key: 'final-answer' }]
-      : []
+    !answer &&
+    entries.length === 0 &&
+    !!liveResponse?.activityParts.some((part) => part.type === 'thought')
+  const hasActivity = !!additionalActivity || hasThinkingStatus || entries.length > 0
 
   return (
     <div
@@ -331,20 +462,17 @@ export function AgentRosterResponseContent({
     >
       {hasActivity && (
         <AgentActivityDisclosure
-          key={hasLiveResponseParts ? 'live' : 'history'}
           item={item}
           entries={entries}
+          live={!!liveResponse}
           responding={responding}
           showThoughts={showThoughts}
-          defaultOpen={hasLiveResponseParts && (!!responding || entries.length > 0)}
+          renderAgentCall={renderAgentCall}
+          additionalActivity={additionalActivity}
+          onThinkingOpen={onThinkingOpen}
         />
       )}
-      {standaloneMessages.map((message) => (
-        <ResponseMessage
-          key={message.key}
-          content={resolveKnowledgeCitationLinks(message.content, item.citation)}
-        />
-      ))}
+      {answer && <ResponseMessage content={resolveKnowledgeCitationLinks(answer, item.citation)} />}
     </div>
   )
 }

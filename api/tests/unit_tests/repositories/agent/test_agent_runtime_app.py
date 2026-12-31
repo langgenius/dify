@@ -1,7 +1,9 @@
 """Agent runtime App resolution, creation and Build conversation persistence."""
 
 import pytest
-from sqlalchemy import select
+from psycopg2.errors import StringDataRightTruncation
+from sqlalchemy import event, select
+from sqlalchemy.exc import DataError
 from sqlalchemy.orm import Session
 
 from models.agent import (
@@ -29,6 +31,7 @@ from repositories.agent.agent_runtime_app import (
     get_or_create_agent_build_conversation,
 )
 from services.entities.agent_entities import AgentSoulConfig
+from services.errors.app import AgentAppMetadataTooLongError
 from tests.helpers.unit.agent_model_factories import agent_soul_with_model, make_test_agent
 
 
@@ -65,6 +68,32 @@ def test_runtime_resolvable_agent_returns_none_for_missing_agent(sqlite_session:
     assert find_runtime_resolvable_agent(sqlite_session, tenant_id="tenant-1", agent_id="agent-1") is None
     assert not sqlite_session.new
     assert not sqlite_session.dirty
+
+
+def test_inline_agent_truncation_rolls_back_hidden_app(sqlite_session: Session) -> None:
+    """A rejected inline Agent lets the caller roll back the entire creation."""
+
+    def reject_role(_mapper: object, _connection: object, agent: Agent) -> None:
+        """Reproduce the PostgreSQL driver failure during the inline insert."""
+        raise DataError("insert", {"role": agent.role}, StringDataRightTruncation())
+
+    event.listen(Agent, "before_insert", reject_role)
+    try:
+        with pytest.raises(AgentAppMetadataTooLongError, match="too long"), sqlite_session.begin():
+            create_workflow_only_agent(
+                sqlite_session,
+                tenant_id="tenant-1",
+                app_id="app-1",
+                workflow_id="workflow-1",
+                node_id="node-1",
+                account_id="account-1",
+                agent_soul=agent_soul_with_model(),
+                role="a" * 65,
+            )
+    finally:
+        event.remove(Agent, "before_insert", reject_role)
+    assert sqlite_session.scalar(select(App.id)) is None
+    assert sqlite_session.scalar(select(Agent.id)) is None
 
 
 def test_inline_composer_creation_sets_published_model_state(sqlite_session: Session) -> None:

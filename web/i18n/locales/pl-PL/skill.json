@@ -146,6 +146,8 @@
   "skillManagement.detail.uploadFailureTitle": "Nie udało się przesłać niektórych plików",
   "skillManagement.detail.uploadFileSuccess": "Plik przesłany.",
   "skillManagement.detail.uploadFilesButton": "Prześlij pliki {{count}}",
+  "skillManagement.detail.uploadFilesFailedStatus_few": "Nie udało się przesłać plików: {{count}}.",
+  "skillManagement.detail.uploadFilesFailedStatus_many": "Nie udało się przesłać plików: {{count}}.",
   "skillManagement.detail.uploadFilesFailedStatus_one": "Przesyłanie pliku {{count}} nie powiodło się.",
   "skillManagement.detail.uploadFilesFailedStatus_other": "Przesyłanie pliku {{count}} nie powiodło się.",
   "skillManagement.detail.uploadFilesMenu": "Prześlij pliki...",

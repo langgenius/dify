@@ -1,7 +1,5 @@
-'use client'
 import type { CSSProperties, ReactNode } from 'react'
-import { memo, useLayoutEffect, useRef, useState } from 'react'
-import { useStore } from '@/app/components/workflow/store/workflow'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 type Props = {
   isInNode?: boolean
@@ -20,7 +18,6 @@ type ExpandedAreaRect = {
 
 const EXPANDED_AREA_INSET = 8
 
-// It doesn't has workflow store
 const WrapInWebApp = ({ className, style, children }: Props) => {
   return (
     <div className={className} style={style}>
@@ -30,7 +27,6 @@ const WrapInWebApp = ({ className, style, children }: Props) => {
 }
 
 const Wrap = ({ className, style, isExpand, children }: Props) => {
-  const panelWidth = useStore((state) => state.panelWidth)
   const wrapRef = useRef<HTMLDivElement>(null)
   const [areaRect, setAreaRect] = useState<ExpandedAreaRect | null>(null)
 
@@ -77,7 +73,7 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
       window.removeEventListener('resize', measure)
       window.removeEventListener('scroll', measure, true)
     }
-  }, [isExpand, panelWidth])
+  }, [isExpand])
 
   const activeAreaRect = isExpand ? areaRect : null
   const wrapStyle: CSSProperties = (() => {
@@ -95,7 +91,7 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
       }
       return {
         ...style,
-        width: panelWidth - 1,
+        width: 'calc(var(--workflow-node-panel-width, 400px) - 1px)',
       }
     }
     return style
@@ -111,4 +107,4 @@ const Wrap = ({ className, style, isExpand, children }: Props) => {
 const Main = ({ isInNode, ...otherProps }: Props) => {
   return isInNode ? <Wrap {...otherProps} /> : <WrapInWebApp {...otherProps} />
 }
-export default memo(Main)
+export default Main

@@ -1,6 +1,8 @@
-'use client'
-
-import type { AlertDialogContentProps } from '@langgenius/dify-ui/alert-dialog'
+import type {
+  AlertDialogActions,
+  AlertDialogContentProps,
+  AlertDialogProps,
+} from '@langgenius/dify-ui/alert-dialog'
 import type { ConnectionProvider, EndUserConnection } from '../model'
 import {
   AlertDialog,
@@ -17,12 +19,10 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ProviderIcon from '../provider-icon'
 
-type Props = {
+type Props = Required<Pick<AlertDialogProps, 'open' | 'onOpenChange'>> & {
   provider: ConnectionProvider
   connection: EndUserConnection | null
-  open: boolean
   finalFocus: AlertDialogContentProps['finalFocus']
-  onOpenChange: (open: boolean) => void
   onCloseComplete: () => void
   onRemove: (connection: EndUserConnection) => void | Promise<void>
 }
@@ -39,6 +39,7 @@ export default function RemoveConnectionDialog({
   const { t } = useTranslation(['app', 'common'])
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
+  const actionsRef = useRef<AlertDialogActions>(null)
   const pendingRef = useRef(false)
   const confirm = async () => {
     if (!connection || pendingRef.current) return
@@ -47,7 +48,7 @@ export default function RemoveConnectionDialog({
     setFailed(false)
     try {
       await onRemove(connection)
-      onOpenChange(false)
+      actionsRef.current?.close()
     } catch {
       setFailed(true)
     } finally {
@@ -59,8 +60,13 @@ export default function RemoveConnectionDialog({
   return (
     <AlertDialog
       open={open}
-      onOpenChange={(nextOpen) => {
-        if (!pendingRef.current) onOpenChange(nextOpen)
+      actionsRef={actionsRef}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && details.reason !== 'imperative-action' && pendingRef.current) {
+          details.cancel()
+          return
+        }
+        onOpenChange(nextOpen, details)
       }}
       onOpenChangeComplete={(nextOpen) => {
         if (!nextOpen) {

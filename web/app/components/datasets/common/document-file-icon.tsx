@@ -1,4 +1,3 @@
-'use client'
 import type { FileAppearanceType } from '@/app/components/base/file-uploader/types'
 import { memo } from 'react'
 import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'

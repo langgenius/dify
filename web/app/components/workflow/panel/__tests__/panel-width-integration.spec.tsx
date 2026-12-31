@@ -28,7 +28,7 @@ vi.mock('@/service/console', async (importOriginal) => {
 
 const render = createNuqsTestRenderer(renderWorkflowEditor)
 
-it('reserves room for the selected node, releases it when closed, and clamps the preview when the canvas shrinks', async () => {
+it('reserves room for the selected node, releases it when closed, and clamps the preview only while the canvas is narrow', async () => {
   const user = userEvent.setup()
   const nodes = [createStartNode({ data: { selected: true, title: 'User input', variables: [] } })]
   const { store } = render(
@@ -40,7 +40,7 @@ it('reserves room for the selected node, releases it when closed, and clamps the
     {
       nodes,
       historyStore: { nodes, edges: [] },
-      initialStoreState: { workflowCanvasWidth: 1400, nodePanelWidth: 600, previewPanelWidth: 400 },
+      initialStoreState: { workflowCanvasWidth: 1400 },
     },
   )
   const nodePanel = await screen.findByRole('region', {
@@ -61,6 +61,9 @@ it('reserves room for the selected node, releases it when closed, and clamps the
   await waitFor(() => expect(preview).toHaveAttribute('aria-valuenow', '600'))
   expect(preview).toHaveAttribute('aria-valuemax', '600')
   expect(preview).toHaveFocus()
+  act(() => store.getState().setWorkflowCanvasWidth(1400))
+  expect(preview).toHaveAttribute('aria-valuenow', '1000')
+  act(() => store.getState().setWorkflowCanvasWidth(1000))
   await user.keyboard('{ArrowRight}')
   expect(preview).toHaveAttribute('aria-valuenow', '592')
 })

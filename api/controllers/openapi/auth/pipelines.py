@@ -8,12 +8,14 @@ from typing import Any, ClassVar, assert_never, override
 from flask import current_app, request
 from flask_login import user_logged_in
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, ServiceUnavailable, Unauthorized
 
 from configs import dify_config
 from controllers.openapi._catalog import CATALOG_HEADER, current_catalog
 from controllers.openapi._errors import CatalogStale
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext, reset_auth_ctx, set_auth_ctx
+from controllers.openapi.auth.grant_access import CheckGrantScope, CheckGrantWorkspace
 from controllers.openapi.auth.loaders import load_caller
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
 from controllers.openapi.auth.requirements import (
@@ -25,10 +27,12 @@ from controllers.openapi.auth.resource_access import CheckResourceAccess
 from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
 from enums import DeploymentEdition
-from libs.oauth_bearer import AuthContext, reset_auth_ctx, set_auth_ctx
+from extensions.ext_application_services import application_services
 from machinery.context import AppRequestContext
 from models.account import Account
 from models.model import EndUser
+from services.web_passport_service import WebPassportAccessDeniedError
+from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 _PIPELINES: dict[type[Subject], Pipeline] = {}
 
@@ -107,7 +111,13 @@ class _RequiresCurrentCatalog(Requirement):
 
 
 class AccountPipeline(Pipeline, serves=AccountSubject):
-    fixed = (_RequiresCurrentCatalog(), CheckPersonalAccess(), ResolveCaller())
+    fixed = (
+        _RequiresCurrentCatalog(),
+        CheckPersonalAccess(),
+        CheckGrantWorkspace(),
+        CheckGrantScope(),
+        ResolveCaller(),
+    )
 
 
 class ResourceAccessPipeline(Pipeline, serves=ResourceAccessSubject):
@@ -129,10 +139,31 @@ class _RequiresEnterprise(Requirement):
             raise Forbidden("external_sso_requires_ee")
 
 
+class _RequiresLoginSinceSsoChange(Requirement):
+    """An outside user signs in again once the outside SSO settings change, as in the web app."""
+
+    rank = Rank.FIRST
+
+    @override
+    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        signed_in_at = subject.auth.signed_in_at
+        if signed_in_at is None:
+            raise Unauthorized("The sign-in time of this login is unknown. Please sign in again.")
+        try:
+            application_services().webapp_access.require_login_since_sso_change(
+                signed_in_at=signed_in_at, external=True
+            )
+        except WebPassportAccessDeniedError as error:
+            raise Unauthorized("SSO settings have been updated. Please sign in again.") from error
+        except WebAppAccessUnavailableError as error:
+            raise ServiceUnavailable("The SSO settings could not be checked. Please try again later.") from error
+
+
 class ExternalSsoPipeline(Pipeline, serves=ExternalSsoSubject):
     fixed = (
         _RequiresCurrentCatalog(),
         _RequiresEnterprise(),
+        _RequiresLoginSinceSsoChange(),
         ResolveCaller(),
     )
 

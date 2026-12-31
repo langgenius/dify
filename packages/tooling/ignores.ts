@@ -13,27 +13,17 @@ export const nonFrontendDirectoryIgnores = [
   'docs/**',
   'scripts/**/*',
   'sdks/php-client/**',
-  'sdks/python-client/**',
 ]
 
 /** Root and directory non-frontend paths excluded from repository formatting. */
-export const nonFrontendIgnores = [
-  ...nonFrontendDirectoryIgnores,
-  '/*.md',
-  'codecov.yml',
-  'depot.json',
-]
+export const nonFrontendIgnores = [...nonFrontendDirectoryIgnores, '/*.md', 'depot.json']
 
 /** Build outputs and generated artifacts shared across formatting and linting. */
 export const generatedBuildIgnores = [
-  '**/.next/**',
-  '**/.vinext/**',
   '**/coverage/**',
   '**/dist/**',
   'e2e/.auth/**',
   'e2e/cucumber-report/**',
-  'web/next/**',
-  'web/next-env.d.ts',
 ]
 
 /** Generated TypeScript modules that are excluded from linting and formatting alike. */
@@ -55,9 +45,6 @@ export const generatedLintIgnores = [
 
 /** Generated and vendored files excluded from Oxfmt formatting. */
 export const generatedFormatIgnores = [
-  // Preserve the retained Enterprise OpenAPI snapshots verbatim.
-  'packages/contracts/generated/enterprise/openapi.gen.json',
-  'packages/contracts/generated/enterprise-app-deploy/openapi.gen.json',
   ...generatedBuildIgnores,
   ...generatedModuleIgnores,
   'oxlint-suppressions.json',
@@ -81,6 +68,4 @@ export const codeLintIgnores = [
   ...generatedLintIgnores,
   '**/*.d.{ts,cts,mts}',
   'packages/contracts/**',
-  // Its content mapper composes the console OpenAPI from the Python API; `type-check:contracts` covers it.
-  'packages/openapi-content-mapper/examples/repository/**',
 ]

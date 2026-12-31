@@ -1,6 +1,5 @@
 import type { AccountWithRoleResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { Recipient as RecipientItem } from '../../../types'
-import { cn } from '@langgenius/dify-ui/cn'
 import {
   Combobox,
   ComboboxChips,
@@ -18,7 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { isImeComposing } from '@/utils/ime'
 import EmailItem from './email-item'
 import { memberMatches } from './filter-members'
-import { MemberOption } from './member-list'
+import { MemberOption } from './member-option'
 
 const i18nPrefix = 'nodes.humanInput'
 
@@ -52,7 +51,7 @@ const EmailInput = ({
   onAdd,
   disabled = false,
 }: Props) => {
-  const { t } = useTranslation(['workflowHumanInput'])
+  const { t } = useTranslation(['workflowHumanInput', 'workflow'])
   const [query, setQuery] = useState('')
 
   const typedEmail = query.trim()
@@ -123,8 +122,11 @@ const EmailInput = ({
           if (removed.length) onDelete(removed)
         }}
       >
-        <ComboboxInputGroup className="max-h-24 min-h-16 items-start overflow-y-auto p-2">
-          <ComboboxChips aria-labelledby={value.length ? labelId : undefined}>
+        <ComboboxInputGroup className="max-h-24 items-start overflow-y-auto">
+          <ComboboxChips
+            aria-labelledby={value.length ? labelId : undefined}
+            className="min-h-16 content-start"
+          >
             {value.map((item) => {
               const member = list.find((account) => account.id === item.user_id)
               return (
@@ -145,10 +147,14 @@ const EmailInput = ({
                     $[`${i18nPrefix}.deliveryMethod.emailConfigure.memberSelector.placeholder`],
                   { ns: 'workflowHumanInput' },
                 )}
-                className={cn(
-                  'h-6 min-w-41.5 py-1',
-                  value.length > 0 && 'not-focus:placeholder:text-transparent',
-                )}
+                aria-description={
+                  value.length
+                    ? t(($) => $['nodes.humanInputV2.recipients.selectionHint'], {
+                        ns: 'workflow',
+                        count: value.length,
+                      })
+                    : undefined
+                }
                 onKeyDown={(event) => {
                   event.stopPropagation()
                   if (isImeComposing(event)) return

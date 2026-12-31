@@ -1,10 +1,14 @@
 import gzip
-from collections.abc import Callable, Iterator
-from contextlib import ExitStack
+import socket
+import ssl
+import threading
+from collections.abc import Callable, Generator, Iterable, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from typing import Unpack
-from unittest.mock import ANY, Mock, call, patch
+from typing import Unpack, override
+from unittest.mock import Mock, patch
 
+import httpcore
 import httpx
 import pytest
 from typing_extensions import TypedDict
@@ -17,6 +21,8 @@ from core.helper.ssrf_proxy import (
     UnsupportedResponseEncodingError,
     _build_ssrf_client,
     _get_user_provided_host_header,
+    _SafeHTTPProxy,
+    _SafeProxyHTTPTransport,
     _SendScopedCookieJar,
     _to_graphon_http_response,
     buffer_response,
@@ -274,38 +280,423 @@ def test_force_list_response_returns_when_retries_disabled(
     assert len(send_calls) == 1
 
 
-def test_build_ssrf_client_passes_ssl_verify_to_proxy_mount_transports(
+def test_build_ssrf_client_passes_ssl_verify_and_limits_to_proxy_mount_transports(
     config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    custom_limits = httpx.Limits(
+        max_connections=37,
+        max_keepalive_connections=11,
+        keepalive_expiry=9.5,
+    )
+    monkeypatch.setattr("core.helper.ssrf_proxy._SSRF_CLIENT_LIMITS", custom_limits)
     config_overrides(
         SSRF_PROXY_ALL_URL=None,
         SSRF_PROXY_HTTP_URL="http://proxy.example.com:8080",
         SSRF_PROXY_HTTPS_URL="http://proxy.example.com:8443",
     )
-    http_transport = httpx.HTTPTransport(proxy="http://proxy.example.com:8080", verify=False)
-    https_transport = httpx.HTTPTransport(proxy="http://proxy.example.com:8443", verify=False)
-    client_class = httpx.Client
 
-    with (
-        patch("core.helper.ssrf_proxy.httpx.HTTPTransport", side_effect=[http_transport, https_transport]) as transport,
-        patch("core.helper.ssrf_proxy.httpx.Client", wraps=client_class) as client,
-    ):
-        ssrf_client = _build_ssrf_client(verify=False)
+    with _build_ssrf_client(verify=False) as ssrf_client:
+        for target_url, expected_port in (
+            ("http://target.example.test", 8080),
+            ("https://target.example.test", 8443),
+        ):
+            transport = ssrf_client._transport_for_url(httpx.URL(target_url))
+            assert isinstance(transport, _SafeProxyHTTPTransport)
+            pool = transport._pool
+            assert isinstance(pool, _SafeHTTPProxy)
+            assert pool._proxy_url.port == expected_port
+            assert pool._ssl_context is not None
+            assert pool._ssl_context.verify_mode == ssl.CERT_NONE
+            assert pool._ssl_context.check_hostname is False
+            assert pool._max_connections == 37
+            assert pool._max_keepalive_connections == 11
+            assert pool._keepalive_expiry == 9.5
 
-    assert isinstance(ssrf_client, client_class)
-    ssrf_client.close()
-    transport.assert_has_calls(
+
+def test_build_ssrf_client_all_proxy_uses_safe_transport_and_limits(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    custom_limits = httpx.Limits(
+        max_connections=29,
+        max_keepalive_connections=7,
+        keepalive_expiry=4.5,
+    )
+    monkeypatch.setattr("core.helper.ssrf_proxy._SSRF_CLIENT_LIMITS", custom_limits)
+    config_overrides(
+        SSRF_PROXY_ALL_URL="http://proxy.example.com:3128",
+        SSRF_PROXY_HTTP_URL=None,
+        SSRF_PROXY_HTTPS_URL=None,
+    )
+
+    with _build_ssrf_client(verify=True) as ssrf_client:
+        transport = ssrf_client._transport_for_url(httpx.URL("https://target.example.test"))
+        assert isinstance(transport, _SafeProxyHTTPTransport)
+        pool = transport._pool
+        assert isinstance(pool, _SafeHTTPProxy)
+        assert pool._proxy_url.port == 3128
+        assert pool._ssl_context is not None
+        assert pool._ssl_context.verify_mode == ssl.CERT_REQUIRED
+        assert pool._ssl_context.check_hostname is True
+        assert pool._max_connections == 29
+        assert pool._max_keepalive_connections == 7
+        assert pool._keepalive_expiry == 4.5
+
+
+def test_build_ssrf_client_preserves_non_http_proxy_pool(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    custom_limits = httpx.Limits(
+        max_connections=19,
+        max_keepalive_connections=5,
+        keepalive_expiry=3.0,
+    )
+    monkeypatch.setattr("core.helper.ssrf_proxy._SSRF_CLIENT_LIMITS", custom_limits)
+    config_overrides(
+        SSRF_PROXY_ALL_URL="socks5://proxy.example.com:1080",
+        SSRF_PROXY_HTTP_URL=None,
+        SSRF_PROXY_HTTPS_URL=None,
+    )
+
+    with _build_ssrf_client(verify=True) as ssrf_client:
+        transport = ssrf_client._transport_for_url(httpx.URL("https://target.example.test"))
+        assert isinstance(transport, _SafeProxyHTTPTransport)
+        pool = transport._pool
+        assert isinstance(pool, httpcore.SOCKSProxy)
+        assert isinstance(pool, httpcore.ConnectionPool)
+        assert not isinstance(pool, _SafeHTTPProxy)
+        assert pool._max_connections == 19
+        assert pool._max_keepalive_connections == 5
+        assert pool._keepalive_expiry == 3.0
+
+
+class _ConnectTunnelStream(httpcore.NetworkStream):
+    """In-memory proxy stream that answers CONNECT 200 or plain HTTP and simulates start_tls/read outcomes."""
+
+    def __init__(
+        self,
+        start_tls_error: Exception | None = None,
+        post_tls_read_error: Exception | None = None,
+    ) -> None:
+        self._start_tls_error = start_tls_error
+        self._post_tls_read_error = post_tls_read_error
+        self._tls_upgraded = False
+        self._response_buffer = bytearray()
+        self.closed = False
+
+    @override
+    def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        if self._tls_upgraded and self._post_tls_read_error is not None:
+            raise self._post_tls_read_error
+        chunk = bytes(self._response_buffer[:max_bytes])
+        del self._response_buffer[:max_bytes]
+        return chunk
+
+    @override
+    def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        if not self._tls_upgraded and buffer.startswith(b"CONNECT "):
+            self._response_buffer.extend(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+        else:
+            self._response_buffer.extend(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+
+    @override
+    def close(self) -> None:
+        self.closed = True
+
+    @override
+    def start_tls(
+        self,
+        ssl_context: ssl.SSLContext,
+        server_hostname: str | None = None,
+        timeout: float | None = None,
+    ) -> httpcore.NetworkStream:
+        if self._start_tls_error is not None:
+            raise self._start_tls_error
+        self._tls_upgraded = True
+        return self
+
+    @override
+    def get_extra_info(self, info: str) -> object:
+        return None
+
+
+class _ScriptedTunnelBackend(httpcore.NetworkBackend):
+    """NetworkBackend returning scripted _ConnectTunnelStream instances in order."""
+
+    def __init__(self, streams: list[_ConnectTunnelStream]) -> None:
+        self._stream_iter = iter(streams)
+        self.streams: list[_ConnectTunnelStream] = []
+
+    @override
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+    ) -> httpcore.NetworkStream:
+        stream = next(self._stream_iter)
+        self.streams.append(stream)
+        return stream
+
+
+@contextmanager
+def _loopback_eof_connect_proxy(expected_connections: int) -> Generator[tuple[str, list[bytes]]]:
+    """Run a local TCP proxy that replies 200 to CONNECT and immediately closes before TLS."""
+    received_connects: list[bytes] = []
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", 0))
+    server.listen(expected_connections)
+    server.settimeout(5.0)
+    port = server.getsockname()[1]
+
+    def serve() -> None:
+        try:
+            for _ in range(expected_connections):
+                conn, _ = server.accept()
+                with conn:
+                    conn.settimeout(5.0)
+                    raw = b""
+                    while b"\r\n\r\n" not in raw:
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            return
+                        raw += chunk
+                    received_connects.append(raw)
+                    conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+        except OSError:
+            return
+
+    worker = threading.Thread(target=serve, daemon=True)
+    worker.start()
+    try:
+        yield f"http://127.0.0.1:{port}", received_connects
+    finally:
+        server.close()
+        worker.join(timeout=5.0)
+
+
+@pytest.mark.parametrize(
+    ("proxy_mode", "tls_error", "expected_httpx_error"),
+    [
+        ("all", httpcore.ConnectError("SSL: CERTIFICATE_VERIFY_FAILED"), httpx.ConnectError),
+        ("all", httpcore.ConnectTimeout("TLS handshake timed out"), httpx.ConnectTimeout),
+        ("mounts", httpcore.ConnectError("SSL: CERTIFICATE_VERIFY_FAILED"), httpx.ConnectError),
+        ("mounts", httpcore.ConnectTimeout("TLS handshake timed out"), httpx.ConnectTimeout),
+    ],
+    ids=[
+        "all-proxy-ssl-cert-error",
+        "all-proxy-tls-timeout",
+        "mount-proxy-ssl-cert-error",
+        "mount-proxy-tls-timeout",
+    ],
+)
+def test_proxy_tunnel_tls_failure_evicts_pool_slot_and_allows_subsequent_https_request(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    proxy_mode: str,
+    tls_error: Exception,
+    expected_httpx_error: type[httpx.HTTPError],
+) -> None:
+    monkeypatch.setattr(
+        "core.helper.ssrf_proxy._SSRF_CLIENT_LIMITS",
+        httpx.Limits(max_connections=1, max_keepalive_connections=1, keepalive_expiry=5.0),
+    )
+    if proxy_mode == "all":
+        config_overrides(
+            SSRF_PROXY_ALL_URL="http://proxy.example.test:3128",
+            SSRF_PROXY_HTTP_URL=None,
+            SSRF_PROXY_HTTPS_URL=None,
+        )
+    else:
+        config_overrides(
+            SSRF_PROXY_ALL_URL=None,
+            SSRF_PROXY_HTTP_URL="http://proxy.example.test:8080",
+            SSRF_PROXY_HTTPS_URL="http://proxy.example.test:8443",
+        )
+
+    backend = _ScriptedTunnelBackend([_ConnectTunnelStream(start_tls_error=tls_error), _ConnectTunnelStream()])
+    with _build_ssrf_client(verify=True) as client:
+        https_transport = client._transport_for_url(httpx.URL("https://upstream.example.test/ok"))
+        assert isinstance(https_transport, _SafeProxyHTTPTransport)
+        pool = https_transport._pool
+        assert isinstance(pool, _SafeHTTPProxy)
+        pool._network_backend = backend
+
+        timeout = httpx.Timeout(1.0, pool=0.5)
+        with pytest.raises(expected_httpx_error):
+            client.get("https://upstream.example.test/fail", timeout=timeout)
+
+        # Failed tunnel slot must be closed and evicted immediately, never stuck ACTIVE.
+        assert backend.streams[0].closed is True
+        assert pool.connections == []
+
+        response = client.get("https://upstream.example.test/ok", timeout=timeout)
+        assert response.status_code == 200
+        assert response.content == b"ok"
+
+
+def test_safe_http_proxy_handles_forward_http_and_post_tls_read_errors(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "core.helper.ssrf_proxy._SSRF_CLIENT_LIMITS",
+        httpx.Limits(max_connections=1, max_keepalive_connections=1, keepalive_expiry=5.0),
+    )
+    config_overrides(
+        SSRF_PROXY_ALL_URL="http://proxy.example.test:3128",
+        SSRF_PROXY_HTTP_URL=None,
+        SSRF_PROXY_HTTPS_URL=None,
+    )
+
+    backend = _ScriptedTunnelBackend(
         [
-            call(proxy="http://proxy.example.com:8080", verify=False),
-            call(proxy="http://proxy.example.com:8443", verify=False),
-        ],
+            _ConnectTunnelStream(),
+            _ConnectTunnelStream(post_tls_read_error=httpcore.ReadTimeout("upstream read timed out")),
+            _ConnectTunnelStream(),
+        ]
     )
-    client.assert_called_once_with(
-        mounts={"http://": http_transport, "https://": https_transport},
-        verify=False,
-        limits=ANY,
-        cookies=ANY,
+    with _build_ssrf_client(verify=True) as client:
+        transport = client._transport_for_url(httpx.URL("http://upstream.example.test/plain"))
+        assert isinstance(transport, _SafeProxyHTTPTransport)
+        pool = transport._pool
+        assert isinstance(pool, _SafeHTTPProxy)
+        pool._network_backend = backend
+
+        timeout = httpx.Timeout(1.0, pool=0.5)
+        plain_response = client.get("http://upstream.example.test/plain", timeout=timeout)
+        assert plain_response.status_code == 200
+        assert plain_response.content == b"ok"
+
+        with pytest.raises(httpx.ReadTimeout):
+            client.get("https://upstream.example.test/slow", timeout=timeout)
+        assert pool.connections == []
+
+        recovered = client.get("https://upstream.example.test/ok", timeout=timeout)
+        assert recovered.status_code == 200
+        assert recovered.content == b"ok"
+
+
+@pytest.mark.parametrize("proxy_mode", ["all", "mounts"])
+def test_real_loopback_connect_proxy_tls_eof_does_not_exhaust_single_slot_pool(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    proxy_mode: str,
+) -> None:
+    for env_key in (
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "no_proxy",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
+    monkeypatch.setattr(
+        "core.helper.ssrf_proxy._SSRF_CLIENT_LIMITS",
+        httpx.Limits(max_connections=1, max_keepalive_connections=1, keepalive_expiry=5.0),
     )
+
+    with _loopback_eof_connect_proxy(expected_connections=3) as (proxy_url, received_connects):
+        if proxy_mode == "all":
+            config_overrides(
+                SSRF_PROXY_ALL_URL=proxy_url,
+                SSRF_PROXY_HTTP_URL=None,
+                SSRF_PROXY_HTTPS_URL=None,
+            )
+        else:
+            config_overrides(
+                SSRF_PROXY_ALL_URL=None,
+                SSRF_PROXY_HTTP_URL=proxy_url,
+                SSRF_PROXY_HTTPS_URL=proxy_url,
+            )
+
+        with _build_ssrf_client(verify=True) as client:
+            https_transport = client._transport_for_url(httpx.URL("https://upstream.example.test/check"))
+            assert isinstance(https_transport, _SafeProxyHTTPTransport)
+            pool = https_transport._pool
+            assert isinstance(pool, _SafeHTTPProxy)
+
+            # With max_connections=1, unpatched httpcore 1.0.9 leaks the slot on attempt 1
+            # and raises PoolTimeout on attempt 2.
+            for _ in range(3):
+                with pytest.raises(httpx.ConnectError):
+                    client.get("https://upstream.example.test/check", timeout=httpx.Timeout(1.0, pool=0.5))
+                assert pool.connections == []
+
+    assert len(received_connects) == 3
+
+
+_OMIT_TIMEOUT = object()
+
+
+@pytest.mark.parametrize(
+    ("timeout_arg", "expected_timeout"),
+    [
+        (_OMIT_TIMEOUT, {"connect": 5.0, "read": 5.0, "write": 5.0, "pool": 5.0}),
+        ((10.0, 60.0, 30.0), {"connect": 10.0, "read": 60.0, "write": 30.0, "pool": 5.0}),
+        ((10.0, 60.0), {"connect": 10.0, "read": 60.0, "write": None, "pool": 5.0}),
+        ((10.0, 60.0, 30.0, None), {"connect": 10.0, "read": 60.0, "write": 30.0, "pool": 5.0}),
+        ((10.0, 60.0, 30.0, 2.5), {"connect": 10.0, "read": 60.0, "write": 30.0, "pool": 2.5}),
+        (
+            httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=None),
+            {"connect": 10.0, "read": 60.0, "write": 30.0, "pool": 5.0},
+        ),
+        (
+            httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=3.5),
+            {"connect": 10.0, "read": 60.0, "write": 30.0, "pool": 3.5},
+        ),
+        (None, {"connect": None, "read": None, "write": None, "pool": 5.0}),
+        (12.0, {"connect": 12.0, "read": 12.0, "write": 12.0, "pool": 12.0}),
+        (httpx.USE_CLIENT_DEFAULT, {"connect": 5.0, "read": 5.0, "write": 5.0, "pool": 5.0}),
+    ],
+    ids=[
+        "default-timeout",
+        "3-tuple",
+        "2-tuple",
+        "4-tuple-none-pool",
+        "4-tuple-explicit-pool",
+        "httpx-timeout-none-pool",
+        "httpx-timeout-explicit-pool",
+        "none-timeout",
+        "scalar-timeout",
+        "use-client-default",
+    ],
+)
+def test_make_request_normalizes_timeout_with_bounded_pool(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    timeout_arg: object,
+    expected_timeout: dict[str, float | None],
+) -> None:
+    config_overrides(
+        SSRF_DEFAULT_TIME_OUT=5.0,
+        SSRF_DEFAULT_CONNECT_TIME_OUT=5.0,
+        SSRF_DEFAULT_READ_TIME_OUT=5.0,
+        SSRF_DEFAULT_WRITE_TIME_OUT=5.0,
+    )
+    captured_timeouts: list[dict[str, float | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_timeouts.append(request.extensions["timeout"])
+        return httpx.Response(200)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
+        if timeout_arg is _OMIT_TIMEOUT:
+            response = make_request("GET", "https://example.com/resource", max_retries=0)
+        else:
+            response = make_request("GET", "https://example.com/resource", max_retries=0, timeout=timeout_arg)
+
+    assert response.status_code == 200
+    assert captured_timeouts == [expected_timeout]
 
 
 @pytest.mark.parametrize(
@@ -378,139 +769,69 @@ def test_explicitly_passed_cookies_are_sent(vendor_requests: list[httpx.Request]
     ]
 
 
-class TestGetUserProvidedHostHeader:
-    """Tests for _get_user_provided_host_header function."""
-
-    def test_returns_none_when_headers_is_none(self) -> None:
-        assert _get_user_provided_host_header(None) is None
-
-    def test_returns_none_when_headers_is_empty(self) -> None:
-        assert _get_user_provided_host_header({}) is None
-
-    def test_returns_none_when_host_header_not_present(self) -> None:
-        headers = {"Content-Type": "application/json", "Authorization": "Bearer token"}
-        assert _get_user_provided_host_header(headers) is None
-
-    def test_returns_host_header_lowercase(self) -> None:
-        headers = {"host": "example.com"}
-        assert _get_user_provided_host_header(headers) == "example.com"
-
-    def test_returns_host_header_uppercase(self) -> None:
-        headers = {"HOST": "example.com"}
-        assert _get_user_provided_host_header(headers) == "example.com"
-
-    def test_returns_host_header_mixed_case(self) -> None:
-        headers = {"HoSt": "example.com"}
-        assert _get_user_provided_host_header(headers) == "example.com"
-
-    def test_returns_host_header_from_multiple_headers(self) -> None:
-        headers = {"Content-Type": "application/json", "Host": "api.example.com", "Authorization": "Bearer token"}
-        assert _get_user_provided_host_header(headers) == "api.example.com"
-
-    def test_returns_first_host_header_when_duplicates(self) -> None:
-        headers = {"host": "first.com", "Host": "second.com"}
-        # Should return the first one encountered (iteration order is preserved in dict)
-        result = _get_user_provided_host_header(headers)
-        assert result in ("first.com", "second.com")
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        (None, None),
+        ({}, None),
+        ({"Content-Type": "application/json", "Authorization": "Bearer token"}, None),
+        ({"host": "example.com"}, "example.com"),
+        ({"HOST": "example.com"}, "example.com"),
+        ({"HoSt": "example.com"}, "example.com"),
+        (
+            {"Content-Type": "application/json", "Host": "api.example.com", "Authorization": "Bearer token"},
+            "api.example.com",
+        ),
+        ({"host": "first.com", "Host": "second.com"}, "first.com"),
+    ],
+)
+def test_get_user_provided_host_header(headers: dict[str, str] | None, expected: str | None) -> None:
+    assert _get_user_provided_host_header(headers) == expected
 
 
 @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_host_header_preservation_with_user_header(mock_get_client: Mock, client_factory: _ClientFactory) -> None:
-    """Test that user-provided Host header is preserved in the request."""
-    mock_response = httpx.Response(200)
-    mock_client, send_calls = client_factory(mock_response)
-    mock_get_client.return_value = mock_client
-
-    custom_host = "custom.example.com:8080"
-    response = make_request("GET", "http://example.com", headers={"Host": custom_host})
-
-    assert response.status_code == 200
-    # Verify the request was built with the host header preserved (lowercase)
-    assert response.request.headers["host"] == custom_host
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-@pytest.mark.parametrize("host_key", ["host", "HOST", "Host"])
-def test_host_header_preservation_case_insensitive(
-    mock_get_client: Mock, client_factory: _ClientFactory, host_key: str
+@pytest.mark.parametrize(
+    ("host_key", "host"),
+    [
+        ("Host", "custom.example.com:8080"),
+        ("host", "api.example.com"),
+        ("HOST", "api.example.com"),
+        ("Host", "api.example.com"),
+    ],
+)
+def test_host_header_is_preserved_in_any_case(
+    mock_get_client: Mock, client_factory: _ClientFactory, host_key: str, host: str
 ) -> None:
-    """Test that Host header is preserved regardless of case."""
-    mock_response = httpx.Response(200)
-    mock_client, send_calls = client_factory(mock_response)
+    mock_client, _ = client_factory(httpx.Response(200))
     mock_get_client.return_value = mock_client
 
-    response = make_request("GET", "http://example.com", headers={host_key: "api.example.com"})
+    response = make_request("GET", "http://example.com", headers={host_key: host})
 
     assert response.status_code == 200
-    # Host header should be normalized to lowercase "host"
-    assert response.request.headers["host"] == "api.example.com"
+    assert response.request.headers["host"] == host
 
 
-class TestFollowRedirectsParameter:
-    """Tests for follow_redirects parameter handling.
+@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({"follow_redirects": True}, {"follow_redirects": True}),
+        ({"allow_redirects": True}, {"follow_redirects": True}),
+        ({"allow_redirects": False}, {"follow_redirects": False}),
+        ({"allow_redirects": False, "follow_redirects": True}, {"follow_redirects": True}),
+        # Leave the choice to httpx when the caller does not make one.
+        ({}, {}),
+    ],
+)
+def test_redirect_options_are_passed_to_send(
+    mock_get_client: Mock, client_factory: _ClientFactory, options: dict[str, bool], expected: dict[str, bool]
+) -> None:
+    mock_client, send_calls = client_factory(httpx.Response(200))
+    mock_get_client.return_value = mock_client
 
-    These tests verify that follow_redirects is correctly passed to client.send().
-    """
+    make_request("GET", "http://example.com", **options)
 
-    @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-    def test_follow_redirects_passed_to_request(self, mock_get_client: Mock, client_factory: _ClientFactory) -> None:
-        """Verify follow_redirects IS passed to client.send()."""
-        mock_response = httpx.Response(200)
-        mock_client, send_calls = client_factory(mock_response)
-        mock_get_client.return_value = mock_client
-
-        make_request("GET", "http://example.com", follow_redirects=True)
-
-        # Verify follow_redirects was passed to send
-        call_kwargs = send_calls[-1]
-        assert call_kwargs.get("follow_redirects") is True
-
-    @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-    def test_allow_redirects_converted_to_follow_redirects(
-        self, mock_get_client: Mock, client_factory: _ClientFactory
-    ) -> None:
-        """Verify allow_redirects (requests-style) is converted to follow_redirects (httpx-style)."""
-        mock_response = httpx.Response(200)
-        mock_client, send_calls = client_factory(mock_response)
-        mock_get_client.return_value = mock_client
-
-        # Use allow_redirects (requests-style parameter)
-        make_request("GET", "http://example.com", allow_redirects=True)
-
-        # Verify it was converted to follow_redirects
-        call_kwargs = send_calls[-1]
-        assert call_kwargs.get("follow_redirects") is True
-        assert "allow_redirects" not in call_kwargs
-
-    @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-    def test_follow_redirects_not_set_when_not_specified(
-        self, mock_get_client: Mock, client_factory: _ClientFactory
-    ) -> None:
-        """Verify follow_redirects is not in kwargs when not specified (httpx default behavior)."""
-        mock_response = httpx.Response(200)
-        mock_client, send_calls = client_factory(mock_response)
-        mock_get_client.return_value = mock_client
-
-        make_request("GET", "http://example.com")
-
-        # follow_redirects should not be in kwargs, letting httpx use its default
-        call_kwargs = send_calls[-1]
-        assert "follow_redirects" not in call_kwargs
-
-    @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-    def test_follow_redirects_takes_precedence_over_allow_redirects(
-        self, mock_get_client: Mock, client_factory: _ClientFactory
-    ) -> None:
-        """Verify follow_redirects takes precedence when both are specified."""
-        mock_response = httpx.Response(200)
-        mock_client, send_calls = client_factory(mock_response)
-        mock_get_client.return_value = mock_client
-
-        # Both specified - follow_redirects should take precedence
-        make_request("GET", "http://example.com", allow_redirects=False, follow_redirects=True)
-
-        call_kwargs = send_calls[-1]
-        assert call_kwargs.get("follow_redirects") is True
+    assert send_calls == [expected]
 
 
 def test_to_graphon_http_response_preserves_httpx_response_fields() -> None:
@@ -582,181 +903,117 @@ def test_graphon_ssrf_proxy_wraps_module_requests(method_name: str) -> None:
 # when the origin does not identify itself.
 
 
-def _build_squid_blocked_response(status_code: int = 403) -> httpx.Response:
-    """Construct an HTTP response with Squid's ACL denial headers."""
-    return httpx.Response(status_code, headers={"server": "squid/4.10", "via": "1.1 squid (squid/4.10)"})
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_squid_block_raises_actionable_tool_ssrf_error(mock_get_client: Mock, client_factory: _ClientFactory) -> None:
-    """A 403 from Squid must raise ToolSSRFError whose message tells the user
-    exactly which env var to set. Pre-#38443 the message had no remediation
-    hint, so users hit dead ends when their internal API was blocked."""
-    mock_client, _ = client_factory(_build_squid_blocked_response(status_code=403))
-    mock_get_client.return_value = mock_client
-
-    with pytest.raises(ToolSSRFError) as exc_info:
-        make_request("GET", "http://172.21.0.5/api/health")
-
-    msg = str(exc_info.value)
-    assert "172.21.0.5" in msg, f"URL should appear in the error, got: {msg!r}"
-    assert "SSRF_PROXY_ALLOW_PRIVATE_IPS" in msg, "Error must tell the user which env var to set; got: " + msg
-    # The remediation hint must include a concrete example, otherwise users
-    # still have to grep the squid config to figure out the syntax.
-    assert "172.21.0.0/16" in msg
-    # And it must point to the dify issue so maintainers can find context
-    # (not some other project's tracker with a coincidentally matching number).
-    assert "https://github.com/langgenius/dify/issues/38443" in msg
-
-
 @patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
 @pytest.mark.parametrize("stream_response", [False, True])
-def test_squid_401_with_x_squid_error_triggers_actionable_error(
-    mock_get_client: Mock, client_factory: _ClientFactory, stream_response: bool
+@pytest.mark.parametrize(
+    ("status_code", "headers", "body", "method", "url"),
+    [
+        (
+            403,
+            {"server": "squid/4.10", "via": "1.1 squid (squid/4.10)"},
+            b"",
+            "GET",
+            "http://172.21.0.5/api/health",
+        ),
+        (
+            403,
+            {"server": "squid/4.10", "via": "1.1 squid (squid/4.10)"},
+            b"",
+            "POST",
+            "http://10.0.0.42/v1/chat/completions",
+        ),
+        (401, {"server": "squid/4.10", "via": "1.1 squid (squid/4.10)"}, b"", "GET", "http://10.0.0.1/internal"),
+        # Squid does not always set a Server header; X-Squid-Error alone also proves the denial.
+        (
+            401,
+            {"x-squid-error": "ERR_ACCESS_DENIED 0", "via": "1.1 squid (squid/4.10)"},
+            b"Access denied",
+            "GET",
+            "http://10.0.0.1/internal",
+        ),
+        (403, {"Via": "squid", "X-Squid-Error": "ERR_ACCESS_DENIED 0"}, b"", "GET", "http://127.0.0.1/next"),
+    ],
+    ids=["403-server", "403-server-post", "401-server", "401-squid-error", "403-squid-error"],
+)
+def test_squid_denial_raises_actionable_error_and_closes_response(
+    mock_get_client: Mock,
+    client_factory: _ClientFactory,
+    status_code: int,
+    headers: dict[str, str],
+    body: bytes,
+    method: str,
+    url: str,
+    stream_response: bool,
 ) -> None:
-    """A Squid denial is identified by X-Squid-Error even when Squid does not
-    set a Server header. Closing a rejected streaming response is required too."""
-    response = httpx.Response(
-        401,
-        headers={"x-squid-error": "ERR_ACCESS_DENIED 0", "via": "1.1 squid (squid/4.10)"},
-        stream=httpx.ByteStream(b"Access denied"),
-    )
+    """The message names the blocked URL, the env var to set with an example value, and the Dify issue."""
+    response = httpx.Response(status_code, headers=headers, stream=httpx.ByteStream(body))
     mock_client, _ = client_factory(response)
     mock_get_client.return_value = mock_client
 
     with pytest.raises(ToolSSRFError) as exc_info:
-        make_request("GET", "http://10.0.0.1/internal", stream_response=stream_response)
+        make_request(method, url, stream_response=stream_response)
 
-    assert "SSRF_PROXY_ALLOW_PRIVATE_IPS" in str(exc_info.value)
+    assert str(exc_info.value) == (
+        f"Access to '{url}' was blocked by SSRF protection "
+        "(e.g. SSRF_PROXY_ALLOW_PRIVATE_IPS=172.21.0.0/16 to allow 172.21.0.0/16). "
+        "The URL resolves to a private, loopback, link-local, or otherwise non-public network address. "
+        "See https://github.com/langgenius/dify/issues/38443."
+    )
     assert response.is_closed
 
 
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_squid_401_server_header_also_triggers_actionable_error(
-    mock_get_client: Mock, client_factory: _ClientFactory
-) -> None:
-    """A Server header identifying Squid remains an explicit denial signal."""
-    response = httpx.Response(401, headers={"server": "squid/4.10", "via": "1.1 squid (squid/4.10)"})
-    mock_client, _ = client_factory(response)
-    mock_get_client.return_value = mock_client
-
-    with pytest.raises(ToolSSRFError) as exc_info:
-        make_request("GET", "http://10.0.0.1/internal")
-
-    assert "SSRF_PROXY_ALLOW_PRIVATE_IPS" in str(exc_info.value)
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_squid_403_with_x_squid_error_triggers_actionable_error(
-    mock_get_client: Mock, client_factory: _ClientFactory
-) -> None:
-    """A denial marker is recognized even when Server is absent."""
-    response = httpx.Response(403, headers={"Via": "squid", "X-Squid-Error": "ERR_ACCESS_DENIED 0"})
-    mock_client, _ = client_factory(response)
-    mock_get_client.return_value = mock_client
-
-    with pytest.raises(ToolSSRFError) as exc_info:
-        make_request("GET", "http://127.0.0.1/next")
-
-    assert "SSRF_PROXY_ALLOW_PRIVATE_IPS" in str(exc_info.value)
-
-
-@pytest.mark.parametrize("status_code", [401, 403])
-@pytest.mark.parametrize("server", [None, ""])
 @pytest.mark.parametrize("stream_response", [False, True])
-def test_forwarded_via_only_response_without_server_is_returned(
+@pytest.mark.parametrize(
+    ("status_code", "headers", "body", "url"),
+    [
+        *(
+            (
+                status_code,
+                {"Via": "1.1 cdn (squid/6.13)", "WWW-Authenticate": 'Bearer error="invalid_token"', **server},
+                b"Upstream authorization failed",
+                "https://api.example.com/private",
+            )
+            for status_code in (401, 403)
+            for server in (dict[str, str](), {"Server": ""})
+        ),
+        (
+            403,
+            {"server": "AliyunOSS", "via": "1.1 cdn-node (squid/6.13)", "x-oss-err": "<Code>AccessDenied</Code>"},
+            b"Request has expired",
+            "http://bucket.oss-cn-hangzhou.aliyuncs.com/object?Expires=1",
+        ),
+        (
+            401,
+            {"server": "nginx/1.25", "via": "1.1 edge (squid/6.13)"},
+            b"",
+            "https://api.example.com/private",
+        ),
+        # No Squid on the way at all: application-level authorization on the target.
+        (403, {"server": "nginx/1.21", "via": "1.1 varnish"}, b"", "http://public.example.com/admin"),
+    ],
+)
+def test_upstream_authorization_error_is_returned(
     monkeypatch: pytest.MonkeyPatch,
     client_factory: _ClientFactory,
     status_code: int,
-    server: str | None,
+    headers: dict[str, str],
+    body: bytes,
+    url: str,
     stream_response: bool,
 ) -> None:
-    headers = {"Via": "1.1 cdn (squid/6.13)", "WWW-Authenticate": 'Bearer error="invalid_token"'}
-    if server is not None:
-        headers["Server"] = server
-    body = b"Upstream authorization failed"
+    """A 401/403 without an explicit Squid denial marker belongs to the caller, with headers and body intact."""
     response = httpx.Response(status_code, headers=headers, stream=httpx.ByteStream(body))
     client, _ = client_factory(response)
     monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
 
-    returned = make_request("GET", "https://api.example.com/private", stream_response=stream_response)
+    returned = make_request("GET", url, stream_response=stream_response)
 
     try:
         assert returned is response
-        assert returned.headers["WWW-Authenticate"] == 'Bearer error="invalid_token"'
+        assert returned.status_code == status_code
+        assert returned.headers == httpx.Headers(headers)
         if stream_response:
             assert not returned.is_closed
         assert returned.read() == body
     finally:
         returned.close()
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_forwarded_403_through_squid_cdn_is_returned(mock_get_client: Mock, client_factory: _ClientFactory) -> None:
-    """A Squid-based CDN adds ``Via: ... (squid/...)`` to every response, so an
-    upstream 403 that kept its own Server header was forwarded by the proxy and
-    must be returned with its body intact instead of being reported as an SSRF
-    block (issue #44785)."""
-    response = httpx.Response(
-        403,
-        headers={
-            "server": "AliyunOSS",
-            "via": "1.1 cdn-node (squid/6.13)",
-            "x-oss-err": "<Code>AccessDenied</Code>",
-        },
-        content=b"Request has expired",
-    )
-    mock_client, _ = client_factory(response)
-    mock_get_client.return_value = mock_client
-
-    returned = make_request("GET", "http://bucket.oss-cn-hangzhou.aliyuncs.com/object?Expires=1")
-
-    assert returned.status_code == 403
-    assert returned.content == b"Request has expired"
-    assert returned.headers["x-oss-err"] == "<Code>AccessDenied</Code>"
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_forwarded_401_through_squid_cdn_is_returned(mock_get_client: Mock, client_factory: _ClientFactory) -> None:
-    """Same as above for a 401 from an origin that identifies itself: the proxy
-    forwarded the response, so the authorization error belongs to the caller."""
-    response = httpx.Response(401, headers={"server": "nginx/1.25", "via": "1.1 edge (squid/6.13)"})
-    mock_client, _ = client_factory(response)
-    mock_get_client.return_value = mock_client
-
-    returned = make_request("GET", "https://api.example.com/private")
-
-    assert returned.status_code == 401
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_non_squid_403_is_not_treated_as_ssrf_block(mock_get_client: Mock, client_factory: _ClientFactory) -> None:
-    """A 403 from the *target server* (not Squid) must NOT be re-raised as
-    a ToolSSRFError — that would mislead the user into editing SSRF config
-    when the real problem is application-level authorization on the target.
-    Pre-#38443 we didn't have this guard at all; the new wording only changes
-    the Squid path, so verify we don't accidentally widen it."""
-    response = httpx.Response(403, headers={"server": "nginx/1.21", "via": "1.1 varnish"})
-    mock_client, _ = client_factory(response)
-    mock_get_client.return_value = mock_client
-
-    # Should return the response, not raise.
-    returned = make_request("GET", "http://public.example.com/admin")
-    assert returned.status_code == 403
-
-
-@patch("core.helper.ssrf_proxy._get_ssrf_client", autospec=True)
-def test_squid_block_with_internal_10_x_url_mentions_allowlist(
-    mock_get_client: Mock, client_factory: _ClientFactory
-) -> None:
-    """Real-world repro from #38443: 10.x.x.x internal API blocked. The error
-    message must still point at SSRF_PROXY_ALLOW_PRIVATE_IPS, not just say
-    "private address" without telling the user what to do."""
-    mock_client, _ = client_factory(_build_squid_blocked_response(status_code=403))
-    mock_get_client.return_value = mock_client
-
-    with pytest.raises(ToolSSRFError) as exc_info:
-        make_request("POST", "http://10.0.0.42/v1/chat/completions")
-
-    assert "10.0.0.42" in str(exc_info.value)
-    assert "SSRF_PROXY_ALLOW_PRIVATE_IPS" in str(exc_info.value)
