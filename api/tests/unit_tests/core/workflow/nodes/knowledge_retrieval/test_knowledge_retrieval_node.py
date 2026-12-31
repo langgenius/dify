@@ -358,11 +358,12 @@ def test_run_sends_configured_request_and_returns_sources(
     node = _make_node(data, pool, retriever, init_params)
 
     # One node runs three times, so a query, source or usage kept from an earlier run is detected.
-    for query, sources, total_tokens, total_price in [
+    cases: list[tuple[str, list[Source], int, Decimal]] = [
         ("What is Python?", [_source("Python")], 12, Decimal("0.003")),
         ("What is Rust?", [_source("Rust")], 34, Decimal("0.005")),
         ("What is unknown?", [], 56, Decimal("0.007")),
-    ]:
+    ]
+    for query, sources, total_tokens, total_price in cases:
         pool.add(["start", "query"], StringSegment(value=query))
         usage = LLMUsage.empty_usage().model_copy(update={"total_tokens": total_tokens, "total_price": total_price})
         retriever.set_answer(
