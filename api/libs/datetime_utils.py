@@ -89,7 +89,7 @@ def to_utc_iso(dt: datetime.datetime | None) -> str | None:
         return None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=datetime.UTC)
-    return dt.isoformat().replace("+00:00", "Z")
+    return dt.astimezone(datetime.UTC).isoformat().replace("+00:00", "Z")
 
 
 def to_utc_timestamp(dt: datetime.datetime) -> int:

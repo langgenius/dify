@@ -9,6 +9,7 @@ from libs.datetime_utils import (
     measure_time,
     naive_utc_now,
     parse_time_range,
+    to_utc_iso,
     to_utc_timestamp,
     utc_now,
 )
@@ -53,6 +54,23 @@ def test_naive_utc_now(monkeypatch: pytest.MonkeyPatch) -> None:
 )
 def test_to_utc_timestamp(value: datetime.datetime) -> None:
     assert to_utc_timestamp(value) == 1704067200
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        datetime.datetime(2024, 1, 1),
+        datetime.datetime(2024, 1, 1, tzinfo=datetime.UTC),
+        datetime.datetime(2024, 1, 1, 9, tzinfo=datetime.timezone(datetime.timedelta(hours=9))),
+        datetime.datetime(2023, 12, 31, 19, tzinfo=datetime.timezone(datetime.timedelta(hours=-5))),
+    ],
+)
+def test_to_utc_iso_normalizes_to_utc(value: datetime.datetime) -> None:
+    assert to_utc_iso(value) == "2024-01-01T00:00:00Z"
+
+
+def test_to_utc_iso_none() -> None:
+    assert to_utc_iso(None) is None
 
 
 def test_measure_time_yields_aware_utc_timing() -> None:
