@@ -1,6 +1,7 @@
 import logging
 import uuid
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -120,18 +121,16 @@ class TriggerSubscriptionBuilderService:
         self._builders.save(builder=subscription_builder)
         return self.builder_to_api_entity(controller=provider_controller, entity=subscription_builder)
 
-    def update_trigger_subscription_builder(
+    @contextmanager
+    def _locked_updated_subscription_builder(
         self,
+        *,
         tenant_id: str,
         user_id: str,
         provider_id: TriggerProviderID,
         subscription_builder_id: str,
         subscription_builder_updater: SubscriptionBuilderUpdater,
-    ) -> SubscriptionBuilderApiEntity:
-        """
-        Update a trigger subscription validation.
-        """
-        subscription_id = subscription_builder_id
+    ) -> Generator[tuple[PluginTriggerProvider, SubscriptionBuilder]]:
         # Reject foreign builders before provider I/O, then revalidate under the lock.
         self._require_owned_subscription_builder(
             tenant_id=tenant_id,
@@ -143,18 +142,35 @@ class TriggerSubscriptionBuilderService:
         if not provider_controller:
             raise ValueError(f"Provider {provider_id} not found")
 
-        # Acquire lock to prevent concurrent updates
-        with self._builders.lock(subscription_id=subscription_id):
-            subscription_builder_cache = self._require_owned_subscription_builder(
+        with self._builders.lock(subscription_id=subscription_builder_id):
+            subscription_builder = self._require_owned_subscription_builder(
                 tenant_id=tenant_id,
                 user_id=user_id,
                 provider_id=provider_id,
                 subscription_builder_id=subscription_builder_id,
             )
+            subscription_builder_updater.update(subscription_builder)
+            self._builders.save(builder=subscription_builder)
+            yield provider_controller, subscription_builder
 
-            subscription_builder_updater.update(subscription_builder_cache)
-
-            self._builders.save(builder=subscription_builder_cache)
+    def update_trigger_subscription_builder(
+        self,
+        tenant_id: str,
+        user_id: str,
+        provider_id: TriggerProviderID,
+        subscription_builder_id: str,
+        subscription_builder_updater: SubscriptionBuilderUpdater,
+    ) -> SubscriptionBuilderApiEntity:
+        """
+        Update a trigger subscription validation.
+        """
+        with self._locked_updated_subscription_builder(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            provider_id=provider_id,
+            subscription_builder_id=subscription_builder_id,
+            subscription_builder_updater=subscription_builder_updater,
+        ) as (provider_controller, subscription_builder_cache):
             return self.builder_to_api_entity(controller=provider_controller, entity=subscription_builder_cache)
 
     def update_and_verify_builder(
@@ -169,31 +185,13 @@ class TriggerSubscriptionBuilderService:
         Atomically update and verify a subscription builder.
         This ensures the verification is done on the exact data that was just updated.
         """
-        subscription_id = subscription_builder_id
-        # Reject foreign builders before provider I/O, then revalidate under the lock.
-        self._require_owned_subscription_builder(
+        with self._locked_updated_subscription_builder(
             tenant_id=tenant_id,
             user_id=user_id,
             provider_id=provider_id,
             subscription_builder_id=subscription_builder_id,
-        )
-        provider_controller = self._get_provider(tenant_id=tenant_id, provider_id=provider_id)
-        if not provider_controller:
-            raise ValueError(f"Provider {provider_id} not found")
-
-        # Acquire lock for the entire update + verify operation
-        with self._builders.lock(subscription_id=subscription_id):
-            subscription_builder_cache = self._require_owned_subscription_builder(
-                tenant_id=tenant_id,
-                user_id=user_id,
-                provider_id=provider_id,
-                subscription_builder_id=subscription_builder_id,
-            )
-
-            # Update
-            subscription_builder_updater.update(subscription_builder_cache)
-            self._builders.save(builder=subscription_builder_cache)
-
+            subscription_builder_updater=subscription_builder_updater,
+        ) as (provider_controller, subscription_builder_cache):
             # Verify (using the just-updated data)
             if subscription_builder_cache.credential_type == CredentialType.OAUTH2:
                 return {"verified": bool(subscription_builder_cache.credentials)}
@@ -220,31 +218,13 @@ class TriggerSubscriptionBuilderService:
         Atomically update and build a subscription builder.
         This ensures the build uses the exact data that was just updated.
         """
-        subscription_id = subscription_builder_id
-        # Reject foreign builders before provider I/O, then revalidate under the lock.
-        self._require_owned_subscription_builder(
+        with self._locked_updated_subscription_builder(
             tenant_id=tenant_id,
             user_id=user_id,
             provider_id=provider_id,
             subscription_builder_id=subscription_builder_id,
-        )
-        provider_controller = self._get_provider(tenant_id=tenant_id, provider_id=provider_id)
-        if not provider_controller:
-            raise ValueError(f"Provider {provider_id} not found")
-
-        # Acquire lock for the entire update + build operation
-        with self._builders.lock(subscription_id=subscription_id):
-            subscription_builder = self._require_owned_subscription_builder(
-                tenant_id=tenant_id,
-                user_id=user_id,
-                provider_id=provider_id,
-                subscription_builder_id=subscription_builder_id,
-            )
-
-            # Update
-            subscription_builder_updater.update(subscription_builder)
-            self._builders.save(builder=subscription_builder)
-
+            subscription_builder_updater=subscription_builder_updater,
+        ) as (provider_controller, subscription_builder):
             if not subscription_builder.name:
                 raise ValueError("Subscription builder name is required")
 
@@ -298,7 +278,7 @@ class TriggerSubscriptionBuilderService:
                 )
 
             # Delete the builder after successful subscription creation
-            self._builders.delete(subscription_id=subscription_id)
+            self._builders.delete(subscription_id=subscription_builder_id)
 
     @staticmethod
     def builder_to_api_entity(
