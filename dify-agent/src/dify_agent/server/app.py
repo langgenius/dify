@@ -177,6 +177,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
                 knowledge_session_store=knowledge_store,
             ),
             shutdown_grace_seconds=resolved_settings.shutdown_grace_seconds,
+            max_active_runs=resolved_settings.max_active_runs,
             run_timeout_seconds=resolved_settings.run_timeout_seconds,
             stream_text_delta_coalescing_enabled=resolved_settings.stream_text_delta_coalescing_enabled,
             stream_text_delta_flush_interval_seconds=(resolved_settings.stream_text_delta_flush_interval_ms / 1000),
