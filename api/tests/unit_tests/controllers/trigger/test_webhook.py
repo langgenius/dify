@@ -19,15 +19,18 @@ from sqlalchemy.pool import QueuePool
 from werkzeug.test import EnvironBuilder, TestResponse
 
 from controllers.trigger import bp
+from controllers.trigger.webhook_request import WebhookRequestParser
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from enums import DeploymentEdition
 from extensions.ext_storage import storage
+from graphon.file import File
 from graphon.file.runtime import use_workflow_file_runtime
 from models.enums import AppTriggerStatus, AppTriggerType, EndUserType, WorkflowTriggerStatus
 from models.model import AppMode, EndUser
 from models.tools import ToolFile
 from models.trigger import AppTrigger, WorkflowTriggerLog, WorkflowWebhookTrigger
 from models.workflow import Workflow
+from services.trigger.webhook_service import WebhookContext
 from tasks.async_workflow_tasks import _SANDBOX_QUEUE, execute_workflow_sandbox
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_app, make_workflow
@@ -284,7 +287,7 @@ def test_configured_response_preserves_status_and_json_shape(
 
 
 @pytest.mark.parametrize("debug", [False, True])
-@pytest.mark.parametrize("problem", ["method", "json", "required"])
+@pytest.mark.parametrize("problem", ["method", "json", "required", "required-file"])
 def test_request_errors_are_400_before_execution(
     harness: _Harness, webhook: _Webhook, debug: bool, problem: str
 ) -> None:
@@ -293,15 +296,91 @@ def test_request_errors_are_400_before_execution(
         response = Context().run(harness.client.get, url)
     elif problem == "json":
         response = Context().run(harness.client.post, url, data="{bad", content_type="application/json")
-    else:
+    elif problem == "required":
         _configure(harness, webhook, body=[{"name": "required", "type": "string", "required": True}])
         response = Context().run(harness.client.post, url, json={})
+    else:
+        _configure(
+            harness,
+            webhook,
+            content_type="multipart/form-data",
+            body=[{"name": "invoice", "type": "file", "required": True}],
+        )
+        response = Context().run(harness.client.post, url, data={"note": "monthly"}, content_type="multipart/form-data")
     assert response.status_code == HTTPStatus.BAD_REQUEST
     assert response.get_json()["error"] == "Bad Request"
     assert response.get_json()["message"]
     with harness.session_factory() as session:
         assert session.scalar(select(WorkflowTriggerLog)) is None
         assert session.scalar(select(EndUser)) is None
+
+
+@pytest.mark.parametrize(
+    ("debug", "mismatch"), [(False, "method"), (True, "method"), (False, "content-type"), (True, "content-type")]
+)
+# spec: trigger-webhooks/method-or-content-type-mismatch-is-rejected
+def test_multipart_metadata_mismatch_precedes_storage(
+    harness: _Harness, webhook: _Webhook, monkeypatch: pytest.MonkeyPatch, debug: bool, mismatch: str
+) -> None:
+    """A mismatched multipart request must return 400 without attempting upload or execution."""
+    _configure(
+        harness,
+        webhook,
+        content_type="multipart/form-data" if mismatch == "method" else "application/json",
+        body=[{"name": "invoice", "type": "file", "required": True}],
+    )
+
+    upload_attempts: list[bytes] = []
+    create_file = WebhookRequestParser._create_file_from_binary
+
+    def record_upload(
+        parser: WebhookRequestParser, file_content: bytes, mimetype: str, webhook_trigger: WebhookContext
+    ) -> File:
+        """Record each attempt before forwarding the upload, even if storage fails."""
+        upload_attempts.append(file_content)
+        return create_file(parser, file_content, mimetype, webhook_trigger)
+
+    monkeypatch.setattr(WebhookRequestParser, "_create_file_from_binary", record_upload)
+    response = Context().run(
+        harness.client.open,
+        webhook.debug_url if debug else webhook.url,
+        method="PUT" if mismatch == "method" else "POST",
+        data={"invoice": (BytesIO(b"invoice"), "invoice.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert "mismatch" in response.get_json()["message"]
+    assert upload_attempts == []
+    with harness.session_factory() as session:
+        assert session.scalar(select(WorkflowTriggerLog)) is None
+        assert session.scalar(select(EndUser)) is None
+
+
+@pytest.mark.parametrize("debug", [False, True])
+def test_required_file_storage_failure_is_server_error(
+    harness: _Harness, webhook: _Webhook, monkeypatch: pytest.MonkeyPatch, debug: bool
+) -> None:
+    _configure(
+        harness,
+        webhook,
+        content_type="multipart/form-data",
+        body=[{"name": "invoice", "type": "file", "required": True}],
+    )
+
+    def fail_upload(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("private storage failure")
+
+    monkeypatch.setattr(WebhookRequestParser, "_create_file_from_binary", fail_upload)
+    response = Context().run(
+        harness.client.post,
+        webhook.debug_url if debug else webhook.url,
+        data={"invoice": (BytesIO(b"invoice"), "invoice.pdf")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert response.get_json() == {"error": "Internal server error", "message": "An internal error has occurred."}
+    with harness.session_factory() as session:
+        assert session.scalar(select(WorkflowTriggerLog)) is None
 
 
 @pytest.mark.parametrize("debug", [False, True])
@@ -503,11 +582,19 @@ def test_corrupt_stored_workflow_returns_500_instead_of_client_validation_error(
     assert response.get_json() == {"error": "Internal server error", "message": "An internal error has occurred."}
 
 
-@pytest.mark.parametrize("content_type", ["multipart/form-data", "application/octet-stream"])
+@pytest.mark.parametrize(
+    ("content_type", "required"),
+    [("multipart/form-data", False), ("multipart/form-data", True), ("application/octet-stream", False)],
+)
 def test_uploaded_files_use_real_tool_file_storage_and_detached_workflow_inputs(
-    harness: _Harness, webhook: _Webhook, broker: SimpleQueue, content_type: str
+    harness: _Harness, webhook: _Webhook, broker: SimpleQueue, content_type: str, required: bool
 ) -> None:
-    _configure(harness, webhook, content_type=content_type)
+    _configure(
+        harness,
+        webhook,
+        content_type=content_type,
+        body=[{"name": "upload", "type": "file", "required": True}] if required else [],
+    )
     content = b"webhook upload bytes"
     data = (
         {"upload": (BytesIO(content), "sample.txt"), "caption": "incoming"}
