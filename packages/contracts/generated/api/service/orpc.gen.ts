@@ -252,6 +252,22 @@ import {
   zGetParametersResponse,
   zGetRootResponse,
   zGetSiteResponse,
+  zGetStatisticsAverageResponseTimeQuery,
+  zGetStatisticsAverageResponseTimeResponse,
+  zGetStatisticsAverageSessionInteractionsQuery,
+  zGetStatisticsAverageSessionInteractionsResponse,
+  zGetStatisticsDailyConversationsQuery,
+  zGetStatisticsDailyConversationsResponse,
+  zGetStatisticsDailyEndUsersQuery,
+  zGetStatisticsDailyEndUsersResponse,
+  zGetStatisticsDailyMessagesQuery,
+  zGetStatisticsDailyMessagesResponse,
+  zGetStatisticsTokenCostsQuery,
+  zGetStatisticsTokenCostsResponse,
+  zGetStatisticsTokensPerSecondQuery,
+  zGetStatisticsTokensPerSecondResponse,
+  zGetStatisticsUserSatisfactionRateQuery,
+  zGetStatisticsUserSatisfactionRateResponse,
   zGetWorkflowByWorkflowRunIdEventsPath,
   zGetWorkflowByWorkflowRunIdEventsQuery,
   zGetWorkflowByWorkflowRunIdEventsResponse,
@@ -5097,6 +5113,197 @@ export const site = {
 }
 
 /**
+ * Get Average Response Time Statistics
+ *
+ * Retrieve average response times for the authenticated application. This statistic is supported for completion applications.
+ */
+export const get66 = oc
+  .route({
+    description:
+      'Retrieve average response times for the authenticated application. This statistic is supported for completion applications.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getStatisticsAverageResponseTime',
+    path: '/statistics/average-response-time',
+    summary: 'Get Average Response Time Statistics',
+    tags: ['Statistics'],
+  })
+  .input(z.object({ query: zGetStatisticsAverageResponseTimeQuery.optional() }).optional())
+  .output(zGetStatisticsAverageResponseTimeResponse)
+
+export const averageResponseTime = {
+  get: get66,
+}
+
+/**
+ * Get Average Session Interactions
+ *
+ * Retrieve average interactions per session for the authenticated application. Supported application modes include chat, agent chat, advanced chat, and agent.
+ */
+export const get67 = oc
+  .route({
+    description:
+      'Retrieve average interactions per session for the authenticated application. Supported application modes include chat, agent chat, advanced chat, and agent.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getStatisticsAverageSessionInteractions',
+    path: '/statistics/average-session-interactions',
+    summary: 'Get Average Session Interactions',
+    tags: ['Statistics'],
+  })
+  .input(z.object({ query: zGetStatisticsAverageSessionInteractionsQuery.optional() }).optional())
+  .output(zGetStatisticsAverageSessionInteractionsResponse)
+
+export const averageSessionInteractions = {
+  get: get67,
+}
+
+/**
+ * Get Daily Conversation Statistics
+ *
+ * Retrieve daily conversation counts for the authenticated application.
+ */
+export const get68 = oc
+  .route({
+    description: 'Retrieve daily conversation counts for the authenticated application.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getStatisticsDailyConversations',
+    path: '/statistics/daily-conversations',
+    summary: 'Get Daily Conversation Statistics',
+    tags: ['Statistics'],
+  })
+  .input(z.object({ query: zGetStatisticsDailyConversationsQuery.optional() }).optional())
+  .output(zGetStatisticsDailyConversationsResponse)
+
+export const dailyConversations = {
+  get: get68,
+}
+
+/**
+ * Get Daily End User Statistics
+ *
+ * Retrieve daily end-user counts for the authenticated application.
+ */
+export const get69 = oc
+  .route({
+    description: 'Retrieve daily end-user counts for the authenticated application.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getStatisticsDailyEndUsers',
+    path: '/statistics/daily-end-users',
+    summary: 'Get Daily End User Statistics',
+    tags: ['Statistics'],
+  })
+  .input(z.object({ query: zGetStatisticsDailyEndUsersQuery.optional() }).optional())
+  .output(zGetStatisticsDailyEndUsersResponse)
+
+export const dailyEndUsers = {
+  get: get69,
+}
+
+/**
+ * Get Daily Message Statistics
+ *
+ * Retrieve daily message counts for the authenticated application.
+ */
+export const get70 = oc
+  .route({
+    description: 'Retrieve daily message counts for the authenticated application.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getStatisticsDailyMessages',
+    path: '/statistics/daily-messages',
+    summary: 'Get Daily Message Statistics',
+    tags: ['Statistics'],
+  })
+  .input(z.object({ query: zGetStatisticsDailyMessagesQuery.optional() }).optional())
+  .output(zGetStatisticsDailyMessagesResponse)
+
+export const dailyMessages = {
+  get: get70,
+}
+
+/**
+ * Get Token Usage and Cost Statistics
+ *
+ * Retrieve daily token consumption and cost statistics for the authenticated application.
+ */
+export const get71 = oc
+  .route({
+    description:
+      'Retrieve daily token consumption and cost statistics for the authenticated application.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getStatisticsTokenCosts',
+    path: '/statistics/token-costs',
+    summary: 'Get Token Usage and Cost Statistics',
+    tags: ['Statistics'],
+  })
+  .input(z.object({ query: zGetStatisticsTokenCostsQuery.optional() }).optional())
+  .output(zGetStatisticsTokenCostsResponse)
+
+export const tokenCosts = {
+  get: get71,
+}
+
+/**
+ * Get Tokens Per Second Statistics
+ *
+ * Retrieve token generation throughput statistics for the authenticated application.
+ */
+export const get72 = oc
+  .route({
+    description:
+      'Retrieve token generation throughput statistics for the authenticated application.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getStatisticsTokensPerSecond',
+    path: '/statistics/tokens-per-second',
+    summary: 'Get Tokens Per Second Statistics',
+    tags: ['Statistics'],
+  })
+  .input(z.object({ query: zGetStatisticsTokensPerSecondQuery.optional() }).optional())
+  .output(zGetStatisticsTokensPerSecondResponse)
+
+export const tokensPerSecond = {
+  get: get72,
+}
+
+/**
+ * Get User Satisfaction Statistics
+ *
+ * Retrieve user satisfaction rates for the authenticated application.
+ */
+export const get73 = oc
+  .route({
+    description: 'Retrieve user satisfaction rates for the authenticated application.',
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getStatisticsUserSatisfactionRate',
+    path: '/statistics/user-satisfaction-rate',
+    summary: 'Get User Satisfaction Statistics',
+    tags: ['Statistics'],
+  })
+  .input(z.object({ query: zGetStatisticsUserSatisfactionRateQuery.optional() }).optional())
+  .output(zGetStatisticsUserSatisfactionRateResponse)
+
+export const userSatisfactionRate = {
+  get: get73,
+}
+
+export const statistics = {
+  averageResponseTime,
+  averageSessionInteractions,
+  dailyConversations,
+  dailyEndUsers,
+  dailyMessages,
+  tokenCosts,
+  tokensPerSecond,
+  userSatisfactionRate,
+}
+
+/**
  * Convert Text to Audio
  *
  * Convert text to speech.
@@ -5136,7 +5343,7 @@ export const textToAudio = {
  *
  * Resume the Server-Sent Events stream for a workflow run after a pause or a dropped SSE connection. For runs that have already finished, the stream emits a single `workflow_finished` event and closes.
  */
-export const get66 = oc
+export const get74 = oc
   .route({
     description:
       'Resume the Server-Sent Events stream for a workflow run after a pause or a dropped SSE connection. For runs that have already finished, the stream emits a single `workflow_finished` event and closes.',
@@ -5157,7 +5364,7 @@ export const get66 = oc
   .errors({ not_workflow_app: { status: 400, data: zNotWorkflowAppError } })
 
 export const events = {
-  get: get66,
+  get: get74,
 }
 
 export const byWorkflowRunId = {
@@ -5173,7 +5380,7 @@ export const workflow = {
  *
  * Retrieve paginated workflow execution logs with filtering options.
  */
-export const get67 = oc
+export const get75 = oc
   .route({
     description: 'Retrieve paginated workflow execution logs with filtering options.',
     inputStructure: 'detailed',
@@ -5187,7 +5394,7 @@ export const get67 = oc
   .output(zGetWorkflowsLogsResponse)
 
 export const logs = {
-  get: get67,
+  get: get75,
 }
 
 /**
@@ -5195,7 +5402,7 @@ export const logs = {
  *
  * Retrieve the current execution results of a workflow task based on the workflow execution ID.
  */
-export const get68 = oc
+export const get76 = oc
   .route({
     description:
       'Retrieve the current execution results of a workflow task based on the workflow execution ID.',
@@ -5211,7 +5418,7 @@ export const get68 = oc
   .errors({ not_workflow_app: { status: 400, data: zNotWorkflowAppError } })
 
 export const byWorkflowRunId2 = {
-  get: get68,
+  get: get76,
 }
 
 /**
@@ -5345,7 +5552,7 @@ export const workflows = {
  *
  * Retrieve the list of available models by type. Primarily used to query `text-embedding` and `rerank` models for knowledge base configuration.
  */
-export const get69 = oc
+export const get77 = oc
   .route({
     description:
       'Retrieve the list of available models by type. Primarily used to query `text-embedding` and `rerank` models for knowledge base configuration.',
@@ -5360,7 +5567,7 @@ export const get69 = oc
   .output(zGetWorkspacesCurrentModelsModelTypesByModelTypeResponse)
 
 export const byModelType = {
-  get: get69,
+  get: get77,
 }
 
 export const modelTypes = {
@@ -5397,6 +5604,7 @@ export const contract = {
   meta,
   parameters,
   site,
+  statistics,
   textToAudio,
   workflow,
   workflows,

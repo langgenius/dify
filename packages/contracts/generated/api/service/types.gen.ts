@@ -637,6 +637,33 @@ export type ConversationVariablesQuery = {
 
 export type CustomConfigurationStatus = 'active' | 'no-configure'
 
+export type DailyConversationItem = {
+  conversation_count: number
+  date: string
+}
+
+export type DailyConversationResponse = {
+  data: Array<DailyConversationItem>
+}
+
+export type DailyEndUserItem = {
+  date: string
+  terminal_count: number
+}
+
+export type DailyEndUserResponse = {
+  data: Array<DailyEndUserItem>
+}
+
+export type DailyMessageItem = {
+  date: string
+  message_count: number
+}
+
+export type DailyMessageResponse = {
+  data: Array<DailyMessageItem>
+}
+
 export type DatasetBoundTagListResponse = {
   data: Array<DatasetBoundTagResponse>
   total: number
@@ -4096,6 +4123,15 @@ export type RerankingModel = {
   reranking_provider_name?: string | null
 }
 
+export type ResponseTimeItem = {
+  date: string
+  latency: number
+}
+
+export type ResponseTimeResponse = {
+  data: Array<ResponseTimeItem>
+}
+
 export type ResultResponse = {
   result: string
 }
@@ -4307,6 +4343,15 @@ export type ServiceSpeechPayloadWithUser = (
   voice?: string | null
 }
 
+export type SessionInteractionItem = {
+  date: string
+  interactions: number
+}
+
+export type SessionInteractionResponse = {
+  data: Array<SessionInteractionItem>
+}
+
 export type SimpleAccountResponse = {
   email: string
   id: string
@@ -4368,6 +4413,12 @@ export type SpeechToTextDisabledError = ErrorResponse & {
   status: 400
 }
 
+export type StatisticQuery = {
+  end?: string | null
+  start?: string | null
+  timezone?: string
+}
+
 export type StringListSource = {
   selector?: Array<string>
   type: ValueSourceType
@@ -4418,6 +4469,26 @@ export type TagUpdatePayload = {
   tag_id: string
 }
 
+export type TokenCostItem = {
+  currency?: string | null
+  date: string
+  token_count?: number | null
+  total_price?: string | null
+}
+
+export type TokenCostResponse = {
+  data: Array<TokenCostItem>
+}
+
+export type TokensPerSecondItem = {
+  date: string
+  tps: number
+}
+
+export type TokensPerSecondResponse = {
+  data: Array<TokensPerSecondItem>
+}
+
 export type TooManyFilesError = ErrorResponse & {
   code: 'too_many_files'
   status: 400
@@ -4459,6 +4530,15 @@ export type UserActionConfig = {
   button_style?: ButtonStyle
   id: string
   title: string
+}
+
+export type UserSatisfactionItem = {
+  date: string
+  rate: number
+}
+
+export type UserSatisfactionResponse = {
+  data: Array<UserSatisfactionItem>
 }
 
 export type ValueSourceType = 'constant' | 'variable'
@@ -9397,6 +9477,230 @@ export type GetSiteResponses = {
 }
 
 export type GetSiteResponse = GetSiteResponses[keyof GetSiteResponses]
+
+export type GetStatisticsAverageResponseTimeData = {
+  body?: never
+  path?: never
+  query?: {
+    end?: string
+    start?: string
+    timezone?: string
+  }
+  url: '/statistics/average-response-time'
+}
+
+export type GetStatisticsAverageResponseTimeErrors = {
+  400: ErrorResponse
+  401: ErrorResponse
+  403: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetStatisticsAverageResponseTimeError =
+  GetStatisticsAverageResponseTimeErrors[keyof GetStatisticsAverageResponseTimeErrors]
+
+export type GetStatisticsAverageResponseTimeResponses = {
+  200: ResponseTimeResponse
+}
+
+export type GetStatisticsAverageResponseTimeResponse =
+  GetStatisticsAverageResponseTimeResponses[keyof GetStatisticsAverageResponseTimeResponses]
+
+export type GetStatisticsAverageSessionInteractionsData = {
+  body?: never
+  path?: never
+  query?: {
+    end?: string
+    start?: string
+    timezone?: string
+  }
+  url: '/statistics/average-session-interactions'
+}
+
+export type GetStatisticsAverageSessionInteractionsErrors = {
+  400: ErrorResponse
+  401: ErrorResponse
+  403: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetStatisticsAverageSessionInteractionsError =
+  GetStatisticsAverageSessionInteractionsErrors[keyof GetStatisticsAverageSessionInteractionsErrors]
+
+export type GetStatisticsAverageSessionInteractionsResponses = {
+  200: SessionInteractionResponse
+}
+
+export type GetStatisticsAverageSessionInteractionsResponse =
+  GetStatisticsAverageSessionInteractionsResponses[keyof GetStatisticsAverageSessionInteractionsResponses]
+
+export type GetStatisticsDailyConversationsData = {
+  body?: never
+  path?: never
+  query?: {
+    end?: string
+    start?: string
+    timezone?: string
+  }
+  url: '/statistics/daily-conversations'
+}
+
+export type GetStatisticsDailyConversationsErrors = {
+  400: ErrorResponse
+  401: ErrorResponse
+  403: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetStatisticsDailyConversationsError =
+  GetStatisticsDailyConversationsErrors[keyof GetStatisticsDailyConversationsErrors]
+
+export type GetStatisticsDailyConversationsResponses = {
+  200: DailyConversationResponse
+}
+
+export type GetStatisticsDailyConversationsResponse =
+  GetStatisticsDailyConversationsResponses[keyof GetStatisticsDailyConversationsResponses]
+
+export type GetStatisticsDailyEndUsersData = {
+  body?: never
+  path?: never
+  query?: {
+    end?: string
+    start?: string
+    timezone?: string
+  }
+  url: '/statistics/daily-end-users'
+}
+
+export type GetStatisticsDailyEndUsersErrors = {
+  400: ErrorResponse
+  401: ErrorResponse
+  403: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetStatisticsDailyEndUsersError =
+  GetStatisticsDailyEndUsersErrors[keyof GetStatisticsDailyEndUsersErrors]
+
+export type GetStatisticsDailyEndUsersResponses = {
+  200: DailyEndUserResponse
+}
+
+export type GetStatisticsDailyEndUsersResponse =
+  GetStatisticsDailyEndUsersResponses[keyof GetStatisticsDailyEndUsersResponses]
+
+export type GetStatisticsDailyMessagesData = {
+  body?: never
+  path?: never
+  query?: {
+    end?: string
+    start?: string
+    timezone?: string
+  }
+  url: '/statistics/daily-messages'
+}
+
+export type GetStatisticsDailyMessagesErrors = {
+  400: ErrorResponse
+  401: ErrorResponse
+  403: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetStatisticsDailyMessagesError =
+  GetStatisticsDailyMessagesErrors[keyof GetStatisticsDailyMessagesErrors]
+
+export type GetStatisticsDailyMessagesResponses = {
+  200: DailyMessageResponse
+}
+
+export type GetStatisticsDailyMessagesResponse =
+  GetStatisticsDailyMessagesResponses[keyof GetStatisticsDailyMessagesResponses]
+
+export type GetStatisticsTokenCostsData = {
+  body?: never
+  path?: never
+  query?: {
+    end?: string
+    start?: string
+    timezone?: string
+  }
+  url: '/statistics/token-costs'
+}
+
+export type GetStatisticsTokenCostsErrors = {
+  400: ErrorResponse
+  401: ErrorResponse
+  403: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetStatisticsTokenCostsError =
+  GetStatisticsTokenCostsErrors[keyof GetStatisticsTokenCostsErrors]
+
+export type GetStatisticsTokenCostsResponses = {
+  200: TokenCostResponse
+}
+
+export type GetStatisticsTokenCostsResponse =
+  GetStatisticsTokenCostsResponses[keyof GetStatisticsTokenCostsResponses]
+
+export type GetStatisticsTokensPerSecondData = {
+  body?: never
+  path?: never
+  query?: {
+    end?: string
+    start?: string
+    timezone?: string
+  }
+  url: '/statistics/tokens-per-second'
+}
+
+export type GetStatisticsTokensPerSecondErrors = {
+  400: ErrorResponse
+  401: ErrorResponse
+  403: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetStatisticsTokensPerSecondError =
+  GetStatisticsTokensPerSecondErrors[keyof GetStatisticsTokensPerSecondErrors]
+
+export type GetStatisticsTokensPerSecondResponses = {
+  200: TokensPerSecondResponse
+}
+
+export type GetStatisticsTokensPerSecondResponse =
+  GetStatisticsTokensPerSecondResponses[keyof GetStatisticsTokensPerSecondResponses]
+
+export type GetStatisticsUserSatisfactionRateData = {
+  body?: never
+  path?: never
+  query?: {
+    end?: string
+    start?: string
+    timezone?: string
+  }
+  url: '/statistics/user-satisfaction-rate'
+}
+
+export type GetStatisticsUserSatisfactionRateErrors = {
+  400: ErrorResponse
+  401: ErrorResponse
+  403: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetStatisticsUserSatisfactionRateError =
+  GetStatisticsUserSatisfactionRateErrors[keyof GetStatisticsUserSatisfactionRateErrors]
+
+export type GetStatisticsUserSatisfactionRateResponses = {
+  200: UserSatisfactionResponse
+}
+
+export type GetStatisticsUserSatisfactionRateResponse =
+  GetStatisticsUserSatisfactionRateResponses[keyof GetStatisticsUserSatisfactionRateResponses]
 
 export type PostTextToAudioData = {
   body: ServiceSpeechPayloadWithUser

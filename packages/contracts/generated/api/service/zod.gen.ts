@@ -517,6 +517,51 @@ export const zConversationVariablesQuery = z.object({
 export const zCustomConfigurationStatus = z.enum(['active', 'no-configure'])
 
 /**
+ * DailyConversationItem
+ */
+export const zDailyConversationItem = z.object({
+  conversation_count: z.int(),
+  date: z.string(),
+})
+
+/**
+ * DailyConversationResponse
+ */
+export const zDailyConversationResponse = z.object({
+  data: z.array(zDailyConversationItem),
+})
+
+/**
+ * DailyEndUserItem
+ */
+export const zDailyEndUserItem = z.object({
+  date: z.string(),
+  terminal_count: z.int(),
+})
+
+/**
+ * DailyEndUserResponse
+ */
+export const zDailyEndUserResponse = z.object({
+  data: z.array(zDailyEndUserItem),
+})
+
+/**
+ * DailyMessageItem
+ */
+export const zDailyMessageItem = z.object({
+  date: z.string(),
+  message_count: z.int(),
+})
+
+/**
+ * DailyMessageResponse
+ */
+export const zDailyMessageResponse = z.object({
+  data: z.array(zDailyMessageItem),
+})
+
+/**
  * DatasetBoundTagResponse
  */
 export const zDatasetBoundTagResponse = z.object({
@@ -4645,6 +4690,21 @@ export const zRerankingModel = z.object({
 })
 
 /**
+ * ResponseTimeItem
+ */
+export const zResponseTimeItem = z.object({
+  date: z.string(),
+  latency: z.number(),
+})
+
+/**
+ * ResponseTimeResponse
+ */
+export const zResponseTimeResponse = z.object({
+  data: z.array(zResponseTimeItem),
+})
+
+/**
  * ResultResponse
  */
 export const zResultResponse = z.object({
@@ -5025,6 +5085,21 @@ export const zServiceSpeechPayloadWithUser = z.intersection(
 )
 
 /**
+ * SessionInteractionItem
+ */
+export const zSessionInteractionItem = z.object({
+  date: z.string(),
+  interactions: z.number(),
+})
+
+/**
+ * SessionInteractionResponse
+ */
+export const zSessionInteractionResponse = z.object({
+  data: z.array(zSessionInteractionItem),
+})
+
+/**
  * SimpleAccountResponse
  */
 export const zSimpleAccountResponse = z.object({
@@ -5119,6 +5194,15 @@ export const zSpeechToTextDisabledError = zErrorResponse.and(
     status: z.literal(400),
   }),
 )
+
+/**
+ * StatisticQuery
+ */
+export const zStatisticQuery = z.object({
+  end: z.string().nullish(),
+  start: z.string().nullish(),
+  timezone: z.string().optional().default('UTC'),
+})
 
 /**
  * SystemParameters
@@ -5527,6 +5611,41 @@ export const zTagUpdatePayload = z.object({
 })
 
 /**
+ * TokenCostItem
+ */
+export const zTokenCostItem = z.object({
+  currency: z.string().nullish(),
+  date: z.string(),
+  token_count: z.int().nullish(),
+  total_price: z
+    .string()
+    .regex(/^(?![-+.]*$)[+-]?0*\d*\.?\d*$/)
+    .nullish(),
+})
+
+/**
+ * TokenCostResponse
+ */
+export const zTokenCostResponse = z.object({
+  data: z.array(zTokenCostItem),
+})
+
+/**
+ * TokensPerSecondItem
+ */
+export const zTokensPerSecondItem = z.object({
+  date: z.string(),
+  tps: z.number(),
+})
+
+/**
+ * TokensPerSecondResponse
+ */
+export const zTokensPerSecondResponse = z.object({
+  data: z.array(zTokensPerSecondItem),
+})
+
+/**
  * TooManyFilesError
  *
  * Only one file is allowed.
@@ -5660,6 +5779,21 @@ export const zUserActionConfig = z.object({
     .max(20)
     .regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
   title: z.string().max(100),
+})
+
+/**
+ * UserSatisfactionItem
+ */
+export const zUserSatisfactionItem = z.object({
+  date: z.string(),
+  rate: z.number(),
+})
+
+/**
+ * UserSatisfactionResponse
+ */
+export const zUserSatisfactionResponse = z.object({
+  data: z.array(zUserSatisfactionItem),
 })
 
 /**
@@ -8259,6 +8393,94 @@ export const zGetParametersResponse = zParameters
  * WebApp settings of the application.
  */
 export const zGetSiteResponse = zSite
+
+export const zGetStatisticsAverageResponseTimeQuery = z.object({
+  end: z.string().optional(),
+  start: z.string().optional(),
+  timezone: z.string().optional().default('UTC'),
+})
+
+/**
+ * Average response time statistics retrieved successfully.
+ */
+export const zGetStatisticsAverageResponseTimeResponse = zResponseTimeResponse
+
+export const zGetStatisticsAverageSessionInteractionsQuery = z.object({
+  end: z.string().optional(),
+  start: z.string().optional(),
+  timezone: z.string().optional().default('UTC'),
+})
+
+/**
+ * Average session interaction statistics retrieved successfully.
+ */
+export const zGetStatisticsAverageSessionInteractionsResponse = zSessionInteractionResponse
+
+export const zGetStatisticsDailyConversationsQuery = z.object({
+  end: z.string().optional(),
+  start: z.string().optional(),
+  timezone: z.string().optional().default('UTC'),
+})
+
+/**
+ * Daily conversation statistics retrieved successfully.
+ */
+export const zGetStatisticsDailyConversationsResponse = zDailyConversationResponse
+
+export const zGetStatisticsDailyEndUsersQuery = z.object({
+  end: z.string().optional(),
+  start: z.string().optional(),
+  timezone: z.string().optional().default('UTC'),
+})
+
+/**
+ * Daily end-user statistics retrieved successfully.
+ */
+export const zGetStatisticsDailyEndUsersResponse = zDailyEndUserResponse
+
+export const zGetStatisticsDailyMessagesQuery = z.object({
+  end: z.string().optional(),
+  start: z.string().optional(),
+  timezone: z.string().optional().default('UTC'),
+})
+
+/**
+ * Daily message statistics retrieved successfully.
+ */
+export const zGetStatisticsDailyMessagesResponse = zDailyMessageResponse
+
+export const zGetStatisticsTokenCostsQuery = z.object({
+  end: z.string().optional(),
+  start: z.string().optional(),
+  timezone: z.string().optional().default('UTC'),
+})
+
+/**
+ * Token usage and cost statistics retrieved successfully.
+ */
+export const zGetStatisticsTokenCostsResponse = zTokenCostResponse
+
+export const zGetStatisticsTokensPerSecondQuery = z.object({
+  end: z.string().optional(),
+  start: z.string().optional(),
+  timezone: z.string().optional().default('UTC'),
+})
+
+/**
+ * Tokens per second statistics retrieved successfully.
+ */
+export const zGetStatisticsTokensPerSecondResponse = zTokensPerSecondResponse
+
+export const zGetStatisticsUserSatisfactionRateQuery = z.object({
+  end: z.string().optional(),
+  start: z.string().optional(),
+  timezone: z.string().optional().default('UTC'),
+})
+
+/**
+ * User satisfaction statistics retrieved successfully.
+ */
+export const zGetStatisticsUserSatisfactionRateResponse = zUserSatisfactionResponse
 
 export const zPostTextToAudioBody = zServiceSpeechPayloadWithUser
 

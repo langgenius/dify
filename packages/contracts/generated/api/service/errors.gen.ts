@@ -1529,9 +1529,9 @@ export const post59Errors = {
   workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
 }
 
-export const get66Errors = { not_workflow_app: { status: 400, data: zNotWorkflowAppError } }
+export const get74Errors = { not_workflow_app: { status: 400, data: zNotWorkflowAppError } }
 
-export const get68Errors = { not_workflow_app: { status: 400, data: zNotWorkflowAppError } }
+export const get76Errors = { not_workflow_app: { status: 400, data: zNotWorkflowAppError } }
 
 export const post60Errors = {
   completion_request_error: { status: 400, data: zCompletionRequestError },
