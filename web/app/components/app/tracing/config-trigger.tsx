@@ -5,6 +5,7 @@ import { PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useTranslation } from 'react-i18next'
+import providerIcons from './provider-icons.module.css'
 import { tracingProviders } from './providers'
 import { TracingIcon } from './tracing-icon'
 
@@ -22,7 +23,9 @@ export function TracingConfigTrigger({
   onAim?: () => void
 }) {
   const { t } = useTranslation(['app'])
-  const providerIconClassName = provider ? tracingProviders[provider].icon : undefined
+  const providerIconClassName = provider
+    ? cn(providerIcons[provider], tracingProviders[provider].iconWidth)
+    : undefined
 
   return (
     <PopoverTrigger
