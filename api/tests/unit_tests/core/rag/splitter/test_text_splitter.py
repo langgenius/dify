@@ -325,9 +325,29 @@ class TestFixedRecursiveCharacterTextSplitter:
         splitter = FixedRecursiveCharacterTextSplitter(fixed_separator="", chunk_size=8, chunk_overlap=0)
         assert splitter.split_text("第一句话。第二句话。第三句话。") == ["第一句话。", "第二句话。", "第三句话。"]
 
-    def test_collapses_repeated_spaces_when_splitting_words(self) -> None:
+    def test_preserves_consecutive_spaces_when_falling_back_to_words(self) -> None:
+        text = " ".join(f"token{i}" for i in range(24)).replace("token10 token11", "token10    token11")
         splitter = FixedRecursiveCharacterTextSplitter(
-            fixed_separator="", separators=[" ", ""], chunk_size=12, chunk_overlap=0
+            fixed_separator="\n\n", chunk_size=40, chunk_overlap=0, keep_separator=True
+        )
+
+        chunks = splitter.split_text(text)
+
+        assert len(chunks) > 1
+        assert any("token10    token11" in chunk for chunk in chunks)
+
+    def test_preserves_multiple_space_runs_inside_chunks_by_default(self) -> None:
+        text = "标题\n\n产品A  12   盒  SKU42    尾页"
+        splitter = FixedRecursiveCharacterTextSplitter(chunk_size=14, chunk_overlap=0)
+        assert splitter.split_text(text) == ["标题", "产品A  12   盒", "SKU42    尾页"]
+
+    def test_trims_spaces_at_overlapping_chunk_boundaries(self) -> None:
+        splitter = FixedRecursiveCharacterTextSplitter(chunk_size=7, chunk_overlap=3)
+        assert splitter.split_text("a  b  c  d  e") == ["a  b", "b  c", "c  d  e"]
+
+    def test_collapses_repeated_spaces_when_not_keeping_separators(self) -> None:
+        splitter = FixedRecursiveCharacterTextSplitter(
+            fixed_separator="", separators=[" ", ""], chunk_size=12, chunk_overlap=0, keep_separator=False
         )
         assert splitter.split_text("word1  word2   word3    word4") == ["word1 word2", "word3 word4"]
 
