@@ -1,6 +1,7 @@
 """Stateless application facade for Execution Binding lifecycle operations."""
 
 from dataclasses import dataclass
+import logging
 
 from dify_agent.protocol import (
     CreateExecutionBindingRequest,
@@ -17,6 +18,8 @@ from dify_agent.runtime_backend import (
     SharedWorkspaceUnsupportedError,
     WorkspacePreservationUnsupportedError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ExecutionBindingServiceError(RuntimeError):
@@ -52,6 +55,12 @@ class ExecutionBindingService:
         except BindingCapacityExhaustedError as exc:
             raise ExecutionBindingServiceError("binding_capacity_exhausted", str(exc), status_code=429) from exc
         except BindingCreateError as exc:
+            logger.warning(
+                "failed to create execution binding %s: %s",
+                request.binding_id,
+                exc,
+                extra={"binding_id": request.binding_id},
+            )
             raise ExecutionBindingServiceError("binding_create_failed", str(exc), status_code=502) from exc
         return CreateExecutionBindingResponse(
             binding_ref=allocation.binding_ref,
@@ -70,6 +79,12 @@ class ExecutionBindingService:
         except WorkspacePreservationUnsupportedError as exc:
             raise ExecutionBindingServiceError("workspace_preservation_unsupported", str(exc), status_code=409) from exc
         except BindingDestroyError as exc:
+            logger.warning(
+                "failed to destroy execution binding %s: %s",
+                request.binding_ref,
+                exc,
+                extra={"binding_ref": request.binding_ref},
+            )
             raise ExecutionBindingServiceError("binding_destroy_failed", str(exc), status_code=502) from exc
 
 

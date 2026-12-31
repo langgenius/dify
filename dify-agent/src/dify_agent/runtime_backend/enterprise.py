@@ -44,6 +44,7 @@ from dify_agent.runtime_backend.protocols import (
 from dify_agent.runtime_backend.shellctl import (
     ShellctlRuntimeLease,
     create_owned_shellctl_lease,
+    format_control_command_error,
     run_shellctl_control_command,
 )
 from shellctl.client import ShellctlClientError
@@ -222,7 +223,7 @@ class EnterpriseExecutionBindingBackend:
                 ),
             )
             if result.exit_code != 0:
-                raise BindingCreateError(result.output)
+                raise BindingCreateError(format_control_command_error(result))
             await data_plane.close()
             data_plane = None
             return ExecutionBindingAllocation(binding_ref=sandbox_id, workspace_ref=sandbox_id)

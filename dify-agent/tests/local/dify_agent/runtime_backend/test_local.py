@@ -15,6 +15,7 @@ from dify_agent.runtime_backend import (
     BindingDestroyError,
     ExecutionBindingCreateSpec,
     ExecutionBindingDestroySpec,
+    HomeSnapshotCreateError,
     HomeSnapshotCreateSpec,
 )
 from dify_agent.runtime_backend.local import LocalExecutionBindingBackend, LocalHomeSnapshotBackend
@@ -124,13 +125,16 @@ class _Factory:
 class _FailingFactory:
     clients: list[_Client] = field(default_factory=list)
     runs: list[_RunCall] = field(default_factory=list)
+    exit_code: int = 1
+    output: str = "primary shellctl failure"
+    close_error: Exception | None = field(default_factory=lambda: RuntimeError("secondary close failure"))
 
     def __call__(self) -> _Client:
         client = _Client(
             runs=self.runs,
-            exit_code=1,
-            output="primary shellctl failure",
-            close_error=RuntimeError("secondary close failure"),
+            exit_code=self.exit_code,
+            output=self.output,
+            close_error=self.close_error,
         )
         self.clients.append(client)
         return client
@@ -320,6 +324,37 @@ async def test_local_binding_create_failure_removes_partial_home_and_workspace()
 
 
 @pytest.mark.anyio
+async def test_local_binding_create_empty_output_failure_includes_exit_code_and_logs_partial_cleanup(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    factory = _FailingFactory(exit_code=125, output="", close_error=None)
+    backend = LocalExecutionBindingBackend(
+        endpoint="http://shellctl",
+        auth_token="",
+        materialized_home_root="/homes",
+        workspace_root="/workspaces",
+        snapshot_root="/snapshots",
+        client_factory=factory,  # pyright: ignore[reportArgumentType]
+    )
+
+    with caplog.at_level("WARNING", logger="dify_agent.runtime_backend.local"):
+        with pytest.raises(BindingCreateError, match=r"control command failed with exit code 125 \(no output\)"):
+            await backend.create_binding(
+                ExecutionBindingCreateSpec(
+                    tenant_id="tenant-1",
+                    agent_id="agent-1",
+                    binding_id="binding-1",
+                    workspace_id="workspace-1",
+                    existing_workspace_ref=None,
+                    home_snapshot_ref=None,
+                )
+            )
+
+    assert "failed to remove partial local resource binding-1:workspace-1" in caplog.text
+    assert "control command failed with exit code 125 (no output)" in caplog.text
+
+
+@pytest.mark.anyio
 async def test_local_binding_acquire_scopes_commands_to_materialized_home_and_workspace() -> None:
     factory = _Factory()
     backend = LocalExecutionBindingBackend(
@@ -381,6 +416,44 @@ async def test_local_snapshot_checkpoint_copies_only_materialized_home() -> None
 
 
 @pytest.mark.anyio
+async def test_local_snapshot_empty_output_failures_include_exit_code(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ok_factory = _Factory()
+    bindings = LocalExecutionBindingBackend(
+        endpoint="http://shellctl",
+        auth_token="",
+        materialized_home_root="/homes",
+        workspace_root="/workspaces",
+        snapshot_root="/snapshots",
+        client_factory=ok_factory,  # pyright: ignore[reportArgumentType]
+    )
+    lease = await bindings.acquire("binding-1:workspace-1")
+
+    failing_factory = _FailingFactory(exit_code=125, output="", close_error=None)
+    snapshots = LocalHomeSnapshotBackend(
+        endpoint="http://shellctl",
+        auth_token="",
+        snapshot_root="/snapshots",
+        client_factory=failing_factory,  # pyright: ignore[reportArgumentType]
+    )
+
+    with caplog.at_level("WARNING", logger="dify_agent.runtime_backend.local"):
+        with pytest.raises(HomeSnapshotCreateError, match=r"control command failed with exit code 125 \(no output\)"):
+            await snapshots.create_from_runtime(
+                spec=HomeSnapshotCreateSpec(tenant_id="tenant-1", agent_id="agent-1", home_snapshot_id="home-2"),
+                source=lease,
+            )
+    await bindings.release(lease)
+
+    assert "failed to remove partial local resource home-home-2" in caplog.text
+    assert "control command failed with exit code 125 (no output)" in caplog.text
+
+    with pytest.raises(BindingDestroyError, match=r"control command failed with exit code 125 \(no output\)"):
+        await snapshots.delete("home-home-2")
+
+
+@pytest.mark.anyio
 async def test_local_binding_destroy_removes_home_and_requested_workspace() -> None:
     factory = _Factory()
     backend = LocalExecutionBindingBackend(
@@ -401,6 +474,24 @@ async def test_local_binding_destroy_removes_home_and_requested_workspace() -> N
     )
 
     assert ("rm", "-rf", "--", "/homes/binding-1", "/workspaces/workspace-1") in factory.commands
+
+
+@pytest.mark.anyio
+async def test_local_binding_destroy_empty_output_failure_includes_exit_code() -> None:
+    factory = _FailingFactory(exit_code=125, output="", close_error=None)
+    backend = LocalExecutionBindingBackend(
+        endpoint="http://shellctl",
+        auth_token="",
+        client_factory=factory,  # pyright: ignore[reportArgumentType]
+    )
+
+    with pytest.raises(BindingDestroyError, match=r"control command failed with exit code 125 \(no output\)"):
+        await backend.destroy_binding(
+            ExecutionBindingDestroySpec(
+                binding_ref="binding-1:workspace-1",
+                destroy_workspace=False,
+            )
+        )
 
 
 @pytest.mark.anyio

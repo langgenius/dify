@@ -20,6 +20,25 @@ import (
 
 const restrictHelperABIEnv = "SHELLCTL_RESTRICT_HELPER_ABI"
 
+func TestCheckSupport(t *testing.T) {
+	orig := getABIVersion
+	t.Cleanup(func() { getABIVersion = orig })
+
+	t.Run("supported", func(t *testing.T) {
+		getABIVersion = func() (int, error) { return 2, nil }
+		if err := CheckSupport(); err != nil {
+			t.Fatalf("CheckSupport() = %v, want nil", err)
+		}
+	})
+
+	t.Run("unsupported", func(t *testing.T) {
+		getABIVersion = func() (int, error) { return -1, syscall.EOPNOTSUPP }
+		if err := CheckSupport(); !errors.Is(err, syscall.EOPNOTSUPP) {
+			t.Fatalf("CheckSupport() = %v, want %v", err, syscall.EOPNOTSUPP)
+		}
+	})
+}
+
 func TestBuildRulesScopesReferToHomeAndCwd(t *testing.T) {
 	for _, cwdMode := range []string{"separate", "home", "empty"} {
 		t.Run(cwdMode, func(t *testing.T) {

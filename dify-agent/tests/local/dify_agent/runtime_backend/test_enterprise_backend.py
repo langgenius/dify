@@ -573,7 +573,7 @@ async def test_enterprise_binding_create_deletes_new_sandbox_when_layout_setup_f
     _ = _mock_http(monkeypatch, handler)
     backend = EnterpriseExecutionBindingBackend(gateway_endpoint="http://gateway.example", auth_token="secret")
 
-    with pytest.raises(BindingCreateError):
+    with pytest.raises(BindingCreateError, match=r"control command failed with exit code 1 \(no output\)"):
         await backend.create_binding(
             ExecutionBindingCreateSpec(
                 tenant_id="tenant-1",

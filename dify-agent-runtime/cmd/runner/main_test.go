@@ -28,7 +28,7 @@ func TestRunnerLandlockFailureDoesNotExecuteScript(test *testing.T) {
 				invalidDirectory := filepath.Join(jobDir, "regular-file")
 				for name, content := range map[string]string{
 					"regular-file": "not a directory",
-					"script":       "printf executed > script-executed",
+					"script":       "printf executed > script-executed; printf 'script-stdout'; printf 'script-stderr' >&2",
 					"start-gate":   "",
 				} {
 					if err := os.WriteFile(filepath.Join(jobDir, name), []byte(content), 0600); err != nil {
@@ -64,16 +64,48 @@ func TestRunnerLandlockFailureDoesNotExecuteScript(test *testing.T) {
 						test.Fatalf("user script side effect exists: %v", markerErr)
 					}
 					if mode == "stdio" {
-						output, err = os.ReadFile(filepath.Join(jobDir, "stderr.log"))
+						stderrLog, err := os.ReadFile(filepath.Join(jobDir, "stderr.log"))
 						if err != nil {
 							test.Fatal(err)
 						}
+						outputLog, err := os.ReadFile(filepath.Join(jobDir, "output.log"))
+						if err != nil {
+							test.Fatal(err)
+						}
+						if !strings.Contains(string(stderrLog), "apply Landlock restrictions") {
+							test.Fatalf("stderr.log missing Landlock diagnostic: %q", stderrLog)
+						}
+						if !strings.Contains(string(outputLog), "apply Landlock restrictions") {
+							test.Fatalf("output.log missing Landlock diagnostic: %q", outputLog)
+						}
+						if string(outputLog) != string(stderrLog) {
+							test.Fatalf("output.log = %q, want exact match with stderr.log = %q", outputLog, stderrLog)
+						}
+					} else {
+						if count := strings.Count(string(output), "apply Landlock restrictions"); count != 1 {
+							test.Fatalf("pty Landlock diagnostic count = %d, want 1: %q", count, output)
+						}
 					}
-					if !strings.Contains(string(output), "apply Landlock restrictions") {
-						test.Fatalf("missing Landlock diagnostic: %s", output)
+				} else {
+					if markerErr != nil {
+						test.Fatalf("disabled isolation did not execute script: %v", markerErr)
 					}
-				} else if markerErr != nil {
-					test.Fatalf("disabled isolation did not execute script: %v", markerErr)
+					if mode == "stdio" {
+						outputLog, err := os.ReadFile(filepath.Join(jobDir, "output.log"))
+						if err != nil {
+							test.Fatal(err)
+						}
+						stderrLog, err := os.ReadFile(filepath.Join(jobDir, "stderr.log"))
+						if err != nil {
+							test.Fatal(err)
+						}
+						if string(outputLog) != "script-stdout" {
+							test.Fatalf("output.log = %q, want %q", outputLog, "script-stdout")
+						}
+						if string(stderrLog) != "script-stderr" {
+							test.Fatalf("stderr.log = %q, want %q", stderrLog, "script-stderr")
+						}
+					}
 				}
 			})
 		}

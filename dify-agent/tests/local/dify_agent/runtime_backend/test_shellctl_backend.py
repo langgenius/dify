@@ -6,12 +6,18 @@ from typing import cast, override
 import anyio
 import pytest
 
-from dify_agent.adapters.shell.protocols import ShellCommandResult, ShellCommandStatus, ShellExecutionMode
+from dify_agent.adapters.shell.protocols import (
+    CompleteShellCommandResult,
+    ShellCommandResult,
+    ShellCommandStatus,
+    ShellExecutionMode,
+)
 from dify_agent.adapters.shell.shellctl import ShellctlClientProtocol
 from dify_agent.runtime_backend.protocols import RuntimeLayout
 from dify_agent.runtime_backend.shellctl import (
     create_owned_shellctl_lease,
     create_shellctl_lease,
+    format_control_command_error,
     run_shellctl_control_command,
 )
 
@@ -123,6 +129,47 @@ def _result(*, done: bool = True) -> ShellCommandResult:
         offset=2,
         truncated=False,
     )
+
+
+def _complete_result(
+    *,
+    output: str = "",
+    exit_code: int | None = 1,
+    status: str = "exited",
+) -> CompleteShellCommandResult:
+    return CompleteShellCommandResult(
+        job_id="job-1",
+        status=status,
+        done=True,
+        exit_code=exit_code,
+        output=output,
+        output_complete=True,
+        incomplete_reason=None,
+        offset=len(output.encode("utf-8")),
+    )
+
+
+def test_format_control_command_error_prefers_stripped_output() -> None:
+    result = _complete_result(
+        output="  shellctl: apply Landlock restrictions: missing kernel Landlock support\n",
+        exit_code=125,
+    )
+
+    assert (
+        format_control_command_error(result) == "shellctl: apply Landlock restrictions: missing kernel Landlock support"
+    )
+
+
+def test_format_control_command_error_falls_back_to_exit_code_when_output_empty() -> None:
+    result = _complete_result(output="   \n", exit_code=125)
+
+    assert format_control_command_error(result) == "control command failed with exit code 125 (no output)"
+
+
+def test_format_control_command_error_falls_back_to_status_when_exit_code_missing() -> None:
+    result = _complete_result(output="", exit_code=None, status="lost")
+
+    assert format_control_command_error(result) == "control command failed with status 'lost' (no output)"
 
 
 @pytest.mark.anyio
