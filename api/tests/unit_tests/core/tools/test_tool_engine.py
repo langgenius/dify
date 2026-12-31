@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any, override
@@ -12,7 +11,6 @@ import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import ToolInvoked, TraceCorrelation, TraceEvent
 from sqlalchemy import select
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -39,11 +37,6 @@ from core.tools.tool_engine import ToolEngine
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Message, MessageFile
-
-
-@dataclass(eq=False, repr=False)
-class _DatabaseBinding:
-    engine: Engine
 
 
 class _Recorder:
@@ -351,19 +344,19 @@ def test_convert_tool_response_deduplicates_only_matching_json() -> None:
 
 
 @pytest.mark.parametrize("sqlite_session", [(MessageFile,)], indirect=True)
-def test_create_message_files_and_invoke_generator(sqlite_engine: Engine, sqlite_session: Session) -> None:
+def test_create_message_files_and_invoke_generator(sqlite_session: Session) -> None:
     binaries = [
         ToolInvokeMessageBinary(mimetype="image/png", url="https://example.com/abc.png"),
         ToolInvokeMessageBinary(mimetype="audio/wav", url="https://example.com/def.wav"),
     ]
     agent_message = _message()
-    with patch("core.tools.tool_engine.db", _DatabaseBinding(sqlite_engine)):
-        ids = ToolEngine._create_message_files(
-            tool_messages=binaries,
-            agent_message=agent_message,
-            invoke_from=InvokeFrom.DEBUGGER,
-            user_id=str(uuid4()),
-        )
+    ids = ToolEngine._create_message_files(
+        tool_messages=binaries,
+        agent_message=agent_message,
+        invoke_from=InvokeFrom.DEBUGGER,
+        user_id=str(uuid4()),
+        session=sqlite_session,
+    )
 
     message_files = list(sqlite_session.scalars(select(MessageFile).order_by(MessageFile.created_at)).all())
     assert ids == [message_file.id for message_file in message_files]
@@ -446,9 +439,7 @@ def test_agent_invoke_success(sqlite_session: Session) -> None:
     assert result_meta.error is None
 
 
-def test_agent_invoke_emits_tool_invoked_from_meta(
-    sqlite_engine: Engine, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_agent_invoke_emits_tool_invoked_from_meta(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     tool = _build_tool(with_llm_parameter=True)
     message = _message()
     meta = ToolInvokeMeta(
@@ -460,7 +451,6 @@ def test_agent_invoke_emits_tool_invoked_from_meta(
     monkeypatch.setattr(
         ToolEngine, "_invoke", staticmethod(lambda *_args: iter([tool.create_text_message("ok"), meta]))
     )
-    monkeypatch.setattr("core.tools.tool_engine.db", _DatabaseBinding(sqlite_engine))
 
     ToolEngine.agent_invoke(
         session=sqlite_session,

@@ -10,7 +10,7 @@ from typing import Any, cast
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import ToolInvoked, json_safe
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 from yarl import URL
 
 from core.app.entities.app_invoke_entities import InvokeFrom
@@ -35,7 +35,6 @@ from core.tools.errors import (
 from core.tools.utils.message_transformer import ToolFileMessageTransformer, safe_json_value
 from core.tools.workflow_as_tool.tool import WorkflowTool
 from enums.creator import CreatorUserRole
-from extensions.ext_database import db
 from graphon.file import FileTransferMethod, FileType
 from libs.datetime_utils import utc_now
 from models.enums import MessageFileBelongsTo
@@ -131,7 +130,11 @@ class ToolEngine:
             binary_files = ToolEngine._extract_tool_response_binary_and_text(message_list)
             # create message file
             message_files = ToolEngine._create_message_files(
-                tool_messages=binary_files, agent_message=message, invoke_from=invoke_from, user_id=user_id
+                tool_messages=binary_files,
+                agent_message=message,
+                invoke_from=invoke_from,
+                user_id=user_id,
+                session=session,
             )
 
             plain_text = ToolEngine.tool_response_to_str(message_list)
@@ -379,19 +382,18 @@ class ToolEngine:
         agent_message: Message,
         invoke_from: InvokeFrom,
         user_id: str,
+        *,
+        session: Session,
     ) -> list[str]:
         """
-        Create message files produced by a tool call.
+        Create message files produced by a tool call on the caller-owned session.
 
-        Tool file persistence is a side effect of agent execution. Use an
-        independent transaction so this helper never commits or closes the
-        caller's request-scoped session.
+        The caller owns the transaction and commits the added rows.
 
         :return: message file ids
         """
         result = []
-
-        with sessionmaker(bind=db.engine, expire_on_commit=False).begin() as session:
+        with session.begin_nested():
             for message in tool_messages:
                 # extract tool file id from url
                 tool_file_id = message.url.split("/")[-1].split(".")[0]
