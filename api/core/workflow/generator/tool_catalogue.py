@@ -398,7 +398,7 @@ def select_tool_candidates(
         ranked = _rank_tools_for_query(entries, query)
         confident = [(score, entry) for score, entry, is_confident in ranked if is_confident]
         if not confident:
-            capability = str(query.get("capability") or "").strip()
+            capability = (query.get("capability") or "").strip()
             if capability:
                 unmatched_queries.append(capability)
             continue
@@ -575,8 +575,8 @@ def score_tool_relevance(
 def _rank_tools_for_query(
     entries: list[ToolCatalogueEntry], query: ToolCapabilityQuery
 ) -> list[tuple[float, ToolCatalogueEntry, bool]]:
-    capability = str(query.get("capability") or "").strip()
-    keywords = [str(keyword).strip() for keyword in (query.get("keywords") or []) if str(keyword).strip()]
+    capability = (query.get("capability") or "").strip()
+    keywords = [keyword.strip() for keyword in (query.get("keywords") or []) if keyword.strip()]
     query_text = " ".join([capability, *keywords]).strip()
     ranked: list[tuple[float, ToolCatalogueEntry, bool]] = []
 

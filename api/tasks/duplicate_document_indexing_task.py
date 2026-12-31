@@ -198,6 +198,7 @@ def _run_duplicate_document_indexing_task(
                     count = len(document_ids)
                     if features.billing.subscription.plan == CloudPlan.SANDBOX and count > 1:
                         raise ValueError("Your current plan does not support batch upload, please upgrade your plan.")
+                    # config overrides (and the tests exercising them) may set this as a string
                     batch_upload_limit = int(dify_config.BATCH_UPLOAD_LIMIT)
                     if count > batch_upload_limit:
                         raise ValueError(f"You have reached the batch upload limit of {batch_upload_limit}.")

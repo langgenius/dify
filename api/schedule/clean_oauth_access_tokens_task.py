@@ -71,7 +71,7 @@ def clean_oauth_access_tokens_task():
     the global session factory and reports the result.
     """
     click.echo(click.style("Start clean oauth_access_tokens.", fg="green"))
-    retention_days = int(dify_config.OAUTH_ACCESS_TOKEN_RETENTION_DAYS)
+    retention_days = dify_config.OAUTH_ACCESS_TOKEN_RETENTION_DAYS
     cutoff = datetime.now(UTC) - timedelta(days=retention_days)
     start_at = time.perf_counter()
 

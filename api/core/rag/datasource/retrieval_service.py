@@ -396,7 +396,7 @@ class RetrievalService:
                         and retrieval_method == RetrievalMethod.SEMANTIC_SEARCH
                     ):
                         data_post_processor = DataPostProcessor(
-                            str(dataset.tenant_id),
+                            dataset.tenant_id,
                             str(RerankMode.RERANKING_MODEL),
                             reranking_model,
                             None,
@@ -483,7 +483,7 @@ class RetrievalService:
                         and retrieval_method == RetrievalMethod.FULL_TEXT_SEARCH
                     ):
                         data_post_processor = DataPostProcessor(
-                            str(dataset.tenant_id),
+                            dataset.tenant_id,
                             str(RerankMode.RERANKING_MODEL),
                             reranking_model,
                             None,
@@ -1011,7 +1011,7 @@ class RetrievalService:
                 else:
                     return
                 data_post_processor = DataPostProcessor(
-                    str(dataset.tenant_id),
+                    dataset.tenant_id,
                     reranking_mode,
                     reranking_model,
                     weights,
