@@ -170,13 +170,28 @@ it('saves edited basic information once while pending and refreshes the dataset 
   await expect.element(save).not.toHaveAttribute('aria-disabled', 'true')
 })
 
-it('rejects a blank name without submitting', async () => {
-  const screen = await setup()
-  await screen.getByRole('textbox', { name: 'Knowledge Name', exact: true }).fill('   ')
-  await screen.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect.element(screen.getByText('Name cannot be empty')).toBeVisible()
-  expect(fake.console.datasets.byDatasetId.patch).not.toHaveBeenCalled()
-})
+it.each(['', '   '])(
+  'shows a field error for a blank name (%j) and saves after correction',
+  async (blankName) => {
+    const screen = await setup()
+    const name = screen.getByRole('textbox', { name: 'Knowledge Name', exact: true })
+    await name.fill(blankName)
+    const save = screen.getByRole('button', { name: 'Save', exact: true })
+    await save.click()
+    await expect.element(name).toHaveAttribute('aria-invalid', 'true')
+    await expect.element(name).toHaveAccessibleDescription('Name cannot be empty')
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Name cannot be empty')
+    expect(fake.console.datasets.byDatasetId.patch).not.toHaveBeenCalled()
+    await name.fill('Corrected Dataset')
+    await expect.element(name).not.toHaveAttribute('aria-invalid', 'true')
+    await expect.element(screen.getByText('Name cannot be empty')).not.toBeInTheDocument()
+    await save.click()
+    await expect.element(screen.getByText('Modified successfully')).toBeVisible()
+    expect(fake.console.datasets.byDatasetId.patch).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.objectContaining({ name: 'Corrected Dataset' }) }),
+    )
+  },
+)
 
 it('keeps edits after a failed save and allows retrying', async () => {
   const screen = await setup()
