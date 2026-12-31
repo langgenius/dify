@@ -38,11 +38,21 @@ The Service API SHALL require a valid credential, an available workspace and app
 
 The Service API SHALL distinguish blocking results from an event stream. A stop request SHALL apply only to a matching task in the calling app and end-user scope. History pagination SHALL preserve that scope.
 
+Generated Service API clients SHALL preserve the identifiers reported for human input and external waits in blocking Chatflow and Workflow pause reasons.
+
 #### Scenario: Compare a blocking and a streaming answer
 
 - **GIVEN** a chat app supports both response modes
 - **WHEN** a client requests a blocking reply and a separate streaming reply
 - **THEN** the first returns the completed answer in one response and the second exposes incremental events with identifiers that tie them to the run
+
+#### Scenario: Identify a paused execution
+
+- **GIVEN** a blocking Chatflow or Workflow run pauses for human input or an external agent
+- **WHEN** a client parses the pause reasons
+- **THEN** it retains the reported form version and node execution ID for human input so the caller can choose the matching submission API
+- **AND** it retains the wait type, wait ID, frame ID, node execution ID and published execution ID for an external agent
+- **AND** it accepts older responses that omit these fields without inventing values
 
 #### Scenario: Use the wrong app mode
 

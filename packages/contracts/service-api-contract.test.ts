@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { zFileResponse } from './generated/api/console/files/zod.gen.ts'
 import {
+  zChatPauseReasonResponse,
   zCompletionRequestPayloadWithUser,
   zHitTestingResponse,
   zParameters,
@@ -9,6 +10,7 @@ import {
   zPostDatasetsByDatasetIdPipelineRunResponse,
   zPostWorkflowsByWorkflowIdRunResponse,
   zPostWorkflowsRunResponse,
+  zWorkflowPauseReasonResponse,
 } from './generated/api/service/zod.gen.ts'
 
 describe('generated Service API schemas', () => {
@@ -127,6 +129,31 @@ describe('generated Service API schemas', () => {
       zPostWorkflowsRunResponse,
     ]) {
       expect(responseSchema.safeParse(eventStream).success).toBe(true)
+    }
+  })
+
+  // spec: service-api-clients/identify-a-paused-execution
+  it('preserves human input and external wait identifiers in blocking pause reasons', () => {
+    const reasons = [
+      { TYPE: 'human_input_required', form_version: '2', node_execution_id: 'execution-2' },
+      { TYPE: 'human_input_required', form_version: '1' },
+      { TYPE: 'human_input_required' },
+      { TYPE: 'scheduled_pause', message: 'scheduled' },
+      {
+        TYPE: 'external_wait',
+        wait_type: 'dify.external_agent',
+        wait_id: 'invocation',
+        node_execution_id: 'execution',
+        execution_id: 'execution',
+        frame_id: 'root',
+      },
+    ]
+
+    for (const schema of [zChatPauseReasonResponse, zWorkflowPauseReasonResponse]) {
+      expect(reasons.map((reason) => schema.parse(reason))).toStrictEqual(reasons)
+      expect(schema.safeParse({ TYPE: 'human_input_required', form_version: 2 }).success).toBe(
+        false,
+      )
     }
   })
 

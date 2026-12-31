@@ -251,18 +251,23 @@ export type ChatPauseReasonResponse = {
   actions?: Array<JsonObject>
   approval_channels?: Array<string>
   display_in_ui?: boolean | null
+  execution_id?: string | null
   expiration_time?: number | null
   form_content?: string | null
   form_id?: string | null
   form_token?: string | null
+  form_version?: HumanInputFormVersion | null
+  frame_id?: string | null
   inputs?: Array<JsonObject>
   message?: string | null
+  node_execution_id?: string | null
   node_id?: string | null
   node_title?: string | null
   resolved_default_values?: {
     [key: string]: unknown
   }
-  [key: string]: unknown
+  wait_id?: string | null
+  wait_type?: string | null
 }
 
 export type ChatPausedBlockingDataResponse = {
@@ -1473,6 +1478,8 @@ export type HumanInputFormSubmittedError = ErrorResponse & {
   code: 'human_input_form_submitted'
   status: 412
 }
+
+export type HumanInputFormVersion = '1' | '2'
 
 export type HumanInputParagraphResponse = {
   default: HumanInputStringSourceResponse | null
@@ -4556,18 +4563,23 @@ export type WorkflowPauseReasonResponse = {
   actions?: Array<JsonObject>
   approval_channels?: Array<string>
   display_in_ui?: boolean | null
+  execution_id?: string | null
   expiration_time?: number | null
   form_content?: string | null
   form_id?: string | null
   form_token?: string | null
+  form_version?: HumanInputFormVersion | null
+  frame_id?: string | null
   inputs?: Array<JsonObject>
   message?: string | null
+  node_execution_id?: string | null
   node_id?: string | null
   node_title?: string | null
   resolved_default_values?: {
     [key: string]: unknown
   }
-  [key: string]: unknown
+  wait_id?: string | null
+  wait_type?: string | null
 }
 
 export type WorkflowPausedBlockingDataResponse = {

@@ -1476,6 +1476,13 @@ export const zHumanInputFormSubmittedError = zErrorResponse.and(
 )
 
 /**
+ * HumanInputFormVersion
+ *
+ * Identifies which submission API owns the referenced form.
+ */
+export const zHumanInputFormVersion = z.enum(['1', '2'])
+
+/**
  * IndexInfoResponse
  */
 export const zIndexInfoResponse = z.object({
@@ -1535,15 +1542,21 @@ export const zChatPauseReasonResponse = z.object({
   actions: z.array(zJsonObject).optional(),
   approval_channels: z.array(z.string()).optional(),
   display_in_ui: z.boolean().nullish(),
+  execution_id: z.string().nullish(),
   expiration_time: z.int().nullish(),
   form_content: z.string().nullish(),
   form_id: z.uuid().nullish(),
   form_token: z.string().nullish(),
+  form_version: zHumanInputFormVersion.nullish(),
+  frame_id: z.string().nullish(),
   inputs: z.array(zJsonObject).optional(),
   message: z.string().nullish(),
+  node_execution_id: z.string().nullish(),
   node_id: z.string().nullish(),
   node_title: z.string().nullish(),
   resolved_default_values: z.record(z.string(), z.unknown()).optional(),
+  wait_id: z.string().nullish(),
+  wait_type: z.string().nullish(),
 })
 
 export const zJsonValueType = z.unknown()
@@ -6055,15 +6068,21 @@ export const zWorkflowPauseReasonResponse = z.object({
   actions: z.array(zJsonObject).optional(),
   approval_channels: z.array(z.string()).optional(),
   display_in_ui: z.boolean().nullish(),
+  execution_id: z.string().nullish(),
   expiration_time: z.int().nullish(),
   form_content: z.string().nullish(),
   form_id: z.uuid().nullish(),
   form_token: z.string().nullish(),
+  form_version: zHumanInputFormVersion.nullish(),
+  frame_id: z.string().nullish(),
   inputs: z.array(zJsonObject).optional(),
   message: z.string().nullish(),
+  node_execution_id: z.string().nullish(),
   node_id: z.string().nullish(),
   node_title: z.string().nullish(),
   resolved_default_values: z.record(z.string(), z.unknown()).optional(),
+  wait_id: z.string().nullish(),
+  wait_type: z.string().nullish(),
 })
 
 /**
