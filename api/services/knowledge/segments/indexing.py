@@ -301,22 +301,29 @@ class SegmentIndexingGateway:
 
     @with_credit_usage_created_by(CreditUsageCreatedBy.KNOWLEDGE_INDEXING)
     def update_attachments(self, segment_ref: SegmentRef, attachment_ids: Sequence[str]) -> None:
+        """Replace an existing segment's attachments using tenant-owned uploads.
+
+        Validate and replace bindings before external index I/O. Keep retained
+        vectors and vectors referenced by another segment in this dataset; only
+        removed, exclusively owned vectors can be deleted.
+        """
         snapshot = self._segments.get_indexing_snapshot(segment_ref)
         if snapshot.dataset.indexing_technique != "high_quality" or set(snapshot.attachment_ids) == set(attachment_ids):
             return
         self._segments.replace_attachments(segment_ref, attachment_ids)
         files = self._uploads.get_files(workspace_id=snapshot.dataset.tenant_id, file_ids=attachment_ids)
-        # Attachment vectors use the physical attachment id as their
-        # dataset-wide identity and may be shared by multiple bindings. An
-        # owner-level replacement has no exclusion boundary with other binding
-        # writers, so it must not delete the physical vector. The current
-        # binding graph filters removed attachments on reads; a whole-dataset
-        # index cleanup owns physical vector reclamation.
-        if snapshot.dataset.is_multimodal and files:
-            self._vector(snapshot).create_multimodal(
-                self._attachment_documents(snapshot, files.values()),
-                upload_file_keys={file_id: file.key for file_id, file in files.items()},
-            )
+        if snapshot.dataset.is_multimodal:
+            vector = self._vector(snapshot)
+            removed_ids = tuple(file_id for file_id in snapshot.attachment_ids if file_id not in files)
+            exclusive_ids = self._segments.get_exclusive_attachment_ids(segment_ref, removed_ids)
+            if exclusive_ids:
+                vector.delete_by_ids(list(exclusive_ids))
+            added_files = {file_id: file for file_id, file in files.items() if file_id not in snapshot.attachment_ids}
+            if added_files:
+                vector.create_multimodal(
+                    self._attachment_documents(snapshot, added_files.values()),
+                    upload_file_keys={file_id: file.key for file_id, file in added_files.items()},
+                )
 
     def update_summary(self, segment_ref: SegmentRef, *, summary: str | None, content_changed: bool) -> None:
         if summary is None and not content_changed:
