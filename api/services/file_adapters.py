@@ -14,6 +14,7 @@ from repositories.app.upload_file_references import get_referenced_upload_file_i
 from repositories.conversation.upload_file_references import (
     get_referenced_upload_file_ids as get_message_file_reference_ids,
 )
+from repositories.conversation.upload_file_references import get_upload_file_ids_deferred_by_large_history
 from repositories.external_agents.upload_file_references import (
     get_referenced_upload_file_ids as get_external_agent_file_reference_ids,
 )
@@ -38,8 +39,15 @@ from services.system_feature_service import SystemFeatureService
 
 
 def upload_file_reference_queries(*, scan_full_chat_history: bool) -> tuple[UploadFileReferenceQuery, ...]:
-    """Use bounded online chat reads unless maintenance explicitly requests a full check."""
+    """Compose owner checks, deferring large online histories before scanning payloads.
+
+    Maintenance still checks all owners without a history limit. Online deletion
+    can skip owner scans only when the early probe conservatively retains every
+    candidate; otherwise the normal locking checks remain required.
+    """
+    history_preflight = () if scan_full_chat_history else (get_upload_file_ids_deferred_by_large_history,)
     return (
+        *history_preflight,
         get_knowledge_file_reference_ids,
         get_workflow_file_reference_ids,
         get_human_input_file_reference_ids,

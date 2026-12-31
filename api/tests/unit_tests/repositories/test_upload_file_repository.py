@@ -1186,13 +1186,38 @@ def test_large_chat_history_defers_online_deletion_until_maintenance(
         session_factory=sqlite_session_factory, files=UploadFileRepository(session_factory=sqlite_session_factory)
     )
     deleted: list[str] = []
-    assert (
-        online.delete_unreferenced_files(
-            tenant_id=live.tenant_id, file_ids=(live.id, orphan.id), delete_blob=deleted.append
+    expensive_selects: list[str] = []
+    engine = sqlite_session_factory.kw["bind"]
+    assert isinstance(engine, Engine)
+
+    def capture_payload_scans(
+        _connection: object,
+        _cursor: object,
+        statement: str,
+        _parameters: object,
+        _context: object,
+        _executemany: bool,
+    ) -> None:
+        normalized = " ".join(statement.lower().replace('"', "").split())
+        if (
+            normalized.startswith("select")
+            and " like " in normalized
+            and ("document_segments." in normalized or "workflow_node_executions." in normalized)
+        ):
+            expensive_selects.append(normalized)
+
+    event.listen(engine, "before_cursor_execute", capture_payload_scans)
+    try:
+        assert (
+            online.delete_unreferenced_files(
+                tenant_id=live.tenant_id, file_ids=(live.id, orphan.id), delete_blob=deleted.append
+            )
+            == ()
         )
-        == ()
-    )
+    finally:
+        event.remove(engine, "before_cursor_execute", capture_payload_scans)
     assert deleted == []
+    assert not expensive_selects
     orphans = _find_orphaned_upload_files(sqlite_session_factory)
     assert [file.id for file in orphans[live.tenant_id]] == [orphan.id]
     # The maintenance delete rechecks all candidates even if the discovery result is stale.
@@ -1200,6 +1225,45 @@ def test_large_chat_history_defers_online_deletion_until_maintenance(
         sqlite_session_factory,
         {live.tenant_id: (*orphans[live.tenant_id], UploadFileReferenceCandidate(id=live.id, key=live.key))},
     ) == (orphan.id,)
+    with sqlite_session_factory() as session:
+        assert session.get(UploadFile, live.id) is not None
+        assert session.get(UploadFile, orphan.id) is None
+
+
+def test_online_chat_history_at_limit_remains_reclaimable_in_its_own_tenant(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chat_references, "_ONLINE_HISTORY_LIMIT", 2)
+    live = make_upload_file(file_id="abcdefab-abcd-abcd-abcd-abcdefabcdef")
+    orphan = make_upload_file(file_id="unlinked", key="uploads/unlinked")
+    preview = f"![preview](/files/{live.id.upper()}/image-preview)"
+    with sqlite_session_factory.begin() as session:
+        session.add_all([live, orphan, make_app(), make_app(app_id="other-app", tenant_id="other-tenant")])
+        for i in range(2):
+            session.add(
+                make_conversation(
+                    conversation_id=f"chat-{i}",
+                    introduction=preview if i == 1 else "plain text",
+                    from_source=ConversationFromSource.API,
+                )
+            )
+        for i in range(3):
+            session.add(
+                make_conversation(
+                    conversation_id=f"other-chat-{i}",
+                    app_id="other-app",
+                    introduction="plain text",
+                    from_source=ConversationFromSource.API,
+                )
+            )
+    online = build_upload_file_reclaimer(
+        session_factory=sqlite_session_factory, files=UploadFileRepository(session_factory=sqlite_session_factory)
+    )
+    deleted: list[str] = []
+    assert online.delete_unreferenced_files(
+        tenant_id=live.tenant_id, file_ids=(live.id, orphan.id), delete_blob=deleted.append
+    ) == (orphan.id,)
+    assert deleted == [orphan.key]
     with sqlite_session_factory() as session:
         assert session.get(UploadFile, live.id) is not None
         assert session.get(UploadFile, orphan.id) is None
