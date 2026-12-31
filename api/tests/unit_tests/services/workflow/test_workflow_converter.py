@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, call
@@ -16,21 +17,30 @@ from core.app.app_config.entities import (
     DatasetEntity,
     DatasetRetrieveConfigEntity,
     ExternalDataVariableEntity,
+    ModelConfig,
     ModelConfigEntity,
     PromptTemplateEntity,
 )
+from core.app.entities.app_invoke_entities import UserFrom
 from core.helper import encrypter
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
-from graphon.enums import BuiltinNodeTypes
+from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
+from core.workflow.nodes.knowledge_retrieval.knowledge_retrieval_node import KnowledgeRetrievalNode
+from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.message_entities import PromptMessageRole
+from graphon.runtime import RuntimeState, VariablePool
+from graphon.variables import StringSegment
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from models.api_based_extension import APIBasedExtension, APIBasedExtensionPoint
 from models.model import Account, App, AppMode, AppModelConfig, IconType
 from models.workflow import Workflow, WorkflowType
 from services.errors.file import UploadFileReferenceNotFoundError
+from services.knowledge.entities.metadata import Condition, MetadataFilteringCondition
 from services.workflow import workflow_converter as converter_module
 from services.workflow.workflow_converter import WorkflowConverter, WorkflowGraph
+from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import RecordingKnowledgeRetriever
+from tests.workflow_test_utils import build_test_graph_init_params
 
 
 @pytest.fixture
@@ -230,6 +240,392 @@ def test__convert_to_knowledge_retrieval_node_for_workflow_app() -> None:
 
     assert node is not None
     assert node["data"]["query_variable_selector"] == ["start", "query"]
+
+
+@pytest.mark.parametrize(
+    ("new_app_mode", "query_variable", "expected_selector"),
+    [
+        (AppMode.ADVANCED_CHAT, None, ["sys", "query"]),
+        (AppMode.WORKFLOW, "topic", ["start", "topic"]),
+    ],
+)
+def test__convert_to_knowledge_retrieval_node_preserves_weighted_score_and_manual_metadata_filters(
+    new_app_mode: AppMode,
+    query_variable: str | None,
+    expected_selector: list[str],
+) -> None:
+    weights = {
+        "vector_setting": {
+            "vector_weight": 0.1,
+            "embedding_provider_name": "openai",
+            "embedding_model_name": "text-embedding-3-small",
+        },
+        "keyword_setting": {
+            "keyword_weight": 0.9,
+        },
+    }
+    metadata_conditions = MetadataFilteringCondition(
+        logical_operator="and",
+        conditions=[
+            Condition(name="category", comparison_operator="is", value="reports-{{topic}}"),
+            Condition(name="tags", comparison_operator="in", value=["reports-{{topic}}", "archive"]),
+            Condition(name="source", comparison_operator="is", value="{{ext_source}}"),
+            Condition(name="year", comparison_operator="=", value=2025),
+            Condition(name="note", comparison_operator="empty", value=None),
+            Condition(name="unknown", comparison_operator="is", value="{{missing}}"),
+        ],
+    )
+    dataset_config = DatasetEntity(
+        dataset_ids=["dataset_id_1", "dataset_id_2"],
+        retrieve_config=DatasetRetrieveConfigEntity(
+            query_variable=query_variable,
+            retrieve_strategy=DatasetRetrieveConfigEntity.RetrieveStrategy.MULTIPLE,
+            top_k=1,
+            score_threshold=None,
+            rerank_mode="weighted_score",
+            reranking_enabled=True,
+            reranking_model=None,
+            weights=weights,
+            metadata_filtering_mode="manual",
+            metadata_model_config=None,
+            metadata_filtering_conditions=metadata_conditions,
+        ),
+    )
+    model_config = _build_model_config(mode=LLMMode.CHAT)
+    variables = [VariableEntity(variable="topic", label="Topic", type=VariableEntityType.TEXT_INPUT)]
+
+    node = WorkflowConverter()._convert_to_knowledge_retrieval_node(
+        new_app_mode=new_app_mode,
+        dataset_config=dataset_config,
+        model_config=model_config,
+        variables=variables,
+        external_data_variable_node_mapping={"ext_source": "code_1"},
+    )
+
+    assert node is not None
+    data = node["data"]
+    assert data["query_variable_selector"] == expected_selector
+    assert data["multiple_retrieval_config"] == {
+        "top_k": 1,
+        "score_threshold": None,
+        "reranking_mode": "weighted_score",
+        "reranking_enable": True,
+        "reranking_model": None,
+        "weights": weights,
+    }
+    assert data["metadata_filtering_mode"] == "manual"
+    assert data["metadata_model_config"] is None
+    assert data["metadata_filtering_conditions"] == {
+        "logical_operator": "and",
+        "conditions": [
+            {"name": "category", "comparison_operator": "is", "value": "reports-{{#start.topic#}}"},
+            {"name": "tags", "comparison_operator": "in", "value": ["reports-{{#start.topic#}}", "archive"]},
+            {"name": "source", "comparison_operator": "is", "value": "{{#code_1.result#}}"},
+            {"name": "year", "comparison_operator": "=", "value": 2025},
+            {"name": "note", "comparison_operator": "empty", "value": None},
+            {"name": "unknown", "comparison_operator": "is", "value": "{{missing}}"},
+        ],
+    }
+
+    # Source dataset config must not be mutated.
+    assert dataset_config.retrieve_config.metadata_filtering_conditions is not None
+    assert dataset_config.retrieve_config.metadata_filtering_conditions.conditions is not None
+    assert dataset_config.retrieve_config.metadata_filtering_conditions.conditions[0].value == "reports-{{topic}}"
+
+    # Validating and executing the converted node must send the effective settings.
+    node_data = KnowledgeRetrievalNodeData.model_validate(data)
+    pool = VariablePool()
+    pool.add(["sys", "query"], StringSegment(value="refund"))
+    pool.add(["start", "topic"], StringSegment(value="refund"))
+    pool.add(["code_1", "result"], StringSegment(value="billing"))
+    retriever = RecordingKnowledgeRetriever()
+    kr_node = KnowledgeRetrievalNode(
+        node_id="knowledge_retrieval",
+        data=node_data,
+        init_params=build_test_graph_init_params(
+            tenant_id="tenant-1", app_id="app-1", user_id="user-1", user_from=UserFrom.ACCOUNT
+        ),
+        runtime_state=RuntimeState(workflow_id="wf-1", variable_pool=pool, start_at=time.perf_counter()),
+        retrieval=retriever,
+    )
+
+    result = kr_node._run()
+
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED, result.error
+    assert len(retriever.requests) == 1
+    req, _ = retriever.requests[0]
+    assert req.reranking_mode == "weighted_score"
+    assert req.reranking_enable is True
+    assert req.weights == {
+        "vector_setting": {
+            "vector_weight": 0.1,
+            "embedding_provider_name": "openai",
+            "embedding_model_name": "text-embedding-3-small",
+        },
+        "keyword_setting": {"keyword_weight": 0.9},
+    }
+    assert req.metadata_filtering_mode == "manual"
+    assert req.metadata_filtering_conditions == MetadataFilteringCondition(
+        logical_operator="and",
+        conditions=[
+            Condition(name="category", comparison_operator="is", value="reports-refund"),
+            Condition(name="tags", comparison_operator="in", value=["reports-refund", "archive"]),
+            Condition(name="source", comparison_operator="is", value="billing"),
+            Condition(name="year", comparison_operator="=", value=2025),
+            Condition(name="note", comparison_operator="empty", value=None),
+            Condition(name="unknown", comparison_operator="is", value="{{missing}}"),
+        ],
+    )
+
+    # The node must not share nested weights with the source dataset config.
+    data["multiple_retrieval_config"]["weights"]["vector_setting"]["vector_weight"] = 0.5
+    assert dataset_config.retrieve_config.weights is not None
+    assert dataset_config.retrieve_config.weights["vector_setting"]["vector_weight"] == 0.1
+
+
+def test__convert_to_knowledge_retrieval_node_preserves_single_retrieval_manual_metadata_filters() -> None:
+    dataset_config = DatasetEntity(
+        dataset_ids=["dataset_id_1"],
+        retrieve_config=DatasetRetrieveConfigEntity(
+            retrieve_strategy=DatasetRetrieveConfigEntity.RetrieveStrategy.SINGLE,
+            metadata_filtering_mode="manual",
+            metadata_model_config=None,
+            metadata_filtering_conditions=MetadataFilteringCondition(
+                logical_operator="and",
+                conditions=[Condition(name="category", comparison_operator="is", value="reports-{{topic}}")],
+            ),
+        ),
+    )
+    model_config = _build_model_config(mode=LLMMode.CHAT)
+    variables = [VariableEntity(variable="topic", label="Topic", type=VariableEntityType.TEXT_INPUT)]
+
+    node = WorkflowConverter()._convert_to_knowledge_retrieval_node(
+        new_app_mode=AppMode.ADVANCED_CHAT,
+        dataset_config=dataset_config,
+        model_config=model_config,
+        variables=variables,
+    )
+
+    assert node is not None
+    data = node["data"]
+    assert data["retrieval_mode"] == "single"
+    assert data["multiple_retrieval_config"] is None
+    assert data["single_retrieval_config"] is not None
+    assert data["metadata_filtering_mode"] == "manual"
+    assert data["metadata_model_config"] is None
+    assert data["metadata_filtering_conditions"] == {
+        "logical_operator": "and",
+        "conditions": [{"name": "category", "comparison_operator": "is", "value": "reports-{{#start.topic#}}"}],
+    }
+
+    validated = KnowledgeRetrievalNodeData.model_validate(data)
+    assert validated.metadata_filtering_mode == "manual"
+
+
+def test__convert_to_knowledge_retrieval_node_preserves_single_retrieval_automatic_metadata_filters() -> None:
+    dataset_config = DatasetEntity(
+        dataset_ids=["dataset_id_1"],
+        retrieve_config=DatasetRetrieveConfigEntity(
+            retrieve_strategy=DatasetRetrieveConfigEntity.RetrieveStrategy.SINGLE,
+            metadata_filtering_mode="automatic",
+            metadata_model_config=ModelConfig(
+                provider="openai", name="gpt-4o", mode=LLMMode.CHAT, completion_params={"temperature": 0.2}
+            ),
+            metadata_filtering_conditions=MetadataFilteringCondition(logical_operator="or", conditions=[]),
+        ),
+    )
+    model_config = _build_model_config(mode=LLMMode.CHAT)
+
+    node = WorkflowConverter()._convert_to_knowledge_retrieval_node(
+        new_app_mode=AppMode.ADVANCED_CHAT,
+        dataset_config=dataset_config,
+        model_config=model_config,
+    )
+
+    assert node is not None
+    data = node["data"]
+    assert data["retrieval_mode"] == "single"
+    assert data["multiple_retrieval_config"] is None
+    assert data["single_retrieval_config"] is not None
+    assert data["metadata_filtering_mode"] == "automatic"
+    assert data["metadata_model_config"] == {
+        "provider": "openai",
+        "name": "gpt-4o",
+        "mode": "chat",
+        "completion_params": {"temperature": 0.2},
+    }
+    assert data["metadata_filtering_conditions"] == {"logical_operator": "or", "conditions": []}
+
+    validated = KnowledgeRetrievalNodeData.model_validate(data)
+    assert validated.metadata_filtering_mode == "automatic"
+
+
+def test__convert_to_knowledge_retrieval_node_handles_disabled_reranking_and_missing_optional_fields() -> None:
+    dataset_config = DatasetEntity(
+        dataset_ids=["dataset_id_1"],
+        retrieve_config=DatasetRetrieveConfigEntity(
+            retrieve_strategy=DatasetRetrieveConfigEntity.RetrieveStrategy.MULTIPLE,
+            top_k=4,
+            score_threshold=0.5,
+            rerank_mode=None,
+            reranking_enabled=False,
+            reranking_model=None,
+            weights=None,
+            metadata_filtering_mode=None,
+            metadata_model_config=None,
+            metadata_filtering_conditions=None,
+        ),
+    )
+
+    node = WorkflowConverter()._convert_to_knowledge_retrieval_node(
+        new_app_mode=AppMode.ADVANCED_CHAT,
+        dataset_config=dataset_config,
+        model_config=_build_model_config(mode=LLMMode.CHAT),
+    )
+
+    assert node is not None
+    data = node["data"]
+    assert data["multiple_retrieval_config"] == {
+        "top_k": 4,
+        "score_threshold": 0.5,
+        "reranking_mode": "reranking_model",
+        "reranking_enable": False,
+        "reranking_model": None,
+        "weights": None,
+    }
+    assert data["metadata_filtering_mode"] == "disabled"
+    assert data["metadata_model_config"] is None
+    assert data["metadata_filtering_conditions"] is None
+    KnowledgeRetrievalNodeData.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("source_mode", "expected_mode", "expected_selector"),
+    [
+        (AppMode.CHAT, AppMode.ADVANCED_CHAT, ["sys", "query"]),
+        (AppMode.COMPLETION, AppMode.WORKFLOW, ["start", "topic"]),
+    ],
+)
+def test_convert_to_workflow_preserves_knowledge_filters_and_weighted_ranking_end_to_end(
+    converter: WorkflowConverter,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    source_mode: AppMode,
+    expected_mode: AppMode,
+    expected_selector: list[str],
+) -> None:
+    dataset_configs = {
+        "retrieval_model": "multiple",
+        "top_k": 1,
+        "score_threshold_enabled": False,
+        "reranking_mode": "weighted_score",
+        "reranking_enable": False,
+        "weights": {
+            "weight_type": "customized",
+            "vector_setting": {
+                "vector_weight": 0.1,
+                "embedding_provider_name": "openai",
+                "embedding_model_name": "text-embedding-3-small",
+            },
+            "keyword_setting": {
+                "keyword_weight": 0.9,
+            },
+        },
+        "metadata_filtering_mode": "manual",
+        "metadata_filtering_conditions": {
+            "logical_operator": "and",
+            "conditions": [
+                {
+                    "name": "category",
+                    "comparison_operator": "is",
+                    "value": "reports-{{topic}}",
+                }
+            ],
+        },
+        "datasets": {
+            "strategy": "router",
+            "datasets": [
+                {"dataset": {"id": "ds-1", "enabled": True}},
+                {"dataset": {"id": "ds-2", "enabled": True}},
+            ],
+        },
+    }
+    source_app = _app_model(
+        id="source-app",
+        tenant_id="tenant-1",
+        name="Source Knowledge App",
+        mode=source_mode,
+        app_model_config_id="cfg-source",
+    )
+    source_config = _app_model_config(
+        id="cfg-source",
+        app_id="source-app",
+        provider="openai",
+        model_id="gpt-4o",
+        model=json.dumps({"provider": "openai", "name": "gpt-4o", "mode": "chat", "completion_params": {}}),
+        pre_prompt="Answer using context about {{topic}}.",
+        user_input_form=json.dumps(
+            [{"text-input": {"label": "Topic", "variable": "topic", "required": True, "default": ""}}]
+        ),
+        dataset_query_variable="topic" if source_mode == AppMode.COMPLETION else None,
+        dataset_configs=json.dumps(dataset_configs),
+    )
+    sqlite_session.add_all([source_app, source_config])
+    sqlite_session.commit()
+    original_dataset_configs_json = source_config.dataset_configs
+
+    monkeypatch.setattr(converter_module.app_was_created, "send", MagicMock())
+
+    new_app = converter.convert_to_workflow(
+        app_model=source_app,
+        account=_account(id="account-1"),
+        name="Converted Knowledge App",
+        icon_type="emoji",
+        icon="robot",
+        icon_background="#ffffff",
+        session=sqlite_session,
+    )
+
+    assert new_app.mode == expected_mode
+    workflow = sqlite_session.scalar(select(Workflow).where(Workflow.app_id == new_app.id))
+    assert workflow is not None
+    graph = json.loads(workflow.graph)
+    kr_node = next(n for n in graph["nodes"] if n["data"]["type"] == BuiltinNodeTypes.KNOWLEDGE_RETRIEVAL)
+    kr_data = kr_node["data"]
+
+    assert kr_data["query_variable_selector"] == expected_selector
+    assert kr_data["dataset_ids"] == ["ds-1", "ds-2"]
+    assert kr_data["multiple_retrieval_config"]["top_k"] == 1
+    assert kr_data["multiple_retrieval_config"]["reranking_mode"] == "weighted_score"
+    assert kr_data["multiple_retrieval_config"]["reranking_enable"] is True
+    assert kr_data["multiple_retrieval_config"]["weights"] == {
+        "vector_setting": {
+            "vector_weight": 0.1,
+            "embedding_provider_name": "openai",
+            "embedding_model_name": "text-embedding-3-small",
+        },
+        "keyword_setting": {
+            "keyword_weight": 0.9,
+        },
+    }
+    assert kr_data["metadata_filtering_mode"] == "manual"
+    assert kr_data["metadata_filtering_conditions"] == {
+        "logical_operator": "and",
+        "conditions": [
+            {
+                "name": "category",
+                "comparison_operator": "is",
+                "value": "reports-{{#start.topic#}}",
+            }
+        ],
+    }
+    KnowledgeRetrievalNodeData.model_validate(kr_data)
+
+    # Conversion must leave the source app and its config intact.
+    sqlite_session.refresh(source_app)
+    sqlite_session.refresh(source_config)
+    assert source_app.mode == source_mode
+    assert source_config.dataset_configs == original_dataset_configs_json
 
 
 def test__convert_to_llm_node_for_chatbot_simple_chat_model(default_variables: list[VariableEntity]) -> None:
@@ -894,10 +1290,11 @@ def test_convert_to_llm_node_should_use_empty_text_for_advanced_completion_witho
 
 def test_replace_template_variables_should_replace_start_and_external_references(converter: WorkflowConverter) -> None:
     template = "Hello {{name}} from {{city}} with {{weather}}"
-    variables = [{"variable": "name"}, {"variable": "city"}]
     external_mapping = {"weather": "code_1"}
 
-    result = converter._replace_template_variables(template, variables, external_mapping)
+    result = converter._replace_template_variables(
+        template, [{"variable": "name"}, {"variable": "city"}], external_mapping
+    )
 
     assert result == "Hello {{#start.name#}} from {{#start.city#}} with {{#code_1.result#}}"
 
