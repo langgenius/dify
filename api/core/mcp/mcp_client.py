@@ -104,10 +104,25 @@ class MCPClient:
         self._exit_stack = ExitStack()
         self._initialized = False
 
+    def _reset_exit_stack(self) -> None:
+        """Close any entered transport/session contexts without masking the triggering error."""
+        try:
+            self._exit_stack.close()
+        except Exception:
+            logger.warning("Error closing partial MCP connection", exc_info=True)
+        finally:
+            self._exit_stack = ExitStack()
+            self._session = None
+
     def __enter__(self):
-        self._initialize()
-        self._initialized = True
-        return self
+        try:
+            self._initialize()
+            self._initialized = True
+            return self
+        except BaseException:
+            self._reset_exit_stack()
+            self._initialized = False
+            raise
 
     def __exit__(self, exc_type: type | None, exc_value: BaseException | None, traceback: TracebackType | None):
         self.cleanup()
@@ -136,9 +151,7 @@ class MCPClient:
                 # The SSE transport and ClientSession can already be entered when
                 # the handshake fails. Close that partial connection before
                 # opening the fallback so both transports are never live at once.
-                self._exit_stack.close()
-                self._exit_stack = ExitStack()
-                self._session = None
+                self._reset_exit_stack()
                 self.connect_server(self._streamable_transport, "mcp")
 
     def connect_server(self, client_factory: _MCPTransportFactory, method_name: str) -> None:
@@ -149,24 +162,28 @@ class MCPClient:
             client_factory: The client factory to use(streamablehttp_client or sse_client).
             method_name: The method name to use(mcp or sse).
         """
-        transport_call: MCPTransportCall = {
-            "url": self.server_url,
-            "headers": self.headers,
-            "timeout": self.timeout,
-            "sse_read_timeout": self.sse_read_timeout,
-        }
-        streams_context = client_factory(**transport_call)
+        try:
+            transport_call: MCPTransportCall = {
+                "url": self.server_url,
+                "headers": self.headers,
+                "timeout": self.timeout,
+                "sse_read_timeout": self.sse_read_timeout,
+            }
+            streams_context = client_factory(**transport_call)
 
-        # Use exit_stack to manage context managers properly
-        if method_name == "mcp":
-            read_stream, write_stream, _ = self._exit_stack.enter_context(streams_context)
-            streams = (read_stream, write_stream)
-        else:  # sse_client
-            streams = self._exit_stack.enter_context(streams_context)
+            # Use exit_stack to manage context managers properly
+            if method_name == "mcp":
+                read_stream, write_stream, _ = self._exit_stack.enter_context(streams_context)
+                streams = (read_stream, write_stream)
+            else:  # sse_client
+                streams = self._exit_stack.enter_context(streams_context)
 
-        session_context = self._session_factory(*streams)
-        self._session = self._exit_stack.enter_context(session_context)
-        self._session.initialize()
+            session_context = self._session_factory(*streams)
+            self._session = self._exit_stack.enter_context(session_context)
+            self._session.initialize()
+        except BaseException:
+            self._reset_exit_stack()
+            raise
 
     def list_tools(self) -> list[Tool]:
         """List the complete tool inventory within tool and request limits, or raise."""
