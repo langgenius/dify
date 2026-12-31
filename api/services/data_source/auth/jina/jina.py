@@ -47,7 +47,7 @@ class JinaAuth:
     def _post_request(self, url, data, headers):
         return _http_client.post(url, headers=headers, json=data)
 
-    def _handle_error(self, response) -> Never:
+    def _handle_error(self, response: httpx.Response) -> Never:
         if (
             response.status_code == HTTPStatus.TOO_MANY_REQUESTS
             or response.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR
@@ -82,4 +82,4 @@ def _error_field(body: str) -> str | None:
         return None
     if not isinstance(payload, dict):
         return None
-    return payload.get("error", "Unknown error occurred")
+    return str(payload.get("error", "Unknown error occurred"))
