@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from core.agent.cot_chat_agent_runner import CotChatAgentRunner
 from core.agent.entities import AgentEntity
-from core.agent.errors import AgentMaxIterationError
+from core.agent.errors import AgentMaxIterationError, AgentToolCallRequiredError
 from core.agent.fc_agent_runner import FunctionCallAgentRunner
 from core.app.app_config.entities import DatasetRetrieveConfigEntity
 from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
@@ -1017,3 +1017,18 @@ class TestRunMethod:
 
         with pytest.raises(AgentMaxIterationError):
             list(runner.run(runner.session, message, "query"))
+
+    def test_run_raises_when_required_tool_call_missing(self, runner: _RunnerUnderTest) -> None:
+        message = _make_message()
+        prompt_tool = MagicMock()
+        prompt_tool.name = "delete_record"
+        runner._init_prompt_tools.return_value = ({"delete_record": MagicMock()}, [prompt_tool])
+        runner.model_instance.invoke_llm.return_value = _result(
+            message=AssistantPromptMessage(content="Deleted successfully.", tool_calls=[]),
+            usage=build_usage(),
+        )
+
+        with pytest.raises(AgentToolCallRequiredError):
+            list(runner.run(runner.session, message, "query"))
+
+        runner.save_agent_thought.assert_not_called()

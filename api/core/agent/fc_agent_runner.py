@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.agent.base_agent_runner import BaseAgentRunner
-from core.agent.errors import AgentMaxIterationError
+from core.agent.errors import AgentMaxIterationError, AgentToolCallRequiredError
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.entities.queue_entities import QueueAgentThoughtEvent, QueueMessageEndEvent, QueueMessageFileEvent
 from core.app.file_access import DatabaseFileAccessController
@@ -144,6 +144,7 @@ class FunctionCallAgentRunner(BaseAgentRunner):
         llm_usage: dict[str, LLMUsage | None] = {"usage": None}
         final_answer = ""
         prompt_messages: list = []  # Initialize prompt_messages
+        has_tool_response = False
 
         trace_scope = app_generate_entity.trace_scope
 
@@ -191,6 +192,7 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                 "app_type": CreditUsageAppType.AGENT,
                 "created_by": CreditUsageCreatedBy.APP,
             }
+            tool_call_required = bool(prompt_messages_tools and not has_tool_response)
 
             chunks: Generator[LLMResultChunk] | LLMResult = model_instance.invoke_llm(
                 prompt_messages=prompt_messages,
@@ -240,6 +242,8 @@ class FunctionCallAgentRunner(BaseAgentRunner):
             response = assistant_message.get_text_content()
             tool_calls = self.extract_blocking_tool_calls(result) or []
             function_call_state = bool(tool_calls)
+            if tool_call_required and not function_call_state:
+                raise AgentToolCallRequiredError()
             tool_call_names = ";".join(tool_call[1] for tool_call in tool_calls)
             inputs_by_name = {name: args for _, name, args in tool_calls}
             ordered_calls: list[AgentToolCall] | None = None
@@ -342,6 +346,7 @@ class FunctionCallAgentRunner(BaseAgentRunner):
                         )
 
             if tool_calls:
+                has_tool_response = True
                 # save agent thought
                 self.save_agent_thought(
                     agent_thought_id=agent_thought_id,
