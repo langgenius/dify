@@ -92,6 +92,102 @@ describe('ToolNode', () => {
     expect(screen.getByText('png, svg')).toBeInTheDocument()
   })
 
+  describe('Configuration summaries', () => {
+    it('subscribes to real React Flow node updates for the rendered canvas summary', () => {
+      const upstream = createNode({ id: 'upload', data: { title: 'Upload' } })
+      const data = createNodeData({
+        tool_configurations: {
+          file: { type: 'variable', value: ['upload', 'files'] },
+          model: {
+            type: 'constant',
+            value: { provider: 'openai', model: 'gpt-4o', model_type: 'llm' },
+          },
+        },
+      })
+      const { graph } = renderTool(data)
+      expect(screen.getByText('upload, files')).toBeInTheDocument()
+      act(() => graph.current?.setNodes([upstream]))
+      expect(screen.getByText('Upload / files')).toBeInTheDocument()
+      expect(screen.getByText('gpt-4o')).toBeInTheDocument()
+      act(() =>
+        graph.current?.setNodes([
+          { ...upstream, data: { ...upstream.data, title: 'Renamed upload' } },
+        ]),
+      )
+      expect(screen.getByText('Renamed upload / files')).toBeInTheDocument()
+      act(() => graph.current?.setNodes([]))
+      expect(screen.getByText('upload, files')).toBeInTheDocument()
+    })
+
+    it('resolves a file variable to its upstream node title and nested variable path', () => {
+      renderTool(
+        createNodeData({
+          tool_configurations: {
+            file: { type: 'variable', value: ['1730000000', 'files', 'document'] },
+          },
+        }),
+        {
+          nodes: [createNode({ id: '1730000000', data: { title: 'Uploaded documents' } })],
+        },
+      )
+      expect(screen.getByText('Uploaded documents / files.document')).toBeInTheDocument()
+      expect(screen.queryByText('1730000000, files, document')).not.toBeInTheDocument()
+    })
+
+    it('keeps an unresolved variable selector readable', () => {
+      renderTool(
+        createNodeData({
+          tool_configurations: { file: { type: 'variable', value: ['deleted-node', 'files'] } },
+        }),
+      )
+      expect(screen.getByText('deleted-node, files')).toBeInTheDocument()
+    })
+
+    it('does not resolve constant multi-select choices as node identifiers', () => {
+      renderTool(
+        createNodeData({
+          tool_configurations: { formats: { type: 'constant', value: ['png', 'svg'] } },
+        }),
+        {
+          nodes: [createNode({ id: 'png', data: { title: 'Unrelated node' } })],
+        },
+      )
+      expect(screen.getByText('png, svg')).toBeInTheDocument()
+      expect(screen.queryByText('Unrelated node / svg')).not.toBeInTheDocument()
+    })
+
+    it('renders the selected model from a constant model-selector value', () => {
+      renderTool(
+        createNodeData({
+          tool_configurations: {
+            model: {
+              type: 'constant',
+              value: { provider: 'openai', model: 'gpt-4o', model_type: 'llm' },
+            },
+          },
+        }),
+      )
+      expect(screen.getByText('gpt-4o')).toBeInTheDocument()
+    })
+
+    it('updates the variable summary when the upstream node is renamed', () => {
+      const upstream = createNode({ id: 'source', data: { title: 'Original title' } })
+      const data = createNodeData({
+        tool_configurations: { file: { type: 'variable', value: ['source', 'files'] } },
+      })
+      const { graph, update } = renderTool(data, { nodes: [upstream] })
+      expect(screen.getByText('Original title / files')).toBeInTheDocument()
+      act(() =>
+        graph.current?.setNodes([
+          { ...upstream, data: { ...upstream.data, title: 'Renamed source' } },
+        ]),
+      )
+      update({ ...data })
+      expect(screen.getByText('Renamed source / files')).toBeInTheDocument()
+      expect(screen.queryByText('Original title / files')).not.toBeInTheDocument()
+    })
+  })
+
   it('updates App user errors on the canvas from saved node data', () => {
     const data = createNodeData()
     const { update } = renderTool(data, { authorized: false })
