@@ -14,7 +14,9 @@ vi.mock('../../readme-panel/entrance', () => ({ ReadmeEntrance: () => null }))
 
 const detail = createPluginDetail()
 
-const createEndpoint = (): EndpointListItemResponse => ({
+const createEndpoint = (
+  overrides: Partial<EndpointListItemResponse> = {},
+): EndpointListItemResponse => ({
   id: 'ep-1',
   name: 'Endpoint 1',
   url: 'https://api.example.com',
@@ -33,19 +35,32 @@ const createEndpoint = (): EndpointListItemResponse => ({
       { method: 'POST', path: '/hidden', hidden: true },
     ],
   },
+  ...overrides,
 })
 
+const createEndpoints = (count: number, pluginId = 'test-plugin', labelPrefix = 'Endpoint') =>
+  Array.from({ length: count }, (_, index) =>
+    createEndpoint({
+      id: `${pluginId}-ep-${index + 1}`,
+      name: `${labelPrefix} ${index + 1}`,
+      plugin_id: pluginId,
+      hook_id: `hook-${index + 1}`,
+    }),
+  )
+
 let endpoints: EndpointListItemResponse[]
+let getEndpointsResponse: ((params: URLSearchParams) => EndpointListItemResponse[]) | undefined
 let rejectMutation: boolean
 let failAfterWrite: boolean
 let mutationGate: Promise<void> | undefined
 const mutations: { path: string; method: string; body: unknown }[] = []
 
-const renderEndpoints = () => render(<EndpointList detail={detail} />)
+const renderEndpoints = (pluginDetail = detail) => render(<EndpointList detail={pluginDetail} />)
 
 beforeEach(() => {
   vi.clearAllMocks()
   endpoints = [createEndpoint()]
+  getEndpointsResponse = undefined
   rejectMutation = false
   failAfterWrite = false
   mutationGate = undefined
@@ -53,8 +68,15 @@ beforeEach(() => {
   request.mockImplementation(
     async (url: string, _init: RequestInit, options: { request: Request }) => {
       const method = options.request.method
-      const path = new URL(url).pathname.replace(/^.*\/workspaces/, '/workspaces')
-      if (method === 'GET') return Response.json({ endpoints })
+      const parsedURL = new URL(url)
+      const path = parsedURL.pathname.replace(/^.*\/workspaces/, '/workspaces')
+      if (method === 'GET') {
+        return Response.json({
+          endpoints: getEndpointsResponse
+            ? getEndpointsResponse(parsedURL.searchParams)
+            : endpoints,
+        })
+      }
       const body: unknown = options.request.body ? await options.request.json() : undefined
       mutations.push({ path, method, body })
       await mutationGate
@@ -264,5 +286,95 @@ describe('Endpoint management', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('Endpoint Name')).toHaveValue('Submitted name')
     expect(mutations).toHaveLength(1)
+  })
+
+  it('hides pagination controls when the first page has fewer than 100 endpoints', async () => {
+    endpoints = createEndpoints(99)
+    renderEndpoints()
+    expect(await screen.findByText('Endpoint 1')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'common.pagination.previous' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'common.pagination.next' })).toBeNull()
+  })
+
+  it('paginates forward and backward when a plugin has more than 100 endpoints', async () => {
+    const user = userEvent.setup()
+    const allEndpoints = createEndpoints(101)
+    getEndpointsResponse = (params) => {
+      const page = Number(params.get('page'))
+      const pageSize = Number(params.get('page_size'))
+      const start = (page - 1) * pageSize
+      return allEndpoints.slice(start, start + pageSize)
+    }
+
+    renderEndpoints()
+    expect(await screen.findByText('Endpoint 1')).toBeInTheDocument()
+    expect(screen.queryByText('Endpoint 101')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'common.pagination.previous' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'common.pagination.next' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    expect(await screen.findByText('Endpoint 101')).toBeInTheDocument()
+    expect(screen.queryByText('Endpoint 1')).not.toBeInTheDocument()
+    const page2URL = new URL(request.mock.calls.at(-1)![0])
+    expect(page2URL.searchParams.get('page')).toBe('2')
+    expect(page2URL.searchParams.get('page_size')).toBe('100')
+    expect(screen.getByRole('button', { name: 'common.pagination.previous' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'common.pagination.next' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'common.pagination.previous' }))
+    expect(await screen.findByText('Endpoint 1')).toBeInTheDocument()
+    expect(screen.queryByText('Endpoint 101')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'common.pagination.previous' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'common.pagination.next' })).toBeEnabled()
+  })
+
+  it('handles an empty second page when total endpoints equal exactly 100', async () => {
+    const user = userEvent.setup()
+    const allEndpoints = createEndpoints(100)
+    getEndpointsResponse = (params) => {
+      const page = Number(params.get('page'))
+      const pageSize = Number(params.get('page_size'))
+      const start = (page - 1) * pageSize
+      return allEndpoints.slice(start, start + pageSize)
+    }
+
+    renderEndpoints()
+    expect(await screen.findByText('Endpoint 1')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+
+    expect(await screen.findByText('plugin.detailPanel.endpointsEmpty')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'common.pagination.previous' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'common.pagination.next' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'common.pagination.previous' }))
+    expect(await screen.findByText('Endpoint 1')).toBeInTheDocument()
+  })
+
+  it('resets pagination to page 1 when switching plugins', async () => {
+    const user = userEvent.setup()
+    const firstPluginEndpoints = createEndpoints(101, 'test-plugin', 'Endpoint')
+    const secondPluginEndpoints = createEndpoints(1, 'other-plugin', 'Other Endpoint')
+    getEndpointsResponse = (params) => {
+      const pluginId = params.get('plugin_id')
+      const page = Number(params.get('page'))
+      const pageSize = Number(params.get('page_size'))
+      const source = pluginId === 'other-plugin' ? secondPluginEndpoints : firstPluginEndpoints
+      const start = (page - 1) * pageSize
+      return source.slice(start, start + pageSize)
+    }
+
+    const { rerender } = renderEndpoints()
+    expect(await screen.findByText('Endpoint 1')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'common.pagination.next' }))
+    expect(await screen.findByText('Endpoint 101')).toBeInTheDocument()
+
+    rerender(<EndpointList detail={{ ...detail, plugin_id: 'other-plugin' }} />)
+    expect(await screen.findByText('Other Endpoint 1')).toBeInTheDocument()
+    const switchedURL = new URL(request.mock.calls.at(-1)![0])
+    expect(switchedURL.searchParams.get('plugin_id')).toBe('other-plugin')
+    expect(switchedURL.searchParams.get('page')).toBe('1')
+    expect(switchedURL.searchParams.get('page_size')).toBe('100')
+    expect(screen.queryByRole('button', { name: 'common.pagination.previous' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'common.pagination.next' })).toBeNull()
   })
 })

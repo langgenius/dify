@@ -1,5 +1,6 @@
 import type { EndpointProviderDeclarationResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { PluginDetail } from '@/app/components/plugins/types'
+import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
@@ -10,9 +11,12 @@ import { TextLink } from '@/app/components/base/text-link'
 import { toast } from '@/app/notifications'
 import { useDocLink } from '@/context/i18n'
 import { consoleQuery } from '@/service/console'
+import { keepPreviousDataForKey } from '@/service/query-placeholder'
 import { getErrorMessage } from '@/utils/error-message'
 import EndpointCard from './endpoint-card'
 import EndpointModal from './endpoint-modal'
+
+const ENDPOINT_PAGE_SIZE = 100
 
 type Props = {
   detail: PluginDetail
@@ -28,9 +32,16 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
   const docLink = useDocLink()
   const pluginUniqueID = detail.plugin_unique_identifier
   const showTopBorder = detail.declaration.tool
-  const { data } = useQuery(
+  const [page, setPage] = useState(1)
+  const { data, isPlaceholderData } = useQuery(
     consoleQuery.workspaces.current.endpoints.list.plugin.get.queryOptions({
-      input: { query: { plugin_id: detail.plugin_id, page: 1, page_size: 100 } },
+      input: { query: { plugin_id: detail.plugin_id, page, page_size: ENDPOINT_PAGE_SIZE } },
+      placeholderData: keepPreviousDataForKey(
+        consoleQuery.workspaces.current.endpoints.list.plugin.get.key({
+          input: { query: { plugin_id: detail.plugin_id } },
+          type: 'query',
+        }),
+      ),
     }),
   )
   const [isShowEndpointModal, setIsShowEndpointModal] = useState(false)
@@ -48,6 +59,9 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
   )
 
   if (!data) return null
+
+  const hasNextPage = data.endpoints.length >= ENDPOINT_PAGE_SIZE
+  const showPagination = page > 1 || hasNextPage
 
   return (
     <div className={cn('border-divider-subtle px-4 py-2', showTopBorder && 'border-t')}>
@@ -118,6 +132,27 @@ const EndpointListContent = ({ declaration, detail }: EndpointListContentProps) 
           <EndpointCard key={item.id} data={item} pluginDetail={detail} />
         ))}
       </div>
+      {showPagination && (
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={page <= 1 || isPlaceholderData}
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+          >
+            {t(($) => $['pagination.previous'], { ns: 'common' })}
+          </Button>
+          <span className="system-xs-medium text-text-tertiary tabular-nums">{page}</span>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!hasNextPage || isPlaceholderData}
+            onClick={() => setPage((current) => current + 1)}
+          >
+            {t(($) => $['pagination.next'], { ns: 'common' })}
+          </Button>
+        </div>
+      )}
       <EndpointModal
         open={isShowEndpointModal}
         settings={declaration.settings ?? []}
@@ -136,7 +171,7 @@ const EndpointList = ({ detail }: Props) => {
   const declaration = detail.declaration.endpoint
   if (!declaration) return null
 
-  return <EndpointListContent declaration={declaration} detail={detail} />
+  return <EndpointListContent key={detail.plugin_id} declaration={declaration} detail={detail} />
 }
 
 export default EndpointList
