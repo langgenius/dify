@@ -11,6 +11,7 @@ import logging
 import mimetypes
 import os
 from typing import TypedDict, override
+from urllib.parse import quote, urlsplit
 
 import pandas as pd
 from openpyxl import load_workbook
@@ -99,7 +100,10 @@ class ExcelExtractor(BaseExtractor):
                                     target = getattr(cell.hyperlink, "target", None)
                                     if target:
                                         display_value = value if value is not None and str(value).strip() else target
-                                        value = f"[{display_value}]({target})"
+                                        hyperlink_target = self._build_hyperlink_target(
+                                            target, getattr(cell.hyperlink, "location", None)
+                                        )
+                                        value = f"[{display_value}]({hyperlink_target})"
                                 cell_row = getattr(cell, "row", None)
                                 cell_column = getattr(cell, "column", None)
                                 image_links = (
@@ -146,6 +150,24 @@ class ExcelExtractor(BaseExtractor):
             raise ValueError(f"Unsupported file extension: {file_extension}")
 
         return documents
+
+    @staticmethod
+    def _build_hyperlink_target(target: str, location: str | None) -> str:
+        """Append an XLSX location to a web URL without an existing fragment."""
+        if not location or "#" in target:
+            return target
+        fragment = location.strip().lstrip("#").strip()
+        if not fragment:
+            return target
+        try:
+            parsed = urlsplit(target)
+        except ValueError:
+            # A malformed link should not prevent extraction of the entire sheet.
+            return target
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return target
+        # Preserve existing escapes while protecting Markdown link delimiters.
+        return f"{target}#{quote(fragment, safe='%/:?@!$&*+,;=')}"
 
     def _extract_images_from_sheet(
         self, sheet_name: str, sheet, valid_columns: set[int], min_row: int

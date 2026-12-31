@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 from openpyxl import Workbook, load_workbook
 from openpyxl.drawing.image import Image as WorksheetImage
+from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image
 
@@ -125,6 +126,56 @@ class TestExcelExtractor:
         assert docs[0].page_content == '"Name":"Alice";"Link":"[Doc](https://example.com/doc)"'
         assert docs[1].page_content == '"Name":"";"Link":"123"'
         assert all(doc.metadata["source"] == str(path) for doc in docs)
+
+    def test_extract_xlsx_preserves_hyperlink_locations(self, tmp_path: Path) -> None:
+        workbook, sheet = _workbook_with_rows(
+            [
+                ("Topic", "Reference"),
+                ("refunds", "Policy"),
+                ("delivery", "Policy"),
+                ("existing", "Policy"),
+                ("internal", "Policy"),
+            ]
+        )
+        sheet["B2"].hyperlink = Hyperlink(ref="B2", target="https://example.org/guide", location="refunds")
+        sheet["B3"].hyperlink = Hyperlink(ref="B3", target="https://example.org/guide?lang=en", location="delivery")
+        sheet["B4"].hyperlink = Hyperlink(ref="B4", target="https://example.org/guide#overview", location="ignored")
+        sheet["B5"].hyperlink = Hyperlink(ref="B5", location="Data!A1")
+        path = tmp_path / "sample.xlsx"
+        workbook.save(path)
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert [doc.page_content for doc in docs] == [
+            '"Topic":"refunds";"Reference":"[Policy](https://example.org/guide#refunds)"',
+            '"Topic":"delivery";"Reference":"[Policy](https://example.org/guide?lang=en#delivery)"',
+            '"Topic":"existing";"Reference":"[Policy](https://example.org/guide#overview)"',
+            '"Topic":"internal";"Reference":"Policy"',
+        ]
+
+    @pytest.mark.parametrize(
+        ("target", "location", "expected"),
+        [
+            ("https://example.org/a", "#a b(1)", "https://example.org/a#a%20b%281%29"),
+            ("https://example.org/a", "章%20二", "https://example.org/a#%E7%AB%A0%20%E4%BA%8C"),
+            ("https://example.org/a", "#", "https://example.org/a"),
+            ("https://example.org/a", "   ", "https://example.org/a"),
+            ("https://[invalid", "part", "https://[invalid"),
+            ("http:relative", "part", "http:relative"),
+            ("mailto:user@example.org", "part", "mailto:user@example.org"),
+        ],
+    )
+    def test_extract_xlsx_encodes_web_locations_only(
+        self, tmp_path: Path, target: str, location: str, expected: str
+    ) -> None:
+        workbook, sheet = _workbook_with_rows([("Reference",), ("Policy",)])
+        sheet["A2"].hyperlink = Hyperlink(ref="A2", target=target, location=location)
+        path = tmp_path / "links.xlsx"
+        workbook.save(path)
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert [doc.page_content for doc in docs] == [f'"Reference":"[Policy]({expected})"']
 
     def test_extract_xlsx_turns_embedded_images_into_markdown_links(
         self,
