@@ -1,3 +1,4 @@
+import logging
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.agent.runtime_config_service import AgentRuntimeConfigService
 
 _file_access_controller = DatabaseFileAccessController()
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -175,8 +177,9 @@ class TokenBufferMemory:
 
         Agent and workflow modes require the owning app. Agent settings come
         from the conversation's Soul, never the legacy model configuration.
-        Disabled uploads return None; missing required records raise ValueError
-        and unsupported modes raise AssertionError. No records are changed.
+        Disabled uploads or missing workflow runs/workflows return None; missing
+        owning app records raise ValueError and unsupported modes raise
+        AssertionError. No records are changed.
         """
         match conversation.mode:
             case AppMode.AGENT:
@@ -196,16 +199,28 @@ class TokenBufferMemory:
                 if not app_record:
                     raise ValueError("App not found for conversation")
                 if not message.workflow_run_id:
-                    raise ValueError("Workflow run ID not found")
+                    logger.warning("TokenBufferMemory: message missing workflow_run_id in workflow mode")
+                    return None
                 assert workflow_run_repo is not None
                 workflow_run = workflow_run_repo.get_workflow_run_by_id(
                     tenant_id=app_record.tenant_id, app_id=app_record.id, run_id=message.workflow_run_id
                 )
                 if not workflow_run:
-                    raise ValueError(f"Workflow run not found: {message.workflow_run_id}")
+                    logger.warning(
+                        "TokenBufferMemory: workflow run not found; run_id=%s app_id=%s tenant_id=%s",
+                        message.workflow_run_id,
+                        app_record.id,
+                        app_record.tenant_id,
+                    )
+                    return None
                 workflow = session.scalar(select(Workflow).where(Workflow.id == workflow_run.workflow_id))
                 if not workflow:
-                    raise ValueError(f"Workflow not found: {workflow_run.workflow_id}")
+                    logger.warning(
+                        "TokenBufferMemory: workflow not found; workflow_id=%s run_id=%s",
+                        workflow_run.workflow_id,
+                        message.workflow_run_id,
+                    )
+                    return None
                 return FileUploadConfigManager.convert(workflow.normalized_features_dict, is_vision=False)
             case _:
                 raise AssertionError(f"Invalid app mode: {conversation.mode}")
