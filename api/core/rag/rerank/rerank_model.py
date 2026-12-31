@@ -76,24 +76,26 @@ class RerankModelRunner(BaseRerankRunner):
         top_n: int | None = None,
         query_type: QueryType = QueryType.TEXT_QUERY,
     ) -> list[Document]:
+        """Rank candidates by model score for a text query or an image upload ID.
+
+        For an image query with a text-only model, keep the original order and
+        scores without invoking the model. Return all candidates when the
+        threshold is None, otherwise keep only stored scores at or above it.
         """
-        Run rerank model
-        :param query: search query
-        :param documents: documents for reranking
-        :param score_threshold: score threshold
-        :param top_n: top n
-        :return:
-        """
-        is_support_vision = self._check_model_support_vision()
-        if not is_support_vision:
-            if query_type == QueryType.TEXT_QUERY:
-                rerank_result, unique_documents = self.fetch_text_rerank(query, documents, score_threshold, top_n)
-            else:
-                return documents
-        else:
+        if self._check_model_support_vision():
             rerank_result, unique_documents = self.fetch_multimodal_rerank(
                 query, documents, score_threshold, top_n, query_type
             )
+        elif query_type == QueryType.TEXT_QUERY:
+            rerank_result, unique_documents = self.fetch_text_rerank(query, documents, score_threshold, top_n)
+        else:
+            if score_threshold is None:
+                return documents
+            return [
+                document
+                for document in documents
+                if (score := document.metadata.get("score")) is not None and score >= score_threshold
+            ]
 
         rerank_documents = []
         for result in rerank_result.docs:
