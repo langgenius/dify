@@ -210,6 +210,62 @@ def test_get_url_content_disposition_filename_detection() -> None:
     assert out == "From ExtractProcessor via filename"
 
 
+@pytest.mark.parametrize(
+    "content_disposition",
+    [
+        "attachment; filename=doc.pdf",
+        "attachment; filename=doc.pdf; size=123",
+        "attachment; filename=doc.pdf   ",
+        'attachment; filename="a;b.pdf"',
+        "attachment; filename*=UTF-8''my%20doc.pdf",
+        "attachment; filename*=utf-8'en'my%20doc.pdf",
+        "attachment; filename=\"fallback.unknownext\"; filename*=UTF-8''report.pdf",
+    ],
+)
+def test_get_url_content_disposition_unquoted_and_extended_filename(content_disposition: str) -> None:
+    """
+    If HEAD 200 with no Content-Type but Content-Disposition uses an unquoted filename,
+    quoted filename with semicolons, or an RFC 5987 filename*, it should route to load_from_url.
+    """
+    fetcher = _InMemoryWebFetcher(
+        head_response=FakeResponse(
+            status_code=200,
+            headers={"Content-Disposition": content_disposition},
+        ),
+        loaded_url_text="PDF extracted text",
+    )
+
+    result = get_url("https://x.test/doc.pdf", fetcher=fetcher)
+    assert result == "PDF extracted text"
+    assert fetcher.loaded_urls == ["https://x.test/doc.pdf"]
+
+
+@pytest.mark.parametrize(
+    "content_disposition",
+    [
+        "attachment; filename=noext",
+        "attachment; x-filename=doc.pdf",
+        "attachment; filename=\"fallback.pdf\"; filename*=UTF-8''report.unknownext",
+    ],
+)
+def test_get_url_content_disposition_ignores_invalid_or_overridden_filenames(content_disposition: str) -> None:
+    """
+    Content-Disposition headers without an extension, with only a non-filename parameter,
+    or where filename* overrides filename with an unsupported extension should not route to load_from_url.
+    """
+    fetcher = _InMemoryWebFetcher(
+        head_response=FakeResponse(
+            status_code=200,
+            headers={"Content-Disposition": content_disposition},
+        ),
+        loaded_url_text="PDF extracted text",
+    )
+
+    result = get_url("https://x.test/doc.pdf", fetcher=fetcher)
+    assert result == "Unsupported content-type [None] of URL."
+    assert fetcher.loaded_urls == []
+
+
 def test_get_url_html_encoding_fallback_when_decode_fails() -> None:
     """
     If charset_normalizer cannot detect encoding and UTF-8 decode fails, should fallback to response.text.
