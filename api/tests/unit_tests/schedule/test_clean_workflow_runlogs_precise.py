@@ -1,4 +1,6 @@
+import datetime
 import importlib.util
+import logging
 import sqlite3
 import sys
 from collections.abc import Callable, Iterator
@@ -54,6 +56,7 @@ from models.workflow import (
     WorkflowType,
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from tests.helpers.unit.config_override import apply_config_overrides
 
 TABLES = [
     Base.metadata.tables[model.__tablename__]
@@ -407,3 +410,27 @@ def test_delete_batch_only_deletes_conversations_without_remaining_messages(
         assert session.execute(
             select(ConversationVariable.conversation_id, ConversationVariable.data)
         ).tuples().all() == [(active_conversation_id, CONVERSATION_VARIABLE_DATA)]
+
+
+def test_task_cleans_expired_runs_through_the_shared_session_factory(
+    cleanup_module: ModuleType,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    apply_config_overrides(
+        monkeypatch,
+        WORKFLOW_LOG_RETENTION_DAYS=30,
+        WORKFLOW_LOG_CLEANUP_SPECIFIC_WORKFLOW_IDS="",
+    )
+    with sqlite_session_factory.begin() as session:
+        expired = _seed_batch(session)
+        expired.created_at = datetime.datetime.now() - datetime.timedelta(days=31)
+        retained = _seed_batch(session)
+
+    cleanup_module.clean_workflow_runlogs_precise()
+
+    with sqlite_session_factory() as session:
+        assert set(session.scalars(select(WorkflowRun.id))) == {retained.id}
+    assert "Cleanup completed: 1 expired workflow run logs deleted" in caplog.text
