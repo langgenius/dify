@@ -27,6 +27,7 @@ def _persisted_message(
     parent_message_id: str,
     answer: str,
     created_at: datetime,
+    answer_tokens: int = 0,
 ) -> Message:
     message = Message(
         id=message_id,
@@ -40,6 +41,8 @@ def _persisted_message(
         currency="USD",
         from_source=ConversationFromSource.API,
         parent_message_id=parent_message_id,
+        message_tokens=0,
+        answer_tokens=answer_tokens,
     )
     message._inputs = {}
     message.created_at = created_at
@@ -114,6 +117,37 @@ def test_get_thread_messages_length_excludes_newly_created_empty_answer(sqlite_s
     length = get_thread_messages_length("conversation-1", session=sqlite_session)
 
     assert length == 1
+
+
+@pytest.mark.parametrize("sqlite_session", [(Message,)], indirect=True)
+def test_get_thread_messages_length_keeps_in_progress_message_with_tokens(sqlite_session: Session) -> None:
+    # Regression for #37880: a streaming/in-progress message has an empty answer
+    # but answer_tokens > 0, so it must not be excluded from the thread length.
+    id1, id2 = str(uuid4()), str(uuid4())
+    now = datetime.now()
+    messages = [
+        _persisted_message(
+            message_id=id2,
+            conversation_id="conversation-in-progress",
+            parent_message_id=id1,
+            answer="",
+            created_at=now,
+            answer_tokens=5,
+        ),
+        _persisted_message(
+            message_id=id1,
+            conversation_id="conversation-in-progress",
+            parent_message_id=UUID_NIL,
+            answer="ok",
+            created_at=now - timedelta(seconds=1),
+        ),
+    ]
+    sqlite_session.add_all(messages)
+    sqlite_session.commit()
+
+    length = get_thread_messages_length("conversation-in-progress", session=sqlite_session)
+
+    assert length == 2
 
 
 def test_get_thread_messages_length_skips_saved_prompt_column(sqlite_engine: Engine, sqlite_session: Session) -> None:
