@@ -84,9 +84,64 @@ class TestReactMultiDatasetRouter:
         assert dataset_id == "dataset-2"
         assert returned_usage == usage
         prompt_messages = mock_invoke.call_args.kwargs["prompt_messages"]
+        assert len(prompt_messages) == 2
         assert prompt_messages[0].role == PromptMessageRole.SYSTEM
         assert "dataset-1" in prompt_messages[0].content
         assert "dataset-2" in prompt_messages[0].content
+        assert prompt_messages[1].role == PromptMessageRole.USER
+        assert prompt_messages[1].content == "python"
+
+    def test_invoke_selects_action_tool_in_completion_mode_with_query_in_prompt(self) -> None:
+        router = ReactMultiDatasetRouter()
+        model_config = RoutingModelConfig(mode="completion", parameters={"temperature": 0.1}, stop=[])
+        usage = LLMUsage.empty_usage()
+        llm_output = 'Thought: pick dataset-2\nAction:\n```json\n{"action": "dataset-2", "action_input": "python"}\n```'
+
+        with patch.object(router, "_invoke_llm", return_value=(llm_output, usage)) as mock_invoke:
+            dataset_id, returned_usage = router.invoke(
+                query="python",
+                dataset_tools=[_tool("dataset-1", "d1"), _tool("dataset-2", "d2")],
+                model_config=model_config,
+                model_instance=Mock(),
+                user_id="u1",
+                tenant_id="t1",
+            )
+
+        assert dataset_id == "dataset-2"
+        assert returned_usage == usage
+        prompt = mock_invoke.call_args.kwargs["prompt_messages"][0].content
+        assert "Question: python" in prompt
+        assert "dataset-1: d1" in prompt
+        assert "dataset-2: d2" in prompt
+        assert "{input}" not in prompt
+        assert "{agent_scratchpad}" not in prompt
+
+    def test_completion_mode_prompt_differs_for_different_queries(self) -> None:
+        router = ReactMultiDatasetRouter()
+        model_config = RoutingModelConfig(mode="completion", parameters={"temperature": 0.1}, stop=[])
+        usage = LLMUsage.empty_usage()
+        llm_output = 'Thought: pick dataset-1\nAction:\n```json\n{"action": "dataset-1", "action_input": "python"}\n```'
+        tools = [_tool("dataset-1", "d1"), _tool("dataset-2", "d2")]
+
+        def completion_prompt_for(query: str) -> str:
+            with patch.object(router, "_invoke_llm", return_value=(llm_output, usage)) as mock_invoke:
+                dataset_id, _ = router.invoke(
+                    query=query,
+                    dataset_tools=tools,
+                    model_config=model_config,
+                    model_instance=Mock(),
+                    user_id="u1",
+                    tenant_id="t1",
+                )
+            assert dataset_id == "dataset-1"
+            return mock_invoke.call_args.kwargs["prompt_messages"][0].content
+
+        python_prompt = completion_prompt_for("python")
+        weather_prompt = completion_prompt_for("weather in Tokyo")
+
+        assert "Question: python" in python_prompt
+        assert "Question: weather in Tokyo" in weather_prompt
+        assert python_prompt != weather_prompt
 
     @pytest.mark.parametrize("mode", ["completion", "unknown-mode"])
     def test_react_invoke_returns_none_for_final_answer_in_non_chat_mode(self, mode: str) -> None:
