@@ -418,6 +418,47 @@ class TestWebhookRequestParserUnit:
             with pytest.raises(ValueError, match="Required body parameter missing: message"):
                 parser.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
 
+    # spec: trigger-webhooks/optional-json-body-fields-accept-explicit-null
+    def test_extract_and_validate_webhook_data_accepts_optional_json_null(self, parser: WebhookRequestParser) -> None:
+        app = Flask(__name__)
+        node_config = _node(
+            {
+                "method": "post",
+                "content_type": "application/json",
+                "body": [
+                    {"name": "ref", "type": "string", "required": True},
+                    {"name": "base_ref", "type": "string", "required": False},
+                    {"name": "retries", "type": "number", "required": False},
+                ],
+            }
+        )
+        with app.test_request_context(
+            "/webhook",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            json={"ref": "refs/heads/main", "base_ref": None, "retries": None},
+        ):
+            result = parser.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+        assert result["body"] == {"ref": "refs/heads/main", "base_ref": None, "retries": None}
+
+        with app.test_request_context(
+            "/webhook",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            json={"ref": None, "base_ref": "main"},
+        ):
+            with pytest.raises(ValueError, match="Parameter 'ref' validation failed"):
+                parser.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+
+        with app.test_request_context(
+            "/webhook",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            json={"ref": "refs/heads/main", "base_ref": 123},
+        ):
+            with pytest.raises(ValueError, match="Parameter 'base_ref' validation failed"):
+                parser.extract_and_validate_webhook_data(_webhook_trigger(), node_config)
+
     def test_extract_and_validate_webhook_request_missing_required_file(self, parser: WebhookRequestParser) -> None:
         app = Flask(__name__)
         with app.test_request_context(

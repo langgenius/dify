@@ -41,7 +41,7 @@ Production webhook execution SHALL accept standard HTTP request methods and requ
 
 ### Requirement: Validate webhook request size, HTTP metadata, and typed inputs
 
-Production and debug webhook endpoints SHALL reject payloads exceeding the configured maximum body size (default 10 MiB). Incoming requests SHALL match the node's configured HTTP method (case-insensitive) and main media type (ignoring media parameters; an omitted content type defaults to `application/json`), rejecting mismatches. Required headers (case-insensitive with `-`/`_` equivalence), query parameters, and typed body fields SHALL validate against the node schema.
+Production and debug webhook endpoints SHALL reject payloads exceeding the configured maximum body size (default 10 MiB). Incoming requests SHALL match the node's configured HTTP method (case-insensitive) and main media type (ignoring media parameters; an omitted content type defaults to `application/json`), rejecting mismatches. Required headers (case-insensitive with `-`/`_` equivalence), query parameters, and typed body fields SHALL validate against the node schema. Optional JSON body fields SHALL accept an explicit `null` without type validation, while required fields and non-null values SHALL still require the configured type.
 
 #### Scenario: Method or Content-Type mismatch is rejected
 
@@ -55,6 +55,13 @@ Production and debug webhook endpoints SHALL reject payloads exceeding the confi
 - **WHEN** a caller sends `{"count": true}` (a boolean instead of a number) or malformed JSON
 - **THEN** the request fails validation
 - **AND** when all configured body parameters are optional and the caller sends an empty body, extraction treats the body as empty object `{}` and succeeds
+
+#### Scenario: Optional JSON body fields accept explicit null
+
+- **GIVEN** a webhook node configured for `application/json` with a required `string` field `ref` and an optional `string` field `base_ref`
+- **WHEN** a caller sends `{"ref": "refs/heads/main", "base_ref": null}`
+- **THEN** the request succeeds, `ref` retains its string value, and `base_ref` is exposed as null instead of failing validation
+- **AND** sending `{"ref": null}` or omitting `ref` fails validation, and a non-null wrong-typed optional value still fails validation
 
 #### Scenario: Form-urlencoded and multipart requests convert primitives and extract files
 

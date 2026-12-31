@@ -265,6 +265,34 @@ def test_success_publishes_actual_workflow_task_and_preserves_actor_and_inputs(
     assert not any(billing.open_connections)
 
 
+# spec: trigger-webhooks/optional-json-body-fields-accept-explicit-null
+def test_optional_json_null_body_field_is_accepted(
+    harness: _Harness, webhook: _Webhook, broker: SimpleQueue, billing: _Billing
+) -> None:
+    _configure(
+        harness,
+        webhook,
+        body=[
+            {"name": "ref", "type": "string", "required": True},
+            {"name": "base_ref", "type": "string", "required": False},
+        ],
+    )
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        response = Context().run(harness.client.post, webhook.url, json={"ref": "refs/heads/main", "base_ref": None})
+
+    assert response.status_code == HTTPStatus.OK
+    message = broker.get(block=False)
+    with harness.session_factory() as session:
+        log = session.scalar(select(WorkflowTriggerLog).where(WorkflowTriggerLog.app_id == webhook.app_id))
+        assert log is not None
+        inputs = json.loads(log.inputs)
+        assert inputs["webhook_body"] == {"ref": "refs/heads/main", "base_ref": None}
+    message.ack()
+    assert broker.qsize() == 0
+    assert billing.requests
+    assert not any(billing.open_connections)
+
+
 @pytest.mark.parametrize(
     ("body", "status", "expected"),
     [
