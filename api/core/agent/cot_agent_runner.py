@@ -1,4 +1,3 @@
-import contextlib
 import json
 import logging
 from abc import ABC, abstractmethod
@@ -18,7 +17,7 @@ from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_context import use_credit_usage_metadata
 from core.prompt.agent_history_prompt_transform import AgentHistoryPromptTransform
 from core.tools.__base.tool import Tool
-from core.tools.entities.tool_entities import ToolInvokeMeta
+from core.tools.entities.tool_entities import ToolInvokeMeta, ToolParameter
 from core.tools.tool_engine import ToolEngine
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
@@ -333,7 +332,11 @@ class CotAgentRunner(BaseAgentRunner, ABC):
         trace_scope: TraceScope | None,
     ) -> tuple[str, ToolInvokeMeta]:
         """
-        handle invoke action
+        Invoke a tool with an object or, for a single LLM parameter, the original string.
+
+        Missing tools and invalid inputs return an error observation without invoking
+        the tool or publishing files. Successful calls append any returned file IDs.
+
         :param action: action
         :param tool_instances: tool instances
         :param message_file_ids: message file ids
@@ -350,8 +353,22 @@ class CotAgentRunner(BaseAgentRunner, ABC):
             return answer, ToolInvokeMeta.error_instance(answer)
 
         if isinstance(tool_call_args, str):
-            with contextlib.suppress(json.JSONDecodeError):
-                tool_call_args = json.loads(tool_call_args)
+            try:
+                parsed_args = json.loads(tool_call_args)
+            except (ValueError, RecursionError):
+                parsed_args = None
+
+            if isinstance(parsed_args, dict):
+                tool_call_args = parsed_args
+            else:
+                llm_parameters = [
+                    parameter
+                    for parameter in tool_instance.get_runtime_parameters()
+                    if parameter.form == ToolParameter.ToolParameterForm.LLM
+                ]
+                if len(llm_parameters) != 1:
+                    answer = "tool input must be a JSON object"
+                    return answer, ToolInvokeMeta.error_instance(answer)
 
         # invoke tool
         with use_credit_usage_metadata({"app_type": CreditUsageAppType.AGENT}):

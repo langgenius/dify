@@ -28,7 +28,8 @@ from core.credit_usage import CreditUsageAppType
 from core.model_manager import ModelInstance
 from core.prompt.agent_history_prompt_transform import AgentHistoryPromptTransform
 from core.tools.__base.tool import Tool
-from core.tools.entities.tool_entities import ToolInvokeMeta
+from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import ToolInvokeMeta, ToolParameter
 from core.tools.tool_engine import ToolEngine
 from graphon.model_runtime.callbacks.base_callback import Callback
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMUsage
@@ -260,6 +261,21 @@ class TestFormatAssistantMessage:
         assert runner._format_assistant_message([tool_step, final_answer]) == f"{tool_text}Final Answer: final"
 
 
+def _make_llm_tool(*names: str) -> Tool:
+    """Build a test tool that exposes the named string inputs at runtime."""
+    parameters = [
+        ToolParameter(
+            name=name,
+            label=I18nObject(en_US=name),
+            type=ToolParameter.ToolParameterType.STRING,
+            form=ToolParameter.ToolParameterForm.LLM,
+            required=True,
+        )
+        for name in names
+    ]
+    return make_runtime_tool(base_params=parameters, runtime_params=parameters)
+
+
 class TestHandleInvokeAction:
     def test_handle_invoke_action_tool_not_present(self, runner: DummyRunner) -> None:
         action = AgentScratchpadUnit.Action(action_name="missing", action_input={})
@@ -284,7 +300,7 @@ class TestHandleInvokeAction:
         files: list[str],
     ) -> None:
         action = AgentScratchpadUnit.Action(action_name="tool", action_input=action_input)
-        runtime_tool = make_runtime_tool(base_params=[], runtime_params=[])
+        runtime_tool = _make_llm_tool("query")
         invoke_meta = ToolInvokeMeta(time_cost=1.5, tool_config={})
         # The tool answers only one invocation.
         produced_files = iter([files])
@@ -311,6 +327,31 @@ class TestHandleInvokeAction:
         assert result == (f"result for {expected_parameters!r}", invoke_meta)
         assert message_file_ids == files
         assert published_events == [QueueMessageFileEvent(message_file_id=file_id) for file_id in files]
+
+    def test_invalid_multi_parameter_input_returns_error(self, runner: DummyRunner, mocker: MockerFixture) -> None:
+        runtime_tool = _make_llm_tool("query", "language")
+        agent_invoke = mocker.patch.object(ToolEngine, "agent_invoke")
+
+        for action_input in ("not-json", "[1, 2]", "null", "[" * 2000, "9" * 5000):
+            action = AgentScratchpadUnit.Action(action_name="tool", action_input=action_input)
+            response, meta = runner._handle_invoke_action(
+                runner.session, action, {"tool": runtime_tool}, [], trace_scope=None
+            )
+
+            assert response == "tool input must be a JSON object"
+            assert meta == ToolInvokeMeta.error_instance(response)
+        agent_invoke.assert_not_called()
+
+    def test_single_parameter_keeps_json_like_string(self, runner: DummyRunner, mocker: MockerFixture) -> None:
+        runtime_tool = _make_llm_tool("query")
+        agent_invoke = mocker.patch.object(
+            ToolEngine, "agent_invoke", return_value=("ok", [], ToolInvokeMeta(time_cost=0, tool_config={}))
+        )
+
+        for action_input in ("2026", "true", "[1, 2]"):
+            action = AgentScratchpadUnit.Action(action_name="tool", action_input=action_input)
+            runner._handle_invoke_action(runner.session, action, {"tool": runtime_tool}, [], trace_scope=None)
+            assert agent_invoke.call_args.kwargs["tool_parameters"] == action_input
 
 
 class TestOrganizeHistoricPromptMessages:
