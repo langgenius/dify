@@ -37,6 +37,7 @@ from services.knowledge.entities.segments import SegmentFileAccess
 from services.knowledge.hit_testing import adapters
 from services.knowledge.hit_testing.adapters import DatasetHitTestingGateway
 from services.knowledge.hit_testing.entities import HitTestingRequest
+from tests.helpers.unit.core.datasource.hybrid_search import QUERY, ui_hybrid_model
 
 REF = DatasetRef("tenant", "dataset")
 CONTEXT = RequestContext("request", None, "viewer", REF.tenant_id)
@@ -185,6 +186,37 @@ def gateway_and_segments(
         external_retrieval=_UnexpectedExternalRetrieval(),
     )
     return gateway, segments
+
+
+@pytest.mark.parametrize(
+    ("settings", "error"),
+    [
+        pytest.param(
+            {"score_threshold_enabled": "false"}, "score_threshold_enabled must be a boolean", id="threshold-flag"
+        ),
+        pytest.param(
+            {"score_threshold_enabled": True, "score_threshold": "0.5"},
+            "score_threshold must be numeric",
+            id="threshold-value",
+        ),
+        pytest.param({"reranking_enable": "false"}, "reranking_enable must be a boolean", id="reranking-flag"),
+    ],
+)
+def test_recall_test_rejects_invalid_saved_hybrid_settings(
+    gateway_and_segments: tuple[DatasetHitTestingGateway, SQLAlchemySegmentRepository],
+    sqlite_session_factory: sessionmaker[Session],
+    settings: dict[str, object],
+    error: str,
+) -> None:
+    """Reject invalid active settings when Recall Test uses the dataset's saved hybrid model."""
+    gateway, _ = gateway_and_segments
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get(Dataset, REF.dataset_id)
+        assert dataset is not None
+        dataset.retrieval_model = {**ui_hybrid_model(), **settings}
+
+    with pytest.raises(ValueError, match=error):
+        gateway.retrieve(CONTEXT, REF, HitTestingRequest(QUERY, None, None, None))
 
 
 @pytest.mark.parametrize("end_user", [True, False], ids=["end-user-scope", "console-without-scope"])
