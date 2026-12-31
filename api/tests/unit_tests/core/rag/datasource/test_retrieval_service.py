@@ -1656,3 +1656,12 @@ def test_segment_attachment_lookup_is_pure(sqlite_session: Session) -> None:
     whereclause = str(scoped_stmt.whereclause)
     assert "upload_files.created_by_role" in whereclause
     assert "upload_files.id IN" not in whereclause
+
+
+def test_hybrid_recall_top_k_for_merge_contract() -> None:
+    """Hybrid sub-retrievers use a floor so final top_k does not cap recall too low (#35482)."""
+    assert RetrievalService._hybrid_recall_top_k_for_merge(0) == 0
+    assert RetrievalService._hybrid_recall_top_k_for_merge(3) == 50
+    assert RetrievalService._hybrid_recall_top_k_for_merge(8) == 50
+    assert RetrievalService._hybrid_recall_top_k_for_merge(120) == 120
+    assert RetrievalService._hybrid_recall_top_k_for_merge(250) == 200
