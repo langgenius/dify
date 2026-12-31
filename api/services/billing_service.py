@@ -1,7 +1,6 @@
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Literal
-from warnings import deprecated
+from typing import Literal, Protocol
 
 from pydantic import ValidationError
 
@@ -12,6 +11,58 @@ from services.errors.billing import BillingUpstreamInvalidResponseError, Billing
 logger = logging.getLogger(__name__)
 
 EmailFreezeType = Literal["freeze", "email_domain_suspended"]
+
+
+class SubscriptionInfoClient(Protocol):
+    """Callable generated-client operation used to fetch tenant subscription info."""
+
+    def __call__(self, *, tenant_id: str, exclude_vector_space: bool) -> billing.GetSubscriptionInfoReply: ...
+
+
+class VectorSpaceClient(Protocol):
+    """Callable generated-client operation used to fetch vector-space quota."""
+
+    def __call__(self, *, tenant_id: str, bypass_cache: bool) -> billing.VectorSpaceQuota: ...
+
+
+class KnowledgeRateLimitClient(Protocol):
+    """Callable generated-client operation used to fetch tenant knowledge-rate-limit quota."""
+
+    def __call__(self, *, tenant_id: str) -> billing.GetKnowledgeRateLimitReply: ...
+
+
+class SubscriptionPaymentLinkClient(Protocol):
+    """Callable generated-client operation used to create a subscription payment link."""
+
+    def __call__(
+        self, *, plan: str, interval: str, prefilled_email: str, tenant_id: str
+    ) -> billing.GetSubscriptionPaymentLinkReply: ...
+
+
+class InvoiceClient(Protocol):
+    """Callable generated-client operation used to retrieve invoices."""
+
+    def __call__(self, *, prefilled_email: str, tenant_id: str) -> billing.GetInvoicesReply: ...
+
+
+class ModelProviderPaymentLinkClient(Protocol):
+    """Callable generated-client operation used to create a model-provider payment link."""
+
+    def __call__(
+        self, *, provider_name: str, tenant_id: str, account_id: str, prefilled_email: str
+    ) -> billing.GetModelProviderPaymentLinkReply: ...
+
+
+class QuotaReserveClient(Protocol):
+    """Callable generated-client operation used to reserve quota."""
+
+    def __call__(self, *, body: billing.QuotaReserveReq) -> billing.QuotaReserveReply: ...
+
+
+class SubscriptionCleanupWhitelistClient(Protocol):
+    """Callable generated-client operation used to retrieve the subscription cleanup whitelist."""
+
+    def __call__(self) -> billing.ListSubscriptionCleanupWhitelistReply: ...
 
 
 def _quota_meta(meta: Mapping[str, object] | None) -> dict[str, str]:
@@ -26,18 +77,49 @@ class BillingService:
     _PLAN_CACHE_TTL = 600
 
     @classmethod
-    def get_info(cls, tenant_id: str, exclude_vector_space: bool = False) -> billing.GetSubscriptionInfoReply:
-        return billing.subscription_get_subscription_info(
-            tenant_id=tenant_id, exclude_vector_space=exclude_vector_space
-        )
+    def get_info(
+        cls,
+        tenant_id: str,
+        exclude_vector_space: bool = False,
+        *,
+        subscription_info: SubscriptionInfoClient | None = None,
+    ) -> billing.GetSubscriptionInfoReply:
+        """Fetch tenant subscription info through the generated billing operation.
+
+        The injected operation receives the tenant ID and vector-space exclusion flag;
+        its reply and errors pass through unchanged. When omitted, the generated operation
+        is resolved at call time, preserving existing callers.
+        """
+        client = subscription_info if subscription_info is not None else billing.subscription_get_subscription_info
+        return client(tenant_id=tenant_id, exclude_vector_space=exclude_vector_space)
 
     @classmethod
-    def get_vector_space(cls, tenant_id: str, bypass_cache: bool = False) -> billing.VectorSpaceQuota:
-        return billing.subscription_get_subscription_vector_space(tenant_id=tenant_id, bypass_cache=bypass_cache)
+    def get_vector_space(
+        cls,
+        tenant_id: str,
+        bypass_cache: bool = False,
+        *,
+        vector_space: VectorSpaceClient = billing.subscription_get_subscription_vector_space,
+    ) -> billing.VectorSpaceQuota:
+        """Fetch vector-space quota through the generated billing operation.
+
+        The injected operation receives the tenant ID and cache-bypass flag; its reply and errors
+        pass through unchanged. The default preserves existing callers.
+        """
+        return vector_space(tenant_id=tenant_id, bypass_cache=bypass_cache)
 
     @classmethod
-    def invalidate_vector_space_cache(cls, tenant_id: str) -> None:
-        cls.get_vector_space(tenant_id, bypass_cache=True)
+    def invalidate_vector_space_cache(
+        cls,
+        tenant_id: str,
+        *,
+        vector_space: VectorSpaceClient = billing.subscription_get_subscription_vector_space,
+    ) -> None:
+        """Fetch vector-space quota for the tenant with cache bypass enabled.
+
+        The injected client receives the tenant ID and bypass_cache=True; its errors propagate.
+        """
+        cls.get_vector_space(tenant_id, bypass_cache=True, vector_space=vector_space)
 
     @classmethod
     def get_quota_info(cls, tenant_id: str) -> billing.QuotaGetInfoReply:
@@ -52,9 +134,18 @@ class BillingService:
         amount: int = 1,
         meta: Mapping[str, object] | None = None,
         bucket: str = "",
+        *,
+        quota_reserve_client: QuotaReserveClient | None = None,
     ) -> billing.QuotaReserveReply:
-        """Reserve quota before task execution."""
-        return billing.quota_reserve(
+        """Reserve quota before task execution.
+
+        The injected client receives the generated `billing.QuotaReserveReq` and returns
+        the generated `billing.QuotaReserveReply`. The keyword-only
+        `quota_reserve_client` defaults to `billing.quota_reserve` at call time; client
+        errors propagate unchanged.
+        """
+        client = quota_reserve_client if quota_reserve_client is not None else billing.quota_reserve
+        return client(
             body=billing.QuotaReserveReq(
                 tenant_id=tenant_id,
                 feature_key=feature_key,
@@ -145,29 +236,74 @@ class BillingService:
         )
 
     @classmethod
-    def get_knowledge_rate_limit(cls, tenant_id: str) -> billing.GetKnowledgeRateLimitReply:
-        return billing.subscription_get_knowledge_rate_limit(tenant_id=tenant_id)
+    def get_knowledge_rate_limit(
+        cls,
+        tenant_id: str,
+        *,
+        knowledge_rate_limit: KnowledgeRateLimitClient = billing.subscription_get_knowledge_rate_limit,
+    ) -> billing.GetKnowledgeRateLimitReply:
+        """Return the generated knowledge-rate-limit reply for a tenant.
+
+        The tenant ID is passed unchanged to the injected operation; its reply and errors pass
+        through unchanged. The default preserves existing callers.
+        """
+        return knowledge_rate_limit(tenant_id=tenant_id)
 
     @classmethod
     def get_subscription(
-        cls, plan: str, interval: str, prefilled_email: str = "", tenant_id: str = ""
+        cls,
+        plan: str,
+        interval: str,
+        prefilled_email: str = "",
+        tenant_id: str = "",
+        *,
+        subscription_payment_link: SubscriptionPaymentLinkClient = billing.subscription_get_subscription_payment_link,
     ) -> billing.GetSubscriptionPaymentLinkReply:
-        return billing.subscription_get_subscription_payment_link(
+        """Return the payment-link reply for the supplied subscription request.
+
+        Request fields are forwarded unchanged. The default generated client may perform an HTTP
+        request; its reply is returned and its exceptions propagate unchanged.
+        """
+        return subscription_payment_link(
             plan=plan, interval=interval, prefilled_email=prefilled_email, tenant_id=tenant_id
         )
 
     @classmethod
-    @deprecated("Only used by the deprecated model-provider checkout endpoint.")
     def get_model_provider_payment_link(
-        cls, provider_name: str, tenant_id: str, account_id: str, prefilled_email: str
+        cls,
+        provider_name: str,
+        tenant_id: str,
+        account_id: str,
+        prefilled_email: str,
+        *,
+        model_provider_payment_link_client: ModelProviderPaymentLinkClient = (
+            billing.model_provider_get_model_provider_payment_link
+        ),
     ) -> billing.GetModelProviderPaymentLinkReply:
-        return billing.model_provider_get_model_provider_payment_link(
-            provider_name=provider_name, tenant_id=tenant_id, account_id=account_id, prefilled_email=prefilled_email
+        """Payment link for the deprecated model-provider checkout route.
+
+        The route keeps the deprecation itself (``console_openapi`` marks the endpoint deprecated); this
+        forwarding helper does not need a second marker, which would only make callers suppress a warning
+        about a route they cannot stop using.
+
+        The client receives the input values unchanged, and its reply is returned unchanged.
+        """
+        return model_provider_payment_link_client(
+            provider_name=provider_name,
+            tenant_id=tenant_id,
+            account_id=account_id,
+            prefilled_email=prefilled_email,
         )
 
     @classmethod
-    def get_invoices(cls, prefilled_email: str = "", tenant_id: str = "") -> billing.GetInvoicesReply:
-        return billing.invoice_get_invoices(prefilled_email=prefilled_email, tenant_id=tenant_id)
+    def get_invoices(
+        cls,
+        prefilled_email: str = "",
+        tenant_id: str = "",
+        *,
+        invoice_client: InvoiceClient = billing.invoice_get_invoices,
+    ) -> billing.GetInvoicesReply:
+        return invoice_client(prefilled_email=prefilled_email, tenant_id=tenant_id)
 
     @classmethod
     def delete_account(cls, account_id: str) -> saas.DeleteAccountReply:
@@ -363,8 +499,19 @@ class BillingService:
         return tenant_plans
 
     @classmethod
-    def get_expired_subscription_cleanup_whitelist(cls) -> Sequence[str]:
-        reply = billing.subscription_list_subscription_cleanup_whitelist()
+    def get_expired_subscription_cleanup_whitelist(
+        cls,
+        *,
+        subscription_cleanup_whitelist_client: SubscriptionCleanupWhitelistClient = (
+            billing.subscription_list_subscription_cleanup_whitelist
+        ),
+    ) -> Sequence[str]:
+        """Return cleanup-whitelisted tenant IDs in the order returned by billing.
+
+        The injected client is called once without arguments. A reply with no data yields an
+        empty list.
+        """
+        reply = subscription_cleanup_whitelist_client()
         return [item.tenant_id for item in reply.data or []]
 
     @classmethod

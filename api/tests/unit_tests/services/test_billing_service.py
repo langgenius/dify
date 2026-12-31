@@ -1,13 +1,21 @@
 """BillingService delegates to the generated billing and saas clients; HTTP behavior is covered in billing_client."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from unittest.mock import patch
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
 
 from services.billing_client import billing, saas, transport
-from services.billing_service import BillingService
+from services.billing_service import (
+    BillingService,
+    InvoiceClient,
+    ModelProviderPaymentLinkClient,
+    QuotaReserveClient,
+    SubscriptionCleanupWhitelistClient,
+    SubscriptionPaymentLinkClient,
+)
 from services.errors.billing import (
     BillingUpstreamInvalidResponseError,
     BillingUpstreamUnavailableError,
@@ -21,67 +29,184 @@ ACCOUNT_ID = "33333333-3333-3333-3333-333333333333"
 class TestBillingServiceSubscriptionInfo:
     """Subscription and usage reads delegate to the generated billing client."""
 
-    def test_get_info_returns_the_generated_reply(self):
+    @pytest.fixture
+    def billing_http(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        config_overrides: Callable[..., None],
+    ) -> Iterator[Callable[[transport.BillingModel], list[httpx.Request]]]:
+        requests: list[httpx.Request] = []
+        response_body: bytes | None = None
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if response_body is None:
+                raise RuntimeError("Billing mock reply was not configured")
+            requests.append(request)
+            return httpx.Response(200, content=response_body, headers={"Content-Type": "application/json"})
+
+        def serve(reply: transport.BillingModel) -> list[httpx.Request]:
+            nonlocal response_body
+            response_body = reply.model_dump_json(by_alias=True).encode()
+            return requests
+
+        config_overrides(BILLING_API_URL="http://billing/v1")
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            monkeypatch.setattr(transport, "_http_client", client)
+            yield serve
+
+    def test_get_info_uses_the_generated_billing_client(
+        self, billing_http: Callable[[transport.BillingModel], list[httpx.Request]]
+    ) -> None:
         reply = builders.subscription_info("team", vector_space=builders.vector_space(size=1.5, limit=50))
+        requests = billing_http(reply)
 
-        with patch.object(billing, "subscription_get_subscription_info", return_value=reply) as get_info:
-            result = BillingService.get_info(TENANT_ID, exclude_vector_space=True)
+        result = BillingService.get_info(TENANT_ID, exclude_vector_space=True)
 
-        assert result is reply
-        get_info.assert_called_once_with(tenant_id=TENANT_ID, exclude_vector_space=True)
+        assert result == reply
+        [request] = requests
+        assert request.method == "GET"
+        assert request.url.path == "/v1/subscription/info"
+        assert parse_qs(request.url.query.decode()) == {
+            "tenant_id": [TENANT_ID],
+            "exclude_vector_space": ["true"],
+        }
 
     @pytest.mark.parametrize("bypass_cache", [False, True])
-    def test_get_vector_space_forwards_bypass_cache(self, bypass_cache: bool):
+    def test_get_vector_space_uses_the_generated_billing_client(
+        self,
+        bypass_cache: bool,
+        billing_http: Callable[[transport.BillingModel], list[httpx.Request]],
+    ) -> None:
         reply = builders.vector_space(size=12.5, limit=50, usage_unknown=True)
+        requests = billing_http(reply)
 
-        with patch.object(billing, "subscription_get_subscription_vector_space", return_value=reply) as get:
-            result = BillingService.get_vector_space(TENANT_ID, bypass_cache=bypass_cache)
+        result = BillingService.get_vector_space(TENANT_ID, bypass_cache=bypass_cache)
 
-        assert result is reply
-        get.assert_called_once_with(tenant_id=TENANT_ID, bypass_cache=bypass_cache)
+        assert result == reply
+        [request] = requests
+        assert request.method == "GET"
+        assert request.url.path == "/v1/subscription/vector-space"
+        assert parse_qs(request.url.query.decode()) == {
+            "tenant_id": [TENANT_ID],
+            "bypass_cache": [str(bypass_cache).lower()],
+        }
 
-    def test_get_knowledge_rate_limit_returns_the_generated_reply(self):
+    def test_get_knowledge_rate_limit_uses_the_generated_billing_client(
+        self, billing_http: Callable[[transport.BillingModel], list[httpx.Request]]
+    ) -> None:
         reply = billing.GetKnowledgeRateLimitReply(subscription_plan="professional", limit=100)
+        requests = billing_http(reply)
 
-        with patch.object(billing, "subscription_get_knowledge_rate_limit", return_value=reply) as get:
-            result = BillingService.get_knowledge_rate_limit(TENANT_ID)
+        result = BillingService.get_knowledge_rate_limit(TENANT_ID)
 
-        assert result is reply
-        get.assert_called_once_with(tenant_id=TENANT_ID)
+        assert result == reply
+        [request] = requests
+        assert request.method == "GET"
+        assert request.url.path == "/v1/subscription/knowledge-rate-limit"
+        assert parse_qs(request.url.query.decode()) == {"tenant_id": [TENANT_ID]}
 
-    def test_get_subscription_returns_the_portal_link(self):
+    def test_get_subscription_returns_the_portal_link(self) -> None:
         reply = billing.GetSubscriptionPaymentLinkReply(url="https://payment.example.com/checkout")
 
-        with patch.object(billing, "subscription_get_subscription_payment_link", return_value=reply) as get:
-            result = BillingService.get_subscription("professional", "month", "user@example.com", TENANT_ID)
+        class FakeSubscriptionPaymentLinkClient:
+            def __init__(self, reply: billing.GetSubscriptionPaymentLinkReply) -> None:
+                self.reply = reply
+                self.calls: list[dict[str, str]] = []
 
-        assert result is reply
-        get.assert_called_once_with(
-            plan="professional", interval="month", prefilled_email="user@example.com", tenant_id=TENANT_ID
+            def __call__(
+                self, *, plan: str, interval: str, prefilled_email: str, tenant_id: str
+            ) -> billing.GetSubscriptionPaymentLinkReply:
+                self.calls.append(
+                    {
+                        "plan": plan,
+                        "interval": interval,
+                        "prefilled_email": prefilled_email,
+                        "tenant_id": tenant_id,
+                    }
+                )
+                return self.reply
+
+        fake = FakeSubscriptionPaymentLinkClient(reply)
+        client: SubscriptionPaymentLinkClient = fake
+        result = BillingService.get_subscription(
+            "professional",
+            "month",
+            "user@example.com",
+            TENANT_ID,
+            subscription_payment_link=client,
         )
 
-    def test_get_invoices_returns_the_portal_link(self):
+        assert result is reply
+        assert fake.calls == [
+            {
+                "plan": "professional",
+                "interval": "month",
+                "prefilled_email": "user@example.com",
+                "tenant_id": TENANT_ID,
+            }
+        ]
+
+    def test_get_invoices_returns_the_portal_link(self) -> None:
         reply = billing.GetInvoicesReply(url="https://billing.example.com/invoices")
 
-        with patch.object(billing, "invoice_get_invoices", return_value=reply) as get:
-            result = BillingService.get_invoices("user@example.com", TENANT_ID)
+        class FakeInvoiceClient:
+            def __init__(self, reply: billing.GetInvoicesReply) -> None:
+                self.reply = reply
+                self.calls: list[dict[str, str]] = []
+
+            def __call__(self, *, prefilled_email: str, tenant_id: str) -> billing.GetInvoicesReply:
+                self.calls.append({"prefilled_email": prefilled_email, "tenant_id": tenant_id})
+                return self.reply
+
+        fake = FakeInvoiceClient(reply)
+        client: InvoiceClient = fake
+        result = BillingService.get_invoices("user@example.com", TENANT_ID, invoice_client=client)
 
         assert result is reply
-        get.assert_called_once_with(prefilled_email="user@example.com", tenant_id=TENANT_ID)
+        assert fake.calls == [{"prefilled_email": "user@example.com", "tenant_id": TENANT_ID}]
 
-    def test_get_model_provider_payment_link_returns_the_generated_reply(self):
+    def test_get_model_provider_payment_link_uses_injected_client(self) -> None:
         reply = billing.GetModelProviderPaymentLinkReply(url="https://payment.example.com/provider")
 
-        with patch.object(billing, "model_provider_get_model_provider_payment_link", return_value=reply) as get:
-            # pyrefly: ignore [deprecated]
-            result = BillingService.get_model_provider_payment_link("anthropic", TENANT_ID, ACCOUNT_ID, "a@b.com")
+        class FakeModelProviderPaymentLinkClient:
+            def __init__(self, reply: billing.GetModelProviderPaymentLinkReply) -> None:
+                self.reply = reply
+                self.calls: list[dict[str, str]] = []
 
-        assert result is reply
-        get.assert_called_once_with(
-            provider_name="anthropic", tenant_id=TENANT_ID, account_id=ACCOUNT_ID, prefilled_email="a@b.com"
+            def __call__(
+                self, *, provider_name: str, tenant_id: str, account_id: str, prefilled_email: str
+            ) -> billing.GetModelProviderPaymentLinkReply:
+                self.calls.append(
+                    {
+                        "provider_name": provider_name,
+                        "tenant_id": tenant_id,
+                        "account_id": account_id,
+                        "prefilled_email": prefilled_email,
+                    }
+                )
+                return self.reply
+
+        fake = FakeModelProviderPaymentLinkClient(reply)
+        client: ModelProviderPaymentLinkClient = fake
+        result = BillingService.get_model_provider_payment_link(
+            "anthropic",
+            TENANT_ID,
+            ACCOUNT_ID,
+            "a@b.com",
+            model_provider_payment_link_client=client,
         )
 
-    def test_get_plan_bulk_chunks_requests_and_skips_failed_batches(self):
+        assert result is reply
+        assert fake.calls == [
+            {
+                "provider_name": "anthropic",
+                "tenant_id": TENANT_ID,
+                "account_id": ACCOUNT_ID,
+                "prefilled_email": "a@b.com",
+            }
+        ]
+
+    def test_get_plan_bulk_chunks_requests_and_skips_failed_batches(self) -> None:
         tenant_ids = [f"tenant-{i}" for i in range(450)]
 
         def batch(*, body: billing.BatchGetSubscriptionPlanReq) -> billing.BatchGetSubscriptionPlanReply:
@@ -119,7 +244,7 @@ class TestBillingServiceSubscriptionInfo:
 
         assert plans == {"valid": builders.plan_item("sandbox", -1)}
 
-    def test_get_expired_subscription_cleanup_whitelist_returns_tenant_ids(self):
+    def test_get_expired_subscription_cleanup_whitelist_returns_tenant_ids(self) -> None:
         reply = billing.ListSubscriptionCleanupWhitelistReply(
             data=[
                 billing.SubscriptionCleanupWhitelist(
@@ -134,14 +259,38 @@ class TestBillingServiceSubscriptionInfo:
             ]
         )
 
-        with patch.object(billing, "subscription_list_subscription_cleanup_whitelist", return_value=reply):
-            assert BillingService.get_expired_subscription_cleanup_whitelist() == ["tenant-a", "tenant-b"]
+        class FakeSubscriptionCleanupWhitelistClient:
+            def __init__(self, reply: billing.ListSubscriptionCleanupWhitelistReply) -> None:
+                self.reply = reply
+
+            def __call__(self) -> billing.ListSubscriptionCleanupWhitelistReply:
+                return self.reply
+
+        fake = FakeSubscriptionCleanupWhitelistClient(reply)
+        client: SubscriptionCleanupWhitelistClient = fake
+        tenant_ids = BillingService.get_expired_subscription_cleanup_whitelist(
+            subscription_cleanup_whitelist_client=client
+        )
+
+        assert tenant_ids == ["tenant-a", "tenant-b"]
+
+
+class FakeQuotaReserveClient:
+    """Typed in-memory replacement for the generated quota operation."""
+
+    def __init__(self, reply: billing.QuotaReserveReply) -> None:
+        self.reply = reply
+        self.calls: list[billing.QuotaReserveReq] = []
+
+    def __call__(self, *, body: billing.QuotaReserveReq) -> billing.QuotaReserveReply:
+        self.calls.append(body)
+        return self.reply
 
 
 class TestBillingServiceQuotaOperations:
     """Quota calls build the generated request bodies and return the generated replies."""
 
-    def test_get_quota_info_returns_the_generated_reply(self):
+    def test_get_quota_info_returns_the_generated_reply(self) -> None:
         reply = billing.QuotaGetInfoReply(
             trigger_event=billing.QuotaFeatureInfo(usage=30, limit=100, reset_date=1767225600),
             api_rate_limit=billing.QuotaFeatureInfo(usage=0, limit=-1, reset_date=0),
@@ -153,42 +302,73 @@ class TestBillingServiceQuotaOperations:
 
         get.assert_called_once_with(tenant_id=TENANT_ID)
 
-    def test_quota_reserve_sends_bucket_and_string_meta(self):
+    def test_quota_reserve_sends_bucket_and_string_meta(self) -> None:
+        reply = billing.QuotaReserveReply(reservation_id="rid-1", available=99, reserved=1)
+        fake_client = FakeQuotaReserveClient(reply)
+        client: QuotaReserveClient = fake_client
+
+        result = BillingService.quota_reserve(
+            tenant_id="t1",
+            feature_key="credit_pool",
+            request_id="req-1",
+            amount=2,
+            meta={"source": "llm.invoke", "attempt": 1},
+            bucket="trial",
+            quota_reserve_client=client,
+        )
+
+        assert result is reply
+        assert len(fake_client.calls) == 1
+        assert fake_client.calls[0] == billing.QuotaReserveReq(
+            tenant_id="t1",
+            feature_key="credit_pool",
+            request_id="req-1",
+            amount=2,
+            meta={"source": "llm.invoke", "attempt": "1"},
+            bucket="trial",
+        )
+
+    def test_quota_reserve_defaults_to_empty_bucket_and_meta(self) -> None:
+        reply = billing.QuotaReserveReply(reservation_id="rid-1", available=99, reserved=1)
+        fake_client = FakeQuotaReserveClient(reply)
+        client: QuotaReserveClient = fake_client
+
+        result = BillingService.quota_reserve(
+            tenant_id="t1",
+            feature_key="trigger_event",
+            request_id="req-1",
+            quota_reserve_client=client,
+        )
+
+        assert result is reply
+        assert len(fake_client.calls) == 1
+        assert fake_client.calls[0] == billing.QuotaReserveReq(
+            tenant_id="t1", feature_key="trigger_event", request_id="req-1", amount=1, meta={}, bucket=""
+        )
+
+    def test_quota_reserve_resolves_generated_client_at_call_time(self) -> None:
         reply = billing.QuotaReserveReply(reservation_id="rid-1", available=99, reserved=1)
 
         with patch.object(billing, "quota_reserve", return_value=reply) as reserve:
             result = BillingService.quota_reserve(
                 tenant_id="t1",
-                feature_key="credit_pool",
+                feature_key="trigger_event",
                 request_id="req-1",
-                amount=2,
-                meta={"source": "llm.invoke", "attempt": 1},
-                bucket="trial",
             )
 
         assert result is reply
         reserve.assert_called_once_with(
             body=billing.QuotaReserveReq(
                 tenant_id="t1",
-                feature_key="credit_pool",
+                feature_key="trigger_event",
                 request_id="req-1",
-                amount=2,
-                meta={"source": "llm.invoke", "attempt": "1"},
-                bucket="trial",
+                amount=1,
+                meta={},
+                bucket="",
             )
         )
 
-    def test_quota_reserve_defaults_to_empty_bucket_and_meta(self):
-        reply = billing.QuotaReserveReply(reservation_id="rid-1", available=99, reserved=1)
-
-        with patch.object(billing, "quota_reserve", return_value=reply) as reserve:
-            BillingService.quota_reserve(tenant_id="t1", feature_key="trigger_event", request_id="req-1")
-
-        assert reserve.call_args.kwargs["body"] == billing.QuotaReserveReq(
-            tenant_id="t1", feature_key="trigger_event", request_id="req-1", amount=1, meta={}, bucket=""
-        )
-
-    def test_quota_commit_builds_the_request(self):
+    def test_quota_commit_builds_the_request(self) -> None:
         reply = billing.QuotaCommitReply(available=98, reserved=0, refunded=0)
 
         with patch.object(billing, "quota_commit", return_value=reply) as commit:
@@ -213,7 +393,7 @@ class TestBillingServiceQuotaOperations:
             )
         )
 
-    def test_quota_release_builds_the_request(self):
+    def test_quota_release_builds_the_request(self) -> None:
         reply = billing.QuotaReleaseReply(available=100, reserved=0, released=1)
 
         with patch.object(billing, "quota_release", return_value=reply) as release:
@@ -228,7 +408,7 @@ class TestBillingServiceQuotaOperations:
             )
         )
 
-    def test_quota_get_balance_forwards_the_bucket(self):
+    def test_quota_get_balance_forwards_the_bucket(self) -> None:
         reply = billing.QuotaGetBalanceReply(available=194, reserved=0, quota=200, usage=6, exhausted_at=0)
 
         with patch.object(billing, "quota_get_balance", return_value=reply) as get:
@@ -236,7 +416,7 @@ class TestBillingServiceQuotaOperations:
 
         get.assert_called_once_with(tenant_id="t1", feature_key="credit_pool", bucket="trial")
 
-    def test_quota_consume_capped_builds_the_request(self):
+    def test_quota_consume_capped_builds_the_request(self) -> None:
         reply = billing.QuotaConsumeCappedReply(deducted=3, available=0, reserved=0, quota=10, usage=10)
 
         with patch.object(billing, "quota_consume_capped", return_value=reply) as consume:
@@ -337,7 +517,7 @@ class TestBillingServiceQuotaOperations:
 class TestBillingServiceAccountAndEducation:
     """Education, compliance, account and notification calls delegate to the generated clients."""
 
-    def test_compliance_download_returns_the_link(self):
+    def test_compliance_download_returns_the_link(self) -> None:
         reply = billing.DownloadComplianceDocumentReply(url="https://billing.example.com/compliance")
 
         with patch.object(billing, "compliance_download_compliance_document", return_value=reply) as download:
@@ -350,7 +530,7 @@ class TestBillingServiceAccountAndEducation:
             )
         )
 
-    def test_education_activate_sends_account_context_in_the_body(self):
+    def test_education_activate_sends_account_context_in_the_body(self) -> None:
         reply = billing.CreateEducationIdentityReply(message="success")
 
         with patch.object(billing, "education_create_education_identity", return_value=reply) as create:
@@ -369,7 +549,7 @@ class TestBillingServiceAccountAndEducation:
             )
         )
 
-    def test_education_reads_return_the_generated_replies(self):
+    def test_education_reads_return_the_generated_replies(self) -> None:
         verify = billing.VerifyEducationIdentityReply(token="token", status="eligible")
         status = billing.GetEducationIdentityStatusReply(
             result=True,
@@ -403,8 +583,9 @@ class TestBillingServiceAccountAndEducation:
             (True, "unexpected", "freeze"),
         ],
     )
-    def test_get_email_freeze_type(self, data: bool, freeze_type: str, expected: str | None):
-        reply = saas.CheckAccountInFreezeReply.model_construct(data=data, freeze_type=freeze_type)
+    def test_get_email_freeze_type(self, data: bool, freeze_type: str, expected: str | None) -> None:
+        # `freeze_type` stays open so a billing version outside the snapshot's enum still validates.
+        reply = saas.CheckAccountInFreezeReply(data=data, freeze_type=freeze_type)
 
         with patch.object(saas, "account_check_account_in_freeze", return_value=reply) as check:
             assert BillingService.get_email_freeze_type("user@example.com") == expected
@@ -412,11 +593,11 @@ class TestBillingServiceAccountAndEducation:
 
         check.assert_called_with(email="user@example.com")
 
-    def test_get_email_freeze_type_swallows_billing_errors(self):
+    def test_get_email_freeze_type_swallows_billing_errors(self) -> None:
         with patch.object(saas, "account_check_account_in_freeze", side_effect=BillingUpstreamUnavailableError("down")):
             assert BillingService.get_email_freeze_type("user@example.com") is None
 
-    def test_notifications_call_saas(self):
+    def test_notifications_call_saas(self) -> None:
         active = saas.GetAccountNotificationReply(should_show=False, notifications=[])
         dismissed = saas.DismissNotificationReply(success=True)
 
