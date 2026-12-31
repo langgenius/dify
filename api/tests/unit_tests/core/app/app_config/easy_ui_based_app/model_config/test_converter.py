@@ -25,6 +25,7 @@ from core.app.app_config.easy_ui_based_app.model_config.converter import (
     ModelConfigConverter,
     ProviderCredentials,
 )
+from core.app.app_config.easy_ui_based_app.model_config.manager import ModelConfigManager
 from core.app.app_config.entities import (
     EasyUIBasedAppConfig,
     EasyUIBasedAppModelConfigFrom,
@@ -56,7 +57,7 @@ from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
-from models.model import AppMode
+from models.model import AppMode, AppModelConfigDict
 from models.provider import ProviderType
 
 TENANT_ID = "tenant_1"
@@ -168,6 +169,7 @@ def _app_config(
     model: str = MODEL_NAME,
     mode: str | None = None,
     parameters: CompletionParameters | None = None,
+    stop: list[str] | None = None,
 ) -> EasyUIBasedAppConfig:
     """Build the real app config the converter reads its model settings from."""
     return EasyUIBasedAppConfig(
@@ -181,6 +183,7 @@ def _app_config(
             model=model,
             mode=mode,
             parameters={} if parameters is None else parameters,
+            stop=[] if stop is None else stop,
         ),
         prompt_template=PromptTemplateEntity(prompt_type=PromptTemplateEntity.PromptType.SIMPLE),
     )
@@ -308,11 +311,15 @@ class TestModelConfigConverter:
         _assert_schema_dispatch(requests)
 
     def test_convert_success_with_stop_parameter(self) -> None:
+        # `stop` is owned by `ModelConfigEntity.stop` (extracted upstream by
+        # `ModelConfigManager.convert`). The converter must read it from there,
+        # not from `model_config.parameters["stop"]` (which no longer carries it
+        # by the time the converter runs in the real call flow).
         bundle = _provider_model_bundle(_provider_configuration())
 
         with _provider_schema_lookup(_model_schema()):
             result = ModelConfigConverter.convert(
-                _app_config(parameters={"temperature": 0.7, "stop": ["\n"]}),
+                _app_config(parameters={"temperature": 0.7}, stop=["\n"]),
                 provider_model_bundle=bundle,
             )
 
@@ -422,8 +429,8 @@ class TestModelConfigConverter:
         "parameters",
         [
             {},
-            {"stop": []},
-            {"stop": ["END"], "max_tokens": 100},
+            {"max_tokens": 100},
+            {"temperature": 0.3, "max_tokens": 256},
         ],
     )
     def test_convert_parameter_edge_cases(self, parameters: CompletionParameters) -> None:
@@ -435,8 +442,112 @@ class TestModelConfigConverter:
                 provider_model_bundle=bundle,
             )
 
-        expected_stop: list[str] = parameters.get("stop", [])
-        expected_parameters = dict(parameters)
-        expected_parameters.pop("stop", None)
+        # Without a `stop` anywhere the parameters pass through unchanged.
+        assert result.stop == []
+        assert result.parameters == parameters
+
+    @pytest.mark.parametrize(
+        ("entity_stop", "expected_stop"),
+        [
+            ([], []),
+            (["END"], ["END"]),
+            (["###", "Observation"], ["###", "Observation"]),
+        ],
+    )
+    def test_convert_stop_from_entity_field(self, entity_stop: list[str], expected_stop: list[str]) -> None:
+        # Regression for the field that is the actual canonical owner of
+        # `stop` after `ModelConfigManager.convert`. The converter must honour
+        # `model.stop` regardless of what the `parameters` dict contains.
+        bundle = _provider_model_bundle(_provider_configuration())
+
+        with _provider_schema_lookup(_model_schema()):
+            result = ModelConfigConverter.convert(
+                _app_config(parameters={"temperature": 0.5}, stop=list(entity_stop)),
+                provider_model_bundle=bundle,
+            )
+
         assert result.stop == expected_stop
-        assert result.parameters == expected_parameters
+        assert result.parameters == {"temperature": 0.5}
+
+    def test_convert_stop_list_is_defensive_copy(self) -> None:
+        # Downstream consumers (e.g. `CoTAgentRunner` appending "Observation")
+        # mutate the converter's output. Without a defensive copy at this
+        # boundary, that mutation would leak back into the per-request
+        # `ModelConfigEntity` and persist into the next call.
+        bundle = _provider_model_bundle(_provider_configuration())
+        app_config = _app_config(parameters={"temperature": 0.5}, stop=["###"])
+
+        with _provider_schema_lookup(_model_schema()):
+            result = ModelConfigConverter.convert(app_config, provider_model_bundle=bundle)
+
+        result.stop.append("Observation")
+        assert app_config.model.stop == ["###"]
+        assert result.stop == ["###", "Observation"]
+
+    def test_convert_lifts_stop_out_of_parameters_when_entity_field_empty(self) -> None:
+        # The debugger override config bypasses `ModelConfigManager.convert`, so
+        # `stop` still sits inside the parameters dict. The converter has to lift
+        # it out there as well, otherwise the override silently drops the stop
+        # sequences and forwards `stop` as a provider parameter.
+        bundle = _provider_model_bundle(_provider_configuration())
+
+        with _provider_schema_lookup(_model_schema()):
+            result = ModelConfigConverter.convert(
+                _app_config(parameters={"temperature": 0.7, "stop": ["END"]}),
+                provider_model_bundle=bundle,
+            )
+
+        assert result.stop == ["END"]
+        assert "stop" not in result.parameters
+        assert result.parameters == {"temperature": 0.7}
+
+    def test_convert_end_to_end_stop_preserved_after_manager_extraction(self) -> None:
+        # End-to-end regression for #41460. In the real call flow the
+        # `EasyUIBasedAppConfig.model` is a `ModelConfigEntity` produced by
+        # `ModelConfigManager.convert`, which has already removed `stop` from
+        # `parameters` and moved it onto the entity field. The converter must
+        # still surface it on `ModelConfigWithCredentialsEntity.stop`, so the
+        # value reaches the model runtime at generation time.
+        # A full saved config: `ModelConfigManager.convert` only reads `model`,
+        # but the dict has to satisfy `AppModelConfigDict` as a whole.
+        saved_config: AppModelConfigDict = {
+            "opening_statement": None,
+            "suggested_questions": [],
+            "suggested_questions_after_answer": {"enabled": False},
+            "speech_to_text": {"enabled": False},
+            "text_to_speech": {"enabled": False},
+            "retriever_resource": {"enabled": False},
+            "annotation_reply": {"enabled": False},
+            "more_like_this": {"enabled": False},
+            "sensitive_word_avoidance": {"enabled": False, "type": "", "config": {}},
+            "external_data_tools": [],
+            "model": {
+                "provider": PROVIDER_ID,
+                "name": MODEL_NAME,
+                "mode": "chat",
+                "completion_params": {"temperature": 0.5, "stop": ["###"]},
+            },
+            "user_input_form": [],
+            "dataset_query_variable": None,
+            "pre_prompt": None,
+            "agent_mode": {"enabled": False, "tools": [], "prompt": None},
+            "prompt_type": "simple",
+            "chat_prompt_config": {},
+            "completion_prompt_config": {"prompt": {"text": ""}},
+            "dataset_configs": {"retrieval_model": "multiple"},
+            "file_upload": {"image": {"enabled": False, "number_limits": 0, "detail": "high", "transfer_methods": []}},
+        }
+
+        model_entity = ModelConfigManager.convert(saved_config)
+        assert model_entity.stop == ["###"]
+        assert "stop" not in model_entity.parameters
+
+        app_config = _app_config()
+        app_config.model = model_entity
+
+        bundle = _provider_model_bundle(_provider_configuration())
+        with _provider_schema_lookup(_model_schema()):
+            result = ModelConfigConverter.convert(app_config, provider_model_bundle=bundle)
+
+        assert result.stop == ["###"]
+        assert result.parameters == {"temperature": 0.5}

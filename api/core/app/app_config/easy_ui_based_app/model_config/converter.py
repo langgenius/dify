@@ -1,3 +1,4 @@
+from pydantic import TypeAdapter
 from typing_extensions import TypedDict
 
 from core.app.app_config.entities import EasyUIBasedAppConfig
@@ -8,6 +9,8 @@ from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotIni
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
+
+_STOP_SEQUENCES = TypeAdapter(list[str])
 
 
 class ProviderCredentials(TypedDict):
@@ -89,11 +92,23 @@ class ModelConfigConverter:
             raise QuotaExceededError(f"Model provider {provider_name} quota exceeded.")
 
         # model config
-        completion_params = model_config.parameters
-        stop = []
-        if "stop" in completion_params:
-            stop = completion_params["stop"]
-            del completion_params["stop"]
+        # `stop` is canonical on `ModelConfigEntity.stop`, where
+        # `ModelConfigManager.convert` puts it after lifting it out of
+        # `completion_params`; reading the entity field is what makes
+        # non-workflow apps forward the configured stop sequences to the model
+        # runtime at all. Callers that bypass the manager (the debugger override
+        # config) still hand `stop` over inside the parameters dict, so lift it
+        # out of there when the entity field is empty. Either way the runtime
+        # parameters never carry `stop`. The defensive `list(...)` copy prevents
+        # downstream consumers (e.g. `CoTAgentRunner` appending "Observation")
+        # from leaking state back into the per-request `ModelConfigEntity`.
+        completion_params = dict(model_config.parameters)
+        stop = list(model_config.stop)
+        parameter_stop = completion_params.pop("stop", None)
+        if not stop and parameter_stop is not None:
+            # Validate the bypassed value through the same typed shape the entity uses, so a
+            # malformed stop is rejected the way it was before, not silently dropped.
+            stop = _STOP_SEQUENCES.validate_python(parameter_stop)
 
         model_schema = model_type_instance.get_model_schema(model_config.model, model_credentials)
 
