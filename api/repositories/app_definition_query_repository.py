@@ -555,6 +555,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                 tags=tuple(tag.name for tag in app.tags_with_session(session=session)),
                 mode=app.mode.value,
                 author_name=app.author_name_with_session(session=session),
+                workflow_id=(app.workflow_id if app.mode in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT} else None),
             )
 
     @override

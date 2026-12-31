@@ -416,7 +416,8 @@ def test_get_summary_returns_none_for_missing_app(sqlite_session_factory: sessio
 
 def test_get_summary_maps_app_mode_and_author(sqlite_session_factory: sessionmaker[Session]) -> None:
     with sqlite_session_factory.begin() as session:
-        _persist_app(session, mode=AppMode.WORKFLOW, created_by=_ACCOUNT_ID)
+        app = _persist_app(session, mode=AppMode.WORKFLOW, created_by=_ACCOUNT_ID)
+        app.workflow_id = _WORKFLOW_ID
         account = Account(name="Test Author", email="owner@example.com")
         account.id = _ACCOUNT_ID
         session.add(account)
@@ -429,7 +430,33 @@ def test_get_summary_maps_app_mode_and_author(sqlite_session_factory: sessionmak
         tags=(),
         mode=AppMode.WORKFLOW.value,
         author_name="Test Author",
+        workflow_id=_WORKFLOW_ID,
     )
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_workflow_id"),
+    [
+        (AppMode.WORKFLOW, _WORKFLOW_ID),
+        (AppMode.ADVANCED_CHAT, _WORKFLOW_ID),
+        (AppMode.CHAT, None),
+        (AppMode.COMPLETION, None),
+        (AppMode.AGENT_CHAT, None),
+    ],
+)
+def test_get_summary_exposes_workflow_id_only_for_workflow_modes(
+    sqlite_session_factory: sessionmaker[Session],
+    mode: AppMode,
+    expected_workflow_id: str | None,
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session, mode=mode)
+        app.workflow_id = _WORKFLOW_ID
+
+    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_summary(_APP_ID)
+
+    assert result is not None
+    assert result.workflow_id == expected_workflow_id
 
 
 def test_get_summary_returns_only_tenant_scoped_app_tags(

@@ -3859,7 +3859,7 @@ Submit the recipient's response to a paused Human Input form. The workflow resum
 ### [GET] /info
 **Get App Info**
 
-Retrieve basic information about this application, including name, description, tags, and mode.
+Retrieve basic information about this application, including name, description, tags, mode, and workflow_id.
 
 #### Responses
 
@@ -4262,6 +4262,7 @@ The app's API service has been disabled.
 | mode | string |  | Yes |
 | name | string |  | Yes |
 | tags | [ string ] |  | Yes |
+| workflow_id | string | Nullable. Published workflow ID for workflow/advanced-chat apps; null otherwise. | Yes |
 
 #### AppMetaResponse
 

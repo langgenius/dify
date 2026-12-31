@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
 
 from pydantic import Field
@@ -58,12 +59,15 @@ class AppToolIconSource(NamedTuple):
     provider_icon: str | None
 
 
-class AppDefinitionSummary(NamedTuple):
+@dataclass(frozen=True, slots=True)
+class AppDefinitionSummary:
     name: str
     description: str | None
     tags: tuple[str, ...]
     mode: str
     author_name: str | None
+    # Non-workflow app modes have no published workflow version.
+    workflow_id: str | None
 
 
 class AppRuntimeIdentity(NamedTuple):

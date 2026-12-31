@@ -2683,12 +2683,12 @@ export const form = {
 /**
  * Get App Info
  *
- * Retrieve basic information about this application, including name, description, tags, and mode.
+ * Retrieve basic information about this application, including name, description, tags, mode, and workflow_id.
  */
 export const get24 = oc
   .route({
     description:
-      'Retrieve basic information about this application, including name, description, tags, and mode.',
+      'Retrieve basic information about this application, including name, description, tags, mode, and workflow_id.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getInfo',

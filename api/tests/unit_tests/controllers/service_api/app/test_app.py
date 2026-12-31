@@ -32,9 +32,19 @@ from services.app_definition_query_service import (
 )
 
 
+@dataclass
+class _SummaryAppDefinitions:
+    summary: AppDefinitionSummary
+    requested_app_ids: list[str]
+
+    def get_summary(self, app_id: str) -> AppDefinitionSummary:
+        self.requested_app_ids.append(app_id)
+        return self.summary
+
+
 @dataclass(frozen=True)
 class _Services:
-    app_definitions: Mock
+    app_definitions: Mock | _SummaryAppDefinitions
 
 
 @dataclass(frozen=True)
@@ -243,6 +253,7 @@ def test_get_info_queries_authenticated_app(
         tags=("test-tag",),
         mode=AppMode.CHAT.value,
         author_name="Test Author",
+        workflow_id=None,
     )
     monkeypatch.setattr(
         app_controller,
@@ -260,6 +271,43 @@ def test_get_info_queries_authenticated_app(
         "tags": ["test-tag"],
         "mode": AppMode.CHAT.value,
         "author_name": "Test Author",
+        "workflow_id": None,
+    }
+
+
+def test_get_info_returns_workflow_id_for_workflow_app(
+    flask_app: Flask,
+    authenticated_controller: AppDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app_definitions = _SummaryAppDefinitions(
+        summary=AppDefinitionSummary(
+            name="Workflow App",
+            description="A workflow application",
+            tags=("wf",),
+            mode=AppMode.WORKFLOW.value,
+            author_name="Test Author",
+            workflow_id="44444444-4444-4444-4444-444444444444",
+        ),
+        requested_app_ids=[],
+    )
+    monkeypatch.setattr(
+        app_controller,
+        "application_services",
+        lambda: _Services(app_definitions),
+    )
+
+    with flask_app.test_request_context("/info", headers={"Authorization": "Bearer token"}):
+        response = AppInfoApi().get(app_model=App())
+
+    assert app_definitions.requested_app_ids == [authenticated_controller.app_id]
+    assert response == {
+        "name": "Workflow App",
+        "description": "A workflow application",
+        "tags": ["wf"],
+        "mode": AppMode.WORKFLOW.value,
+        "author_name": "Test Author",
+        "workflow_id": "44444444-4444-4444-4444-444444444444",
     }
 
 
