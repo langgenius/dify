@@ -1,3 +1,5 @@
+import json
+import math
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, Mock, call, patch
@@ -493,6 +495,78 @@ class TestWeightRerankRunner:
                 mock_model_manager.return_value.get_model_instance.return_value
             )
             mock_cache_embedding.return_value.embed_query.assert_called_once_with("query")
+
+    @pytest.mark.parametrize(
+        ("query_vector", "doc_vector"),
+        [
+            pytest.param([0.0, 0.0], [1.0, 0.0], id="zero-query-vector"),
+            pytest.param([1.0, 0.0], [0.0, 0.0], id="zero-document-vector"),
+            pytest.param([0.0, 0.0], [0.0, 0.0], id="both-zero-vectors"),
+        ],
+    )
+    def test_cosine_returns_zero_for_zero_norm_vectors(
+        self,
+        query_vector: list[float],
+        doc_vector: list[float],
+        runner: WeightRerankRunner,
+        weights: Weights,
+        mock_cache_embedding: MagicMock,
+    ) -> None:
+        mock_cache_embedding.get_cached_query_embedding.return_value = query_vector
+        documents = [Document(page_content="doc", metadata={"doc_id": "d1"}, vector=doc_vector)]
+
+        result = runner._calculate_cosine("tenant123", "query", documents, weights.vector_setting)
+
+        assert result == [0.0]
+        assert type(result[0]) is float
+        assert not math.isnan(result[0])
+
+    @pytest.mark.usefixtures("extract_keywords")
+    def test_weighted_rerank_zero_norm_document_respects_score_threshold_and_sorting(
+        self,
+        runner: WeightRerankRunner,
+        mock_cache_embedding: MagicMock,
+    ) -> None:
+        mock_cache_embedding.get_cached_query_embedding.return_value = [1.0, 0.0]
+        filtered_docs = [
+            Document(page_content="banana", metadata={"doc_id": "zero"}, provider="dify", vector=[0.0, 0.0]),
+            Document(page_content="apple", metadata={"doc_id": "good"}, provider="dify", vector=[1.0, 0.0]),
+        ]
+
+        filtered = runner.run("apple", filtered_docs, score_threshold=0.5)
+
+        assert [doc.metadata["doc_id"] for doc in filtered] == ["good"]
+
+        unfiltered_docs = [
+            Document(page_content="banana", metadata={"doc_id": "zero"}, provider="dify", vector=[0.0, 0.0]),
+            Document(page_content="apple", metadata={"doc_id": "good"}, provider="dify", vector=[1.0, 0.0]),
+        ]
+
+        unfiltered = runner.run("apple", unfiltered_docs, score_threshold=None)
+
+        assert [doc.metadata["doc_id"] for doc in unfiltered] == ["good", "zero"]
+        assert [doc.metadata["score"] for doc in unfiltered] == pytest.approx([1.0, 0.0])
+        assert all(math.isfinite(doc.metadata["score"]) for doc in unfiltered)
+        json.dumps([doc.metadata for doc in unfiltered], allow_nan=False)
+
+    @pytest.mark.usefixtures("extract_keywords")
+    def test_weighted_rerank_zero_query_vector_preserves_keyword_only_score(
+        self,
+        runner: WeightRerankRunner,
+        weights: Weights,
+        mock_cache_embedding: MagicMock,
+    ) -> None:
+        mock_cache_embedding.get_cached_query_embedding.return_value = [0.0, 0.0]
+        documents = [
+            Document(page_content="banana", metadata={"doc_id": "other"}, provider="dify", vector=[1.0, 0.0]),
+            Document(page_content="apple", metadata={"doc_id": "match"}, provider="dify", vector=[1.0, 0.0]),
+        ]
+
+        result = runner.run("apple", documents, score_threshold=None)
+
+        assert [doc.metadata["doc_id"] for doc in result] == ["match", "other"]
+        assert [doc.metadata["score"] for doc in result] == pytest.approx([weights.keyword_setting.keyword_weight, 0.0])
+        assert all(math.isfinite(doc.metadata["score"]) for doc in result)
 
     @pytest.mark.usefixtures("extract_keywords")
     def test_keyword_score_is_tf_idf_cosine_similarity(self, runner: WeightRerankRunner) -> None:
