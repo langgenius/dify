@@ -285,8 +285,9 @@ class AgentChatAppGenerator(MessageBasedAppGenerator):
         with preserve_flask_contexts(flask_app, context_vars=context):
             try:
                 # get conversation and message
-                conversation = self._get_conversation(conversation_id)
-                message = self._get_message(message_id)
+                with session_factory.create_session() as session:
+                    conversation = self._get_conversation(conversation_id, session=session)
+                    message = self._get_message(message_id, session=session)
 
                 # chatbot app
                 runner = AgentChatAppRunner(

@@ -267,7 +267,8 @@ class CompletionAppGenerator(MessageBasedAppGenerator):
         with flask_app.app_context():
             try:
                 # get message
-                message = self._get_message(message_id)
+                with session_factory.create_session() as session:
+                    message = self._get_message(message_id, session=session)
 
                 # chatbot app
                 runner = CompletionAppRunner(knowledge_retrieval=self._knowledge_retrieval)
