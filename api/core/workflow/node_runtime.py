@@ -739,13 +739,13 @@ class DifyToolNodeRuntime(ToolNodeRuntimeProtocol):
                         app_id=self._run_context.app_id,
                         conversation_id=runtime_binding.conversation_id,
                     )
-                    transformed_messages = ToolFileMessageTransformer.transform_tool_invoke_messages(
-                        messages=messages,
-                        user_id=self._run_context.user_id,
-                        tenant_id=self._run_context.tenant_id,
-                        conversation_id=runtime_binding.conversation_id,
-                    )
-                    yield from self._adapt_messages(transformed_messages, provider_name=provider_name)
+                transformed_messages = ToolFileMessageTransformer.transform_tool_invoke_messages(
+                    messages=messages,
+                    user_id=self._run_context.user_id,
+                    tenant_id=self._run_context.tenant_id,
+                    conversation_id=runtime_binding.conversation_id,
+                )
+                yield from self._adapt_messages(transformed_messages, provider_name=provider_name)
         except Exception as exc:
             raise self._map_invocation_exception(exc, provider_name=provider_name) from exc
 

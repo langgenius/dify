@@ -12,8 +12,10 @@ from typing import override
 
 import pytest
 from flask import Flask
+from pydantic import TypeAdapter
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
 
 from controllers.console.workspace.tool_providers import (
     MCPAuthPayload,
@@ -204,6 +206,58 @@ class _StaticToolsMCPService(MCPToolManageService):
     ) -> list[Tool]:
         self._calls.append((server_url, headers, provider_entity.id))
         return list(self._static_tools)
+
+
+class _TransactionObservingMCPService(MCPToolManageService):
+    def __init__(
+        self,
+        session: Session,
+        tools: list[Tool],
+        observed_transactions: list[bool],
+        observed_checked_out: list[int],
+    ) -> None:
+        super().__init__(session=session)
+        self._tools = tools
+        self._observed_transactions = observed_transactions
+        self._observed_checked_out = observed_checked_out
+
+    @override
+    def _retrieve_remote_mcp_tools(
+        self,
+        server_url: str,
+        headers: dict[str, str],
+        provider_entity: MCPProviderEntity,
+    ) -> list[Tool]:
+        self._observed_transactions.append(self._session.in_transaction())
+        bind = self._session.get_bind()
+        pool = bind.pool if isinstance(bind, Engine) else None
+        self._observed_checked_out.append(pool.checkedout() if isinstance(pool, QueuePool) else -1)
+        return list(self._tools)
+
+
+def test_tool_mcp_update_refreshes_tools_outside_caller_transaction(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    _persist_account(sqlite_session_factory)
+    _persist_provider(sqlite_session_factory, authed=True)
+
+    discovered = [Tool(name="search_docs", description="Search documentation", inputSchema={"type": "object"})]
+    observed_transactions: list[bool] = []
+    observed_checked_out: list[int] = []
+    service = _TransactionObservingMCPService(sqlite_session, discovered, observed_transactions, observed_checked_out)
+
+    response = service.list_provider_tools(tenant_id=TENANT_ID, provider_id=PROVIDER_ID)
+    sqlite_session.commit()
+
+    assert observed_transactions == [False]
+    assert observed_checked_out == [0]
+    assert [tool.name for tool in response.tools] == ["search_docs"]
+    with sqlite_session_factory() as verify_session:
+        persisted = verify_session.get(MCPToolProvider, PROVIDER_ID)
+    assert persisted is not None
+    persisted_tools = TypeAdapter(list[Tool]).validate_json(persisted.tools)
+    assert [tool.name for tool in persisted_tools] == ["search_docs"]
 
 
 def test_tool_provider_mcp_put_updates_provider_in_two_short_sessions(

@@ -1743,6 +1743,9 @@ class ToolMCPUpdateApi(Resource):
     @with_current_tenant_id
     @with_session
     def get(self, session: Session, tenant_id: str, provider_id: str):
+        # Release the request scope before the service opens its own read,
+        # remote, and write phases.
+        session.close()
         service = self._service_factory(session)
         tools = service.list_provider_tools(
             tenant_id=tenant_id,
