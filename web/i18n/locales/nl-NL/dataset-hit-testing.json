@@ -9,7 +9,7 @@
   "imageUploader.singleChunkAttachmentLimitTooltip": "Eén segment mag maximaal {{limit}} bijlagen bevatten",
   "imageUploader.tip": "Upload afbeeldingen of zet ze hier neer (max. {{batchCount}}, elk {{size}} MB)",
   "imageUploader.tooltip": "Afbeeldingen uploaden (max. {{batchCount}}, elk {{size}} MB)",
-  "input.countWarning": "Maximaal 200 tekens.",
+  "input.countWarning": "Maximaal 16000 tekens.",
   "input.placeholder": "Voer een tekst in, bij voorkeur een korte stellende zin.",
   "input.testing": "Testen",
   "input.title": "Brontekst",

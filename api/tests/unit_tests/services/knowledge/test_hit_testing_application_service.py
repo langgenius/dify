@@ -7,7 +7,12 @@ from services.errors.knowledge_retrieval import ExternalKnowledgeRetrievalError
 from services.knowledge.dataset_access import AccessibleDataset, DatasetAccessDeniedError, DatasetAccessSnapshot
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.hit_testing.application import HitTestingApplicationService
-from services.knowledge.hit_testing.entities import HitTestingRequest, HitTestingResponse, HitTestingResult
+from services.knowledge.hit_testing.entities import (
+    HitTestingRequest,
+    HitTestingResponse,
+    HitTestingResult,
+    validate_hit_testing_input,
+)
 from services.knowledge.hit_testing.errors import HitTestingFailedError, HitTestingUpstreamError
 
 CONTEXT = RequestContext("request", None, "actor", "tenant")
@@ -77,7 +82,7 @@ def test_access_precedes_input_validation_and_retrieval() -> None:
     ("hit_testing_request", "message"),
     [
         (_request(""), "Query or attachment_ids is required"),
-        (_request("x" * 251), "Query cannot exceed 250 characters"),
+        (_request("x" * 16001), "Query cannot exceed 16000 characters"),
     ],
 )
 def test_invalid_input_stops_before_retrieval(hit_testing_request: HitTestingRequest, message: str) -> None:
@@ -121,3 +126,10 @@ def test_external_provider_failure_becomes_an_upstream_domain_failure() -> None:
 
     with pytest.raises(HitTestingUpstreamError, match="provider unavailable"):
         service.retrieve(CONTEXT, dataset_id="dataset", request=_request())
+
+
+def test_external_hit_testing_input_uses_the_runtime_query_limit() -> None:
+    validate_hit_testing_input("x" * 16000, None)
+
+    with pytest.raises(ValueError, match="Query cannot exceed 16000 characters"):
+        validate_hit_testing_input("x" * 16001, None)

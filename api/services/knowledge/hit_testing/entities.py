@@ -51,8 +51,8 @@ class HitTestingQueryRecorder(Protocol):
 def validate_hit_testing_input(query: str, attachment_ids: list[str] | None) -> None:
     if not attachment_ids and not query:
         raise ValueError("Query or attachment_ids is required")
-    if len(query) > 250:
-        raise ValueError("Query cannot exceed 250 characters")
+    if len(query) > 16000:
+        raise ValueError("Query cannot exceed 16000 characters")
 
 
 def external_hit_testing_response(query: str, documents: list[ExternalRetrievalCandidate]) -> HitTestingResponse:
@@ -118,5 +118,5 @@ class RetrievalSnapshot:
 def validate_hit_testing_request(request: HitTestingRequest) -> None:
     if not request.query and not request.attachment_ids:
         raise ValueError("Query or attachment_ids is required")
-    if len(request.query) > 250:
-        raise ValueError("Query cannot exceed 250 characters")
+    if len(request.query) > 16000:
+        raise ValueError("Query cannot exceed 16000 characters")
