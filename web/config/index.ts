@@ -89,14 +89,16 @@ export const DEFAULT_COMPLETION_PROMPT_CONFIG = {
 export const LOCALE_COOKIE_NAME = 'locale'
 
 const COOKIE_DOMAIN = getStringConfig(env.NEXT_PUBLIC_COOKIE_DOMAIN, '').trim()
+const COOKIE_NAME_PREFIX = getStringConfig(env.NEXT_PUBLIC_COOKIE_NAME_PREFIX, '').trim()
 export const SOCKET_URL = getStringConfig(env.NEXT_PUBLIC_SOCKET_URL, 'ws://localhost:5001').trim()
 
 export const BATCH_CONCURRENCY = env.NEXT_PUBLIC_BATCH_CONCURRENCY
 
 export const CSRF_COOKIE_NAME = () => {
-  if (COOKIE_DOMAIN) return 'csrf_token'
+  const prefixedName = `${COOKIE_NAME_PREFIX}csrf_token`
+  if (COOKIE_DOMAIN) return prefixedName
   const isSecure = API_PREFIX.startsWith('https://')
-  return isSecure ? '__Host-csrf_token' : 'csrf_token'
+  return isSecure ? `__Host-${prefixedName}` : prefixedName
 }
 export const CSRF_HEADER_NAME = 'X-CSRF-Token'
 export const ACCESS_TOKEN_LOCAL_STORAGE_NAME = 'access_token'

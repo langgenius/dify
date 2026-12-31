@@ -72,6 +72,28 @@ def test_real_cookie_name_without_host_prefix_when_domain_present(config_overrid
     assert token._real_cookie_name("csrf_token") == "csrf_token"
 
 
+def test_real_cookie_name_places_prefix_after_host_prefix(config_overrides: Callable[..., None]) -> None:
+    config_overrides(
+        CONSOLE_WEB_URL="https://console.example.com",
+        CONSOLE_API_URL="https://api.example.com",
+        COOKIE_DOMAIN="",
+        COOKIE_NAME_PREFIX="dify-",
+    )
+
+    assert token._real_cookie_name("csrf_token") == "__Host-dify-csrf_token"
+
+
+def test_real_cookie_name_prepends_prefix_when_domain_present(config_overrides: Callable[..., None]) -> None:
+    config_overrides(
+        CONSOLE_WEB_URL="https://console.example.com",
+        CONSOLE_API_URL="https://api.example.com",
+        COOKIE_DOMAIN=".example.com",
+        COOKIE_NAME_PREFIX="dify-",
+    )
+
+    assert token._real_cookie_name("csrf_token") == "dify-csrf_token"
+
+
 def test_set_csrf_cookie_includes_domain_when_configured(config_overrides: Callable[..., None]) -> None:
     config_overrides(
         CONSOLE_WEB_URL="https://console.example.com",

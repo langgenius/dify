@@ -54,6 +54,12 @@ describe('env runtime transport', () => {
     expect(env.NEXT_PUBLIC_APP_WEB_URL).toBe('https://webapp.example.com')
   })
 
+  it('rejects a cookie name prefix containing a percent sign', async () => {
+    vi.stubEnv('NEXT_PUBLIC_COOKIE_NAME_PREFIX', 'team%_')
+    vi.doMock('../utils/client', () => ({ isClient: false, isServer: true }))
+    await expect(import('../env')).rejects.toThrow()
+  })
+
   it('transports the Web App CookieYes site key from the server to the browser', async () => {
     vi.stubEnv('NEXT_PUBLIC_WEBAPP_COOKIEYES_SITE_KEY', 'webapp-site-key')
     vi.doMock('../utils/client', () => ({ isClient: false, isServer: true }))
