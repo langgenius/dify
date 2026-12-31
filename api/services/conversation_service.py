@@ -27,6 +27,30 @@ class ConversationService:
         session: Session,
         lock: bool = False,
     ):
+        conversation = cls.try_get_conversation(
+            app_model=app_model, conversation_id=conversation_id, user=user, session=session, lock=lock
+        )
+        if not conversation:
+            raise ConversationNotExistsError()
+        return conversation
+
+    @classmethod
+    def try_get_conversation(
+        cls,
+        app_model: App,
+        conversation_id: str,
+        user: Account | EndUser | None,
+        *,
+        session: Session,
+        lock: bool = False,
+    ) -> Conversation | None:
+        """Look up a conversation scoped to (app, user, id) and return it, or None if missing.
+
+        Unlike ``get_conversation``, this never raises ``ConversationNotExistsError``. Use it when the
+        caller is allowed to pass a previously unseen ``conversation_id`` (for example to use an
+        external id minted by the caller's own system) and the generator must provision a new
+        conversation row with that id when the lookup misses.
+        """
         query = select(Conversation).where(
             Conversation.id == conversation_id, *conversation_owner_scope(app_model.id, user)
         )
@@ -37,10 +61,7 @@ class ConversationService:
             and app_model.mode == AppMode.ADVANCED_CHAT
         ):
             query = query.with_for_update()
-        conversation = session.scalar(query.limit(1))
-        if not conversation:
-            raise ConversationNotExistsError()
-        return conversation
+        return session.scalar(query.limit(1))
 
     @staticmethod
     def retire_superseded_debug_conversations(

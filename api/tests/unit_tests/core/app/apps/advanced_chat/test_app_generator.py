@@ -575,7 +575,7 @@ class TestAdvancedChatAppGeneratorInternals:
             assert tenant_id == "tenant"
             return [uploads.pop(mapping["id"]) for mapping in mappings]
 
-        monkeypatch.setattr(app_generator_module.ConversationService, "get_conversation", get_conversation)
+        monkeypatch.setattr(app_generator_module.ConversationService, "try_get_conversation", get_conversation)
         monkeypatch.setattr(
             app_generator_module.FileUploadConfigManager, "convert", lambda *args, **kwargs: {"enabled": True}
         )
@@ -621,6 +621,28 @@ class TestAdvancedChatAppGeneratorInternals:
             }
         ]
         assert application_generate_entity.extras["trace_session_id"] == "session-1"
+
+    def test_generate_rejects_unknown_web_conversation(
+        self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+    ) -> None:
+        generator = _make_generator()
+        monkeypatch.setattr(
+            app_generator_module.ConversationService,
+            "try_get_conversation",
+            lambda **kwargs: None,
+        )
+
+        with pytest.raises(ConversationNotExistsError):
+            generator.generate(
+                app_model=_app_generator_make_app(),
+                workflow=_app_generator_make_workflow(),
+                user=_make_end_user(),
+                args={"query": "hello", "inputs": {}, "conversation_id": "unknown"},
+                invoke_from=InvokeFrom.WEB_APP,
+                workflow_run_id="run-id",
+                streaming=False,
+                session=unbound_session,
+            )
 
     def test_single_iteration_generate_builds_debug_task(
         self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session, sqlite_engine: _app_generator_Engine
@@ -1261,11 +1283,17 @@ class TestAdvancedChatAppGeneratorInternals:
             monkeypatch, _build_app_config(), engine=sqlite_engine, session=unbound_session
         )
 
+        monkeypatch.setattr(
+            app_generator_module.ConversationService,
+            "try_get_conversation",
+            lambda **kwargs: None,
+        )
+
         _make_generator().generate(
             app_model=_app_generator_make_app(),
             workflow=_app_generator_make_workflow(),
             user=_make_end_user(end_user_id="end-user", session_id="session"),
-            args={"query": "hello", "inputs": {}, "parent_message_id": "p1"},
+            args={"query": "hello", "inputs": {}, "parent_message_id": "p1", "conversation_id": "new-api-id"},
             invoke_from=InvokeFrom.SERVICE_API,
             workflow_run_id="run-id",
             streaming=False,
@@ -1273,6 +1301,7 @@ class TestAdvancedChatAppGeneratorInternals:
         )
 
         assert captured["application_generate_entity"].parent_message_id == UUID_NIL
+        assert captured["provided_conversation_id"] == "new-api-id"
 
 
 class TestAdvancedChatAppGeneratorResume:
@@ -1513,13 +1542,17 @@ def test_generate_falls_back_to_new_conversation_when_conversation_missing(
     sqlite_engine: _advanced_chat_app_generator_Engine,
     sqlite_session: Session,
 ) -> None:
-    def raise_conversation_not_exists(**_kwargs: object) -> None:
-        raise ConversationNotExistsError()
-
     captured = _stub_generate_dependencies(
         monkeypatch, _make_app_config(), engine=sqlite_engine, session=sqlite_session
     )
-    monkeypatch.setattr(app_generator_module.ConversationService, "get_conversation", raise_conversation_not_exists)
+    # New behaviour: `try_get_conversation` returns None when the id is unknown
+    # instead of raising. The generator falls back to provisioning a new row with
+    # the caller-provided id. See Issue #41448.
+    monkeypatch.setattr(
+        app_generator_module.ConversationService,
+        "try_get_conversation",
+        lambda **_kwargs: None,
+    )
     trace_scope = _trace_scope()
     scope_requests = _record_trace_scope_requests(monkeypatch, trace_scope)
 
@@ -1536,6 +1569,7 @@ def test_generate_falls_back_to_new_conversation_when_conversation_missing(
 
     assert result == {"ok": True}
     assert captured["conversation"] is None
+    assert captured["provided_conversation_id"] == "missing-conversation-id"
     assert captured["session"] is sqlite_session
     application_generate_entity = captured["application_generate_entity"]
     assert isinstance(application_generate_entity, AdvancedChatAppGenerateEntity)

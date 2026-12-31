@@ -240,7 +240,9 @@ def _wire_generate(
         conversation: Conversation | None = None,
         *,
         session: Session,
+        provided_conversation_id: str | None = None,
     ) -> tuple[Conversation, Message]:
+        del provided_conversation_id
         assert conversation is expected_conversation
         assert session is expected_session
         check_entity(application_generate_entity)
@@ -412,7 +414,7 @@ class TestAppGeneratorCases:
             self, generator: AgentAppGenerator, mocker: MockerFixture
         ) -> None:
             conversation = _conversation()
-            mocker.patch(f"{MODULE}.ConversationService.get_conversation", return_value=conversation)
+            mocker.patch(f"{MODULE}.ConversationService.try_get_conversation", return_value=conversation)
             session = _session()
 
             def check_entity(entity: AgentAppGenerateEntity) -> None:

@@ -219,7 +219,7 @@ class TestAgentChatAppGeneratorGenerate:
             "core.app.apps.agent_chat.app_generator.FileUploadConfigManager.convert", CallRecorder(None)
         )
         monkeypatch.setattr(
-            "core.app.apps.agent_chat.app_generator.ConversationService.get_conversation",
+            "core.app.apps.agent_chat.app_generator.ConversationService.try_get_conversation",
             CallRecorder(agent_records[0]),
         )
         runner_calls: list[dict[str, object]] = []

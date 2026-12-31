@@ -30,6 +30,7 @@ from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from models import Account
 from models.model import App, EndUser, load_annotation_reply_config
 from services.conversation_service import ConversationService
+from services.errors.conversation import ConversationNotExistsError
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -115,9 +116,12 @@ class ChatAppGenerator(MessageBasedAppGenerator):
         conversation = None
         conversation_id = args.get("conversation_id")
         if conversation_id:
-            conversation = ConversationService.get_conversation(
+            conversation = ConversationService.try_get_conversation(
                 app_model=app_model, conversation_id=conversation_id, user=user, session=session
             )
+            if conversation is None and invoke_from not in {InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI}:
+                # Only API callers may supply an id for a conversation that does not exist yet.
+                raise ConversationNotExistsError()
         # get app model config
         app_model_config = self._get_app_model_config(
             app_model=app_model,
@@ -211,6 +215,7 @@ class ChatAppGenerator(MessageBasedAppGenerator):
                 application_generate_entity,
                 conversation,
                 session=session,
+                provided_conversation_id=conversation_id if conversation is None else None,
             )
 
             # init queue manager

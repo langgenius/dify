@@ -142,14 +142,23 @@ class MessageBasedAppGenerator(BaseAppGenerator):
         conversation: Conversation | None = None,
         *,
         session: Session,
+        provided_conversation_id: str | None = None,
     ) -> tuple[Conversation, Message]:
         """
-        Initialize generate records
+        Initialize generate records.
+
+        When ``conversation`` is None and ``provided_conversation_id`` is set, a new
+        conversation row is created using the caller-provided id. This lets external
+        callers (chatflow / completion / chat APIs) reuse their own conversation id
+        instead of having Dify mint one for them.
+
         Web Chatbot admission fences migration and rechecks conversation and file
         ownership before atomically committing the new message. Rejected admission
         rolls back without appending to transferred history.
+
         :param application_generate_entity: application generate entity
-        :conversation conversation
+        :param conversation: existing conversation, when one was found
+        :param provided_conversation_id: caller-provided id to use when creating a new conversation
         :return:
         """
         app_config: EasyUIBasedAppConfig = cast(EasyUIBasedAppConfig, application_generate_entity.app_config)
@@ -264,6 +273,8 @@ class MessageBasedAppGenerator(BaseAppGenerator):
                     from_end_user_id=end_user_id,
                     from_account_id=account_id,
                 )
+                if provided_conversation_id is not None:
+                    conversation.id = provided_conversation_id
 
                 session.add(conversation)
                 session.flush()

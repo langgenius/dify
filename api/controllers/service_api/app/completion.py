@@ -50,7 +50,6 @@ from libs.helper import UUIDStrOrEmpty
 from models.model import App, AppMode, EndUser
 from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
-from services.conversation_service import ConversationService
 from services.errors.app import (
     IsDraftWorkflowError,
     PinnedWorkflowVersionNotAllowedError,
@@ -436,15 +435,9 @@ class ChatApi(Resource):
         streaming = _resolve_agent_app_streaming(app_mode=app_mode, response_mode=payload.response_mode)
 
         try:
-            # Eagerly validate conversation to avoid hanging on invalid conversation_id
-            if payload.conversation_id:
-                ConversationService.get_conversation(
-                    app_model=app_model,
-                    conversation_id=payload.conversation_id,
-                    user=end_user,
-                    session=session,
-                )
-
+            # The generator resolves the conversation_id: if it already exists for this app +
+            # user it is reused, otherwise a new Conversation row is provisioned with the
+            # caller-provided id so external systems can use their own conversation ids.
             response = application_services().app_generation.generate(
                 session=session,
                 app_model=app_model,
