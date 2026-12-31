@@ -117,6 +117,18 @@ def test_extract_keywords_asks_for_top_k_and_returns_expanded_keywords(
     assert keywords == {"alpha/beta", "alpha", "beta", "during", "gamma"}
 
 
+def test_extract_keywords_suppresses_split_subtokens_of_compound_terms(
+    fake_jieba: Callable[..., types.ModuleType],
+) -> None:
+    # Simulates jieba splitting both compounds; "bus" also appears on its own in the text.
+    fake_jieba(default_tfidf=_RecordingTFIDF(keywords=["st", "771", "bus", "controller", "device"]))
+
+    handler = JiebaKeywordTableHandler()
+    keywords = handler.extract_keywords("device st-771 on bus-controller and bus", max_keywords_per_chunk=10)
+
+    assert keywords == {"st-771", "bus-controller", "bus", "device"}
+
+
 def test_expand_tokens_with_subtokens_filters_stopwords_from_subtokens() -> None:
     handler = JiebaKeywordTableHandler()
 
@@ -225,17 +237,19 @@ class TestExtractKeywordsHyphenatedFromRawText:
         result = handler.extract_keywords("The device model is st-771")
         assert "st-771" in result
 
-    def test_compound_term_present_even_when_jieba_splits_it(self, handler: JiebaKeywordTableHandler) -> None:
-        """The compound term is indexed even when jieba's TF-IDF splits it.
-
-        When jieba splits "st-771" into "st" and "771", those subtokens land in
-        tfidf_keywords and are excluded from suppression (by design — they may be
-        meaningful standalone). The core guarantee is that the whole compound term
-        is also present in the result; subtoken suppression is best-effort and
-        does not fire when jieba itself is the source of the split.
-        """
+    def test_subtokens_suppressed_when_not_standalone(self, handler: JiebaKeywordTableHandler) -> None:
+        """jieba splits 'st-771' into 'st' and '771'; those loose pieces must be dropped."""
         result = handler.extract_keywords("The device model is st-771")
         assert "st-771" in result
+        assert "st" not in result
+        assert "771" not in result
+
+    def test_subtoken_preserved_when_also_standalone(self, handler: JiebaKeywordTableHandler) -> None:
+        """A subtoken that also appears on its own in the text is a real keyword and is kept."""
+        result = handler.extract_keywords("The st prefix marks st-771 devices")
+        assert "st-771" in result
+        assert "st" in result
+        assert "771" not in result
 
     def test_multiple_hyphenated_terms_all_recovered(self, handler: JiebaKeywordTableHandler) -> None:
         result = handler.extract_keywords("Connect read-write interface to bus-controller st-771")
@@ -248,16 +262,13 @@ class TestExtractKeywordsHyphenatedFromRawText:
         result = handler.extract_keywords("The model type is model_function_description")
         assert "model_function_description" in result
 
-    def test_underscore_compound_present_even_when_subtokens_returned(self, handler: JiebaKeywordTableHandler) -> None:
-        """The compound term is indexed even when jieba's TF-IDF returns its subtokens.
-
-        Common English words like 'function' and 'description' may be returned by
-        jieba's TF-IDF as significant keywords in their own right, so they are not
-        suppressed. The core guarantee is that the whole underscore-joined term is
-        also present; suppression of subtokens is best-effort.
-        """
+    def test_underscore_subtokens_suppressed_unless_standalone(self, handler: JiebaKeywordTableHandler) -> None:
+        """'model' appears on its own and is kept; 'function' and 'description' do not and are dropped."""
         result = handler.extract_keywords("The model type is model_function_description")
         assert "model_function_description" in result
+        assert "model" in result
+        assert "function" not in result
+        assert "description" not in result
 
     def test_plain_text_without_hyphens_unaffected(self, handler: JiebaKeywordTableHandler) -> None:
         """Normal keyword extraction still works for non-hyphenated text."""

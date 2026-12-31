@@ -3,6 +3,11 @@ from collections.abc import Callable
 from operator import itemgetter
 from typing import cast
 
+# Hyphen- or underscore-joined identifiers such as "st-771" or "model_function_description".
+_COMPOUND_TERM_PATTERN = re.compile(r"[^\W_]+(?:[_-][^\W_]+)+")
+# Single words with no hyphen or underscore.
+_WORD_PATTERN = re.compile(r"[^\W_]+")
+
 
 class JiebaKeywordTableHandler:
     def __init__(self):
@@ -117,7 +122,8 @@ class JiebaKeywordTableHandler:
         To recover these compound terms we scan the raw text with a regex after
         TF-IDF and add every hyphen- or underscore-joined match directly to the
         keyword set, bypassing jieba's segmentation for those terms. The loose
-        sub-tokens are then removed so they don't pollute the index.
+        sub-tokens are then removed so they don't pollute the index, unless they
+        also appear on their own elsewhere in the text.
         """
         keywords = self._tfidf.extract_tags(
             sentence=text,
@@ -125,7 +131,6 @@ class JiebaKeywordTableHandler:
         )
         # jieba.analyse.extract_tags returns an untyped list when withFlag is False by default.
         keywords = cast(list[str], keywords)
-        tfidf_keywords = set(keywords)
         keyword_set = set(keywords)
 
         # Collect compound identifiers that jieba's segmenter would otherwise split.
@@ -133,21 +138,17 @@ class JiebaKeywordTableHandler:
         # underscore-joined terms (e.g. "model_function_description"). These are
         # added unconditionally because their presence in the text is an explicit
         # authorial choice and they must match as whole units during retrieval.
-        compound_terms = list(dict.fromkeys(re.findall(r"[^\W_]+(?:[_-][^\W_]+)+", text)))
+        compound_terms = list(dict.fromkeys(_COMPOUND_TERM_PATTERN.findall(text)))
         if max_keywords_per_chunk is not None:
             compound_terms = compound_terms[:max_keywords_per_chunk]
         keyword_set.update(compound_terms)
 
-        # Remove loose subtokens that are already covered by a compound term, but
-        # only when jieba did not independently identify them as significant keywords.
-        # If jieba returned "st" on its own (because it appears standalone in the
-        # text), we preserve it; we only drop subtokens that jieba produced solely
-        # as a byproduct of splitting the compound identifier.
-        subtoken_noise: set[str] = set()
-        for term in compound_terms:
-            parts = re.split(r"[_-]", term)
-            subtoken_noise.update(parts)
-        keyword_set -= subtoken_noise - tfidf_keywords
+        # Drop the loose subtokens jieba produced by splitting a compound term
+        # (e.g. "st" and "771" from "st-771"), unless the subtoken also appears on
+        # its own elsewhere in the text, in which case it is a real keyword.
+        standalone_words = set(_WORD_PATTERN.findall(_COMPOUND_TERM_PATTERN.sub(" ", text)))
+        subtoken_noise = {part for term in compound_terms for part in re.split(r"[_-]", term)}
+        keyword_set -= subtoken_noise - standalone_words
 
         return set(self._expand_tokens_with_subtokens(keyword_set))
 
