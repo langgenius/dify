@@ -85,6 +85,29 @@ this is more specific text.
         assert "Text  hi there" in tups[1][1]
         assert tups[2] == ("Closing hashes", "done\n")
 
+    def test_markdown_to_tups_multi_backtick_code_span_closes_on_equal_run(self) -> None:
+        markdown = (
+            "# Title\n"
+            "Use ``a `vector<int>` b`` here.\n"
+            "Show ``foo ` <div>bar</div> ` baz`` now <br> done\n"
+            "`unclosed <span>prose</span>"
+        )
+
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(markdown)
+
+        # Inner single backticks do not close a double-backtick span,
+        # so angle-bracket content inside it is preserved verbatim.
+        assert "Use ``a `vector<int>` b`` here." in tups[1][1]
+        assert "Show ``foo ` <div>bar</div> ` baz`` now  done" in tups[1][1]
+        # An unmatched backtick is prose, so its HTML is still stripped.
+        assert "`unclosed prose" in tups[1][1]
+
+    @pytest.mark.parametrize("heading", ["## ", "# #", "## ##"])
+    def test_markdown_to_tups_empty_atx_heading_cleans_to_empty(self, heading: str) -> None:
+        tups = MarkdownExtractor(file_path="dummy_path").markdown_to_tups(f"{heading}\nbody")
+
+        assert tups[1] == ("", "body\n")
+
     def test_remove_images_and_hyperlinks(self) -> None:
         extractor = MarkdownExtractor(file_path="dummy_path")
 

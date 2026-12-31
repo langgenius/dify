@@ -100,8 +100,11 @@ class MarkdownExtractor(BaseExtractor):
     def _clean_header(header: str) -> str:
         # Strip only the leading ATX markers (and an optional closing
         # sequence), preserving '#' inside the heading text (e.g. "C#").
-        cleaned = re.sub(r"^#+\s+", "", header.strip())
-        return re.sub(r"\s+#+\s*$", "", cleaned).strip()
+        # Empty headings ("## ", "# #") clean to "" rather than keeping
+        # the markers: after stripping, the opening run may be all that
+        # remains, and a lone closing sequence is not heading text.
+        cleaned = re.sub(r"^#+(?:\s+|$)", "", header.strip())
+        return re.sub(r"(?:^|\s+)#+\s*$", "", cleaned).strip()
 
     @classmethod
     def _strip_html_tags(cls, value: str) -> str:
@@ -139,8 +142,45 @@ class MarkdownExtractor(BaseExtractor):
     @staticmethod
     def _strip_html_tags_outside_inline_code(line: str) -> str:
         tag_pattern = re.compile(r"<!--.*?-->|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>")
-        parts = re.split(r"(`+[^`]*?`+)", line)
-        return "".join(part if part.startswith("`") else tag_pattern.sub("", part) for part in parts)
+        result: list[str] = []
+        prose_start = 0
+        index = 0
+        while index < len(line):
+            if line[index] != "`":
+                index += 1
+            else:
+                opener_end = index
+                while opener_end < len(line) and line[opener_end] == "`":
+                    opener_end += 1
+                opener_length = opener_end - index
+                # CommonMark: a code span closes only with a backtick
+                # run of exactly the opener's length, so shorter or
+                # longer runs inside the span are literal content
+                # (e.g. ``a `vector<int>` b``).
+                closing_start = None
+                scan = opener_end
+                while scan < len(line) and closing_start is None:
+                    if line[scan] != "`":
+                        scan += 1
+                    else:
+                        run_end = scan
+                        while run_end < len(line) and line[run_end] == "`":
+                            run_end += 1
+                        if run_end - scan == opener_length:
+                            closing_start = scan
+                        scan = run_end
+                if closing_start is None:
+                    # Unmatched backticks are literal prose; keep
+                    # scanning so a later span can still be preserved.
+                    index = opener_end
+                else:
+                    closing_end = closing_start + opener_length
+                    result.append(tag_pattern.sub("", line[prose_start:index]))
+                    result.append(line[index:closing_end])
+                    index = closing_end
+                    prose_start = index
+        result.append(tag_pattern.sub("", line[prose_start:]))
+        return "".join(result)
 
     def remove_images(self, content: str) -> str:
         """Get a dictionary of a markdown file from its path."""
