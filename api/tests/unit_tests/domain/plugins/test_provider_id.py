@@ -27,3 +27,20 @@ def test_tool_aliases_preserve_organization_and_provider_boundaries(provider: st
 def test_invalid_provider_ids_raise_framework_neutral_errors(value: str, normalize: Callable[[str], str]) -> None:
     with pytest.raises(ValueError, match="Invalid plugin id"):
         normalize(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "langgenius/jina/jina\n",
+        "jina\n",
+        "vendor/plugin/provider\n",
+        "langgenius/jina/jina\n\n",
+    ],
+)
+@pytest.mark.parametrize("normalize", [normalize_provider_id, normalize_tool_provider_id])
+def test_trailing_newline_is_rejected(value: str, normalize: Callable[[str], str]) -> None:
+    # `$` matches just before a trailing newline, so a value ending in "\n" used
+    # to pass validation and leak the newline into the parsed id segments.
+    with pytest.raises(ValueError, match="Invalid plugin id"):
+        normalize(value)
