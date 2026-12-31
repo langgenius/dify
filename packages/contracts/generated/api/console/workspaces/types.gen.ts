@@ -1561,10 +1561,6 @@ export type BuiltinToolUpdatePayload = {
   name?: string | null
 }
 
-export type McpProviderDeletePayload = {
-  provider_id: string
-}
-
 export type McpProviderCreatePayload = {
   authentication?: McpAuthentication | null
   configuration?: McpConfiguration | null
@@ -10520,9 +10516,11 @@ export type PostWorkspacesCurrentToolProviderBuiltinByProviderUpdateResponse =
   PostWorkspacesCurrentToolProviderBuiltinByProviderUpdateResponses[keyof PostWorkspacesCurrentToolProviderBuiltinByProviderUpdateResponses]
 
 export type DeleteWorkspacesCurrentToolProviderMcpData = {
-  body: McpProviderDeletePayload
+  body?: never
   path?: never
-  query?: never
+  query: {
+    provider_id: string
+  }
   url: '/workspaces/current/tool-provider/mcp'
 }
 

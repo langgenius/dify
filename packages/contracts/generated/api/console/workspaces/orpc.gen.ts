@@ -109,7 +109,7 @@ import {
   zDeleteWorkspacesCurrentSkillsBySkillIdVersionsByVersionIdResponse,
   zDeleteWorkspacesCurrentToolProviderBuiltinByProviderOauthCustomClientPath,
   zDeleteWorkspacesCurrentToolProviderBuiltinByProviderOauthCustomClientResponse,
-  zDeleteWorkspacesCurrentToolProviderMcpBody,
+  zDeleteWorkspacesCurrentToolProviderMcpQuery,
   zDeleteWorkspacesCurrentToolProviderMcpResponse,
   zDeleteWorkspacesCurrentTriggerProviderByProviderOauthClientPath,
   zDeleteWorkspacesCurrentTriggerProviderByProviderOauthClientResponse,
@@ -5865,7 +5865,7 @@ export const delete25 = oc
     path: '/workspaces/current/tool-provider/mcp',
     tags: ['console'],
   })
-  .input(z.object({ body: zDeleteWorkspacesCurrentToolProviderMcpBody }))
+  .input(z.object({ query: zDeleteWorkspacesCurrentToolProviderMcpQuery }))
   .output(zDeleteWorkspacesCurrentToolProviderMcpResponse)
 
 export const post82 = oc

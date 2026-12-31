@@ -42,9 +42,9 @@ const fake = setupFakeApi({
         toolProviders: { get: () => serverProviders },
         toolProvider: {
           mcp: {
-            delete: ({ body }) => {
+            delete: ({ query }) => {
               serverProviders = serverProviders.filter(
-                (provider) => provider.id !== body.provider_id,
+                (provider) => provider.id !== query.provider_id,
               )
               return { result: 'success' }
             },
@@ -139,7 +139,7 @@ it('guards a pending deletion against double-click, Escape, and Cancel, preserve
   await expect.element(dialog).toBeVisible()
   await expect.element(dialog).toMatchTextContent('Weather MCP')
 
-  expect(await pending.arrived).toEqual({ body: { provider_id: weatherProvider.id } })
+  expect(await pending.arrived).toEqual({ query: { provider_id: weatherProvider.id } })
   expect(mcpDeleteApi()).toHaveBeenCalledOnce()
 
   pending.release()

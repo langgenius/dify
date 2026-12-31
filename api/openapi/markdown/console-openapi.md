@@ -21372,11 +21372,11 @@ creation failures propagate without returning an ID or credential secrets.
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [DELETE] /workspaces/current/tool-provider/mcp
-#### Request Body
+#### Parameters
 
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [MCPProviderDeletePayload](#mcpproviderdeletepayload)<br> |
+| Name | Located in | Description | Required | Schema |
+| ---- | ---------- | ----------- | -------- | ------ |
+| provider_id | query |  | Yes | string |
 
 #### Responses
 

@@ -106,7 +106,7 @@ export function MCPList({ layout }: MCPListProps) {
     if (hasPendingDeletion()) return
 
     deleteMCP(
-      { body: { provider_id: payload.id } },
+      { query: { provider_id: payload.id } },
       {
         onSuccess: (response) => {
           if ((response as MutationResult).result !== 'success') return

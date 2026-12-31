@@ -540,16 +540,19 @@ describe('MCP provider policies', () => {
     expect(invalidatedKeys()).toEqual(mcpListKeys(consoleQuery))
   })
 
-  it.each(['put', 'delete'] as const)(
+  it.each([
+    ['put', { body: { provider_id: 'provider-1' } }],
+    ['delete', { query: { provider_id: 'provider-1' } }],
+  ] as const)(
     'waits for the MCP catalogs after a successful %s',
-    async (method) => {
+    async (method, variables) => {
       const { consoleQuery, invalidateQueries, invalidatedKeys, success } = await setup()
 
       await expectAwaitedRefresh(invalidateQueries, () =>
         success(
           consoleQuery.workspaces.current.toolProvider.mcp[method].mutationOptions(),
           { result: 'success' },
-          { body: { provider_id: 'provider-1' } },
+          variables,
         ),
       )
 
@@ -557,15 +560,18 @@ describe('MCP provider policies', () => {
     },
   )
 
-  it.each(['put', 'delete'] as const)(
+  it.each([
+    ['put', { body: { provider_id: 'provider-1' } }],
+    ['delete', { query: { provider_id: 'provider-1' } }],
+  ] as const)(
     'refreshes nothing after a %s the server refused',
-    async (method) => {
+    async (method, variables) => {
       const { consoleQuery, invalidatedKeys, success } = await setup()
 
       await success(
         consoleQuery.workspaces.current.toolProvider.mcp[method].mutationOptions(),
         { result: 'error' },
-        { body: { provider_id: 'provider-1' } },
+        variables,
       )
 
       expect(invalidatedKeys()).toEqual([])

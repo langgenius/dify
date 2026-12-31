@@ -1344,13 +1344,6 @@ export const zBuiltinToolUpdatePayload = z.object({
 })
 
 /**
- * MCPProviderDeletePayload
- */
-export const zMcpProviderDeletePayload = z.object({
-  provider_id: z.string(),
-})
-
-/**
  * MCPAuthPayload
  */
 export const zMcpAuthPayload = z.object({
@@ -9299,7 +9292,9 @@ export const zPostWorkspacesCurrentToolProviderBuiltinByProviderUpdatePath = z.o
 export const zPostWorkspacesCurrentToolProviderBuiltinByProviderUpdateResponse =
   zSimpleResultResponse
 
-export const zDeleteWorkspacesCurrentToolProviderMcpBody = zMcpProviderDeletePayload
+export const zDeleteWorkspacesCurrentToolProviderMcpQuery = z.object({
+  provider_id: z.string(),
+})
 
 /**
  * Success

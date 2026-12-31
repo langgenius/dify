@@ -93,7 +93,7 @@ const MCPDetailContent = ({
     if (!canManageMCP || hasPendingDeletion()) return
 
     deleteMCP(
-      { body: { provider_id: payload.id } },
+      { query: { provider_id: payload.id } },
       {
         onSuccess: (response) => {
           if ((response as { result?: string }).result !== 'success') return
