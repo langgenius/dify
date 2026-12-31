@@ -1,6 +1,7 @@
 import datetime
 import uuid
 from collections.abc import Callable, Iterator
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, call, patch
 
@@ -18,10 +19,29 @@ from core.plugin.entities.plugin_daemon import (
     PluginModelProviderDeclaration,
     PluginModelProviderEntity,
 )
+from core.plugin.impl.model import PluginModelClient
 from core.provider_manager import ProviderConfigurationCacheSource, ProviderManager
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
+from graphon.model_runtime.entities.model_entities import (
+    AIModelEntity,
+    FetchFrom,
+    ModelPropertyKey,
+    ModelType,
+    ParameterRule,
+    ParameterType,
+    PriceConfig,
+)
+from graphon.model_runtime.entities.provider_entities import (
+    ConfigurateMethod,
+    CredentialFormSchema,
+    FieldModelSchema,
+    FormType,
+    ModelCredentialSchema,
+    ProviderCredentialSchema,
+    ProviderEntity,
+    ProviderHelpEntity,
+)
 from models.provider import Provider, ProviderCredential, ProviderType, TenantPreferredModelProvider
 from services.entities.feature_entities import PluginInstallationPermissionModel, PluginInstallationScope
 from services.feature_service import ProviderCatalogBilling
@@ -92,6 +112,39 @@ def _build_plugin_model_provider(
             supported_model_types=[],
             configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
         ),
+    )
+
+
+def _build_full_provider_declaration() -> ProviderEntity:
+    label = I18nObject(en_US="English", zh_Hans="Chinese")
+    credential = CredentialFormSchema(variable="api_key", label=label, type=FormType.SECRET_INPUT)
+    return ProviderEntity(
+        provider="openai",
+        provider_name="declared-alias",
+        label=label,
+        description=label,
+        icon_small=label,
+        icon_small_dark=label,
+        background="#ffffff",
+        help=ProviderHelpEntity(title=label, url=label),
+        supported_model_types=[ModelType.LLM],
+        configurate_methods=[ConfigurateMethod.PREDEFINED_MODEL],
+        models=[
+            AIModelEntity(
+                model="gpt-4o",
+                label=label,
+                model_type=ModelType.LLM,
+                fetch_from=FetchFrom.PREDEFINED_MODEL,
+                model_properties={ModelPropertyKey.CONTEXT_SIZE: 128000},
+                parameter_rules=[ParameterRule(name="json_schema", label=label, type=ParameterType.TEXT)],
+                pricing=PriceConfig(input=Decimal("2.5"), unit=Decimal("0.000001"), currency="USD"),
+            )
+        ],
+        provider_credential_schema=ProviderCredentialSchema(credential_form_schemas=[credential]),
+        model_credential_schema=ModelCredentialSchema(
+            model=FieldModelSchema(label=label), credential_form_schemas=[credential]
+        ),
+        position={"llm": ["gpt-4o"]},
     )
 
 
@@ -426,6 +479,30 @@ class TestPluginModelProviderCache:
             ("tenant-1", {"plugin_ids": [provider.plugin_id]}),
             ("tenant-1", {"plugin_ids": [provider.plugin_id]}),
         ]
+
+    def test_uncached_fetch_keeps_every_field_and_shares_models_with_the_listing(
+        self, config_overrides: Callable[..., None], model_provider_daemon: ModelProviderDaemon
+    ) -> None:
+        """Only the identity fields change; the model schemas are not copied for each declaration."""
+        config_overrides(PLUGIN_MODEL_PROVIDERS_CACHE_ENABLED=False)
+        provider = _build_plugin_model_provider()
+        provider.declaration = _build_full_provider_declaration()
+        model_provider_daemon.serve_providers(provider)
+
+        from core.plugin.plugin_service import PluginService
+
+        (declaration,) = PluginService.fetch_plugin_model_providers(tenant_id="tenant-1")
+        (listed,) = PluginModelClient().fetch_model_providers("tenant-1")
+
+        assert declaration.model_dump() == {
+            **provider.declaration.model_dump(),
+            "provider": "langgenius/openai/openai",
+            "provider_name": "openai",
+            "plugin_unique_identifier": provider.plugin_unique_identifier,
+            "installation_source": PluginInstallationSource.Marketplace,
+        }
+        assert listed.declaration == provider.declaration
+        assert declaration.models[0] is listed.declaration.models[0]
 
     def test_uncached_fetch_rebuilds_declarations_when_the_listing_changes(
         self, config_overrides: Callable[..., None], model_provider_daemon: ModelProviderDaemon

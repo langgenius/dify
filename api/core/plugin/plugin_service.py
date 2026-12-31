@@ -182,9 +182,16 @@ class PluginService:
         provider: PluginModelProviderEntity,
         installation_source: PluginInstallationSource | None,
     ) -> PluginModelProviderDeclaration:
+        """Build the tenant declaration of one provider from its daemon entry.
+
+        Precondition: ``provider.declaration`` is validated, and callers treat it as read-only.
+        Postcondition: the result has every field of ``provider.declaration`` with the provider
+        and plugin identity replaced. Its nested models are the ones of ``provider.declaration``,
+        not copies, and ``provider`` is unchanged.
+        """
         return PluginModelProviderDeclaration.model_validate(
             {
-                **provider.declaration.model_dump(),
+                **dict(provider.declaration),
                 "provider": f"{provider.plugin_id}/{provider.provider}",
                 "provider_name": cls._get_provider_short_name_alias(provider),
                 "plugin_unique_identifier": provider.plugin_unique_identifier,
