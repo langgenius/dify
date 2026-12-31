@@ -188,6 +188,7 @@ class HumanInputFormApi(Resource):
         form = _get_public_form_by_token(service, form_token)
 
         service.ensure_form_active(form)
+        service.ensure_approver_allowed(form, submission_user_id=None)
         app_model, site, tenant = _get_app_site_from_form(form)
         inputs = service.resolve_form_inputs(form)
         features = FeatureService.get_features(app_model.tenant_id, exclude_vector_space=True)
@@ -218,6 +219,7 @@ class HumanInputFormApi(Resource):
         responses={
             200: "Form submitted successfully",
             400: "Bad request - invalid submission data",
+            403: "Not a designated approver",
             404: "Form not found",
             412: "Form already submitted or expired",
             429: "Too many requests",

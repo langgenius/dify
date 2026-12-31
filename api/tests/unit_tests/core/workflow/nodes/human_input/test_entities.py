@@ -67,6 +67,7 @@ from core.workflow.nodes.human_input._exc import ExtensionsNotSetErrorValueError
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import (
+    ApproverConfig,
     FileInputConfig,
     FileListInputConfig,
     FormDefinition,
@@ -132,12 +133,31 @@ def test_form_definition_dump_keeps_public_json_shape() -> None:
         "form_content": "Please confirm",
         "inputs": [{"type": "paragraph", "output_variable_name": "name", "default": None}],
         "user_actions": [{"id": "approve", "title": "Approve", "button_style": "default"}],
+        "approvers": None,
         "rendered_content": "rendered",
         "expiration_time": "2024-01-01T00:00:00Z",
         "default_values": {"name": "Alice"},
         "node_title": "Ask Name",
         "display_in_ui": True,
     }
+
+
+def test_form_definition_round_trips_approver_policy() -> None:
+    definition = FormDefinition(
+        form_content="Approval",
+        rendered_content="Approval",
+        expiration_time=datetime(2024, 1, 1, tzinfo=UTC),
+        approvers=ApproverConfig(
+            member_ids=["member-id"], emails=["Reviewer@Example.com"], roles=[TenantAccountRole.ADMIN]
+        ),
+    )
+
+    restored = FormDefinition.model_validate_json(definition.model_dump_json())
+
+    assert restored.approvers is not None
+    assert restored.approvers.member_ids == ["member-id"]
+    assert restored.approvers.emails == ["reviewer@example.com"]
+    assert restored.approvers.roles == [TenantAccountRole.ADMIN]
 
 
 def test_custom_file_input_requires_extensions() -> None:
@@ -337,6 +357,14 @@ class TestUserAction:
 
 class TestHumanInputNodeData:
     """Test HumanInputNodeData entity."""
+
+    def test_approvers_require_a_selection_and_normalize_emails(self):
+        assert HumanInputNodeData(title="Human Input").approvers is None
+        with pytest.raises(ValidationError):
+            HumanInputNodeData(title="Human Input", approvers={})
+
+        approvers = ApproverConfig(emails=[" Reviewer@Example.com ", "reviewer@example.com"])
+        assert approvers.emails == ["reviewer@example.com"]
 
     @pytest.mark.parametrize(
         ("timeout", "timeout_unit", "expected"),

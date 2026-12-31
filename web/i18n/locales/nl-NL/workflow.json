@@ -383,6 +383,8 @@
   "nodes.end.output.variable": "uitvoervariabele",
   "nodes.http.api": "API",
   "nodes.http.binaryFileVariable": "Variabele met binair bestand",
+  "nodes.humanInput.errorMsg.approversRequired": "Selecteer minstens één goedkeurder",
+  "nodes.humanInput.errorMsg.approversWebAppUnsupported": "Beperkte goedkeuring kan geen Web App-bezorging gebruiken",
   "nodes.humanInput.errorMsg.duplicateActionId": "Dubbele actie-ID gevonden in gebruikersacties",
   "nodes.humanInput.errorMsg.emailConfigIncomplete": "Voltooi de configuratie van de bezorgmethode E-mail",
   "nodes.humanInput.errorMsg.emptyActionId": "Actie-ID mag niet leeg zijn",

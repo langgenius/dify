@@ -134,6 +134,7 @@ def test_jsonify_form_definition() -> None:
 
     assert isinstance(response, Response)
     payload = json.loads(response.get_data(as_text=True))
+    assert "approvers" not in payload
     assert payload["expiration_time"] == int(expiration.timestamp())
 
 
@@ -157,6 +158,9 @@ def test_get_form_definition_success(app: Flask, monkeypatch: pytest.MonkeyPatch
         def get_form_definition_by_token_for_console(self, _token: str) -> Mock:
             return form
 
+        def ensure_approver_allowed(self, _form: Form, *, submission_user_id: str) -> None:
+            assert submission_user_id == "user-1"
+
         def resolve_form_inputs(self, resolved_form: Mock) -> list[SelectInputConfig]:
             assert resolved_form is form
             return [resolved_input]
@@ -167,7 +171,7 @@ def test_get_form_definition_success(app: Flask, monkeypatch: pytest.MonkeyPatch
     handler = unwrap(api.get)
 
     with app.test_request_context("/console/api/form/human_input/token", method="GET"):
-        response = handler(api, "tenant-1", form_token="token")
+        response = handler(api, "tenant-1", SimpleNamespace(id="user-1"), form_token="token")
 
     payload = json.loads(response.get_data(as_text=True))
     assert payload["form_content"] == definition.form_content
@@ -190,7 +194,7 @@ def test_get_form_definition_not_found(app: Flask, monkeypatch: pytest.MonkeyPat
 
     with app.test_request_context("/console/api/form/human_input/token", method="GET"):
         with pytest.raises(NotFoundError):
-            handler(api, "tenant-1", form_token="token")
+            handler(api, "tenant-1", SimpleNamespace(id="user-1"), form_token="token")
 
 
 def test_post_form_invalid_recipient_type(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -514,7 +518,7 @@ def test_get_form_definition_reads_real_form_via_session_factory(
     handler = unwrap(api.get)
 
     with app.test_request_context("/console/api/form/human_input/console-get-token", method="GET"):
-        response = handler(api, "tenant-1", form_token="console-get-token")
+        response = handler(api, "tenant-1", _account(), form_token="console-get-token")
 
     parsed = FormDefinition.model_validate_json(response.get_data(as_text=True))
     assert parsed.form_content == "# Approve release"
@@ -523,7 +527,7 @@ def test_get_form_definition_reads_real_form_via_session_factory(
 
     with app.test_request_context("/console/api/form/human_input/console-get-token", method="GET"):
         with pytest.raises(NotFoundError):
-            handler(api, "tenant-other", form_token="console-get-token")
+            handler(api, "tenant-other", _account(), form_token="console-get-token")
 
 
 def test_post_form_submits_real_form_via_session_factory(

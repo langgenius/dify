@@ -30,6 +30,7 @@ type Props = {
   onSelect: (value: string) => void
   onAdd: (email: string) => void
   disabled?: boolean
+  inputLabel?: string
 }
 
 type Option =
@@ -50,6 +51,7 @@ const EmailInput = ({
   onSelect,
   onAdd,
   disabled = false,
+  inputLabel,
 }: Props) => {
   const { t } = useTranslation(['workflowHumanInput', 'workflow'])
   const [query, setQuery] = useState('')
@@ -141,6 +143,7 @@ const EmailInput = ({
             })}
             {!disabled && (
               <ComboboxInput
+                aria-label={inputLabel}
                 aria-labelledby={labelId}
                 placeholder={t(
                   ($) =>

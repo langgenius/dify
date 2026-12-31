@@ -33,6 +33,15 @@ export const createDefaultFormInputByType = createSharedDefaultFormInputByType
 
 export type HumanInputNodeType = HumanInputSharedNodeType & {
   delivery_methods: DeliveryMethod[]
+  approvers?: ApproverConfig | null
+}
+
+export type ApproverRole = 'owner' | 'admin' | 'editor' | 'normal' | 'dataset_operator'
+
+export type ApproverConfig = {
+  member_ids: string[]
+  emails: string[]
+  roles: ApproverRole[]
 }
 
 export const DeliveryMethodType = {

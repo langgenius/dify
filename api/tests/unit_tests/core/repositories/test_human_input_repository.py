@@ -39,6 +39,7 @@ from core.workflow.human_input_adapter import (
     WebAppDeliveryMethod,
 )
 from core.workflow.nodes.human_input.entities import (
+    ApproverConfig,
     FormDefinition,
     HumanInputNodeData,
     UserActionConfig,
@@ -702,6 +703,23 @@ class TestHumanInputRepositoryCases:
             RecipientType.CONSOLE,
             RecipientType.BACKSTAGE,
         }
+
+    @staticmethod
+    def test_create_form_rejects_public_delivery_for_restricted_approval(repository_session: Session) -> None:
+        repo = HumanInputFormRepositoryImpl(tenant_id="tenant", app_id="app", workflow_execution_id="run")
+        params = FormCreateParams(
+            workflow_execution_id="run",
+            node_id="node",
+            form_config=HumanInputNodeData(title="Approval", approvers=ApproverConfig(member_ids=["acc-1"])),
+            rendered_content="Approval",
+            delivery_methods=[WebAppDeliveryMethod()],
+            display_in_ui=True,
+            resolved_default_values={},
+            form_kind=HumanInputFormKind.RUNTIME,
+        )
+
+        with pytest.raises(ValueError, match="cannot use public Web App delivery"):
+            repo.create_form(params)
 
     @staticmethod
     def test_create_runtime_form_requires_workflow_even_when_conversation_is_present() -> None:
