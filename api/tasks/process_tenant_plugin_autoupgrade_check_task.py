@@ -168,6 +168,23 @@ def _plugin_matches_category(plugin: PluginInstallation, category: str | None) -
     return plugin_category_value == category
 
 
+@shared_task(queue="plugin", bind=True, max_retries=60, default_retry_delay=5)
+def refresh_providers_after_upgrade(self: Task, tenant_id: str, task_id: str) -> None:
+    """Observe the daemon task without repeating the upgrade or holding an admission slot.
+
+    A provider lookup can cache the old version after the initial invalidation.
+    The service invalidates the workspace again when it observes a terminal state.
+    """
+    try:
+        task = PluginService.fetch_install_task(tenant_id, task_id)
+    except Exception as exc:
+        logger.warning("Failed to read plugin upgrade %s for tenant %s, retrying", task_id, tenant_id)
+        raise self.retry(exc=exc) from exc
+
+    if task.status not in PluginService.PLUGIN_INSTALL_TASK_TERMINAL_STATUSES:
+        raise self.retry()
+
+
 @shared_task(
     bind=True,
     queue="plugin",
@@ -383,11 +400,13 @@ def _process_tenant_plugin_autoupgrade_check(
                         # Use the service that downloads and uploads the package to the daemon
                         # first; calling manager.upgrade_plugin directly skips that step and the
                         # daemon fails because the package never reaches its local bucket.
-                        _ = PluginService.upgrade_plugin_with_marketplace(
+                        result = PluginService.upgrade_plugin_with_marketplace(
                             tenant_id,
                             original_unique_identifier,
                             new_unique_identifier,
                         )
+                        if not result.all_installed and result.task_id:
+                            refresh_providers_after_upgrade.delay(tenant_id, result.task_id)
                 except Exception as e:
                     click.echo(click.style(f"Error when upgrading plugin: {e}", fg="red"))
                     # traceback.print_exc()

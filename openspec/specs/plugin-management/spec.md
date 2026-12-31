@@ -16,6 +16,12 @@ A workspace SHALL install plugins from the Marketplace, a GitHub release package
 - **WHEN** a permitted member installs it
 - **THEN** the package is downloaded, uploaded to the daemon, and an asynchronous install task is returned
 
+#### Scenario: Scheduled upgrade finishes after a provider lookup
+
+- **GIVEN** a workspace cached the previous model provider version while a scheduled Marketplace upgrade was in progress
+- **WHEN** the upgrade completes successfully
+- **THEN** the next provider lookup resolves the upgraded version without a member opening the installation history
+
 #### Scenario: Marketplace operations fail when Marketplace is disabled
 
 - **GIVEN** `MARKETPLACE_ENABLED` is off
