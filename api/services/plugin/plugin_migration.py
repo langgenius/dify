@@ -14,7 +14,7 @@ import tqdm
 from flask import Flask, current_app
 from pydantic import TypeAdapter
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.agent.entities import AgentToolEntity
@@ -24,7 +24,6 @@ from core.plugin.entities.plugin_daemon import PluginInstallTaskStatus
 from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.plugin_service import PluginService
 from core.tools.entities.tool_entities import ToolProviderType
-from extensions.ext_database import db
 from libs.pagination import paginate_query
 from models.account import Tenant
 from models.model import App, AppMode, AppModelConfig
@@ -57,7 +56,7 @@ class PluginInstallResultDict(TypedDict):
 
 class PluginMigration:
     @classmethod
-    def extract_plugins(cls, filepath: str, workers: int):
+    def extract_plugins(cls, filepath: str, workers: int, *, session_maker: sessionmaker[Session]):
         """
         Migrate plugin.
         """
@@ -68,7 +67,7 @@ class PluginMigration:
         started_at = datetime.datetime(2023, 4, 3, 8, 59, 24)
         current_time = started_at
 
-        with Session(db.engine) as session:
+        with session_maker() as session:
             total_tenant_count = session.scalar(select(func.count(Tenant.id))) or 0
 
         click.echo(click.style(f"Total tenant count: {total_tenant_count}", fg="white"))
@@ -83,7 +82,7 @@ class PluginMigration:
             with flask_app.app_context():
                 nonlocal handled_tenant_count
                 try:
-                    plugins = cls.extract_installed_plugin_ids(tenant_id)
+                    plugins = cls.extract_installed_plugin_ids(tenant_id, session_maker=session_maker)
                     # Use lock when writing to file
                     with file_lock:
                         with open(filepath, "a") as f:
@@ -111,7 +110,7 @@ class PluginMigration:
             # Initial interval of 1 day, will be dynamically adjusted based on tenant count
             interval = datetime.timedelta(days=1)
             # Process tenants in this batch
-            with Session(db.engine) as session:
+            with session_maker() as session:
                 # Calculate tenant count in next batch with current interval
                 # Try different intervals until we find one with a reasonable tenant count
                 test_intervals = [
@@ -182,19 +181,19 @@ class PluginMigration:
             future.result()
 
     @classmethod
-    def extract_installed_plugin_ids(cls, tenant_id: str) -> Sequence[str]:
+    def extract_installed_plugin_ids(cls, tenant_id: str, *, session_maker: sessionmaker[Session]) -> Sequence[str]:
         """
         Extract installed plugin ids.
         """
-        tools = cls.extract_tool_tables(tenant_id)
-        models = cls.extract_model_tables(tenant_id)
-        workflows = cls.extract_workflow_tables(tenant_id)
-        apps = cls.extract_app_tables(tenant_id)
+        tools = cls.extract_tool_tables(tenant_id, session_maker=session_maker)
+        models = cls.extract_model_tables(tenant_id, session_maker=session_maker)
+        workflows = cls.extract_workflow_tables(tenant_id, session_maker=session_maker)
+        apps = cls.extract_app_tables(tenant_id, session_maker=session_maker)
 
         return list({*tools, *models, *workflows, *apps})
 
     @classmethod
-    def extract_model_tables(cls, tenant_id: str) -> Sequence[str]:
+    def extract_model_tables(cls, tenant_id: str, *, session_maker: sessionmaker[Session]) -> Sequence[str]:
         """
         Extract model tables.
 
@@ -211,7 +210,7 @@ class PluginMigration:
         ]
 
         for table, column in table_pairs:
-            models.extend(cls.extract_model_table(tenant_id, table, column))
+            models.extend(cls.extract_model_table(tenant_id, table, column, session_maker=session_maker))
 
         # duplicate models
         models = list(set(models))
@@ -219,11 +218,13 @@ class PluginMigration:
         return models
 
     @classmethod
-    def extract_model_table(cls, tenant_id: str, table: str, column: str) -> Sequence[str]:
+    def extract_model_table(
+        cls, tenant_id: str, table: str, column: str, *, session_maker: sessionmaker[Session]
+    ) -> Sequence[str]:
         """
         Extract model table.
         """
-        with Session(db.engine) as session:
+        with session_maker() as session:
             rs = session.execute(
                 sa.text(f"SELECT DISTINCT {column} FROM {table} WHERE tenant_id = :tenant_id"), {"tenant_id": tenant_id}
             )
@@ -235,11 +236,11 @@ class PluginMigration:
             return result
 
     @classmethod
-    def extract_tool_tables(cls, tenant_id: str) -> Sequence[str]:
+    def extract_tool_tables(cls, tenant_id: str, *, session_maker: sessionmaker[Session]) -> Sequence[str]:
         """
         Extract tool tables.
         """
-        with Session(db.engine) as session:
+        with session_maker() as session:
             rs = session.scalars(select(BuiltinToolProvider).where(BuiltinToolProvider.tenant_id == tenant_id)).all()
             result = []
             for row in rs:
@@ -248,12 +249,12 @@ class PluginMigration:
             return result
 
     @classmethod
-    def extract_workflow_tables(cls, tenant_id: str) -> Sequence[str]:
+    def extract_workflow_tables(cls, tenant_id: str, *, session_maker: sessionmaker[Session]) -> Sequence[str]:
         """
         Extract workflow tables, only ToolNode is required.
         """
 
-        with Session(db.engine) as session:
+        with session_maker() as session:
             rs = session.scalars(select(Workflow).where(Workflow.tenant_id == tenant_id)).all()
             result = []
             for row in rs:
@@ -272,11 +273,11 @@ class PluginMigration:
             return result
 
     @classmethod
-    def extract_app_tables(cls, tenant_id: str) -> Sequence[str]:
+    def extract_app_tables(cls, tenant_id: str, *, session_maker: sessionmaker[Session]) -> Sequence[str]:
         """
         Extract app tables.
         """
-        with Session(db.engine) as session:
+        with session_maker() as session:
             apps = session.scalars(select(App).where(App.tenant_id == tenant_id)).all()
             if not apps:
                 return []

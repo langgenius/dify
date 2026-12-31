@@ -526,7 +526,7 @@ def extract_plugins(output_file: str, workers: int):
     """
     click.echo(click.style("Starting extract plugins.", fg="white"))
 
-    PluginMigration.extract_plugins(output_file, workers)
+    PluginMigration.extract_plugins(output_file, workers, session_maker=session_factory.get_session_maker())
 
     click.echo(click.style("Extract plugins completed.", fg="green"))
 
