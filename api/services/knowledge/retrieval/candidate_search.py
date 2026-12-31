@@ -1,9 +1,7 @@
 """Candidate planning, concurrent search, and reranking for knowledge retrieval."""
 
 import logging
-import math
 import threading
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -26,6 +24,7 @@ from graphon.model_runtime.entities.message_entities import PromptMessageTool
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from libs.datetime_utils import Timing, measure_time
+from libs.tfidf import tfidf_cosine_scores
 from services.errors.knowledge_retrieval import (
     InvalidModelTypeError,
     ModelCredentialsNotInitializedError,
@@ -675,6 +674,7 @@ class CandidateSearch:
 
     @staticmethod
     def calculate_keyword_score(query: str, documents: list[Document], top_k: int) -> list[Document]:
+        """Store keywords and scores in document metadata and return the top matches in descending order."""
         from core.rag.datasource.keyword.jieba.jieba_keyword_table_handler import JiebaKeywordTableHandler
 
         keyword_table_handler = JiebaKeywordTableHandler()
@@ -686,47 +686,7 @@ class CandidateSearch:
                 document.metadata["keywords"] = document_keywords
                 documents_keywords.append(document_keywords)
 
-        query_keyword_counts = Counter(query_keywords)
-        total_documents = len(documents)
-        all_keywords = set()
-        for document_keywords in documents_keywords:
-            all_keywords.update(document_keywords)
-
-        keyword_idf = {}
-        for keyword in all_keywords:
-            doc_count_containing_keyword = sum(1 for doc_keywords in documents_keywords if keyword in doc_keywords)
-            keyword_idf[keyword] = math.log((1 + total_documents) / (1 + doc_count_containing_keyword)) + 1
-
-        query_tfidf = {}
-        for keyword, count in query_keyword_counts.items():
-            tf = count
-            idf = keyword_idf.get(keyword, 0)
-            query_tfidf[keyword] = tf * idf
-
-        documents_tfidf = []
-        for document_keywords in documents_keywords:
-            document_keyword_counts = Counter(document_keywords)
-            document_tfidf = {}
-            for keyword, count in document_keyword_counts.items():
-                tf = count
-                idf = keyword_idf.get(keyword, 0)
-                document_tfidf[keyword] = tf * idf
-            documents_tfidf.append(document_tfidf)
-
-        def cosine_similarity(vec1, vec2):
-            intersection = set(vec1.keys()) & set(vec2.keys())
-            numerator = sum(vec1[x] * vec2[x] for x in intersection)
-            sum1 = sum(vec1[x] ** 2 for x in vec1)
-            sum2 = sum(vec2[x] ** 2 for x in vec2)
-            denominator = math.sqrt(sum1) * math.sqrt(sum2)
-            if not denominator:
-                return 0.0
-            return float(numerator) / denominator
-
-        similarities = []
-        for document_tfidf in documents_tfidf:
-            similarities.append(cosine_similarity(query_tfidf, document_tfidf))
-
+        similarities = tfidf_cosine_scores(query_keywords, documents_keywords, corpus_size=len(documents))
         for document, score in zip(documents, similarities, strict=False):
             if document.metadata is not None:
                 document.metadata["score"] = score
