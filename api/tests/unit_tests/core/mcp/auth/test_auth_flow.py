@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -483,6 +484,94 @@ class TestAuthorizationFlow:
             )
 
         assert "does not support response type code" in str(exc_info.value)
+
+    def test_start_authorization_keeps_endpoint_query(self) -> None:
+        """An endpoint that already carries a query keeps exactly one '?'."""
+        redis = FakeRedisStateClient()
+
+        metadata = OAuthMetadata(
+            # Casdoor returns organization-scoped endpoints like this.
+            authorization_endpoint="https://auth.example.com/authorize?organization=acme",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            code_challenge_methods_supported=["S256"],
+        )
+        client_info = OAuthClientInformation(client_id="test-client-id")
+
+        auth_url, _ = start_authorization(
+            "https://api.example.com",
+            metadata,
+            client_info,
+            "https://redirect.example.com",
+            "provider-id",
+            "tenant-id",
+            redis_state=redis,
+        )
+
+        assert auth_url.count("?") == 1, auth_url
+        query = parse_qs(urlsplit(auth_url).query)
+        assert len(redis.setex_calls) == 1
+        state_key = redis.setex_calls[0][0].removeprefix(OAUTH_STATE_REDIS_KEY_PREFIX)
+        # The provider's own parameter survives and ours are still parsed
+        # as separate parameters rather than swallowed by it.
+        assert query["organization"] == ["acme"]
+        assert query["response_type"] == ["code"]
+        assert query["client_id"] == ["test-client-id"]
+        assert query["code_challenge_method"] == ["S256"]
+        assert query["state"] == [state_key]
+
+    def test_start_authorization_appends_before_fragment(self) -> None:
+        """Parameters go into the query, never after the '#fragment'."""
+        redis = FakeRedisStateClient()
+
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/authorize?organization=acme#frag",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            code_challenge_methods_supported=["S256"],
+        )
+        client_info = OAuthClientInformation(client_id="test-client-id")
+
+        auth_url, _ = start_authorization(
+            "https://api.example.com",
+            metadata,
+            client_info,
+            "https://redirect.example.com",
+            "provider-id",
+            "tenant-id",
+            redis_state=redis,
+        )
+
+        parts = urlsplit(auth_url)
+        assert parts.fragment == "frag", auth_url
+        query = parse_qs(parts.query)
+        assert query["organization"] == ["acme"]
+        assert query["response_type"] == ["code"]
+
+    def test_start_authorization_overrides_stale_endpoint_parameter(self) -> None:
+        """A parameter set by the request is never sent twice."""
+        redis = FakeRedisStateClient()
+
+        metadata = OAuthMetadata(
+            authorization_endpoint="https://auth.example.com/authorize?response_type=token",
+            token_endpoint="https://auth.example.com/token",
+            response_types_supported=["code"],
+            code_challenge_methods_supported=["S256"],
+        )
+        client_info = OAuthClientInformation(client_id="test-client-id")
+
+        auth_url, _ = start_authorization(
+            "https://api.example.com",
+            metadata,
+            client_info,
+            "https://redirect.example.com",
+            "provider-id",
+            "tenant-id",
+            redis_state=redis,
+        )
+
+        query = parse_qs(urlsplit(auth_url).query)
+        assert query["response_type"] == ["code"], auth_url
 
     def test_exchange_authorization_success(self) -> None:
         """Test successful authorization code exchange."""
