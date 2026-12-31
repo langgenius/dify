@@ -61,7 +61,7 @@ class InstalledAppWorkflowRunApi(Resource):
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
     )
-    @console_ns.expect(console_ns.models[InstalledAppWorkflowRunPayload.__name__])
+    @console_ns.expect_model(InstalledAppWorkflowRunPayload)
     @console_ns.response(HTTPStatus.OK, "Success")
     @console_account_admission()
     @get_installed_app

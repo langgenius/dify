@@ -5,7 +5,7 @@ from http import HTTPStatus
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.datasets.error import WebsiteCrawlRequestError
 from controllers.console.flask_admission import console_account_admission
@@ -97,7 +97,7 @@ class WebsiteCrawlApi(Resource):
     @error_responses(WebsiteCrawlRequestError)
     @console_ns.doc("crawl_website")
     @console_ns.doc(description="Crawl website content")
-    @console_ns.expect(console_ns.models[WebsiteCrawlPayload.__name__])
+    @console_ns.expect_model(WebsiteCrawlPayload)
     @console_ns.response(200, "Website crawl initiated successfully", console_ns.models[WebsiteCrawlResponse.__name__])
     @console_ns.response(HTTPStatus.UNPROCESSABLE_ENTITY, "Invalid crawl parameters")
     @console_account_admission()
@@ -115,7 +115,7 @@ class WebsiteCrawlStatusApi(Resource):
     @console_ns.doc("get_crawl_status")
     @console_ns.doc(description="Get website crawl status")
     @console_ns.doc(params={"job_id": "Crawl job ID", "provider": "Crawl provider (firecrawl/watercrawl/jinareader)"})
-    @console_ns.doc(params=query_params_from_model(WebsiteCrawlStatusQuery))
+    @console_ns.doc_query(WebsiteCrawlStatusQuery)
     @console_ns.response(
         200, "Crawl status retrieved successfully", console_ns.models[WebsiteCrawlProgressResponse.__name__]
     )

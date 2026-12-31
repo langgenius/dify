@@ -22,7 +22,7 @@ from controllers.common.fields import (
     VerificationTokenResponse,
 )
 from controllers.common.file_response import harden_active_content_response
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.auth.error import (
     EmailAlreadyInUseError,
@@ -279,7 +279,7 @@ class AccountInitApi(Resource):
     @error_responses(
         AccountAlreadyInitedError, AccountNotFound, InvalidInvitationCodeError, MissingInvitationCodeRequestError
     )
-    @console_ns.expect(console_ns.models[AccountInitPayload.__name__])
+    @console_ns.expect_model(AccountInitPayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_account_admission(require_initialized=False)
     @model_validate(AccountInitPayload)
@@ -318,7 +318,7 @@ class AccountProfileApi(Resource):
         return dump_response(AccountProfileResponse, account)
 
     @error_responses(AccountNotFound)
-    @console_ns.expect(console_ns.models[AccountProfilePatchPayload.__name__])
+    @console_ns.expect_model(AccountProfilePatchPayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountResponse.__name__])
     @console_account_admission()
     @model_validate(AccountProfilePatchPayload)
@@ -400,7 +400,7 @@ class AccountMcpConnectionApi(Resource):
 class AccountAvatarApi(Resource):
     @console_ns.doc("get_account_avatar")
     @console_ns.doc(description="Get account avatar url")
-    @console_ns.doc(params=query_params_from_model(AccountAvatarQuery))
+    @console_ns.doc_query(AccountAvatarQuery)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AvatarUrlResponse.__name__])
     @console_account_admission()
     @model_validate(AccountAvatarQuery)
@@ -475,7 +475,7 @@ class CurrentAccountAvatarFileApi(Resource):
 @console_ns.route("/account/password")
 class AccountPasswordApi(Resource):
     @error_responses(AccountNotFound, CurrentPasswordIncorrectError, InvalidAccountPasswordRequestError)
-    @console_ns.expect(console_ns.models[AccountPasswordPayload.__name__])
+    @console_ns.expect_model(AccountPasswordPayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountResponse.__name__])
     @console_account_admission()
     @email_password_login_enabled
@@ -543,7 +543,7 @@ class AccountDeleteVerifyApi(Resource):
 @console_ns.route("/account/delete")
 class AccountDeleteApi(Resource):
     @error_responses(InvalidAccountDeletionCodeError)
-    @console_ns.expect(console_ns.models[AccountDeletePayload.__name__])
+    @console_ns.expect_model(AccountDeletePayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_account_admission()
     @model_validate(AccountDeletePayload)
@@ -562,7 +562,7 @@ class AccountDeleteApi(Resource):
 
 @console_ns.route("/account/delete/feedback")
 class AccountDeleteUpdateFeedbackApi(Resource):
-    @console_ns.expect(console_ns.models[AccountDeletionFeedbackPayload.__name__])
+    @console_ns.expect_model(AccountDeletionFeedbackPayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @setup_required
     @model_validate(AccountDeletionFeedbackPayload)
@@ -629,7 +629,7 @@ class EducationApi(Resource):
         EducationActivateFailedError,
         EducationActivateLimitError,
     )
-    @console_ns.expect(console_ns.models[EducationActivatePayload.__name__])
+    @console_ns.expect_model(EducationActivatePayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[EducationActivateResponse.__name__])
     @console_account_admission(editions=EDUCATION_EDITIONS)
     @model_validate(EducationActivatePayload)
@@ -663,7 +663,7 @@ class EducationApi(Resource):
 @console_ns.route("/account/education/autocomplete")
 class EducationAutoCompleteApi(Resource):
     @error_responses(BillingOperationFailedError, BillingUnavailableError)
-    @console_ns.doc(params=query_params_from_model(EducationAutocompleteQuery))
+    @console_ns.doc_query(EducationAutocompleteQuery)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[EducationAutocompleteResponse.__name__])
     @console_account_admission(editions=EDUCATION_EDITIONS)
     @model_validate(EducationAutocompleteQuery)
@@ -779,7 +779,7 @@ class ChangeEmailSendEmailApi(Resource):
     @error_responses(
         AccountNotFound, EmailChangeRateLimitExceededError, EmailSendIpLimitError, InvalidEmailError, InvalidTokenError
     )
-    @console_ns.expect(console_ns.models[ChangeEmailSendPayload.__name__])
+    @console_ns.expect_model(ChangeEmailSendPayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultDataResponse.__name__])
     @console_account_admission(require_change_email_enabled=True)
     @model_validate(ChangeEmailSendPayload)
@@ -790,7 +790,7 @@ class ChangeEmailSendEmailApi(Resource):
 @console_ns.route("/account/change-email/validity")
 class ChangeEmailCheckApi(Resource):
     @error_responses(EmailChangeLimitError, EmailCodeError, InvalidEmailError, InvalidTokenError)
-    @console_ns.expect(console_ns.models[ChangeEmailValidityPayload.__name__])
+    @console_ns.expect_model(ChangeEmailValidityPayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[VerificationTokenResponse.__name__])
     @console_account_admission(require_change_email_enabled=True)
     @model_validate(ChangeEmailValidityPayload)
@@ -803,7 +803,7 @@ class ChangeEmailResetApi(Resource):
     @error_responses(
         AccountInFreezeError, AccountNotFound, EmailAlreadyInUseError, EmailDomainSuspendedError, InvalidTokenError
     )
-    @console_ns.expect(console_ns.models[ChangeEmailResetPayload.__name__])
+    @console_ns.expect_model(ChangeEmailResetPayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountResponse.__name__])
     @console_account_admission(require_change_email_enabled=True)
     @model_validate(ChangeEmailResetPayload)
@@ -815,7 +815,7 @@ class ChangeEmailResetApi(Resource):
 @console_ns.route("/account/change-email/check-email-unique")
 class CheckEmailUnique(Resource):
     @error_responses(AccountInFreezeError, EmailAlreadyInUseError, EmailDomainSuspendedError)
-    @console_ns.expect(console_ns.models[CheckEmailUniquePayload.__name__])
+    @console_ns.expect_model(CheckEmailUniquePayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_account_admission()
     @model_validate(CheckEmailUniquePayload)

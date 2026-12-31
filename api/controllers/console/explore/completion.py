@@ -100,7 +100,7 @@ class CompletionApi(Resource):
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
     )
-    @console_ns.expect(console_ns.models[CompletionMessageExplorePayload.__name__])
+    @console_ns.expect_model(CompletionMessageExplorePayload)
     @console_ns.response(HTTPStatus.OK, "Success")
     @console_account_admission()
     @get_installed_app
@@ -189,7 +189,7 @@ class ChatApi(Resource):
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
     )
-    @console_ns.expect(console_ns.models[ChatMessageExplorePayload.__name__])
+    @console_ns.expect_model(ChatMessageExplorePayload)
     @console_ns.response(HTTPStatus.OK, "Success")
     @console_account_admission()
     @get_installed_app

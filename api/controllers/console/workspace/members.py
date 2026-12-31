@@ -14,7 +14,6 @@ from controllers.common.errors import ForbiddenError, PaidPlanRequiredError
 from controllers.common.fields import SimpleResultDataResponse, SimpleResultResponse, VerificationTokenResponse
 from controllers.common.rbac import RBACCheck, RBACPermission, Workspace, enforce_cloud_paid_plan, rbac_language
 from controllers.common.schema import (
-    query_params_from_model,
     register_enum_models,
     register_response_schema_models,
     register_schema_models,
@@ -191,7 +190,7 @@ register_response_schema_models(
 class MemberListApi(Resource):
     """List all members of current tenant."""
 
-    @console_ns.doc(params=query_params_from_model(MemberListQuery))
+    @console_ns.doc_query(MemberListQuery)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkspaceMemberListResponse.__name__])
     @console_account_admission()
     def get(self, request_context: RequestContext):
@@ -260,7 +259,7 @@ class PendingWorkspaceInvitationListApi(Resource):
 
 @console_ns.route("/workspaces/<uuid:workspace_id>/members/pending-invitations/revoke")
 class PendingWorkspaceInvitationRevokeApi(Resource):
-    @console_ns.expect(console_ns.models[PendingInvitationRevokePayload.__name__])
+    @console_ns.expect_model(PendingInvitationRevokePayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @error_responses(ForbiddenError, PendingInvitationNotFoundError)
     @console_account_admission()
@@ -283,7 +282,7 @@ class MemberInviteEmailApi(Resource):
     """Invite a new member by email."""
 
     @error_responses(InvalidMemberRoleError, SeatsLimitExceeded, WorkspaceMembersLimitExceeded)
-    @console_ns.expect(console_ns.models[MemberInvitePayload.__name__])
+    @console_ns.expect_model(MemberInvitePayload)
     @console_ns.response(HTTPStatus.CREATED, "Success", console_ns.models[MemberInviteResponse.__name__])
     @console_ns.response(
         HTTPStatus.BAD_REQUEST,
@@ -339,7 +338,7 @@ class MemberInviteEmailApi(Resource):
 class MemberCancelInviteApi(Resource):
     """Remove a member from the current workspace."""
 
-    @console_ns.doc(params=query_params_from_model(MemberRemovalQuery))
+    @console_ns.doc_query(MemberRemovalQuery)
     @error_responses(ForbiddenError, MemberCannotOperateSelfError, MemberNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[MemberActionResponse.__name__])
     @console_account_admission()
@@ -374,7 +373,7 @@ class MemberUpdateRoleApi(Resource):
         MemberRoleAlreadyAssignedError,
         PaidPlanRequiredError,
     )
-    @console_ns.expect(console_ns.models[MemberRoleUpdatePayload.__name__])
+    @console_ns.expect_model(MemberRoleUpdatePayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace())])
     def put(self, request_context: RequestContext, member_id: UUID):
@@ -410,7 +409,7 @@ class SendOwnerTransferEmailApi(Resource):
     """Send owner transfer email."""
 
     @error_responses(EmailSendIpLimitError, NotOwnerError, OwnerTransferRateLimitExceededError)
-    @console_ns.expect(console_ns.models[OwnerTransferEmailPayload.__name__])
+    @console_ns.expect_model(OwnerTransferEmailPayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultDataResponse.__name__])
     @console_account_admission(require_owner_transfer_enabled=True)
     def post(self, request_context: RequestContext):
@@ -429,7 +428,7 @@ class SendOwnerTransferEmailApi(Resource):
 @console_ns.route("/workspaces/current/members/owner-transfer-check")
 class OwnerTransferCheckApi(Resource):
     @error_responses(EmailCodeError, InvalidEmailError, InvalidTokenError, NotOwnerError, OwnerTransferLimitError)
-    @console_ns.expect(console_ns.models[OwnerTransferCheckPayload.__name__])
+    @console_ns.expect_model(OwnerTransferCheckPayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[VerificationTokenResponse.__name__])
     @console_account_admission(require_owner_transfer_enabled=True)
     def post(self, request_context: RequestContext):
@@ -448,7 +447,7 @@ class OwnerTransfer(Resource):
     @error_responses(
         CannotTransferOwnerToSelfError, InvalidEmailError, InvalidTokenError, MemberNotInTenantError, NotOwnerError
     )
-    @console_ns.expect(console_ns.models[OwnerTransferPayload.__name__])
+    @console_ns.expect_model(OwnerTransferPayload)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_account_admission(require_owner_transfer_enabled=True)
     def post(self, request_context: RequestContext, member_id: UUID):

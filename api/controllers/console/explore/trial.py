@@ -42,7 +42,6 @@ from controllers.common.fields import Site as SiteResponse
 from controllers.common.schema import (
     JsonResponseWithStatus,
     binary_response,
-    query_params_from_model,
     register_response_schema_models,
     register_schema_models,
 )
@@ -519,7 +518,7 @@ class TrialAppRemoteFileUploadApi(Resource):
         RemoteFileUrlBlockedError,
         UnsupportedFileTypeError,
     )
-    @console_ns.expect(console_ns.models[RemoteFileUploadPayload.__name__])
+    @console_ns.expect_model(RemoteFileUploadPayload)
     @console_ns.response(
         HTTPStatus.CREATED, "File uploaded successfully", console_ns.models[FileWithSignedUrl.__name__]
     )
@@ -553,7 +552,7 @@ class TrialAppWorkflowRunApi(Resource):
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
     )
-    @console_ns.expect(console_ns.models[WorkflowRunRequest.__name__])
+    @console_ns.expect_model(WorkflowRunRequest)
     @console_ns.response(HTTPStatus.OK, "Success")
     @console_account_admission()
     @get_trial_app
@@ -635,7 +634,7 @@ class TrialChatApi(Resource):
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
     )
-    @console_ns.expect(console_ns.models[ChatRequest.__name__])
+    @console_ns.expect_model(ChatRequest)
     @console_ns.response(HTTPStatus.OK, "Success")
     @console_account_admission()
     @get_trial_app
@@ -841,7 +840,7 @@ class TrialChatTextApi(Resource):
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
     )
-    @console_ns.expect(console_ns.models[TextToSpeechRequest.__name__])
+    @console_ns.expect_model(TextToSpeechRequest)
     @binary_response(console_ns, SUPPORTED_TTS_AUDIO_MIME_TYPES, json_null=True)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AudioBinaryResponse.__name__])
     @console_account_admission()
@@ -875,7 +874,7 @@ class TrialCompletionApi(Resource):
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
     )
-    @console_ns.expect(console_ns.models[CompletionRequest.__name__])
+    @console_ns.expect_model(CompletionRequest)
     @console_ns.response(HTTPStatus.OK, "Success")
     @console_account_admission()
     @get_trial_app
@@ -1033,7 +1032,7 @@ class AppWorkflowApi(Resource):
 )
 class DatasetListApi(Resource):
     @error_responses(AppNotFoundError, NeedAddIdsError)
-    @console_ns.doc(params=query_params_from_model(TrialDatasetListQuery))
+    @console_ns.doc_query(TrialDatasetListQuery)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[TrialDatasetListResponse.__name__])
     @get_preview_app
     def get(self, app: AppPreviewRef) -> dict[str, object]:

@@ -7,7 +7,7 @@ from flask_restx import Resource
 
 from controllers.common.call_agent_publication import CALL_AGENT_PUBLICATION_ERRORS, call_agent_publication_http_error
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck, Workspace
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.common.wraps import rbac_permission_required
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
@@ -171,7 +171,7 @@ class WorkflowAgentComposerApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Workflow agent composer state", console_ns.models[WorkflowAgentComposerResponse.__name__]
     )
-    @console_ns.doc(params=query_params_from_model(WorkflowAgentComposerQuery))
+    @console_ns.doc_query(WorkflowAgentComposerQuery)
     @error_responses(AppNotFoundError)
     @console_account_admission()
     @model_validate(WorkflowAgentComposerQuery)
@@ -196,7 +196,7 @@ class WorkflowAgentComposerApi(Resource):
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
     )
-    @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
+    @console_ns.expect_model(ComposerSavePayload)
     @console_ns.response(
         HTTPStatus.OK, "Workflow agent composer saved", console_ns.models[WorkflowAgentComposerResponse.__name__]
     )
@@ -225,7 +225,7 @@ class WorkflowAgentComposerCopyFromRosterApi(Resource):
     @error_responses(
         AgentNotFoundError, AgentVersionConflictError, AgentVersionNotFoundError, InvalidComposerConfigError
     )
-    @console_ns.expect(console_ns.models[WorkflowComposerCopyFromRosterPayload.__name__])
+    @console_ns.expect_model(WorkflowComposerCopyFromRosterPayload)
     @console_ns.response(
         HTTPStatus.OK,
         "Workflow roster agent copied to inline agent",
@@ -251,7 +251,7 @@ class WorkflowAgentComposerCopyFromRosterApi(Resource):
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/validate")
 class WorkflowAgentComposerValidateApi(Resource):
     @error_responses(AgentSoulLockedError, InvalidComposerConfigError, PlaintextSecretNotAllowedError)
-    @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
+    @console_ns.expect_model(ComposerSavePayload)
     @console_ns.response(
         HTTPStatus.OK,
         "Workflow agent composer validation result",
@@ -289,7 +289,7 @@ class WorkflowAgentComposerCandidatesApi(Resource):
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/impact")
 class WorkflowAgentComposerImpactApi(Resource):
-    @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
+    @console_ns.expect_model(ComposerSavePayload)
     @console_ns.response(
         HTTPStatus.OK, "Workflow agent composer impact", console_ns.models[AgentComposerImpactResponse.__name__]
     )
@@ -321,7 +321,7 @@ class WorkflowAgentComposerSaveToRosterApi(Resource):
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
     )
-    @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
+    @console_ns.expect_model(ComposerSavePayload)
     @console_ns.response(
         HTTPStatus.OK,
         "Workflow agent composer saved to roster",
@@ -355,7 +355,7 @@ class SnippetAgentComposerApi(Resource):
     @console_ns.response(
         HTTPStatus.OK, "Snippet agent composer state", console_ns.models[WorkflowAgentComposerResponse.__name__]
     )
-    @console_ns.doc(params=query_params_from_model(WorkflowAgentComposerQuery))
+    @console_ns.doc_query(WorkflowAgentComposerQuery)
     @console_account_admission()
     @model_validate(WorkflowAgentComposerQuery)
     def get(
@@ -379,7 +379,7 @@ class SnippetAgentComposerApi(Resource):
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
     )
-    @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
+    @console_ns.expect_model(ComposerSavePayload)
     @console_ns.response(
         HTTPStatus.OK, "Snippet agent composer saved", console_ns.models[WorkflowAgentComposerResponse.__name__]
     )
@@ -408,7 +408,7 @@ class SnippetAgentComposerCopyFromRosterApi(Resource):
     @error_responses(
         AgentNotFoundError, AgentVersionConflictError, AgentVersionNotFoundError, InvalidComposerConfigError
     )
-    @console_ns.expect(console_ns.models[WorkflowComposerCopyFromRosterPayload.__name__])
+    @console_ns.expect_model(WorkflowComposerCopyFromRosterPayload)
     @console_ns.response(
         HTTPStatus.OK, "Roster agent copied into snippet", console_ns.models[WorkflowAgentComposerResponse.__name__]
     )
@@ -432,7 +432,7 @@ class SnippetAgentComposerCopyFromRosterApi(Resource):
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer/validate")
 class SnippetAgentComposerValidateApi(Resource):
     @error_responses(AgentSoulLockedError, InvalidComposerConfigError, PlaintextSecretNotAllowedError)
-    @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
+    @console_ns.expect_model(ComposerSavePayload)
     @console_ns.response(
         HTTPStatus.OK, "Snippet agent composer validation", console_ns.models[AgentComposerValidateResponse.__name__]
     )
@@ -466,7 +466,7 @@ class SnippetAgentComposerCandidatesApi(Resource):
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer/impact")
 class SnippetAgentComposerImpactApi(Resource):
-    @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
+    @console_ns.expect_model(ComposerSavePayload)
     @console_ns.response(
         HTTPStatus.OK, "Snippet agent composer impact", console_ns.models[AgentComposerImpactResponse.__name__]
     )
@@ -497,7 +497,7 @@ class SnippetAgentComposerSaveToRosterApi(Resource):
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
     )
-    @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
+    @console_ns.expect_model(ComposerSavePayload)
     @console_ns.response(
         HTTPStatus.OK, "Snippet agent saved to roster", console_ns.models[WorkflowAgentComposerResponse.__name__]
     )
@@ -558,7 +558,7 @@ class AgentComposerApi(Resource):
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
     )
-    @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
+    @console_ns.expect_model(ComposerSavePayload)
     @console_ns.response(
         HTTPStatus.OK, "Agent app composer saved", console_ns.models[AgentAppComposerResponse.__name__]
     )
@@ -586,7 +586,7 @@ class AgentComposerValidateApi(Resource):
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
     )
-    @console_ns.expect(console_ns.models[ComposerSavePayload.__name__])
+    @console_ns.expect_model(ComposerSavePayload)
     @console_ns.response(
         HTTPStatus.OK, "Agent app composer validation result", console_ns.models[AgentComposerValidateResponse.__name__]
     )

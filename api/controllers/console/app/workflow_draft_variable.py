@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from controllers.common.errors import ConflictError, InvalidArgumentError, NotFoundError
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import PlainApp, RBACCheck
-from controllers.common.schema import query_params_from_model, register_schema_models
+from controllers.common.schema import register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import (
     AppNotFoundError,
@@ -149,7 +149,7 @@ def _definition_errors() -> Generator[None]:
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/variables")
 class WorkflowVariableCollectionApi(Resource):
     @error_responses(AppNotFoundError, DraftWorkflowNotExist)
-    @console_ns.doc(params=query_params_from_model(WorkflowDraftVariableListQuery))
+    @console_ns.doc_query(WorkflowDraftVariableListQuery)
     @console_ns.doc("get_workflow_variables")
     @console_ns.doc(description="Get draft workflow variables")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -249,7 +249,7 @@ class VariableApi(Resource):
     @error_responses(AppNotFoundError, NotFoundError, InvalidArgumentError, ConflictError)
     @console_ns.doc("update_variable")
     @console_ns.doc(description="Update a workflow variable")
-    @console_ns.expect(console_ns.models[WorkflowDraftVariableUpdatePayload.__name__])
+    @console_ns.expect_model(WorkflowDraftVariableUpdatePayload)
     @console_ns.response(
         200,
         "Variable updated successfully",
@@ -372,7 +372,7 @@ class ConversationVariableCollectionApi(Resource):
                 raise NotFoundError(description=f"draft workflow not found, id={app_id}") from error
 
     @error_responses(AppNotFoundError, InvalidArgumentError)
-    @console_ns.expect(console_ns.models[ConversationVariableUpdatePayload.__name__])
+    @console_ns.expect_model(ConversationVariableUpdatePayload)
     @console_ns.doc("update_conversation_variables")
     @console_ns.doc(description="Update conversation variables for workflow draft")
     @console_ns.doc(params={"app_id": "Application ID"})
@@ -423,7 +423,7 @@ class EnvironmentVariableCollectionApi(Resource):
             )
 
     @error_responses(AppNotFoundError, InvalidArgumentError)
-    @console_ns.expect(console_ns.models[EnvironmentVariableUpdatePayload.__name__])
+    @console_ns.expect_model(EnvironmentVariableUpdatePayload)
     @console_ns.doc("update_environment_variables")
     @console_ns.doc(description="Update environment variables for workflow draft")
     @console_ns.doc(params={"app_id": "Application ID"})

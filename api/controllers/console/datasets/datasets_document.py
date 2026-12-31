@@ -395,7 +395,7 @@ class DatasetDocumentListApi(Resource):
         ProviderNotInitializeError,
         ProviderQuotaExceededError,
     )
-    @console_ns.expect(console_ns.models[KnowledgeConfig.__name__])
+    @console_ns.expect_model(KnowledgeConfig)
     @console_ns.response(200, "Documents created successfully", console_ns.models[DatasetAndDocumentResponse.__name__])
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.DATASET_USE, DatasetId()),)
@@ -412,7 +412,7 @@ class DatasetDocumentListApi(Resource):
             _raise_document_indexing_error(error)
         return dump_response(DatasetAndDocumentResponse, result)
 
-    @console_ns.doc(params=query_params_from_model(DocumentIdListQuery))
+    @console_ns.doc_query(DocumentIdListQuery)
     @console_ns.response(204, "Documents deleted successfully")
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES,
@@ -438,7 +438,7 @@ class DatasetInitApi(Resource):
     )
     @console_ns.doc("init_dataset")
     @console_ns.doc(description="Initialize dataset with documents")
-    @console_ns.expect(console_ns.models[KnowledgeConfig.__name__])
+    @console_ns.expect_model(KnowledgeConfig)
     @console_ns.response(
         200, "Dataset initialized successfully", console_ns.models[DatasetAndDocumentResponse.__name__]
     )
@@ -659,7 +659,7 @@ class DocumentBatchDownloadZipApi(Resource):
 
     @console_ns.doc("download_dataset_documents_as_zip")
     @console_ns.doc(description="Download selected dataset documents as a single ZIP archive (upload-file only)")
-    @console_ns.expect(console_ns.models[DocumentBatchDownloadZipPayload.__name__])
+    @console_ns.expect_model(DocumentBatchDownloadZipPayload)
     @console_ns.produces(["application/zip"])
     @console_ns.response(200, "ZIP archive downloaded successfully", console_ns.models[BinaryFileResponse.__name__])
     @console_account_admission(
@@ -695,7 +695,7 @@ class DocumentMetadataApi(Resource):
     @console_ns.doc("update_document_metadata")
     @console_ns.doc(description="Update document metadata")
     @console_ns.doc(params={"dataset_id": "Dataset ID", "document_id": "Document ID"})
-    @console_ns.expect(console_ns.models[DocumentMetadataUpdatePayload.__name__])
+    @console_ns.expect_model(DocumentMetadataUpdatePayload)
     @console_ns.response(
         200,
         "Document metadata updated successfully",
@@ -731,7 +731,7 @@ class DocumentMetadataApi(Resource):
 
 @console_ns.route("/datasets/<uuid:dataset_id>/documents/status/<string:action>/batch")
 class DocumentStatusApi(Resource):
-    @console_ns.doc(params=query_params_from_model(DocumentIdListQuery))
+    @console_ns.doc_query(DocumentIdListQuery)
     @error_responses(InvalidActionError)
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_account_admission(
@@ -798,7 +798,7 @@ class DocumentRecoverApi(Resource):
 @console_ns.route("/datasets/<uuid:dataset_id>/retry")
 class DocumentRetryApi(Resource):
     @error_responses(InvalidActionError)
-    @console_ns.expect(console_ns.models[DocumentRetryPayload.__name__])
+    @console_ns.expect_model(DocumentRetryPayload)
     @console_ns.response(204, "Documents retry started successfully")
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),)
@@ -819,7 +819,7 @@ class DocumentRetryApi(Resource):
 @console_ns.route("/datasets/<uuid:dataset_id>/documents/<uuid:document_id>/rename")
 class DocumentRenameApi(Resource):
     @console_ns.response(200, "Document renamed successfully", console_ns.models[DocumentResponse.__name__])
-    @console_ns.expect(console_ns.models[DocumentRenamePayload.__name__])
+    @console_ns.expect_model(DocumentRenamePayload)
     @console_account_admission(
         allowed_roles=_DATASET_EDIT_ROLES, rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetId()),)
     )
@@ -877,7 +877,7 @@ class DocumentGenerateSummaryApi(Resource):
     @console_ns.doc("generate_summary_for_documents")
     @console_ns.doc(description="Generate summary index for documents")
     @console_ns.doc(params={"dataset_id": "Dataset ID"})
-    @console_ns.expect(console_ns.models[GenerateSummaryPayload.__name__])
+    @console_ns.expect_model(GenerateSummaryPayload)
     @console_ns.response(
         200,
         "Summary generation started successfully",

@@ -25,7 +25,7 @@ register_schema_models(console_ns, DatasourceContentPreviewPayload)
 class DataSourceContentPreviewApi(Resource):
     method_decorators = [workflow_errors]
 
-    @console_ns.expect(console_ns.models[DatasourceContentPreviewPayload.__name__])
+    @console_ns.expect_model(DatasourceContentPreviewPayload)
     @console_ns.response(200, "Success")
     @pipeline_edit
     def post(self, scope: PipelineScope, node_id: str):

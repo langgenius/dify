@@ -8,7 +8,7 @@ from pydantic import BaseModel, field_validator
 
 from configs import dify_config
 from controllers.common.rbac import PlainApp, RBACCheck
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError, AppTriggerNotFoundError, WebhookTriggerNotFoundError
 from controllers.console.flask_admission import console_account_admission
@@ -105,7 +105,7 @@ def _with_trigger_icon(trigger: AppTriggerRecord) -> dict[str, object]:
 @console_ns.route("/apps/<uuid:app_id>/workflows/triggers/webhook")
 class WebhookTriggerApi(Resource):
     @error_responses(AppNotFoundError, WebhookTriggerNotFoundError)
-    @console_ns.doc(params=query_params_from_model(WebhookTriggerQuery))
+    @console_ns.doc_query(WebhookTriggerQuery)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WebhookTriggerResponse.__name__])
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())])
     @model_validate(WebhookTriggerQuery)
@@ -146,7 +146,7 @@ class AppTriggersApi(Resource):
 @console_ns.route("/apps/<uuid:app_id>/trigger-enable")
 class AppTriggerEnableApi(Resource):
     @error_responses(AppNotFoundError, AppTriggerNotFoundError)
-    @console_ns.expect(console_ns.models[ParserEnable.__name__])
+    @console_ns.expect_model(ParserEnable)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkflowTriggerResponse.__name__])
     @console_account_admission(
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),

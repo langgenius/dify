@@ -137,7 +137,7 @@ class ChatMessageTextApi(Resource):
     @console_ns.doc("chat_message_text_to_speech")
     @console_ns.doc(description="Convert text to speech for chat messages")
     @console_ns.doc(params={"app_id": "App ID"})
-    @console_ns.expect(console_ns.models[TextToSpeechPayload.__name__])
+    @console_ns.expect_model(TextToSpeechPayload)
     @binary_response(console_ns, SUPPORTED_TTS_AUDIO_MIME_TYPES, json_null=True)
     @console_ns.response(200, "Text to speech conversion successful", console_ns.models[AudioBinaryResponse.__name__])
     @console_ns.response(400, "Bad request - Invalid parameters")

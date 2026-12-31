@@ -7,7 +7,6 @@ from werkzeug.exceptions import Forbidden
 from configs import dify_config
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.rbac import RBACCheck, Workspace, enforce_cloud_paid_plan, rbac_language
-from controllers.common.schema import query_params_from_model
 from controllers.console import console_ns
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.flask_admission import console_account_admission
@@ -52,7 +51,7 @@ class RBACMyPermissionsApi(Resource):
 @console_ns.route("/workspaces/current/rbac/members/<uuid:member_id>/rbac-roles")
 class RBACMemberRolesApi(Resource):
     @console_account_admission()
-    @console_ns.doc(params=query_params_from_model(_AccessControlLanguageQuery))
+    @console_ns.doc_query(_AccessControlLanguageQuery)
     @console_ns.response(200, "Success", console_ns.models[dto.MemberRolesResponse.__name__])
     def get(self, context: RequestContext, member_id):
         return dump_response(
@@ -69,7 +68,7 @@ class RBACMemberRolesApi(Resource):
             )
         ]
     )
-    @console_ns.expect(console_ns.models[_ReplaceMemberRolesRequest.__name__])
+    @console_ns.expect_model(_ReplaceMemberRolesRequest)
     @console_ns.response(200, "Success", console_ns.models[dto.MemberRolesResponse.__name__])
     def put(self, context: RequestContext, member_id):
         if dify_config.RBAC_ENABLED:

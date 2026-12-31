@@ -255,7 +255,7 @@ class TriggerSubscriptionListApi(Resource):
     "/workspaces/current/trigger-provider/<path:provider>/subscriptions/builder/create",
 )
 class TriggerSubscriptionBuilderCreateApi(Resource):
-    @console_ns.expect(console_ns.models[TriggerSubscriptionBuilderCreatePayload.__name__])
+    @console_ns.expect_model(TriggerSubscriptionBuilderCreatePayload)
     @console_ns.response(
         HTTPStatus.OK,
         "Trigger subscription builder created successfully",
@@ -315,7 +315,7 @@ class TriggerSubscriptionBuilderGetApi(Resource):
     "/workspaces/current/trigger-provider/<path:provider>/subscriptions/builder/verify-and-update/<path:subscription_builder_id>",
 )
 class TriggerSubscriptionBuilderVerifyApi(Resource):
-    @console_ns.expect(console_ns.models[TriggerSubscriptionBuilderVerifyPayload.__name__])
+    @console_ns.expect_model(TriggerSubscriptionBuilderVerifyPayload)
     @console_ns.response(
         HTTPStatus.OK,
         "Trigger subscription builder verified successfully",
@@ -356,7 +356,7 @@ class TriggerSubscriptionBuilderVerifyApi(Resource):
     "/workspaces/current/trigger-provider/<path:provider>/subscriptions/builder/update/<path:subscription_builder_id>",
 )
 class TriggerSubscriptionBuilderUpdateApi(Resource):
-    @console_ns.expect(console_ns.models[TriggerSubscriptionBuilderUpdatePayload.__name__])
+    @console_ns.expect_model(TriggerSubscriptionBuilderUpdatePayload)
     @console_ns.response(
         HTTPStatus.OK,
         "Trigger subscription builder updated successfully",
@@ -434,7 +434,7 @@ class TriggerSubscriptionBuilderBuildApi(Resource):
     @error_responses(
         TriggerSubscriptionNameConflictError, TriggerSubscriptionLimitError, TriggerSubscriptionProviderError
     )
-    @console_ns.expect(console_ns.models[TriggerSubscriptionBuilderUpdatePayload.__name__])
+    @console_ns.expect_model(TriggerSubscriptionBuilderUpdatePayload)
     @console_ns.response(
         HTTPStatus.OK,
         "Trigger subscription builder built successfully",
@@ -487,7 +487,7 @@ class TriggerSubscriptionUpdateApi(Resource):
         TriggerSubscriptionChangedError,
         TriggerSubscriptionProviderError,
     )
-    @console_ns.expect(console_ns.models[TriggerSubscriptionBuilderUpdatePayload.__name__])
+    @console_ns.expect_model(TriggerSubscriptionBuilderUpdatePayload)
     @console_ns.response(
         HTTPStatus.OK, "Trigger subscription updated successfully", console_ns.models[SimpleResultResponse.__name__]
     )
@@ -658,7 +658,7 @@ class TriggerOAuthClientManageApi(Resource):
         )
 
     @error_responses(TriggerOAuthClientConfigInvalidError, TriggerOAuthClientChangedError)
-    @console_ns.expect(console_ns.models[TriggerOAuthClientPayload.__name__])
+    @console_ns.expect_model(TriggerOAuthClientPayload)
     @console_ns.response(
         HTTPStatus.OK, "Trigger OAuth client saved successfully", console_ns.models[SimpleResultResponse.__name__]
     )
@@ -705,7 +705,7 @@ class TriggerSubscriptionVerifyApi(Resource):
     @error_responses(
         TriggerSubscriptionNotFoundError, TriggerSubscriptionInvalidError, TriggerSubscriptionProviderError
     )
-    @console_ns.expect(console_ns.models[TriggerSubscriptionVerifyPayload.__name__])
+    @console_ns.expect_model(TriggerSubscriptionVerifyPayload)
     @console_ns.response(
         HTTPStatus.OK,
         "Trigger subscription verified successfully",

@@ -499,7 +499,7 @@ def agent_log_query_values(name: str, alias_name: str | None = None) -> list[str
 @console_ns.route("/agent")
 class AgentAppListApi(Resource):
     @error_responses(AgentNotFoundError)
-    @console_ns.doc(params=query_params_from_model(AgentAppListQuery))
+    @console_ns.doc_query(AgentAppListQuery)
     @console_ns.response(HTTPStatus.OK, "Agent app list", console_ns.models[AgentAppPagination.__name__])
     @console_account_admission()
     def get(self, context: RequestContext) -> dict[str, object]:
@@ -519,7 +519,7 @@ class AgentAppListApi(Resource):
         return _agent_app_list_response(application_services().agent_apps.collection.list_apps(context, params))
 
     @error_responses(AgentNameConflictError, AgentNotFoundError)
-    @console_ns.expect(console_ns.models[AgentAppCreatePayload.__name__])
+    @console_ns.expect_model(AgentAppCreatePayload)
     @console_ns.response(
         HTTPStatus.CREATED, "Agent app created successfully", console_ns.models[AgentAppDetailWithSite.__name__]
     )
@@ -567,7 +567,7 @@ class AgentAppApi(Resource):
         return _agent_app_detail_response(detail)
 
     @error_responses(AgentNameConflictError, AgentNotFoundError)
-    @console_ns.expect(console_ns.models[AgentAppUpdatePayload.__name__])
+    @console_ns.expect_model(AgentAppUpdatePayload)
     @console_ns.response(
         HTTPStatus.OK, "Agent app updated successfully", console_ns.models[AgentAppDetailWithSite.__name__]
     )
@@ -634,7 +634,7 @@ class AgentPublishApi(Resource):
         InvalidComposerConfigError,
         PlaintextSecretNotAllowedError,
     )
-    @console_ns.expect(console_ns.models[AgentPublishPayload.__name__])
+    @console_ns.expect_model(AgentPublishPayload)
     @console_ns.response(HTTPStatus.OK, "Agent draft published", console_ns.models[AgentPublishResponse.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
@@ -667,7 +667,7 @@ class AgentPublishApi(Resource):
 @console_ns.route("/agent/<uuid:agent_id>/copy")
 class AgentAppCopyApi(Resource):
     @error_responses(AgentNameConflictError, AgentNotFoundError, AgentVersionNotFoundError)
-    @console_ns.expect(console_ns.models[AgentAppCopyPayload.__name__])
+    @console_ns.expect_model(AgentAppCopyPayload)
     @console_ns.response(
         HTTPStatus.CREATED, "Agent app copied successfully", console_ns.models[AgentAppDetailWithSite.__name__]
     )
@@ -750,7 +750,7 @@ class AgentApiKeyApi(Resource):
 
 @console_ns.route("/agent/invite-options")
 class AgentInviteOptionsApi(Resource):
-    @console_ns.doc(params=query_params_from_model(AgentInviteOptionsQuery))
+    @console_ns.doc_query(AgentInviteOptionsQuery)
     @console_ns.response(HTTPStatus.OK, "Agent invite options", console_ns.models[AgentInviteOptionsResponse.__name__])
     @console_account_admission()
     def get(
@@ -797,7 +797,7 @@ def _agent_log_query(model: type[AgentLogMessagesQuery]) -> AgentLogQuery:
 @console_ns.route("/agent/<uuid:agent_id>/logs")
 class AgentLogsApi(Resource):
     @error_responses(AgentNotFoundError)
-    @console_ns.doc(params=query_params_from_model(AgentLogsQuery))
+    @console_ns.doc_query(AgentLogsQuery)
     @console_ns.response(HTTPStatus.OK, "Agent logs", console_ns.models[AgentLogListResponse.__name__])
     @console_account_admission(
         allowed_roles=LOG_READER_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())]
@@ -840,7 +840,7 @@ class AgentLogIdentityOptionsApi(Resource):
 @console_ns.route("/agent/<uuid:agent_id>/logs/<uuid:conversation_id>/messages")
 class AgentLogMessagesApi(Resource):
     @error_responses(AgentNotFoundError)
-    @console_ns.doc(params=query_params_from_model(AgentLogMessagesQuery))
+    @console_ns.doc_query(AgentLogMessagesQuery)
     @console_ns.response(HTTPStatus.OK, "Agent log messages", console_ns.models[AgentLogMessageListResponse.__name__])
     @console_account_admission(
         allowed_roles=LOG_READER_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())]
@@ -917,7 +917,7 @@ def _agent_statistics_response(report: AgentStatisticsReport) -> dict[str, objec
 @console_ns.route("/agent/<uuid:agent_id>/statistics/summary")
 class AgentStatisticsSummaryApi(Resource):
     @error_responses(AgentNotFoundError)
-    @console_ns.doc(params=query_params_from_model(AgentStatisticsQuery))
+    @console_ns.doc_query(AgentStatisticsQuery)
     @console_ns.response(
         HTTPStatus.OK,
         "Agent monitoring summary and chart data",

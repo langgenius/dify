@@ -103,7 +103,7 @@ class EmailRegisterSendEmailApi(Resource):
     @error_responses(
         AccountInFreezeError, EmailDomainSuspendedError, EmailRegisterRateLimitExceededError, EmailSendIpLimitError
     )
-    @console_ns.expect(console_ns.models[EmailRegisterSendPayload.__name__])
+    @console_ns.expect_model(EmailRegisterSendPayload)
     @console_ns.response(200, "Success", console_ns.models[SimpleResultDataResponse.__name__])
     @console_email_registration_admission
     @model_validate(EmailRegisterSendPayload)
@@ -128,7 +128,7 @@ class EmailRegisterSendEmailApi(Resource):
 @console_ns.route("/email-register/validity")
 class EmailRegisterCheckApi(Resource):
     @error_responses(EmailCodeError, EmailRegisterLimitError, InvalidEmailError, InvalidTokenError)
-    @console_ns.expect(console_ns.models[EmailRegisterValidityPayload.__name__])
+    @console_ns.expect_model(EmailRegisterValidityPayload)
     @console_ns.response(200, "Success", console_ns.models[VerificationTokenResponse.__name__])
     @console_email_registration_admission
     @model_validate(EmailRegisterValidityPayload)
@@ -169,7 +169,7 @@ class EmailRegisterResetApi(Resource):
         SeatsLimitExceeded,
         WorkspacesLimitExceeded,
     )
-    @console_ns.expect(console_ns.models[EmailRegisterResetPayload.__name__])
+    @console_ns.expect_model(EmailRegisterResetPayload)
     @console_ns.response(200, "Success", console_ns.models[EmailRegisterResetResponse.__name__])
     @console_email_registration_admission
     @model_validate(EmailRegisterResetPayload)

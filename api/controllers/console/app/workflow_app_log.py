@@ -170,7 +170,7 @@ class WorkflowAppLogApi(Resource):
     @console_ns.doc("get_workflow_app_logs")
     @console_ns.doc(description="Get workflow application execution logs")
     @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.doc(params=query_params_from_model(WorkflowAppLogQuery))
+    @console_ns.doc_query(WorkflowAppLogQuery)
     @console_ns.response(
         200,
         "Workflow app logs retrieved successfully",

@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 from werkzeug.exceptions import Unauthorized
 
 from constants.languages import supported_language
-from controllers.common.schema import query_params_from_model, register_schema_models
+from controllers.common.schema import register_schema_models
 from controllers.console import console_ns
 from controllers.console.auth.error import InvitationAccountMismatchError as InvitationAccountMismatchHTTPError
 from controllers.console.error import (
@@ -95,7 +95,7 @@ class ActivateCheckApi(Resource):
     @console_account_only_identity
     @console_ns.doc("check_activation_token")
     @console_ns.doc(description="Check if activation token is valid")
-    @console_ns.doc(params=query_params_from_model(ActivateCheckQuery))
+    @console_ns.doc_query(ActivateCheckQuery)
     @console_ns.response(
         200,
         "Success",
@@ -141,7 +141,7 @@ class ActivateApi(Resource):
     )
     @console_ns.doc("activate_account")
     @console_ns.doc(description="Activate account with invitation token")
-    @console_ns.expect(console_ns.models[ActivatePayload.__name__])
+    @console_ns.expect_model(ActivatePayload)
     @console_ns.response(
         200,
         "Account activated successfully",

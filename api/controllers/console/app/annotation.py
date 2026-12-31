@@ -14,7 +14,7 @@ from controllers.common.errors import (
     TooManyFilesError,
 )
 from controllers.common.rbac import PlainApp, RBACCheck
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AnnotationIdsRequiredError, AnnotationImportRateLimitError, AppNotFoundError
 from controllers.console.flask_admission import console_account_admission
@@ -192,7 +192,7 @@ class AnnotationReplyActionApi(Resource):
     @console_ns.doc("annotation_reply_action")
     @console_ns.doc(description="Enable or disable annotation reply for an app")
     @console_ns.doc(params={"app_id": "Application ID", "action": "Action to perform (enable/disable)"})
-    @console_ns.expect(console_ns.models[AnnotationReplyPayload.__name__])
+    @console_ns.expect_model(AnnotationReplyPayload)
     @console_ns.response(
         HTTPStatus.OK, "Action completed successfully", console_ns.models[AnnotationJobStatusResponse.__name__]
     )
@@ -258,7 +258,7 @@ class AppAnnotationSettingUpdateApi(Resource):
     @console_ns.doc("update_annotation_setting")
     @console_ns.doc(description="Update annotation settings for an app")
     @console_ns.doc(params={"app_id": "Application ID", "annotation_setting_id": "Annotation setting ID"})
-    @console_ns.expect(console_ns.models[AnnotationSettingUpdatePayload.__name__])
+    @console_ns.expect_model(AnnotationSettingUpdatePayload)
     @console_ns.response(
         HTTPStatus.OK, "Settings updated successfully", console_ns.models[AnnotationSettingResponse.__name__]
     )
@@ -331,7 +331,7 @@ class AnnotationApi(Resource):
     @console_ns.doc("list_annotations")
     @console_ns.doc(description="Get annotations for an app with pagination")
     @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.doc(params=query_params_from_model(AnnotationListQuery))
+    @console_ns.doc_query(AnnotationListQuery)
     @console_ns.response(
         HTTPStatus.OK, "Annotations retrieved successfully", console_ns.models[AnnotationList.__name__]
     )
@@ -359,7 +359,7 @@ class AnnotationApi(Resource):
     @console_ns.doc("create_annotation")
     @console_ns.doc(description="Create a new annotation for an app")
     @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.expect(console_ns.models[CreateAnnotationPayload.__name__])
+    @console_ns.expect_model(CreateAnnotationPayload)
     @console_ns.response(HTTPStatus.CREATED, "Annotation created successfully", console_ns.models[Annotation.__name__])
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
     @console_account_admission(
@@ -392,7 +392,7 @@ class AnnotationApi(Resource):
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
         rbac_checks=(RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp()),),
     )
-    @console_ns.doc(params=query_params_from_model(AnnotationBatchDeleteQuery))
+    @console_ns.doc_query(AnnotationBatchDeleteQuery)
     @console_ns.response(HTTPStatus.NO_CONTENT, "Annotations deleted successfully")
     def delete(self, context: RequestContext, app_id: UUID) -> tuple[str, HTTPStatus]:
         annotation_ids = request.args.getlist("annotation_id")
@@ -458,7 +458,7 @@ class AnnotationUpdateDeleteApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Annotation updated successfully", console_ns.models[Annotation.__name__])
     @console_ns.response(HTTPStatus.NO_CONTENT, "Annotation deleted successfully")
     @console_ns.response(HTTPStatus.FORBIDDEN, "Insufficient permissions")
-    @console_ns.expect(console_ns.models[UpdateAnnotationPayload.__name__])
+    @console_ns.expect_model(UpdateAnnotationPayload)
     @console_account_admission(
         billing_resource="annotation",
         allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR}),
@@ -602,7 +602,7 @@ class AnnotationHitHistoryListApi(Resource):
     @console_ns.doc("list_annotation_hit_histories")
     @console_ns.doc(description="Get hit histories for an annotation")
     @console_ns.doc(params={"app_id": "Application ID", "annotation_id": "Annotation ID"})
-    @console_ns.doc(params=query_params_from_model(AnnotationHitHistoryListQuery))
+    @console_ns.doc_query(AnnotationHitHistoryListQuery)
     @console_ns.response(
         HTTPStatus.OK,
         "Hit histories retrieved successfully",

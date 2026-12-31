@@ -15,7 +15,7 @@ from controllers.common.fields import (
     SimpleResultOptionalDataResponse,
     SimpleResultResponse,
 )
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.common.web_login import WebLoginUnavailableHTTPError, web_login_errors
 from controllers.console import console_ns
 from controllers.console.auth.error import (
@@ -233,7 +233,7 @@ class LoginApi(Resource):
         "portal requests set an HttpOnly Webapp cookie on the Console API origin; "
         "App-bound sessions return a one-use PKCE-bound callback to the existing /webapp-signin page."
     )
-    @console_ns.doc(params=query_params_from_model(WebAppAccountSessionQuery))
+    @console_ns.doc_query(WebAppAccountSessionQuery)
     @console_ns.response(200, "Existing Account session", console_ns.models[WebAppAccountSessionResponse.__name__])
     @error_responses(WebLoginUnavailableHTTPError)
     @model_validate(WebAppAccountSessionQuery)
@@ -314,7 +314,7 @@ class LoginApi(Resource):
     )
     @setup_required
     @email_password_login_enabled
-    @console_ns.expect(console_ns.models[LoginPayload.__name__])
+    @console_ns.expect_model(LoginPayload)
     @console_ns.response(200, "Success", console_ns.models[SimpleResultOptionalDataResponse.__name__])
     @decrypt_password_field
     @model_validate(LoginPayload)
@@ -371,7 +371,7 @@ class ResetPasswordSendEmailApi(Resource):
     )
     @setup_required
     @email_password_login_enabled
-    @console_ns.expect(console_ns.models[EmailPayload.__name__])
+    @console_ns.expect_model(EmailPayload)
     @console_ns.response(200, "Success", console_ns.models[SimpleResultDataResponse.__name__])
     @model_validate(EmailPayload)
     def post(self, req_data: EmailPayload):
@@ -400,7 +400,7 @@ class EmailCodeLoginSendEmailApi(Resource):
     )
     @setup_required
     @email_code_login_enabled
-    @console_ns.expect(console_ns.models[EmailCodeSendPayload.__name__])
+    @console_ns.expect_model(EmailCodeSendPayload)
     @console_ns.response(200, "Success", console_ns.models[SimpleResultDataResponse.__name__])
     @model_validate(EmailCodeSendPayload)
     def post(self, req_data: EmailCodeSendPayload):
@@ -440,7 +440,7 @@ class EmailCodeLoginApi(Resource):
     )
     @setup_required
     @email_code_login_enabled
-    @console_ns.expect(console_ns.models[EmailCodeLoginPayload.__name__])
+    @console_ns.expect_model(EmailCodeLoginPayload)
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
     @decrypt_code_field
     @model_validate(EmailCodeLoginPayload)
@@ -469,7 +469,7 @@ class EmailCodeLoginApi(Resource):
 class RefreshTokenApi(Resource):
     # Existing callers refresh without a request body.
     @console_ns.doc(params={"payload": {"required": False}})
-    @console_ns.expect(console_ns.models[RefreshTokenPayload.__name__])
+    @console_ns.expect_model(RefreshTokenPayload)
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_ns.response(401, "Unauthorized", console_ns.models[SimpleResultMessageResponse.__name__])
     def post(self):

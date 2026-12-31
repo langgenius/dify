@@ -10,7 +10,6 @@ from flask_restx import Resource
 
 from controllers.common.errors import ConflictError, InvalidArgumentError, NotFoundError
 from controllers.common.rbac import DatasetByPipeline, RBACCheck
-from controllers.common.schema import query_params_from_model
 from controllers.console import console_ns
 from controllers.console.app.error import DraftWorkflowNotExist, SecretVariableResetUnsupportedHTTPError
 from controllers.console.datasets.error import PipelineNotFoundError
@@ -54,7 +53,7 @@ def _draft_variables() -> DraftVariableService:
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/variables")
 class RagPipelineVariableCollectionApi(Resource):
     @error_responses(PipelineNotFoundError, DraftWorkflowNotExist)
-    @console_ns.doc(params=query_params_from_model(WorkflowDraftVariableListQuery))
+    @console_ns.doc_query(WorkflowDraftVariableListQuery)
     @console_ns.response(
         200,
         "Workflow variables retrieved successfully",
@@ -143,7 +142,7 @@ class RagPipelineVariableApi(Resource):
         "Variable updated successfully",
         console_ns.models[WorkflowDraftVariableResponse.__name__],
     )
-    @console_ns.expect(console_ns.models[WorkflowDraftVariableUpdatePayload.__name__])
+    @console_ns.expect_model(WorkflowDraftVariableUpdatePayload)
     @console_account_admission(
         allowed_roles=DRAFT_EDITOR_ROLES,
         rbac_checks=(RBACCheck(RBACPermission.DATASET_EDIT, DatasetByPipeline()),),

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, RootModel
 from controllers.common.controller_schemas import DefaultBlockConfigQuery, WorkflowListQuery, WorkflowUpdatePayload
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import SimpleResultResponse
-from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
+from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync
 from controllers.console.app.workflow import DefaultBlockConfigResponse, DefaultBlockConfigsResponse
@@ -209,7 +209,7 @@ class DraftRagPipelineApi(PipelineResource):
         return dump_response(WorkflowResponse, application_services().knowledge.pipeline.workflows.draft(scope))
 
     @error_responses(DraftWorkflowNotSync)
-    @console_ns.expect(console_ns.models[DraftWorkflowSyncPayload.__name__])
+    @console_ns.expect_model(DraftWorkflowSyncPayload)
     @console_ns.response(200, "Success", console_ns.models[RagPipelineWorkflowSyncResponse.__name__])
     @pipeline_edit
     def post(self, scope: PipelineScope):
@@ -235,7 +235,7 @@ class DraftRagPipelineApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/iteration/nodes/<string:node_id>/run")
 class RagPipelineDraftRunIterationNodeApi(PipelineResource):
-    @console_ns.expect(console_ns.models[NodeRunPayload.__name__])
+    @console_ns.expect_model(NodeRunPayload)
     @console_ns.response(200, "Success", console_ns.models[RagPipelineOpaqueResponse.__name__])
     @pipeline_edit
     def post(self, scope: PipelineScope, node_id: str):
@@ -250,7 +250,7 @@ class RagPipelineDraftRunIterationNodeApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/loop/nodes/<string:node_id>/run")
 class RagPipelineDraftRunLoopNodeApi(PipelineResource):
-    @console_ns.expect(console_ns.models[NodeRunPayload.__name__])
+    @console_ns.expect_model(NodeRunPayload)
     @console_ns.response(200, "Success", console_ns.models[RagPipelineOpaqueResponse.__name__])
     @pipeline_edit
     def post(self, scope: PipelineScope, node_id: str):
@@ -266,7 +266,7 @@ class RagPipelineDraftRunLoopNodeApi(PipelineResource):
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/run")
 class DraftRagPipelineRunApi(PipelineResource):
     @error_responses(InvokeRateLimitHttpError, PipelineNotFoundError)
-    @console_ns.expect(console_ns.models[RagPipelineDraftWorkflowRunPayload.__name__])
+    @console_ns.expect_model(RagPipelineDraftWorkflowRunPayload)
     @console_ns.response(200, "Success", console_ns.models[RagPipelineOpaqueResponse.__name__])
     @pipeline_edit
     def post(self, scope: PipelineScope):
@@ -280,7 +280,7 @@ class DraftRagPipelineRunApi(PipelineResource):
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/published/run")
 class PublishedRagPipelineRunApi(PipelineResource):
     @error_responses(InvokeRateLimitHttpError, PipelineNotFoundError)
-    @console_ns.expect(console_ns.models[PublishedWorkflowRunPayload.__name__])
+    @console_ns.expect_model(PublishedWorkflowRunPayload)
     @console_ns.response(200, "Success", console_ns.models[RagPipelinePublishedRunResponse.__name__])
     @pipeline_edit
     def post(self, scope: PipelineScope):
@@ -293,7 +293,7 @@ class PublishedRagPipelineRunApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/published/datasource/nodes/<string:node_id>/run")
 class RagPipelinePublishedDatasourceNodeRunApi(PipelineResource):
-    @console_ns.expect(console_ns.models[DatasourceNodeRunPayload.__name__])
+    @console_ns.expect_model(DatasourceNodeRunPayload)
     @console_ns.response(200, "Success", console_ns.models[RagPipelineOpaqueResponse.__name__])
     @pipeline_edit
     def post(self, scope: PipelineScope, node_id: str):
@@ -308,7 +308,7 @@ class RagPipelinePublishedDatasourceNodeRunApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/datasource/nodes/<string:node_id>/run")
 class RagPipelineDraftDatasourceNodeRunApi(PipelineResource):
-    @console_ns.expect(console_ns.models[DatasourceNodeRunPayload.__name__])
+    @console_ns.expect_model(DatasourceNodeRunPayload)
     @console_ns.response(200, "Success", console_ns.models[RagPipelineOpaqueResponse.__name__])
     @pipeline_edit
     def post(self, scope: PipelineScope, node_id: str):
@@ -323,7 +323,7 @@ class RagPipelineDraftDatasourceNodeRunApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/nodes/<string:node_id>/run")
 class RagPipelineDraftNodeRunApi(PipelineResource):
-    @console_ns.expect(console_ns.models[NodeRunRequiredPayload.__name__])
+    @console_ns.expect_model(NodeRunRequiredPayload)
     @console_ns.response(
         200,
         "Node run started successfully",
@@ -390,7 +390,7 @@ class DefaultRagPipelineBlockConfigsApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/default-workflow-block-configs/<string:block_type>")
 class DefaultRagPipelineBlockConfigApi(PipelineResource):
-    @console_ns.doc(params=query_params_from_model(DefaultBlockConfigQuery))
+    @console_ns.doc_query(DefaultBlockConfigQuery)
     @console_ns.response(
         200,
         "Default block config retrieved successfully",
@@ -409,7 +409,7 @@ class DefaultRagPipelineBlockConfigApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows")
 class PublishedAllRagPipelineApi(PipelineResource):
-    @console_ns.doc(params=query_params_from_model(WorkflowListQuery))
+    @console_ns.doc_query(WorkflowListQuery)
     @console_ns.response(
         200,
         "Published workflows retrieved successfully",
@@ -442,7 +442,7 @@ class RagPipelineByIdApi(PipelineResource):
     @console_ns.response(400, "No valid fields to update")
     @console_ns.response(403, "Permission denied")
     @console_ns.response(404, "Workflow not found")
-    @console_ns.expect(console_ns.models[WorkflowUpdatePayload.__name__])
+    @console_ns.expect_model(WorkflowUpdatePayload)
     @pipeline_edit
     def patch(self, scope: PipelineScope, workflow_id: UUID):
         """Update workflow attributes"""
@@ -464,7 +464,7 @@ class RagPipelineByIdApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/published/processing/parameters")
 class PublishedRagPipelineSecondStepApi(PipelineResource):
-    @console_ns.doc(params=query_params_from_model(NodeIdQuery))
+    @console_ns.doc_query(NodeIdQuery)
     @console_ns.response(200, "Success", console_ns.models[RagPipelineStepParametersResponse.__name__])
     @pipeline_edit
     def get(self, scope: PipelineScope):
@@ -478,7 +478,7 @@ class PublishedRagPipelineSecondStepApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/published/pre-processing/parameters")
 class PublishedRagPipelineFirstStepApi(PipelineResource):
-    @console_ns.doc(params=query_params_from_model(NodeIdQuery))
+    @console_ns.doc_query(NodeIdQuery)
     @console_ns.response(200, "Success", console_ns.models[RagPipelineStepParametersResponse.__name__])
     @pipeline_edit
     def get(self, scope: PipelineScope):
@@ -492,7 +492,7 @@ class PublishedRagPipelineFirstStepApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/pre-processing/parameters")
 class DraftRagPipelineFirstStepApi(PipelineResource):
-    @console_ns.doc(params=query_params_from_model(NodeIdQuery))
+    @console_ns.doc_query(NodeIdQuery)
     @console_ns.response(200, "Success", console_ns.models[RagPipelineStepParametersResponse.__name__])
     @pipeline_edit
     def get(self, scope: PipelineScope):
@@ -506,7 +506,7 @@ class DraftRagPipelineFirstStepApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/processing/parameters")
 class DraftRagPipelineSecondStepApi(PipelineResource):
-    @console_ns.doc(params=query_params_from_model(NodeIdQuery))
+    @console_ns.doc_query(NodeIdQuery)
     @console_ns.response(200, "Success", console_ns.models[RagPipelineStepParametersResponse.__name__])
     @pipeline_edit
     def get(self, scope: PipelineScope):
@@ -520,7 +520,7 @@ class DraftRagPipelineSecondStepApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflow-runs")
 class RagPipelineWorkflowRunListApi(PipelineResource):
-    @console_ns.doc(params=query_params_from_model(RagPipelineWorkflowRunQuery))
+    @console_ns.doc_query(RagPipelineWorkflowRunQuery)
     @console_ns.response(
         200,
         "Workflow runs retrieved successfully",
@@ -600,7 +600,7 @@ class RagPipelineTransformApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/<uuid:pipeline_id>/workflows/draft/datasource/variables-inspect")
 class RagPipelineDatasourceVariableApi(PipelineResource):
-    @console_ns.expect(console_ns.models[DatasourceVariablesPayload.__name__])
+    @console_ns.expect_model(DatasourceVariablesPayload)
     @console_ns.response(
         200,
         "Datasource variables set successfully",
@@ -619,7 +619,7 @@ class RagPipelineDatasourceVariableApi(PipelineResource):
 
 @console_ns.route("/rag/pipelines/recommended-plugins")
 class RagPipelineRecommendedPluginApi(PipelineResource):
-    @console_ns.doc(params=query_params_from_model(RagPipelineRecommendedPluginQuery))
+    @console_ns.doc_query(RagPipelineRecommendedPluginQuery)
     @console_ns.response(200, "Success", console_ns.models[RagPipelineRecommendedPluginsResponse.__name__])
     @console_account_admission()
     def get(self, context: RequestContext):

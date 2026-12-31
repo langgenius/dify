@@ -40,7 +40,7 @@ register_response_schema_models(console_ns, LoadBalancingCredentialValidateRespo
     "/workspaces/current/model-providers/<path:provider>/models/load-balancing-configs/credentials-validate"
 )
 class LoadBalancingCredentialsValidateApi(Resource):
-    @console_ns.expect(console_ns.models[LoadBalancingCredentialPayload.__name__])
+    @console_ns.expect_model(LoadBalancingCredentialPayload)
     @console_ns.response(
         200,
         "Credential validation result",
@@ -106,7 +106,7 @@ class LoadBalancingConfigCredentialsValidateApi(Resource):
         super().__init__(api=api)
         self._model_load_balancing_service = model_load_balancing_service
 
-    @console_ns.expect(console_ns.models[LoadBalancingCredentialPayload.__name__])
+    @console_ns.expect_model(LoadBalancingCredentialPayload)
     @console_ns.response(
         200,
         "Credential validation result",

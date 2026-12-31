@@ -143,7 +143,7 @@ class AgentChatMessageListApi(Resource):
     @console_ns.doc("list_agent_chat_messages")
     @console_ns.doc(description="Get Agent App chat messages for a conversation with pagination")
     @console_ns.doc(params={"agent_id": "Agent ID"})
-    @console_ns.doc(params=query_params_from_model(ChatMessagesQuery))
+    @console_ns.doc_query(ChatMessagesQuery)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[MessageInfiniteScrollPaginationResponse.__name__])
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or conversation not found")
     @console_account_admission(
@@ -165,7 +165,7 @@ class MessageFeedbackApi(Resource):
     @console_ns.doc("create_message_feedback")
     @console_ns.doc(description="Create or update message feedback (like/dislike)")
     @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.expect(console_ns.models[AppMessageFeedbackPayload.__name__])
+    @console_ns.expect_model(AppMessageFeedbackPayload)
     @console_ns.response(
         HTTPStatus.OK, "Feedback updated successfully", console_ns.models[SimpleResultResponse.__name__]
     )
@@ -187,7 +187,7 @@ class AgentMessageFeedbackApi(Resource):
     @console_ns.doc("create_agent_message_feedback")
     @console_ns.doc(description="Create or update Agent App message feedback")
     @console_ns.doc(params={"agent_id": "Agent ID"})
-    @console_ns.expect(console_ns.models[AppMessageFeedbackPayload.__name__])
+    @console_ns.expect_model(AppMessageFeedbackPayload)
     @console_ns.response(
         HTTPStatus.OK, "Feedback updated successfully", console_ns.models[SimpleResultResponse.__name__]
     )
