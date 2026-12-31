@@ -1198,7 +1198,7 @@ def test_get_provider_names_returns_short_and_full_aliases(
 def test_get_provider_model_bundle_raises_for_unknown_provider(sqlite_session_factory: sessionmaker[Session]) -> None:
     manager = _build_provider_manager(sqlite_session_factory)
 
-    with patch.object(manager, "get_configurations", return_value={}):
+    with patch.object(manager, "get_single_provider_configuration", return_value=None):
         with pytest.raises(ValueError, match="Provider openai does not exist."):
             manager.get_provider_model_bundle("tenant-id", "openai", ModelType.LLM)
 

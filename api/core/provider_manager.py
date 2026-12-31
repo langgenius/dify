@@ -857,88 +857,18 @@ class ProviderManager:
                     provider_name_to_provider_model_credentials_dict.get(provider_id_entity.provider_name, [])
                 )
 
-            # Convert to custom configuration
-            custom_configuration = self._to_custom_configuration(
-                tenant_id,
-                provider_entity,
-                provider_records,
-                provider_model_records,
-                provider_model_credentials,
-                provider_name_to_provider_credentials_dict,
-            )
-
-            # Convert to system configuration
-            system_configuration = self._to_system_configuration(billing, provider_entity, provider_records)
-
-            # Get preferred provider type
-            preferred_provider_type_record = provider_name_to_preferred_model_provider_records_dict.get(provider_name)
-
-            if preferred_provider_type_record:
-                preferred_provider_type = preferred_provider_type_record.preferred_provider_type
-            elif dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and system_configuration.enabled:
-                preferred_provider_type = ProviderType.SYSTEM
-            elif custom_configuration.provider or custom_configuration.models:
-                preferred_provider_type = ProviderType.CUSTOM
-            elif system_configuration.enabled:
-                preferred_provider_type = ProviderType.SYSTEM
-            else:
-                preferred_provider_type = ProviderType.CUSTOM
-
-            using_provider_type = preferred_provider_type
-            has_valid_quota = any(quota_conf.is_valid for quota_conf in system_configuration.quota_configurations)
-
-            if preferred_provider_type == ProviderType.SYSTEM:
-                if not system_configuration.enabled or not system_configuration.quota_configurations:
-                    using_provider_type = ProviderType.CUSTOM
-                elif not has_valid_quota and (custom_configuration.provider or custom_configuration.models):
-                    # Only configured alternatives can serve as fallbacks; otherwise downstream checks must surface
-                    # system quota exhaustion instead of reporting missing custom credentials.
-                    using_provider_type = ProviderType.CUSTOM
-
-            else:
-                if not custom_configuration.provider and not custom_configuration.models:
-                    if system_configuration.enabled and has_valid_quota:
-                        using_provider_type = ProviderType.SYSTEM
-
-            # Get provider load balancing configs
-            provider_model_settings = provider_name_to_provider_model_settings_dict.get(provider_name)
-
-            # Get provider load balancing configs
-            provider_load_balancing_configs = provider_name_to_provider_load_balancing_model_configs_dict.get(
-                provider_name
-            )
-
-            provider_id_entity = ModelProviderID(provider_name)
-
-            if provider_id_entity.is_langgenius():
-                if provider_model_settings is not None:
-                    provider_model_settings.extend(
-                        provider_name_to_provider_model_settings_dict.get(provider_id_entity.provider_name, [])
-                    )
-                if provider_load_balancing_configs is not None:
-                    provider_load_balancing_configs.extend(
-                        provider_name_to_provider_load_balancing_model_configs_dict.get(
-                            provider_id_entity.provider_name, []
-                        )
-                    )
-
-            # Convert to model settings
-            model_settings = self._to_model_settings(
-                provider_entity=provider_entity,
-                provider_model_settings=provider_model_settings,
-                load_balancing_model_configs=provider_load_balancing_configs,
-            )
-
-            provider_configuration = ProviderConfiguration(
+            provider_configuration = self._build_provider_configuration(
                 tenant_id=tenant_id,
-                provider=provider_entity,
-                preferred_provider_type=preferred_provider_type,
-                using_provider_type=using_provider_type,
-                system_configuration=system_configuration,
-                custom_configuration=custom_configuration,
-                model_settings=model_settings,
+                billing=billing,
+                provider_entity=provider_entity,
+                provider_records=provider_records,
+                provider_model_records=provider_model_records,
+                provider_model_credentials=provider_model_credentials,
+                provider_credentials_by_name=provider_name_to_provider_credentials_dict,
+                preferred_provider_type_record=provider_name_to_preferred_model_provider_records_dict.get(provider_name),
+                provider_model_settings=provider_model_settings,
+                provider_load_balancing_configs=provider_load_balancing_configs,
             )
-            provider_configuration.bind_model_runtime(self._model_runtime)
 
             provider_configurations[str(provider_id_entity)] = provider_configuration
 
@@ -946,6 +876,227 @@ class ProviderManager:
 
         # Return the encapsulated object
         return provider_configurations
+
+    def _build_provider_configuration(
+        self,
+        *,
+        tenant_id: str,
+        billing: ProviderCatalogBilling,
+        provider_entity: ProviderEntity,
+        provider_records: list[Provider],
+        provider_model_records: list[_ProviderModelCacheEntry],
+        provider_model_credentials: list[_ProviderModelCredentialCacheEntry],
+        provider_credentials_by_name: dict[str, list[_ProviderCredentialCacheEntry]],
+        preferred_provider_type_record: _TenantPreferredModelProviderCacheEntry | None,
+        provider_model_settings: list[_ProviderModelSettingCacheEntry] | None,
+        provider_load_balancing_configs: list[_LoadBalancingModelConfigCacheEntry] | None,
+    ) -> ProviderConfiguration:
+        # Convert to custom configuration
+        custom_configuration = self._to_custom_configuration(
+            tenant_id,
+            provider_entity,
+            provider_records,
+            provider_model_records,
+            provider_model_credentials,
+            provider_credentials_by_name,
+        )
+
+        # Convert to system configuration
+        system_configuration = self._to_system_configuration(billing, provider_entity, provider_records)
+
+        # Get preferred provider type
+        if preferred_provider_type_record:
+            preferred_provider_type = preferred_provider_type_record.preferred_provider_type
+        elif dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and system_configuration.enabled:
+            preferred_provider_type = ProviderType.SYSTEM
+        elif custom_configuration.provider or custom_configuration.models:
+            preferred_provider_type = ProviderType.CUSTOM
+        elif system_configuration.enabled:
+            preferred_provider_type = ProviderType.SYSTEM
+        else:
+            preferred_provider_type = ProviderType.CUSTOM
+
+        using_provider_type = preferred_provider_type
+        has_valid_quota = any(quota_conf.is_valid for quota_conf in system_configuration.quota_configurations)
+
+        if preferred_provider_type == ProviderType.SYSTEM:
+            if not system_configuration.enabled or not system_configuration.quota_configurations:
+                using_provider_type = ProviderType.CUSTOM
+            elif not has_valid_quota and (custom_configuration.provider or custom_configuration.models):
+                # Only configured alternatives can serve as fallbacks; otherwise downstream checks must surface
+                # system quota exhaustion instead of reporting missing custom credentials.
+                using_provider_type = ProviderType.CUSTOM
+        else:
+            if not custom_configuration.provider and not custom_configuration.models:
+                if system_configuration.enabled and has_valid_quota:
+                    using_provider_type = ProviderType.SYSTEM
+
+        # Convert to model settings
+        model_settings = self._to_model_settings(
+            provider_entity=provider_entity,
+            provider_model_settings=provider_model_settings,
+            load_balancing_model_configs=provider_load_balancing_configs,
+        )
+
+        provider_configuration = ProviderConfiguration(
+            tenant_id=tenant_id,
+            provider=provider_entity,
+            preferred_provider_type=preferred_provider_type,
+            using_provider_type=using_provider_type,
+            system_configuration=system_configuration,
+            custom_configuration=custom_configuration,
+            model_settings=model_settings,
+        )
+        provider_configuration.bind_model_runtime(self._model_runtime)
+        return provider_configuration
+
+    def get_single_provider_configuration(self, tenant_id: str, provider_name: str) -> ProviderConfiguration | None:
+        """
+        Get single provider configuration efficiently.
+        Only queries data for the specified provider instead of all providers.
+
+        :param tenant_id: workspace id
+        :param provider_name: provider name
+        :return: ProviderConfiguration or None if provider not found
+        """
+        cached_configurations = self._configurations_cache.get(tenant_id)
+        if cached_configurations is not None:
+            return cached_configurations.get(provider_name)
+
+        # Get provider entity from factory
+        model_provider_factory = ModelProviderFactory(runtime=self._model_runtime)
+        canonical_provider_name = str(ModelProviderID(provider_name))
+        provider_entity = None
+        for entity in model_provider_factory.get_providers():
+            if entity.provider in (provider_name, canonical_provider_name):
+                provider_entity = entity
+                break
+
+        if not provider_entity:
+            return None
+
+        # Handle include, exclude filtering
+        if is_filtered(
+            include_set=dify_config.POSITION_PROVIDER_INCLUDES_SET,
+            exclude_set=dify_config.POSITION_PROVIDER_EXCLUDES_SET,
+            data=provider_entity,
+            name_func=lambda x: x.provider,
+        ):
+            return None
+
+        provider_names = self._get_provider_names(provider_entity.provider)
+        billing = ProviderCatalogBilling(tenant_id)
+
+        # Query only records for this specific provider before any external billing/plugin calls.
+        with self._session_maker() as session:
+            provider_records = list(
+                session.scalars(
+                    select(Provider)
+                    .where(
+                        Provider.tenant_id == tenant_id,
+                        Provider.provider_name.in_(provider_names),
+                        Provider.is_valid.is_(True),
+                    )
+                    .options(selectinload(Provider.credential))
+                )
+            )
+            provider_models = list(
+                session.scalars(
+                    select(ProviderModel).where(
+                        ProviderModel.tenant_id == tenant_id,
+                        ProviderModel.provider_name.in_(provider_names),
+                        ProviderModel.is_valid.is_(True),
+                    )
+                )
+            )
+            model_credentials_by_id = _load_provider_model_credentials(
+                session=session, provider_models=provider_models
+            )
+            provider_model_records = [
+                _ProviderModelCacheEntry.from_record(
+                    provider_model,
+                    model_credentials_by_id.get(provider_model.credential_id)
+                    if provider_model.credential_id
+                    else None,
+                )
+                for provider_model in provider_models
+            ]
+            provider_model_credentials = [
+                _ProviderModelCredentialCacheEntry.from_record(cred)
+                for cred in session.scalars(
+                    select(ProviderModelCredential)
+                    .where(
+                        ProviderModelCredential.tenant_id == tenant_id,
+                        ProviderModelCredential.provider_name.in_(provider_names),
+                    )
+                    .order_by(ProviderModelCredential.created_at.desc())
+                )
+            ]
+            provider_credentials_by_name: dict[str, list[_ProviderCredentialCacheEntry]] = defaultdict(list)
+            for cred in session.scalars(
+                select(ProviderCredential)
+                .where(
+                    ProviderCredential.tenant_id == tenant_id,
+                    ProviderCredential.provider_name.in_(provider_names),
+                )
+                .order_by(ProviderCredential.created_at.desc())
+            ):
+                provider_credentials_by_name[cred.provider_name].append(
+                    _ProviderCredentialCacheEntry.from_record(cred)
+                )
+            provider_model_settings = [
+                _ProviderModelSettingCacheEntry.from_record(setting)
+                for setting in session.scalars(
+                    select(ProviderModelSetting).where(
+                        ProviderModelSetting.tenant_id == tenant_id,
+                        ProviderModelSetting.provider_name.in_(provider_names),
+                    )
+                )
+            ]
+            preferred_provider_record = session.scalars(
+                select(TenantPreferredModelProvider).where(
+                    TenantPreferredModelProvider.tenant_id == tenant_id,
+                    TenantPreferredModelProvider.provider_name.in_(provider_names),
+                )
+            ).first()
+            preferred_provider_type_record = (
+                _TenantPreferredModelProviderCacheEntry.from_record(preferred_provider_record)
+                if preferred_provider_record
+                else None
+            )
+
+        provider_load_balancing_configs = (
+            self._get_provider_load_balancing_configs_single(billing, provider_names)
+            if any(setting.load_balancing_enabled for setting in provider_model_settings)
+            else None
+        )
+
+        return self._build_provider_configuration(
+            tenant_id=tenant_id,
+            billing=billing,
+            provider_entity=provider_entity,
+            provider_records=provider_records,
+            provider_model_records=provider_model_records,
+            provider_model_credentials=provider_model_credentials,
+            provider_credentials_by_name=provider_credentials_by_name,
+            preferred_provider_type_record=preferred_provider_type_record,
+            provider_model_settings=provider_model_settings,
+            provider_load_balancing_configs=provider_load_balancing_configs,
+        )
+
+    def _get_provider_load_balancing_configs_single(
+        self, billing: ProviderCatalogBilling, provider_names: Sequence[str]
+    ) -> list[_LoadBalancingModelConfigCacheEntry] | None:
+        """Get provider load balancing configs for a specific provider."""
+        if not self._is_model_load_balancing_enabled(billing):
+            return None
+
+        with self._session_maker() as session:
+            stmt = select(LoadBalancingModelConfig).where(
+                LoadBalancingModelConfig.tenant_id == billing.tenant_id,
+                LoadBalancingModelConfig.provider_name.in_(provider_names),
+            )
+            return [_LoadBalancingModelConfigCacheEntry.from_record(cfg) for cfg in session.scalars(stmt)]
 
     def get_provider_model_bundle(self, tenant_id: str, provider: str, model_type: ModelType) -> ProviderModelBundle:
         """
@@ -955,10 +1106,7 @@ class ProviderManager:
         :param model_type: model type
         :return:
         """
-        provider_configurations = self.get_configurations(tenant_id)
-
-        # get provider instance
-        provider_configuration = provider_configurations.get(provider)
+        provider_configuration = self.get_single_provider_configuration(tenant_id, provider)
         if not provider_configuration:
             raise ValueError(f"Provider {provider} does not exist.")
 
@@ -1212,28 +1360,31 @@ class ProviderManager:
             provider_name_to_provider_credentials_dict[provider_credential.provider_name].append(provider_credential)
         return provider_name_to_provider_credentials_dict
 
+    @staticmethod
+    def _is_model_load_balancing_enabled(billing: ProviderCatalogBilling) -> bool:
+        """Return whether model load balancing is enabled; never persist an outage as a negative entitlement."""
+        cache_key = f"tenant:{billing.tenant_id}:model_load_balancing_enabled"
+        cache_result = redis_client.get(cache_key)
+        if cache_result is None:
+            model_load_balancing_enabled = billing.load_balancing_enabled
+            if model_load_balancing_enabled is None:
+                return False
+            redis_client.setex(cache_key, 120, str(model_load_balancing_enabled))
+            return model_load_balancing_enabled
+
+        decoded = cache_result.decode("utf-8") if isinstance(cache_result, bytes) else str(cache_result)
+        return decoded == "True"
+
     def _get_all_provider_load_balancing_configs(
         self,
         billing: ProviderCatalogBilling,
     ) -> dict[str, list[_LoadBalancingModelConfigCacheEntry]]:
         """Return entitled load balancing configs; never persist an outage as a negative entitlement."""
-        tenant_id = billing.tenant_id
-        cache_key = f"tenant:{tenant_id}:model_load_balancing_enabled"
-        cache_result = redis_client.get(cache_key)
-        if cache_result is None:
-            model_load_balancing_enabled = billing.load_balancing_enabled
-            if model_load_balancing_enabled is None:
-                return {}
-            redis_client.setex(cache_key, 120, str(model_load_balancing_enabled))
-        else:
-            cache_result = cache_result.decode("utf-8")
-            model_load_balancing_enabled = cache_result == "True"
-
-        if not model_load_balancing_enabled:
+        if not self._is_model_load_balancing_enabled(billing):
             return {}
 
         provider_load_balancing_configs = _get_cached_or_load_records(
-            tenant_id=tenant_id,
+            tenant_id=billing.tenant_id,
             cache_source=_PROVIDER_LOAD_BALANCING_CONFIGS_CACHE_SOURCE,
             session_maker=self._session_maker,
         )
