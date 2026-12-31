@@ -539,6 +539,37 @@ def test_pause_flushes_moderation_tail_before_delivery_and_restores_the_saved_an
     assert resumed._task_state.answer == expected
 
 
+@pytest.mark.parametrize(
+    "stopped_by",
+    [QueueStopEvent.StopBy.USER_MANUAL, QueueStopEvent.StopBy.OUTPUT_MODERATION],
+)
+def test_stop_emits_message_end_before_workflow_finished(
+    stopped_by: QueueStopEvent.StopBy,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pipeline = _make_pipeline()
+    pipeline._workflow_run_id = "run-id"
+    pipeline._workflow_response_converter.workflow_start_to_stream_response(
+        task_id="task",
+        workflow_run_id="run-id",
+        workflow_id="workflow-id",
+        reason=QueueWorkflowStartedEvent().reason,
+    )
+    state = RuntimeState(
+        workflow_id="workflow-id",
+        variable_pool=build_test_variable_pool(variables=build_system_variables(workflow_execution_id="run-id")),
+        start_at=0.0,
+    )
+    monkeypatch.setattr(pipeline, "_save_message", lambda **_kwargs: None)
+
+    responses = list(pipeline._handle_stop_event(QueueStopEvent(stopped_by=stopped_by), graph_runtime_state=state))
+
+    assert [resp.event for resp in responses] == [StreamEvent.MESSAGE_END, StreamEvent.WORKFLOW_FINISHED]
+    finished = responses[-1]
+    assert isinstance(finished, WorkflowFinishStreamResponse)
+    assert finished.data.status == WorkflowExecutionStatus.STOPPED
+
+
 class _RecordingTTSPublisher:
     def __init__(self) -> None:
         self.messages: list[WorkflowQueueMessage] = []
