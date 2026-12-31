@@ -17,6 +17,7 @@ type WorkflowToolActionProps = {
   message?: string
   tooltipMessage?: string
   outdated: boolean
+  versionOutdated?: boolean
   published: boolean
   onConfigure: () => void
 }
@@ -27,6 +28,7 @@ const WorkflowToolAction = ({
   message,
   tooltipMessage,
   outdated,
+  versionOutdated = false,
   published,
   onConfigure,
 }: WorkflowToolActionProps) => {
@@ -70,13 +72,16 @@ const WorkflowToolAction = ({
       </Tooltip>
     )
 
-  const configureLabel = outdated
+  const needsUpdate = outdated || versionOutdated
+  const configureLabel = needsUpdate
     ? t(($) => $['common.workflowAsToolReconfigure'], { ns: 'workflow' })
     : t(($) => $['common.configure'], { ns: 'workflow' })
   const manageInToolsLabel = t(($) => $['common.manageInTools'], { ns: 'workflow' })
   const stateLabel = outdated
     ? t(($) => $['common.workflowAsToolUpdateNeeded'], { ns: 'workflow' })
-    : t(($) => $['common.workflowAsToolReady'], { ns: 'workflow' })
+    : versionOutdated
+      ? t(($) => $['common.workflowAsToolVersionOutdated'], { ns: 'workflow' })
+      : t(($) => $['common.workflowAsToolReady'], { ns: 'workflow' })
 
   return (
     <Tooltip disabled={!tooltipReason}>
@@ -96,11 +101,13 @@ const WorkflowToolAction = ({
               >
                 {workflowToolLabel}
               </span>
-              <WorkflowToolStateLabel label={stateLabel} outdated={outdated} />
+              <WorkflowToolStateLabel label={stateLabel} outdated={needsUpdate} />
             </div>
-            {outdated && (
+            {needsUpdate && (
               <p className="pe-4 pb-1 system-xs-regular text-text-warning">
-                {t(($) => $['common.workflowAsToolTip'], { ns: 'workflow' })}
+                {outdated
+                  ? t(($) => $['common.workflowAsToolTip'], { ns: 'workflow' })
+                  : t(($) => $['common.workflowAsToolVersionOutdatedTip'], { ns: 'workflow' })}
               </p>
             )}
             <div className="flex items-center gap-1 py-1">

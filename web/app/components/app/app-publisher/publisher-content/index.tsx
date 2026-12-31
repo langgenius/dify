@@ -256,6 +256,7 @@ export function PublisherContent({
             workflowToolMessage: workflowTool.message,
             workflowToolTooltipMessage: workflowTool.tooltipMessage,
             workflowToolOutdated: workflowTool.configuration.outdated,
+            workflowToolVersionOutdated: workflowTool.configuration.versionOutdated,
             workflowKindChangePending,
             onConfigureWorkflowTool: workflowTool.openDrawer,
             onPublishToMarketplace: marketplace.publish,

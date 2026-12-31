@@ -226,6 +226,7 @@ export function useConfigureButton(options: UseConfigureButtonOptions) {
   return {
     isLoading,
     outdated,
+    versionOutdated: detail?.synced === false,
     refreshDetail,
     isSaving: creation.isPending || update.isPending,
     createPayload,

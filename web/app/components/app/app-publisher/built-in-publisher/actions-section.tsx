@@ -36,6 +36,7 @@ type PublisherActionsSectionProps = Pick<
   workflowToolMessage?: string
   workflowToolTooltipMessage?: string
   workflowToolOutdated?: boolean
+  workflowToolVersionOutdated?: boolean
   onConfigureWorkflowTool: () => void
   onPublishToMarketplace?: () => void
   /** Asks to switch a published workflow's kind; the caller confirms it outside the popover. */
@@ -67,6 +68,7 @@ export function PublisherActionsSection({
   workflowToolMessage,
   workflowToolTooltipMessage,
   workflowToolOutdated = false,
+  workflowToolVersionOutdated = false,
   workflowKindChangePending = false,
   onConfigureWorkflowTool,
   onPublishToMarketplace,
@@ -234,6 +236,7 @@ export function PublisherActionsSection({
             message={workflowToolMessage}
             tooltipMessage={workflowToolTooltipMessage}
             outdated={workflowToolOutdated}
+            versionOutdated={workflowToolVersionOutdated}
             published={toolPublished}
             onConfigure={onConfigureWorkflowTool}
           />

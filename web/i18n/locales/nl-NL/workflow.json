@@ -246,6 +246,8 @@
   "common.workflowAsToolReconfigure": "Opnieuw configureren",
   "common.workflowAsToolTip": "De workflow is gewijzigd. Configureer opnieuw om de updates toe te passen.",
   "common.workflowAsToolUpdateNeeded": "Update vereist",
+  "common.workflowAsToolVersionOutdated": "Toolupdate in afwachting",
+  "common.workflowAsToolVersionOutdatedTip": "De gepubliceerde workflow is gewijzigd. Configureer de tool opnieuw om de nieuwste versie te gebruiken.",
   "common.workflowProcess": "Workflowproces",
   "common.workflowProcessFailed": "Workflowproces mislukt",
   "common.workflowProcessPaused": "Workflowproces gepauzeerd",
