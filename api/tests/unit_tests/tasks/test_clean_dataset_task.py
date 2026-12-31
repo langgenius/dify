@@ -12,7 +12,7 @@ from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.workflow.file_reference import build_file_reference
 from extensions.storage.opendal_storage import OpenDALStorage
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
-from models.dataset import Document, DocumentSegment, DocumentSegmentSummary, Pipeline
+from models.dataset import ChildChunk, Document, DocumentSegment, DocumentSegmentSummary, Pipeline
 from models.enums import CreatorUserRole, DataSourceType, ExecutionOffLoadType, WorkflowRunTriggeredFrom
 from models.model import UploadFile
 from models.workflow import (
@@ -414,3 +414,65 @@ def test_cleanup_reclaims_answer_only_files_unless_another_dataset_references_th
                 assert session.get(Document, document_id) is None
             assert (session.get(UploadFile, upload.id) is not None) is shared
         assert deleted == ([] if shared else [upload.key])
+
+
+def _persist_child_chunk(
+    session_factory: sessionmaker[Session],
+    *,
+    dataset_id: str,
+    tenant_id: str,
+) -> ChildChunk:
+    child_chunk = ChildChunk(
+        tenant_id=tenant_id,
+        dataset_id=dataset_id,
+        document_id="document-1",
+        segment_id="segment-1",
+        position=1,
+        content="child",
+        word_count=1,
+        created_by="account-1",
+    )
+    with session_factory.begin() as session:
+        session.add(child_chunk)
+    return child_chunk
+
+
+def _run_clean_dataset_with_noop_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run dataset cleanup with an index cleaner that leaves child chunks untouched."""
+    monkeypatch.setattr(task_module, "build_website_crawl_retention_for_worker", worker_crawl_retention())
+    monkeypatch.setattr(task_module, "_clean_index", lambda *_args: None)
+    monkeypatch.setattr(task_module, "schedule_billing_vector_space_refresh", lambda _tenant_id: None)
+    clean_dataset_task.run(
+        dataset_id="dataset-1",
+        tenant_id="tenant-1",
+        indexing_technique="economy",
+        index_struct='{"type": "paragraph"}',
+        collection_binding_id="binding-1",
+        doc_form="text_model",
+    )
+
+
+def test_clean_dataset_task_deletes_child_chunks_left_by_the_index_processor(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Child chunks left behind by the index processor must still be deleted."""
+    child_chunk = _persist_child_chunk(sqlite_session_factory, dataset_id="dataset-1", tenant_id="tenant-1")
+    _run_clean_dataset_with_noop_index(monkeypatch)
+
+    with sqlite_session_factory() as session:
+        assert session.get(ChildChunk, child_chunk.id) is None
+
+
+def test_clean_dataset_task_leaves_child_chunks_of_other_datasets(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Child chunk deletion is scoped by both tenant_id and dataset_id."""
+    other_dataset = _persist_child_chunk(sqlite_session_factory, dataset_id="dataset-2", tenant_id="tenant-1")
+    other_tenant = _persist_child_chunk(sqlite_session_factory, dataset_id="dataset-1", tenant_id="tenant-2")
+    _run_clean_dataset_with_noop_index(monkeypatch)
+
+    with sqlite_session_factory() as session:
+        assert session.get(ChildChunk, other_dataset.id) is not None
+        assert session.get(ChildChunk, other_tenant.id) is not None
