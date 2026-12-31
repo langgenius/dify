@@ -39,6 +39,7 @@ const UpdateDSLModal = ({
   }
   const {
     currentFile,
+    canImport,
     handleFile,
     showErrorModal,
     setShowErrorModal,
@@ -102,7 +103,7 @@ const UpdateDSLModal = ({
             {t(($) => $['newApp.Cancel'], { ns: 'app' })}
           </DialogClose>
           <Button
-            disabled={!currentFile || loading}
+            disabled={!canImport || loading}
             variant="primary"
             tone="destructive"
             onClick={handleImport}
