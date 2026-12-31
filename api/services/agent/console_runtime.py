@@ -88,26 +88,31 @@ class AgentConsoleRuntime:
         """
         tenant_id = context.active_workspace_id
         account_id = context.account_id
-        with self._sessions(expire_on_commit=False) as session:
-            target = resolve_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
-            if target is None:
-                raise AgentAppNotFoundError
-            _, app = target
-            self._require_preview_enabled(draft_type)
-            resolved = self._prepare_debug_conversation(
-                session,
-                tenant_id=tenant_id,
-                agent_id=agent_id,
-                backing_app_id=app.id,
-                account_id=account_id,
-                draft_type=draft_type,
-                conversation_id=conversation_id,
-            )
-            account = console_app_actor(session, context)
-            response = self._generate_chat_in_session(
-                session, app=app, account=account, args=args, conversation_id=resolved
-            )
-            session.commit()
+        retired_binding_ids: tuple[str, ...] = ()
+        try:
+            with self._sessions(expire_on_commit=False) as session:
+                target = resolve_agent_runtime_app(session, tenant_id=tenant_id, agent_id=agent_id)
+                if target is None:
+                    raise AgentAppNotFoundError
+                _, app = target
+                self._require_preview_enabled(draft_type)
+                resolved, retired_binding_ids = self._prepare_debug_conversation(
+                    session,
+                    tenant_id=tenant_id,
+                    agent_id=agent_id,
+                    backing_app_id=app.id,
+                    account_id=account_id,
+                    draft_type=draft_type,
+                    conversation_id=conversation_id,
+                )
+                account = console_app_actor(session, context)
+                response = self._generate_chat_in_session(
+                    session, app=app, account=account, args=args, conversation_id=resolved
+                )
+                session.commit()
+        finally:
+            if retired_binding_ids:
+                self._collect_resources(tenant_id=tenant_id, binding_ids=retired_binding_ids)
         return resolved, response
 
     def generate_chat_for_app(
@@ -141,7 +146,7 @@ class AgentConsoleRuntime:
             raise AgentAppNotFoundError
         if blocking_requested:
             raise AgentConsoleBlockingUnsupportedError
-        resolved = self._prepare_debug_conversation(
+        resolved, retired_binding_ids = self._prepare_debug_conversation(
             session,
             tenant_id=tenant_id,
             agent_id=agent.id,
@@ -150,6 +155,8 @@ class AgentConsoleRuntime:
             draft_type=draft_type,
             conversation_id=conversation_id,
         )
+        if retired_binding_ids:
+            self._collect_resources(tenant_id=tenant_id, binding_ids=retired_binding_ids)
         return self._generate_chat_in_session(session, app=app_model, account=user, args=args, conversation_id=resolved)
 
     def _require_preview_enabled(self, draft_type: AgentConfigDraftType) -> None:
@@ -167,13 +174,15 @@ class AgentConsoleRuntime:
         account_id: str,
         draft_type: AgentConfigDraftType,
         conversation_id: str | None,
-    ) -> str:
+    ) -> tuple[str, tuple[str, ...]]:
         """Commit Build/new Preview mappings and return the selected editor conversation.
 
         An omitted conversation starts a fresh Preview or reuses the Build
         mapping. Supplied IDs must match the selected editor's conversation.
-        Rotation and retirement commit atomically; collection follows commit.
+        Rotation and retirement commit atomically and return the retired binding
+        IDs so the caller can schedule collection after finishing its session.
         """
+        retired_binding_ids: tuple[str, ...] = ()
         if draft_type == AgentConfigDraftType.DEBUG_BUILD:
             resolved = get_or_create_agent_debug_conversation(
                 session,
@@ -194,14 +203,14 @@ class AgentConsoleRuntime:
                 session.rollback()
                 raise
             if retired_binding_id is not None:
-                self._collect_resources(tenant_id=tenant_id, binding_ids=(retired_binding_id,))
+                retired_binding_ids = (retired_binding_id,)
         else:
             resolved = find_current_agent_preview_conversation(
                 session, tenant_id=tenant_id, agent_id=agent_id, account_id=account_id
             )
         if resolved is None or (conversation_id and conversation_id != resolved):
             raise AgentConsoleConversationMissingError
-        return resolved
+        return resolved, retired_binding_ids
 
     def _generate_chat_in_session(
         self,
