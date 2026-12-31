@@ -4,15 +4,18 @@ import json
 import logging
 import math
 import uuid
+import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, TypedDict
 
+from defusedxml import ElementTree
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.cell import coordinate_to_tuple
 from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session
 
@@ -3067,23 +3070,95 @@ class EvaluationService:
         input_types: Mapping[str, str] | None = None,
     ) -> list[EvaluationDatasetInput]:
         """Parse evaluation dataset from XLSX bytes."""
-        wb = load_workbook(io.BytesIO(xlsx_content), read_only=True)
-        ws = wb.active
-        if ws is None:
-            raise EvaluationDatasetInvalidError("XLSX file has no active worksheet.")
-
-        rows = list(ws.iter_rows(values_only=True))
-        if len(rows) < 2:
-            raise EvaluationDatasetInvalidError("Dataset must have at least a header row and one data row.")
-
-        headers = [str(h).strip() if h is not None else "" for h in rows[0]]
-        if not headers or headers[0].lower() != "index":
-            raise EvaluationDatasetInvalidError("First column header must be 'index'.")
-
+        wb = load_workbook(io.BytesIO(xlsx_content), read_only=True, data_only=True)
         try:
+            ws = wb.active
+            if ws is None:
+                raise EvaluationDatasetInvalidError("XLSX file has no active worksheet.")
+
+            rows = list(ws.iter_rows(values_only=True))
+            if len(rows) < 2:
+                raise EvaluationDatasetInvalidError("Dataset must have at least a header row and one data row.")
+
+            headers = [str(h).strip() if h is not None else "" for h in rows[0]]
+            if not headers or headers[0].lower() != "index":
+                raise EvaluationDatasetInvalidError("First column header must be 'index'.")
+
+            cls._validate_xlsx_formula_cache(xlsx_content, ws, rows)
             return cls._rows_to_dataset_items(rows, input_types=input_types)
         finally:
             wb.close()
+
+    @classmethod
+    def _validate_xlsx_formula_cache(cls, xlsx_content: bytes, ws: Any, rows: Sequence[Sequence[Any]]) -> None:
+        """Reject formulas whose cached result is not stored in the worksheet XML."""
+        worksheet_path = getattr(ws, "_worksheet_path", None)
+        if not isinstance(worksheet_path, str):
+            return
+
+        normalized_path = worksheet_path.lstrip("/")
+        with zipfile.ZipFile(io.BytesIO(xlsx_content)) as archive:
+            if normalized_path not in archive.namelist():
+                return
+            worksheet_xml = ElementTree.fromstring(archive.read(normalized_path))
+
+        namespace = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+        formula_cells: dict[tuple[int, int], bool] = {}
+        row_counter = 0
+        for row_el in worksheet_xml.iter(f"{namespace}row"):
+            row_attr = row_el.attrib.get("r")
+            if row_attr and row_attr.isdigit():
+                row_counter = int(row_attr)
+            else:
+                row_counter += 1
+
+            col_counter = 0
+            for cell in row_el.findall(f"{namespace}c"):
+                cell_ref = cell.attrib.get("r")
+                if cell_ref:
+                    row, column = coordinate_to_tuple(cell_ref)
+                    row_counter = row
+                    col_counter = column
+                else:
+                    col_counter += 1
+                    row, column = row_counter, col_counter
+
+                formula = cell.find(f"{namespace}f")
+                if formula is None:
+                    continue
+
+                value = cell.find(f"{namespace}v")
+                cell_type = cell.attrib.get("t")
+                has_saved_result = value is not None and (value.text is not None or cell_type == "str")
+                formula_cells[(row, column)] = has_saved_result
+
+        if not formula_cells:
+            return
+
+        headers = [str(header).strip() if header is not None else "" for header in rows[0]]
+        header_end = max((column for column, header in enumerate(headers, start=1) if header), default=0)
+        header_end = max(
+            header_end,
+            max((column for (row, column) in formula_cells if row == 1), default=0),
+        )
+
+        valid_rows = {1}
+        for row_index, row in enumerate(rows[1:], start=2):
+            values = row[:header_end]
+            if any(value is not None and str(value).strip() for value in values):
+                valid_rows.add(row_index)
+        valid_rows.update(row for row, column in formula_cells if column <= header_end)
+
+        for row, column in sorted(formula_cells):
+            if row not in valid_rows or column > header_end:
+                continue
+            if formula_cells[(row, column)]:
+                continue
+            cell_ref = f"{cls._dataset_column_letter(column)}{row}"
+            raise EvaluationDatasetInvalidError(
+                f"{ws.title}!{cell_ref}: formula has no saved result. "
+                "Recalculate and save the workbook, or replace the formula with its value."
+            )
 
     @classmethod
     def _parse_csv_dataset(
