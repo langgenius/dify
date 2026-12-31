@@ -141,6 +141,17 @@ class SegmentIndex(Protocol):
         updated: Sequence[ChildChunkState] = (),
         deleted: Sequence[ChildChunkState] = (),
     ) -> None: ...
+    def publish_child_keywords(
+        self,
+        segment_ref: SegmentRef,
+        *,
+        added: Sequence[ChildChunkState],
+        updated: Sequence[ChildChunkState],
+        deleted: Sequence[ChildChunkState],
+    ) -> None:
+        """Publish the committed child changes while the caller holds the document and segment leases."""
+        ...
+
     def delete(
         self, document_ref: DocumentRef, segments: Sequence[SegmentIndexTarget], children: Sequence[ChildChunkState]
     ) -> None: ...
@@ -1233,6 +1244,11 @@ class SegmentMutationService:
         updated: Sequence[ChildChunkState] = (),
         deleted: Sequence[ChildChunkState] = (),
     ) -> None:
+        """Publish child vectors and rows under the mutation lease, then refresh keyword postings.
+
+        A failed or rolled-back row write never publishes keyword changes.
+        A keyword failure after commit is reported without undoing committed vectors.
+        """
         previous = self._children(segment_ref)
         updated_ids = {child.data.id for child in updated}
         deleted_ids = {child.data.id for child in deleted}
@@ -1257,6 +1273,7 @@ class SegmentMutationService:
                     return {child.data.id: (child.data.content, child.index_node_id) for child in children}
 
                 if identity(current) == identity(tuple(expected.values())):
+                    self._publish_committed_child_keywords(segment_ref, added=added, updated=updated, deleted=deleted)
                     return
                 if identity(current) == identity(previous):
                     self._index.update_children(
@@ -1267,6 +1284,22 @@ class SegmentMutationService:
                     )
                 else:
                     logger.exception("Child publication outcome changed during compensation: %s", segment_ref)
+            raise ChildChunkIndexingApplicationError(str(error)) from error
+        self._publish_committed_child_keywords(segment_ref, added=added, updated=updated, deleted=deleted)
+
+    def _publish_committed_child_keywords(
+        self,
+        segment_ref: SegmentRef,
+        *,
+        added: Sequence[ChildChunkState],
+        updated: Sequence[ChildChunkState],
+        deleted: Sequence[ChildChunkState],
+    ) -> None:
+        """Refresh committed postings before releasing the lease, reporting any index failure."""
+        try:
+            self._index.publish_child_keywords(segment_ref, added=added, updated=updated, deleted=deleted)
+        except Exception as error:
+            logger.exception("Failed to publish keyword postings for committed children: %s", segment_ref)
             raise ChildChunkIndexingApplicationError(str(error)) from error
 
 

@@ -130,6 +130,18 @@ class _RecordingIndex:
         del segment_ref, added, updated, deleted
         raise AssertionError("This test does not update child chunks")
 
+    def publish_child_keywords(
+        self,
+        segment_ref: SegmentRef,
+        *,
+        added: Sequence[ChildChunkState],
+        updated: Sequence[ChildChunkState],
+        deleted: Sequence[ChildChunkState],
+    ) -> None:
+        """Reject child keyword publication; this fixture handles parent creation only."""
+        del segment_ref, added, updated, deleted
+        raise AssertionError("This test does not publish child keywords")
+
     def delete(
         self,
         document_ref: DocumentRef,
