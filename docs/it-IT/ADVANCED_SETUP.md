@@ -55,3 +55,7 @@ Distribuite Dify con un clic in AKS utilizzando [Azure DevOps Pipeline Helm Char
 ### Distribuzione con Sealos
 
 Distribuite Dify con un clic tramite [Sealos App Store](https://sealos.io/products/app-store/dify/)
+
+### Distribuzione con Control Plane
+
+Distribuite Dify seguendo la [guida alla configurazione di Control Plane](https://docs.controlplane.com/template-catalog/templates/dify) ([codice sorgente del chart](https://github.com/controlplane-com/templates/tree/main/dify)).

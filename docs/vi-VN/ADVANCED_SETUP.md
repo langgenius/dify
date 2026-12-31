@@ -54,3 +54,7 @@ Triển khai Dify lên AKS chỉ với một cú nhấp chuột bằng [Azure De
 ### Triển khai với Sealos
 
 Triển khai Dify chỉ với một cú nhấp chuột từ [Sealos App Store](https://sealos.io/products/app-store/dify/)
+
+### Triển khai với Control Plane
+
+Triển khai Dify theo [hướng dẫn thiết lập Control Plane](https://docs.controlplane.com/template-catalog/templates/dify) ([mã nguồn của chart](https://github.com/controlplane-com/templates/tree/main/dify)).

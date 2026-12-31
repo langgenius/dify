@@ -55,3 +55,7 @@ Dify-এর PostgreSQL ডাটাবেসকে ডেটা সোর্স 
 ### Sealos ব্যবহার করে ডিপ্লয়
 
 [Sealos App Store](https://sealos.io/products/app-store/dify/) ব্যবহার করে Dify-কে এক ক্লিকে ডিপ্লয় করুন
+
+### Control Plane ব্যবহার করে ডিপ্লয়
+
+[Control Plane সেটআপ নির্দেশিকা](https://docs.controlplane.com/template-catalog/templates/dify) অনুসরণ করে Dify ডিপ্লয় করুন ([চার্টের সোর্স কোড](https://github.com/controlplane-com/templates/tree/main/dify))।

@@ -55,3 +55,7 @@
 ### استخدام Sealos للنشر
 
 انشر Dify بنقرة واحدة باستخدام [Sealos App Store](https://sealos.io/products/app-store/dify/)
+
+### استخدام Control Plane للنشر
+
+انشر Dify باتباع [دليل إعداد Control Plane](https://docs.controlplane.com/template-catalog/templates/dify) ([الشيفرة المصدرية للمخطط](https://github.com/controlplane-com/templates/tree/main/dify)).

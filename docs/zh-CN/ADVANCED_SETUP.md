@@ -62,3 +62,7 @@
 ### 使用 Sealos 部署
 
 通过 [Sealos App Store](https://sealos.io/products/app-store/dify/) 一键部署 Dify
+
+### 使用 Control Plane 部署
+
+按照 [Control Plane 配置指南](https://docs.controlplane.com/template-catalog/templates/dify)部署 Dify（[Chart 源码](https://github.com/controlplane-com/templates/tree/main/dify)）。
