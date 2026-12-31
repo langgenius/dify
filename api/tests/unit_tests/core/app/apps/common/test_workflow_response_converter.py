@@ -1372,6 +1372,53 @@ def test_stream_responses_mask_sensitive_segments() -> None:
 
 
 @pytest.mark.parametrize(
+    ("event_class", "converter_method", "node_type"),
+    [
+        pytest.param(
+            QueueIterationCompletedEvent,
+            "workflow_iteration_completed_to_stream_response",
+            BuiltinNodeTypes.ITERATION,
+            id="iteration",
+        ),
+        pytest.param(
+            QueueLoopCompletedEvent,
+            "workflow_loop_completed_to_stream_response",
+            BuiltinNodeTypes.LOOP,
+            id="loop",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("error", "expected_status"),
+    [
+        pytest.param("container failed: bad input", WorkflowNodeExecutionStatus.FAILED, id="failed"),
+        pytest.param(None, WorkflowNodeExecutionStatus.SUCCEEDED, id="succeeded"),
+    ],
+)
+def test_container_completed_response_propagates_error(
+    event_class, converter_method, node_type, error, expected_status
+) -> None:
+    converter = _workflow_response_converter_human_input_build_converter()
+    event = event_class(
+        node_execution_id="container-exec-1",
+        node_id="container-1",
+        node_type=node_type,
+        node_title="Container",
+        start_at=naive_utc_now(),
+        error=error,
+    )
+
+    resp = getattr(converter, converter_method)(
+        task_id="task-1",
+        workflow_execution_id="run-1",
+        event=event,
+    )
+
+    assert resp.data.status == expected_status
+    assert resp.data.error == error
+
+
+@pytest.mark.parametrize(
     "invoke_from", [InvokeFrom.SERVICE_API, InvokeFrom.OPENAPI, InvokeFrom.WEB_APP, InvokeFrom.DEBUGGER]
 )
 def test_agent_action_history_is_only_streamed_to_debugger(invoke_from: InvokeFrom) -> None:
