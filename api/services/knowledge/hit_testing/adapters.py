@@ -314,9 +314,9 @@ class DatasetHitTestingGateway:
         """Reconcile provider hits with current rows and publish final access grants.
 
         Preconditions: candidates belong to the requested retrieval execution but remain untrusted until current
-        ownership is loaded. Postconditions: return at most ``top_k`` eligible records and grant access only to files
-        and segments present in those final records. Embedded links are signed only after persisted file access
-        is checked for that selection; failures publish no new execution grants.
+        ownership is loaded. Rank by the matched scores, including negatives, before applying a positive
+        ``top_k`` limit. Grant access only to files and segments present in the final records. Embedded links
+        are signed only after persisted file access is checked for that selection. Failures publish no new grants.
         """
         scope = get_current_file_access_scope()
         if scope is not None and scope.tenant_id != ref.tenant_id:
@@ -353,7 +353,9 @@ class DatasetHitTestingGateway:
                     summary_scores[pair] = max(summary_scores.get(pair, summary_score), summary_score)
             elif isinstance(node_id := hit.metadata.get("doc_id"), str) and node_id:
                 scores = image_scores if hit.metadata.get("doc_type") == DocType.IMAGE else node_scores
-                scores[document_id, node_id] = score or 0.0
+                # Keep the best score when hybrid retrieval repeats a node.
+                key = (document_id, node_id)
+                scores[key] = max(scores.get(key, score or 0.0), score or 0.0)
         snapshot = self._segments.get_retrieval_snapshot(
             ref,
             node_pairs=tuple(node_scores),
@@ -413,35 +415,30 @@ class DatasetHitTestingGateway:
             ]
             available_slots = max(0, dify_config.SINGLE_CHUNK_ATTACHMENT_LIMIT - len(direct_files))
             attachments = direct_files + sorted(summary_files, key=lambda attachment: attachment.id)[:available_slots]
-            if document.doc_form == IndexStructureType.PARENT_CHILD_INDEX:
-                if not (child_records or attachments or pair in valid_summary_scores):
-                    continue
-                score = max([valid_summary_scores.get(pair, 0.0)] + [child["score"] for child in child_records])
-            else:
-                has_node_hit = (
-                    segment.index_node_id is not None and (segment.document_id, segment.index_node_id) in node_scores
+            matched_scores = [image_scores[attachment.document_id, attachment.id] for attachment in direct_files]
+            matched_scores.extend(child["score"] for child in child_records)
+            if pair in valid_summary_scores:
+                matched_scores.append(valid_summary_scores[pair])
+            elif document.doc_form != IndexStructureType.PARENT_CHILD_INDEX and segment.index_node_id is not None:
+                node_score = node_scores.get((segment.document_id, segment.index_node_id))
+                if node_score is not None:
+                    matched_scores.append(node_score)
+            if matched_scores:
+                score = max(matched_scores)
+                eligible_records.append(
+                    (
+                        score,
+                        {
+                            "score": score,
+                            "child_chunks": sorted(child_records, key=itemgetter("score"), reverse=True),
+                            "tsne_position": None,
+                            "files": [],
+                            "summary": valid_summary_content.get(pair),
+                        },
+                        segment,
+                        attachments,
+                    )
                 )
-                if not (has_node_hit or attachments or pair in valid_summary_scores):
-                    continue
-                node_score = (
-                    node_scores.get((segment.document_id, segment.index_node_id), 0.0) if segment.index_node_id else 0.0
-                )
-                score = valid_summary_scores.get(pair, node_score)
-            score = max([score] + [image_scores[attachment.document_id, attachment.id] for attachment in direct_files])
-            eligible_records.append(
-                (
-                    score,
-                    {
-                        "score": score,
-                        "child_chunks": sorted(child_records, key=itemgetter("score"), reverse=True),
-                        "tsne_position": None,
-                        "files": [],
-                        "summary": valid_summary_content.get(pair),
-                    },
-                    segment,
-                    attachments,
-                )
-            )
         eligible_records.sort(key=itemgetter(0), reverse=True)
         selected_records = eligible_records[:top_k] if top_k else eligible_records
         included_segment_ids = [segment.id for _, _, segment, _ in selected_records]

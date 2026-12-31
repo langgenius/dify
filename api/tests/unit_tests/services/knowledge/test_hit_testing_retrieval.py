@@ -47,6 +47,7 @@ from services.knowledge.hit_testing import adapters
 from services.knowledge.hit_testing.adapters import DatasetHitTestingGateway
 from services.knowledge.hit_testing.application import HitTestingApplicationService
 from services.knowledge.hit_testing.entities import HitTestingRequest
+from services.knowledge.retrieval.finalization import KnowledgeRetrievalFinalizer
 
 REF = DatasetRef("tenant", "dataset")
 CONTEXT = RequestContext("request", None, "viewer", REF.tenant_id)
@@ -264,6 +265,59 @@ def test_invalid_segment_and_child_owners_never_reach_response_or_authorization(
     assert [record.segment.content for record in records] == ["safe-segment"]
     assert records[0].score == 0.8
     assert [child.content for child in records[0].child_chunks] == (["safe-child"] if parent_child else [])
+
+
+def test_hit_testing_and_workflow_rank_segments_by_matched_scores(
+    gateway: DatasetHitTestingGateway,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing summary must not tie negative hits with a real zero before Top K."""
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                _document("document", IndexStructureType.PARENT_CHILD_INDEX),
+                _segment("last", "last-parent"),
+                _child("last-child", "last-node", "last"),
+                _segment("parent", "parent-node"),
+                _child("weak", "weak-node", "parent"),
+                _child("strong", "strong-node", "parent"),
+                _segment("zero", "zero-parent"),
+                _child("zero-child", "zero-node", "zero"),
+                _segment("image", "image-parent"),
+                _file("photo"),
+                _binding("photo", "image"),
+                _document("article"),
+                _segment("paragraph", "text-node", "article"),
+            ]
+        )
+
+    text_hit = _hit("text-node", score=-0.6)
+    text_hit.metadata["document_id"] = "article"
+    # A weaker duplicate of the same node must not overwrite the best hit.
+    duplicate_text_hit = _hit("text-node", score=-0.95)
+    duplicate_text_hit.metadata["document_id"] = "article"
+    hits = [
+        _hit("last-node", score=-0.9),
+        _hit("weak-node", score=-0.8),
+        text_hit,
+        duplicate_text_hit,
+        _hit("photo", image=True, score=-0.4),
+        _hit("strong-node", score=-0.2),
+        _hit("zero-node", score=0.0),
+    ]
+    monkeypatch.setattr(RetrievalService, "retrieve", create_autospec(RetrievalService.retrieve, return_value=hits))
+    response = HitTestingResponse.model_validate(
+        gateway.retrieve(CONTEXT, REF, HitTestingRequest("query", {"top_k": 4}, None, None)).response
+    )
+    workflow = KnowledgeRetrievalFinalizer(session_factory=sqlite_session_factory).finalize_response(
+        candidates=hits, tenant_id=REF.tenant_id, dataset_ids=[REF.dataset_id], top_k=4, retriever_from="workflow"
+    )
+
+    expected = [("zero", 0.0), ("parent", -0.2), ("image", -0.4), ("paragraph", -0.6)]
+    hit_scores = [(item.segment.id, item.score) for item in response.records if isinstance(item, HitTestingRecord)]
+    workflow_scores = [(source.metadata.segment_id, source.metadata.score) for source in workflow.sources]
+    assert (hit_scores, workflow_scores) == (expected, expected)
 
 
 def test_top_k_is_applied_after_current_segment_filtering(
