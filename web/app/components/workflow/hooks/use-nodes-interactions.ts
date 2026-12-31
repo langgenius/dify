@@ -36,7 +36,7 @@ import {
   X_OFFSET,
   Y_OFFSET,
 } from '../constants'
-import { getNodeUsedVars, updateNodeVars } from '../nodes/_base/components/variable/node-used-vars'
+import { getNodeUsedVars } from '../nodes/_base/components/variable/node-used-vars'
 import { useCreateInlineAgentBinding } from '../nodes/agent-v2/hooks'
 import {
   hasAgentV2OutputRoutes,
@@ -61,6 +61,7 @@ import {
   isClipboardNodeStructurallyValid,
   isClipboardValueCompatibleWithDefault,
   readWorkflowClipboard,
+  remapPastedReferences,
   sanitizeClipboardValueByDefault,
   writeWorkflowClipboard,
 } from '../utils/clipboard'
@@ -2033,13 +2034,7 @@ export const useNodesInteractions = () => {
         delete node.data._singleRunningStatus
         delete node.data._isSingleRun
       }
-      const remappedNode = getNodeUsedVars(node).reduce((currentNode, selector) => {
-        if (!Array.isArray(selector) || !selector.length) return currentNode
-        const mappedNodeId = idMapping[selector[0]!]
-        if (!mappedNodeId) return currentNode
-
-        return updateNodeVars(currentNode, selector, [mappedNodeId, ...selector.slice(1)])
-      }, node)
+      const remappedNode = { ...node, data: remapPastedReferences(node.data, idMapping) }
       nodesToPaste[index] = remappedNode
       pastedNodesMap[remappedNode.id] = remappedNode
     })

@@ -34,6 +34,39 @@ const isEdgeArray = (value: unknown): value is Edge[] => Array.isArray(value)
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
+const SELECTOR_KEY_REGEX = /(?:^|_)selector$|^(?:file|query|variables?)$/
+
+// Rewrites every reference to a copied node, wherever a node type stores it: value selectors and
+// {{#nodeId.name#}} text. Other string lists are left alone, since node ids can be plain words.
+export const remapPastedReferences = <T>(
+  value: T,
+  idMapping: Record<string, string>,
+  isSelector = false,
+): T => {
+  const remap = (item: unknown, itemIsSelector: boolean) =>
+    remapPastedReferences(item, idMapping, itemIsSelector)
+  const getMappedId = (id: string) => (Object.hasOwn(idMapping, id) ? idMapping[id]! : id)
+
+  if (typeof value === 'string')
+    return value.replace(/\{\{#([\w-]+)(?=\.)/g, (_, id: string) => `{{#${getMappedId(id)}`) as T
+
+  if (Array.isArray(value)) {
+    if (!isSelector || typeof value[0] !== 'string')
+      return value.map((item) => remap(item, isSelector)) as T
+    return [getMappedId(value[0]), ...value.slice(1)] as T
+  }
+
+  if (!isPlainObject(value)) return value
+
+  const isVariable = [value.type, value.input_type, value.value_type].includes('variable')
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      remap(item, SELECTOR_KEY_REGEX.test(key) || (key === 'value' && isVariable)),
+    ]),
+  ) as T
+}
+
 export const sanitizeClipboardValueByDefault = (
   defaultValue: unknown,
   incomingValue: unknown,
