@@ -144,7 +144,7 @@ jobs:
       # Codecov combines the shard uploads under the same commit and web flag.
       - name: Report coverage
         if: ${{ github.event_name != 'pull_request' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: web/coverage/coverage-final.json
           disable_search: true
@@ -208,7 +208,7 @@ jobs:
 
       - name: Report browser coverage
         if: ${{ !cancelled() && github.event_name != 'pull_request' && hashFiles('web/coverage/coverage-final.json') != '' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: web/coverage/coverage-final.json
           disable_search: true
@@ -289,7 +289,7 @@ jobs:
 
       - name: Report coverage
         if: ${{ github.event_name != 'pull_request' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: packages/dify-ui/coverage/coverage-final.json
           disable_search: true
