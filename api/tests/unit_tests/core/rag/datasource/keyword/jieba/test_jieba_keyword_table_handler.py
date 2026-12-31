@@ -148,6 +148,44 @@ def test_extract_keywords_suppresses_split_subtokens_of_compound_terms(
     assert keywords == {"st-771", "bus-controller", "bus", "device"}
 
 
+def test_extract_keywords_keeps_every_compound_term_past_the_cap(
+    fake_jieba: Callable[..., types.ModuleType],
+) -> None:
+    """Compound identifiers are never truncated, even when they exceed the cap."""
+    fake_jieba(default_tfidf=_RecordingTFIDF(keywords=["alpha", "beta"]))
+
+    handler = JiebaKeywordTableHandler()
+    keywords = handler.extract_keywords("st-771 bus-controller read-write alpha beta", max_keywords_per_chunk=2)
+
+    # All three identifiers stay recallable; the budget leaves no room for TF-IDF keywords.
+    assert keywords == {"st-771", "bus-controller", "read-write"}
+
+
+def test_extract_keywords_caps_tfidf_keywords_with_the_remaining_slots(
+    fake_jieba: Callable[..., types.ModuleType],
+) -> None:
+    """The cap applies to the merged result: compounds first, then top TF-IDF keywords."""
+    fake_jieba(default_tfidf=_RecordingTFIDF(keywords=["alpha", "beta", "gamma"]))
+
+    handler = JiebaKeywordTableHandler()
+    keywords = handler.extract_keywords("st-771 alpha beta gamma", max_keywords_per_chunk=3)
+
+    # One compound leaves two slots, filled in jieba's descending-score order.
+    assert keywords == {"st-771", "alpha", "beta"}
+
+
+def test_extract_keywords_applies_no_cap_when_max_is_none(
+    fake_jieba: Callable[..., types.ModuleType],
+) -> None:
+    """Callers that pass None (e.g. weight reranking) get every keyword."""
+    fake_jieba(default_tfidf=_RecordingTFIDF(keywords=["alpha", "beta", "gamma"]))
+
+    handler = JiebaKeywordTableHandler()
+    keywords = handler.extract_keywords("st-771 alpha beta gamma", max_keywords_per_chunk=None)
+
+    assert keywords == {"st-771", "alpha", "beta", "gamma"}
+
+
 def test_expand_tokens_with_subtokens_filters_stopwords_from_subtokens() -> None:
     handler = JiebaKeywordTableHandler()
 

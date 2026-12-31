@@ -124,6 +124,12 @@ class JiebaKeywordTableHandler:
         keyword set, bypassing jieba's segmentation for those terms. The loose
         sub-tokens are then removed so they don't pollute the index, unless they
         also appear on their own elsewhere in the text.
+
+        ``max_keywords_per_chunk`` is applied to the merged result rather than to
+        each source separately: every compound identifier is kept, and the
+        remaining slots go to the highest-scoring TF-IDF keywords. Truncating the
+        compound terms instead would leave the identifiers past the cap unindexed,
+        which is the very recall bug this method exists to fix.
         """
         keywords = self._tfidf.extract_tags(
             sentence=text,
@@ -131,24 +137,29 @@ class JiebaKeywordTableHandler:
         )
         # jieba.analyse.extract_tags returns an untyped list when withFlag is False by default.
         keywords = cast(list[str], keywords)
-        keyword_set = set(keywords)
 
         # Collect compound identifiers that jieba's segmenter would otherwise split.
         # Covers both hyphenated terms (e.g. "st-771", "read-write") and
-        # underscore-joined terms (e.g. "model_function_description"). These are
-        # added unconditionally because their presence in the text is an explicit
-        # authorial choice and they must match as whole units during retrieval.
+        # underscore-joined terms (e.g. "model_function_description"). Their presence
+        # in the text is an explicit authorial choice and they must match as whole
+        # units during retrieval, so none of them is dropped.
         compound_terms = list(dict.fromkeys(_COMPOUND_TERM_PATTERN.findall(text)))
-        if max_keywords_per_chunk is not None:
-            compound_terms = compound_terms[:max_keywords_per_chunk]
-        keyword_set.update(compound_terms)
 
         # Drop the loose subtokens jieba produced by splitting a compound term
         # (e.g. "st" and "771" from "st-771"), unless the subtoken also appears on
         # its own elsewhere in the text, in which case it is a real keyword.
         standalone_words = set(_WORD_PATTERN.findall(_COMPOUND_TERM_PATTERN.sub(" ", text)))
         subtoken_noise = {part for term in compound_terms for part in re.split(r"[_-]", term)}
-        keyword_set -= subtoken_noise - standalone_words
+        suppressed = subtoken_noise - standalone_words
+
+        # Fill whatever the compound terms leave of the budget with TF-IDF keywords,
+        # in the descending-score order jieba returned them.
+        tfidf_keywords = [keyword for keyword in dict.fromkeys(keywords) if keyword not in suppressed]
+        keyword_set = set(compound_terms)
+        if max_keywords_per_chunk is not None:
+            remaining_slots = max(max_keywords_per_chunk - len(keyword_set), 0)
+            tfidf_keywords = tfidf_keywords[:remaining_slots]
+        keyword_set.update(tfidf_keywords)
 
         return set(self._expand_tokens_with_subtokens(keyword_set))
 
