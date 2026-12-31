@@ -574,6 +574,19 @@ def test_unbounded_quota_neither_reserves_nor_deducts_credits() -> None:
     mock_deduct_credits.assert_not_called()
 
 
+def test_unlimited_quota_stream_commits_before_delivery() -> None:
+    """An unlimited bucket has no charge to settle, so its stream needs no terminal usage."""
+    provider_configuration = _system_provider_configuration(ProviderQuotaType.TRIAL, QuotaUnit.TOKENS, quota_limit=-1)
+    provider_manager = _provider_manager(provider_configuration)
+
+    with patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager):
+        reservation = reserve_llm_quota_for_model(tenant_id="tenant-id", provider="openai", model="gpt-4o")
+
+    assert reservation.credit_pool_reservation is None
+    assert not reservation.requires_settlement
+    assert reservation.commit_before_delivery is True
+
+
 def test_deduct_llm_quota_for_model_updates_free_quota_usage(quota_engine: Engine, sqlite_session: Session) -> None:
     usage = LLMUsage.empty_usage()
     usage.total_tokens = 3
