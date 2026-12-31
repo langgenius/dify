@@ -186,7 +186,14 @@ export class KnowledgeBaseClient extends DifyClient {
   async unbindTags(
     request: DatasetTagUnbindingRequest,
   ): Promise<DifyResponse<KnowledgeBaseResponse>> {
-    ensureNonEmptyString(request.tag_id, 'tag_id')
+    const tagIds: unknown = request.tag_ids
+    if (Array.isArray(tagIds) && tagIds.length > 0) {
+      ensureStringArray(tagIds, 'tag_ids')
+    } else if (tagIds !== undefined && tagIds !== null && !Array.isArray(tagIds)) {
+      throw new ValidationError('tag_ids must be a non-empty string array')
+    } else {
+      ensureNonEmptyString(request.tag_id, 'tag_id')
+    }
     ensureNonEmptyString(request.target_id, 'target_id')
     return this.http.request({
       method: 'POST',
