@@ -1986,6 +1986,74 @@ def test_previous_node_remote_url_file_mapping_is_not_truncated_in_workflow_cont
     assert not result.input_text_truncations
 
 
+def test_previous_node_long_text_output_is_not_truncated_under_default_limit():
+    long_text = "a" * 2500
+
+    class LongTextVariablePool(FakeVariablePool):
+        def get(self, selector):
+            if list(selector) == ["previous-node", "text"]:
+                return StringSegment(value=long_text)
+            return super().get(selector)
+
+    context = replace(_context(), variable_pool=LongTextVariablePool())
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {
+            "workflow_prompt": "Review {{#previous-node.text#}} before responding.",
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    user_prompt = _workflow_user_prompt(result)
+    assert f"  - previous-node.text: {long_text}" in user_prompt
+    assert "...[truncated]" not in user_prompt
+
+
+def test_previous_node_long_non_text_output_is_not_truncated_under_default_limit():
+    payload = {"data": "a" * 2500}
+
+    class LongObjectVariablePool(FakeVariablePool):
+        def get(self, selector):
+            if list(selector) == ["previous-node", "payload"]:
+                return SimpleNamespace(value=payload)
+            return super().get(selector)
+
+    context = replace(_context(), variable_pool=LongObjectVariablePool())
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {
+            "workflow_prompt": "Review {{#previous-node.payload#}} before responding.",
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    user_prompt = _workflow_user_prompt(result)
+    assert f"  - previous-node.payload: {payload}" in user_prompt
+    assert "...[truncated]" not in user_prompt
+
+
+def test_previous_node_non_text_output_respects_configured_max_length(monkeypatch: pytest.MonkeyPatch) -> None:
+    apply_config_overrides(monkeypatch, WORKFLOW_AGENT_V2_CONTEXT_VALUE_MAX_LENGTH=10)
+
+    class ListVariablePool(FakeVariablePool):
+        def get(self, selector):
+            if list(selector) == ["previous-node", "items"]:
+                return SimpleNamespace(value=[1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+            return super().get(selector)
+
+    context = replace(_context(), variable_pool=ListVariablePool())
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {
+            "workflow_prompt": "Review {{#previous-node.items#}} before responding.",
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    user_prompt = _workflow_user_prompt(result)
+    assert "  - previous-node.items: [1, 2, 3, ...[truncated]" in user_prompt
+
+
 # ── Agent config declaration layer ────────────────────────────────────────────
 
 

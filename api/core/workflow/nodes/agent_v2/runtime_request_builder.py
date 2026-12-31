@@ -123,7 +123,6 @@ _AGENT_STUB_FILE_TRANSFER_METHODS: Mapping[FileTransferMethod, AgentStubFileTran
 }
 _CANONICAL_DIFY_FILE_REFERENCE_PATTERN = r"^dify-file-ref:eyJyZWNvcmRfaWQiOi[A-Za-z0-9_-]+={0,2}$"
 _TRUNCATION_SUFFIX = "...[truncated]"
-_WORKFLOW_AGENT_NON_TEXT_CONTEXT_CHARACTER_LIMIT = 2_000
 
 
 class WorkflowAgentRuntimeRequestBuildError(ValueError):
@@ -682,14 +681,15 @@ class WorkflowAgentRuntimeRequestBuilder:
 
     @staticmethod
     def _summarize_value(value: Any) -> str:
-        """Render file mappings and retain the legacy preview limit for other values."""
+        """Render file mappings and apply the configured preview limit for other values."""
         prompt_payload, used_download_mapping = WorkflowAgentRuntimeRequestBuilder._resolve_prompt_payload_value(value)
         if used_download_mapping:
             return json.dumps(prompt_payload, ensure_ascii=False, separators=(",", ":"))
 
         text = str(value)
-        if len(text) > _WORKFLOW_AGENT_NON_TEXT_CONTEXT_CHARACTER_LIMIT:
-            return text[:_WORKFLOW_AGENT_NON_TEXT_CONTEXT_CHARACTER_LIMIT] + _TRUNCATION_SUFFIX
+        max_length = dify_config.WORKFLOW_AGENT_V2_CONTEXT_VALUE_MAX_LENGTH
+        if len(text) > max_length:
+            return text[:max_length] + _TRUNCATION_SUFFIX
         return text
 
     @classmethod
