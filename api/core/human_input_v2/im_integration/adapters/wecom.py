@@ -18,7 +18,6 @@ from wechatpy.exceptions import WeChatClientException
 
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters._provider_logging import log_provider_failure
-from core.human_input_v2.im_integration.adapters.avatar import AvatarReadError, read_avatars
 from core.human_input_v2.im_integration.adapters.credentials import WeComCredentials
 from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestFailure,
@@ -215,14 +214,6 @@ class _DirectoryUser(BaseModel):
     userid: StrictStr
     name: StrictStr | None = None
     email: StrictStr | None = None
-    avatar_url: str | None = Field(default=None, alias="avatar")
-
-    @field_validator("avatar_url", mode="before")
-    @classmethod
-    def _normalize_avatar_url(cls, value: object) -> str | None:
-        if not isinstance(value, str):
-            return None
-        return value.strip() or None
 
     @field_validator("email")
     @classmethod
@@ -340,7 +331,7 @@ class _WeComDirectory(IMDirectory):
         except WeChatClientException as error:
             _log_api_rejection(error, "read_directory")
             return DirectoryReadFailure(_DIRECTORY_READ_FAILED)
-        except (RequestsRequestError, ValidationError, _DirectoryBoundaryError, AvatarReadError) as error:
+        except (RequestsRequestError, ValidationError, _DirectoryBoundaryError) as error:
             log_provider_failure(
                 logger, IMProvider.WE_COM, "read_directory", reason=_DIRECTORY_READ_FAILED, error=error
             )
@@ -384,16 +375,14 @@ class _WeComDirectory(IMDirectory):
                     seen_department_ids,
                 )
 
-        avatars = read_avatars([user.avatar_url for user in entries])
         return Directory(
             tuple(
                 DirectoryEntry(
                     ProviderUserId(user.userid),
                     _optional_non_blank(user.name),
                     _optional_non_blank(user.email),
-                    avatar=avatar,
                 )
-                for user, avatar in zip(entries, avatars, strict=True)
+                for user in entries
             )
         )
 

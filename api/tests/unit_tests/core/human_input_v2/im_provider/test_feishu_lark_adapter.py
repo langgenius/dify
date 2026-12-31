@@ -3,10 +3,8 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from threading import Barrier, Lock
 from typing import Literal, overload, override
 
-import httpx
 import pytest
 from lark_oapi.core.exception import ObtainAccessTokenException
 from pydantic import ValidationError
@@ -456,7 +454,7 @@ def test_credentials_require_authoritative_root_department_proof(
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_directory_projects_avatar_from_captured_user(
+def test_directory_ignores_avatar_from_captured_user_without_downloading(
     monkeypatch: pytest.MonkeyPatch,
     provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
     mocker: MockerFixture,
@@ -465,139 +463,141 @@ def test_directory_projects_avatar_from_captured_user(
     gateway = FakeSDKGateway()
     gateway.user_responses.append(_page([json.loads(fixture.read_text())]))
     gateway.department_responses.append(_page([]))
-    mocker.patch(
-        "core.file.remote_fetcher.make_request",
-        return_value=httpx.Response(
-            200,
-            headers={"Content-Type": "image/png"},
-            content=b"avatar-image",
-            request=httpx.Request("GET", "https://example.invalid/avatar_240.png"),
-        ),
-    )
+    download = mocker.patch("core.file.remote_fetcher.make_request")
 
     result = _adapter(monkeypatch, provider, gateway).directory.read_directory()
 
     assert isinstance(result, Directory)
     assert len(result.entries) == 1
-    assert result.entries[0].avatar is not None
-    assert result.entries[0].avatar.mime_type == "image/png"
-    assert result.entries[0].avatar.data == b"avatar-image"
+    assert result.entries[0].provider_user_id == "sanitized-union_id"
+    download.assert_not_called()
 
 
-@pytest.mark.parametrize("avatar", [None, {}, {"avatar_240": " "}])
+@pytest.mark.parametrize("avatar", [None, {}, {"avatar_240": " "}, {"avatar_240": "https://example.invalid/a.png"}])
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_directory_accepts_unavailable_avatar(
-    monkeypatch: pytest.MonkeyPatch, avatar: object, provider: Literal[IMProvider.FEISHU, IMProvider.LARK]
+def test_directory_accepts_any_avatar_field_without_downloading(
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    avatar: object,
+    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
 ) -> None:
     gateway = FakeSDKGateway()
     gateway.user_responses.append(_page([{"union_id": "union_user", "avatar": avatar}]))
     gateway.department_responses.append(_page([]))
+    download = mocker.patch("core.file.remote_fetcher.make_request")
 
     result = _adapter(monkeypatch, provider, gateway).directory.read_directory()
 
-    assert isinstance(result, Directory)
-    assert result.entries[0].avatar is None
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_directory_downloads_avatars_in_bounded_batches(
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
-    monkeypatch: pytest.MonkeyPatch,
-    mocker: MockerFixture,
-) -> None:
-    gateway = FakeSDKGateway()
-    gateway.user_responses.append(
-        _page(
-            [
-                {"union_id": f"user-{index}", "avatar": {"avatar_240": f"https://example.invalid/avatar/{index}"}}
-                for index in range(10)
-            ]
-        )
-    )
-    gateway.department_responses.append(_page([]))
-    first_batch = Barrier(8)
-    lock = Lock()
-    active = 0
-    peak = 0
-
-    def download(_method: str, url: str, **_kwargs: object) -> httpx.Response:
-        nonlocal active, peak
-        index = int(url.rsplit("/", 1)[1])
-        with lock:
-            active += 1
-            peak = max(peak, active)
-        try:
-            if index < 8:
-                first_batch.wait(timeout=5)
-            return httpx.Response(
-                200,
-                headers={"Content-Type": "image/png"},
-                content=f"photo-{index}".encode(),
-                request=httpx.Request("GET", url),
-            )
-        finally:
-            with lock:
-                active -= 1
-
-    mocker.patch("core.file.remote_fetcher.make_request", side_effect=download)
-
-    result = _adapter(monkeypatch, provider, gateway).directory.read_directory()
-
-    assert isinstance(result, Directory)
-    assert peak == 8
-    assert [entry.provider_user_id for entry in result.entries] == [f"user-{index}" for index in range(10)]
-    assert [entry.avatar.data for entry in result.entries if entry.avatar is not None] == [
-        f"photo-{index}".encode() for index in range(10)
-    ]
+    assert result == Directory((DirectoryEntry(ProviderUserId("union_user"), None, None),))
+    download.assert_not_called()
 
 
 @pytest.mark.parametrize(
-    ("status", "content_type", "content", "missing"),
+    ("stage", "user_response", "department_response", "expected_error_type", "expected_code"),
     [
-        (404, "application/json", b"{}", True),
-        (403, "application/json", b"{}", False),
-        (500, "text/html", b"error", False),
-        (200, "text/html", b"login page", False),
-        (200, "image/png", b"", False),
+        (
+            "list-users",
+            TimeoutError("sensitive timeout https://secret.example/token"),
+            _page([]),
+            "TimeoutError",
+            None,
+        ),
+        (
+            "list-users",
+            ObtainAccessTokenException("sensitive token rejection", 10014, "sensitive token body"),
+            _page([]),
+            "ObtainAccessTokenException",
+            10014,
+        ),
+        (
+            "list-users",
+            {"code": 99991672, "msg": "sensitive provider payload", "data": {}},
+            _page([]),
+            "ProviderRejection",
+            99991672,
+        ),
+        (
+            "list-users",
+            {"code": 0, "data": None},
+            _page([]),
+            "MissingResponseData",
+            None,
+        ),
+        (
+            "list-departments",
+            _page([{"union_id": "union_user"}]),
+            RuntimeError("sensitive department failure"),
+            "RuntimeError",
+            None,
+        ),
+        (
+            "list-departments",
+            _page([{"union_id": "union_user"}]),
+            {"code": 40004, "msg": "sensitive department rejection", "data": {}},
+            "ProviderRejection",
+            40004,
+        ),
+        (
+            "list-departments",
+            _page([{"union_id": "union_user"}]),
+            {"code": None},
+            "ValidationError",
+            None,
+        ),
+        (
+            "list-departments",
+            _page([{"union_id": "union_user"}]),
+            {"code": 0, "data": None},
+            "MissingResponseData",
+            None,
+        ),
+        (
+            "list-departments",
+            _page([{"union_id": "union_user"}]),
+            _page([{}]),
+            "MissingDepartmentIdentity",
+            None,
+        ),
     ],
 )
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_directory_handles_missing_avatar_and_rejects_failed_avatar_download(
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
+def test_directory_failure_logs_safe_stage_and_error_type_without_leaking_payload(
     monkeypatch: pytest.MonkeyPatch,
-    mocker: MockerFixture,
-    status: int,
-    content_type: str,
-    content: bytes,
-    missing: bool,
+    caplog: pytest.LogCaptureFixture,
+    provider: Literal[IMProvider.FEISHU, IMProvider.LARK],
+    stage: str,
+    user_response: Mapping[str, object] | Exception,
+    department_response: Mapping[str, object] | Exception,
+    expected_error_type: str,
+    expected_code: int | None,
 ) -> None:
     gateway = FakeSDKGateway()
-    gateway.user_responses.append(
-        _page(
-            [
-                {"union_id": "first"},
-                {"union_id": "second", "avatar": {"avatar_240": "https://example.invalid/avatar.png"}},
-            ]
-        )
-    )
-    gateway.department_responses.append(_page([]))
-    response = httpx.Response(
-        status,
-        headers={"Content-Type": content_type},
-        content=content,
-        request=httpx.Request("GET", "https://example.invalid/avatar.png"),
-    )
-    mocker.patch("core.file.remote_fetcher.make_request", return_value=response)
+    gateway.user_responses.append(user_response)
+    gateway.department_responses.append(department_response)
 
-    result = _adapter(monkeypatch, provider, gateway).directory.read_directory()
+    with caplog.at_level("ERROR", logger=adapter_module.__name__):
+        result = _adapter(monkeypatch, provider, gateway).directory.read_directory()
 
-    if missing:
-        assert isinstance(result, Directory)
-        assert len(result.entries) == 2
-        assert result.entries[1].avatar is None
+    assert isinstance(result, DirectoryReadFailure)
+    expected_message = f"Feishu/Lark directory read failed at {stage} stage: error_type={expected_error_type}"
+    if expected_code is not None:
+        expected_message += f" provider_error_code={expected_code}"
+    matching = [
+        record
+        for record in caplog.records
+        if record.name == adapter_module.__name__ and record.getMessage() == expected_message
+    ]
+    assert len(matching) == 1
+    assert matching[0].exc_info is None
+    assert matching[0].__dict__.get("im_provider") == provider.value
+    assert matching[0].__dict__.get("stage") == stage
+    assert matching[0].__dict__.get("error_type") == expected_error_type
+    if expected_code is not None:
+        assert matching[0].__dict__.get("provider_error_code") == expected_code
     else:
-        assert isinstance(result, DirectoryReadFailure)
-    assert response.is_closed
+        assert "provider_error_code" not in matching[0].__dict__
+    assert "sensitive" not in caplog.text
+    assert "secret.example" not in caplog.text
 
 
 @pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])

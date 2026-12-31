@@ -14,7 +14,7 @@ from email.message import Message
 from http import HTTPStatus
 from string import punctuation
 from typing import ClassVar, Literal, override
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
@@ -56,7 +56,6 @@ from requests.exceptions import Timeout as RequestsTimeout
 from core.human_input import ButtonStyle
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters._provider_logging import log_provider_failure
-from core.human_input_v2.im_integration.adapters.avatar import AvatarReadError, read_avatars
 from core.human_input_v2.im_integration.adapters.credentials import MSTeamsCredentials
 from core.human_input_v2.im_integration.adapters.entities import (
     AuthenticatedIMEvent,
@@ -596,7 +595,7 @@ class _MSTeamsDirectory(IMDirectory):
                 error=error,
                 http_status=error.response.status_code,
             )
-        except (AvatarReadError, httpx.RequestError) as error:
+        except httpx.RequestError as error:
             log_provider_failure(
                 logger,
                 IMProvider.MS_TEAMS,
@@ -637,18 +636,13 @@ class _MSTeamsDirectory(IMDirectory):
                     http_status=response.status_code,
                 )
                 return DirectoryReadFailure("Microsoft Teams directory could not be read completely.")
-            avatars = read_avatars(
-                [f"{_GRAPH_USERS_URL}/{quote(user.id, safe='')}/photo/$value" for user in page.users],
-                headers=headers,
-            )
             entries.extend(
                 DirectoryEntry(
                     provider_user_id=ProviderUserId(user.id),
                     display_name=user.display_name,
                     email=user.mail,
-                    avatar=avatar,
                 )
-                for user, avatar in zip(page.users, avatars, strict=True)
+                for user in page.users
             )
             next_url = page.next_link
             if next_url is None:

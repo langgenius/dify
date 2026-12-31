@@ -66,7 +66,7 @@ code `99991663` and is classified as an authentication rejection.
 The captured `user_detail` object omits `name`, `enterprise_email`, and
 `avatar`. The later root-list response likewise omits those fields for both
 users. Its directory test checks their captured order, email projection, and
-missing names and avatars. Another test combines the successful user page with
+missing names. Another test combines the successful user page with
 the earlier department rejection to verify that failure discards accumulated
 users. Missing-message-ID cases remain explicit synthetic negative responses.
 
@@ -87,7 +87,7 @@ connection after the provider rejects discovery.
 
 Shared Feishu/Lark adapter, Webhook, and STREAM behavior tests run against both
 typed provider wrappers. This includes authentication failures, strict complete
-directory reads, avatar downloads, ambiguous sends, persisted message references,
+directory reads, ambiguous sends, persisted message references,
 signature/encryption rejection, consumer acceptance, wire ACK draining, shutdown
 failures, and independent resource lifecycles. Synthetic callback contract tests
 also run for both provider discriminators and both ingress kinds, covering

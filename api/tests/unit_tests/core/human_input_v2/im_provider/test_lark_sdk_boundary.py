@@ -398,11 +398,11 @@ def test_lark_directory_does_not_publish_the_scoped_user_when_root_access_is_den
 
 
 @pytest.mark.usefixtures("replay")
-def test_lark_directory_preserves_captured_order_and_missing_names_and_avatars() -> None:
+def test_lark_directory_preserves_captured_order_and_missing_names() -> None:
     assert LarkIMProviderAdapter(_credentials()).directory.read_directory() == Directory(
         (
-            DirectoryEntry(ProviderUserId("union_lark_user"), None, "lark-user@example.invalid", None),
-            DirectoryEntry(ProviderUserId("union_lark_user_2"), None, "lark-user-2@example.invalid", None),
+            DirectoryEntry(ProviderUserId("union_lark_user"), None, "lark-user@example.invalid"),
+            DirectoryEntry(ProviderUserId("union_lark_user_2"), None, "lark-user-2@example.invalid"),
         )
     )
 
