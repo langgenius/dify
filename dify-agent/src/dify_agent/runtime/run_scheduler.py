@@ -242,6 +242,16 @@ class RunScheduler:
                 _ = runner_task.cancel()
             _ = await asyncio.shield(asyncio.gather(runner_task, return_exceptions=True))
 
+        async def finalize_cancellation(intent: RunCancellationIntent) -> None:
+            """Publish cancellation with the terminal state available after runner cleanup."""
+            _ = await self.store.finalize_cancellation(
+                record.run_id,
+                intent,
+                session_snapshot=runner.terminal_session_snapshot,
+                usage=runner.terminal_usage,
+                tool_call_limits=runner.terminal_tool_call_limits,
+            )
+
         try:
             _ = await asyncio.wait((runner_task, observer_task), return_when=asyncio.FIRST_COMPLETED)
             if observer_task.done():
@@ -261,23 +271,11 @@ class RunScheduler:
                     if not finalization.applied and finalization.status == "running":
                         intent = await self.store.get_cancellation_intent(record.run_id)
                         if intent is not None:
-                            _ = await self.store.finalize_cancellation(
-                                record.run_id,
-                                intent,
-                                session_snapshot=runner.terminal_session_snapshot,
-                                usage=runner.terminal_usage,
-                                tool_call_limits=runner.terminal_tool_call_limits,
-                            )
+                            await finalize_cancellation(intent)
                     raise
 
                 await cancel_runner_and_wait()
-                _ = await self.store.finalize_cancellation(
-                    record.run_id,
-                    intent,
-                    session_snapshot=runner.terminal_session_snapshot,
-                    usage=runner.terminal_usage,
-                    tool_call_limits=runner.terminal_tool_call_limits,
-                )
+                await finalize_cancellation(intent)
             else:
                 runner_error: Exception | None = None
                 try:
@@ -293,13 +291,7 @@ class RunScheduler:
 
                 intent = await self.store.get_cancellation_intent(record.run_id)
                 if intent is not None:
-                    _ = await self.store.finalize_cancellation(
-                        record.run_id,
-                        intent,
-                        session_snapshot=runner.terminal_session_snapshot,
-                        usage=runner.terminal_usage,
-                        tool_call_limits=runner.terminal_tool_call_limits,
-                    )
+                    await finalize_cancellation(intent)
                 if runner_error is not None:
                     raise runner_error
         except asyncio.CancelledError:
@@ -308,13 +300,7 @@ class RunScheduler:
             await cancel_runner_and_wait()
             intent = await self.store.get_cancellation_intent(record.run_id)
             if intent is not None:
-                _ = await self.store.finalize_cancellation(
-                    record.run_id,
-                    intent,
-                    session_snapshot=runner.terminal_session_snapshot,
-                    usage=runner.terminal_usage,
-                    tool_call_limits=runner.terminal_tool_call_limits,
-                )
+                await finalize_cancellation(intent)
             else:
                 finalization = await self._mark_cancelled_run_failed(
                     record.run_id,
@@ -325,13 +311,7 @@ class RunScheduler:
                 if finalization is not None and not finalization.applied and finalization.status == "running":
                     intent = await self.store.get_cancellation_intent(record.run_id)
                     if intent is not None:
-                        _ = await self.store.finalize_cancellation(
-                            record.run_id,
-                            intent,
-                            session_snapshot=runner.terminal_session_snapshot,
-                            usage=runner.terminal_usage,
-                            tool_call_limits=runner.terminal_tool_call_limits,
-                        )
+                        await finalize_cancellation(intent)
             raise
         except Exception:
             logger.exception("scheduled run failed", extra={"run_id": record.run_id})
