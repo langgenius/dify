@@ -1,10 +1,11 @@
 import type { ReactElement } from 'react'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
 import { useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { ToolType } from '@/app/components/workflow/block-selector/types'
 import { NodeEditorAvatars } from '@/app/components/workflow/collaboration/components/node-editors'
@@ -21,6 +22,7 @@ import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { hasErrorHandleNode } from '@/app/components/workflow/utils/workflow'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { consoleQuery } from '@/service/console'
 import useInspectVarsCrud from '../../hooks/use-inspect-vars-crud'
 import { useNodePluginInstallation } from '../../hooks/use-node-plugin-installation'
 import { useToolIconSources } from '../../hooks/use-tool-icon'
@@ -54,6 +56,23 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
   const { handleNodeIterationChildSizeChange } = useNodeIterationInteractions()
   const { handleNodeLoopChildSizeChange } = useNodeLoopInteractions()
   const toolIcons = useToolIconSources(data)
+  const isWorkflowTool = data.type === BlockEnum.Tool && data.provider_type === ToolType.Workflow
+  const { data: workflowTools } = useQuery({
+    ...consoleQuery.workspaces.current.tools.workflow.get.queryOptions({
+      select: selectToolsWithProvider,
+    }),
+    enabled: isWorkflowTool,
+  })
+
+  // Get the latest provider name for workflow tools
+  const displayTitle = useMemo(() => {
+    if (isWorkflowTool) {
+      const latestTool = workflowTools?.find((tool) => tool.id === data.provider_id)
+      return latestTool?.name || data.title
+    }
+    return data.title
+  }, [isWorkflowTool, data.provider_id, data.title, workflowTools])
+
   const { data: currentUserId } = useSuspenseQuery({
     ...userProfileQueryOptions(),
     select: (data) => data.profile.id,
@@ -217,8 +236,8 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
           <div className="me-1 flex min-w-0 grow items-center">
             <BlockIcon className="me-2 shrink-0" type={data.type} size="md" {...toolIcons} />
             <div className="flex min-w-0 grow items-center system-sm-semibold-uppercase text-text-primary">
-              <div title={data.title} className="min-w-0 grow truncate">
-                {data.title}
+              <div title={displayTitle} className="min-w-0 grow truncate">
+                {displayTitle}
               </div>
               {editors.length > 0 && (
                 <div className="ms-3 flex shrink-0">
