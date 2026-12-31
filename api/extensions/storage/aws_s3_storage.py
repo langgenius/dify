@@ -1,21 +1,20 @@
 import logging
-from collections.abc import Generator
 from pathlib import Path
-from typing import override
+from typing import NoReturn, override
 from urllib.parse import quote
 
 import boto3
 from boto3.s3.transfer import TransferConfig
 from botocore.client import Config
-from botocore.exceptions import BotoCoreError, ClientError
+from botocore.exceptions import ClientError
 
 from configs import dify_config
-from extensions.storage.base_storage import BaseStorage
+from extensions.storage.s3_compatible_storage import S3CompatibleStorage
 
 logger = logging.getLogger(__name__)
 
 
-class AwsS3Storage(BaseStorage):
+class AwsS3Storage(S3CompatibleStorage):
     """Implementation for Amazon Web Services S3 storage."""
 
     def __init__(self):
@@ -67,23 +66,6 @@ class AwsS3Storage(BaseStorage):
                 raise
 
     @override
-    def save(self, filename, data):
-        self.client.put_object(Bucket=self.bucket_name, Key=filename, Body=data)
-
-    @override
-    def save_if_absent(self, filename: str, data: bytes) -> bool:
-        """Atomically create an object with the S3 conditional-write precondition."""
-        try:
-            self.client.put_object(Bucket=self.bucket_name, Key=filename, Body=data, IfNoneMatch="*")
-        except ClientError as error:
-            if error.response.get("Error", {}).get("Code") == "PreconditionFailed":
-                return False
-            raise OSError("S3 atomic creation failed") from None
-        except BotoCoreError:
-            raise OSError("S3 atomic creation failed") from None
-        return True
-
-    @override
     def save_from_path(self, key: str, source: Path) -> None:
         """Upload a completed local file with one multipart transfer at a time."""
         self.client.upload_file(
@@ -94,55 +76,12 @@ class AwsS3Storage(BaseStorage):
         )
 
     @override
-    def load_once(self, filename: str) -> bytes:
-        try:
-            data: bytes = self.client.get_object(Bucket=self.bucket_name, Key=filename)["Body"].read()
-        except ClientError as ex:
-            if ex.response.get("Error", {}).get("Code") == "NoSuchKey":
-                raise FileNotFoundError("File not found") from ex
-            raise OSError("S3 read failed") from None
-        except BotoCoreError:
-            raise OSError("S3 read failed") from None
-        return data
-
-    @override
-    def load_stream(self, filename: str) -> Generator:
-        try:
-            response = self.client.get_object(Bucket=self.bucket_name, Key=filename)
-            yield from response["Body"].iter_chunks()
-        except ClientError as ex:
-            if ex.response.get("Error", {}).get("Code") == "NoSuchKey":
-                raise FileNotFoundError("file not found") from ex
-            elif "reached max retries" in str(ex):
-                raise ValueError("please do not request the same file too frequently") from ex
-            else:
-                raise
-
-    @override
-    def download(self, filename, target_filepath):
-        self.client.download_file(self.bucket_name, filename, target_filepath)
-
-    @override
-    def exists(self, filename):
-        try:
-            return self.exists_for_read(filename)
-        except ClientError:
-            return False
-
-    @override
-    def exists_for_read(self, filename: str) -> bool:
-        """Distinguish missing objects from access, throttling and bucket failures."""
-        try:
-            self.client.head_object(Bucket=self.bucket_name, Key=filename)
-        except ClientError as exc:
-            if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
-                return False
-            raise
-        return True
-
-    @override
-    def delete(self, filename: str):
-        self.client.delete_object(Bucket=self.bucket_name, Key=filename)
+    def _raise_load_stream_error(self, ex: ClientError) -> NoReturn:
+        if self._is_missing_key(ex):
+            raise FileNotFoundError("file not found") from ex
+        if "reached max retries" in str(ex):
+            raise ValueError("please do not request the same file too frequently") from ex
+        raise ex
 
     @override
     def generate_presigned_url(
