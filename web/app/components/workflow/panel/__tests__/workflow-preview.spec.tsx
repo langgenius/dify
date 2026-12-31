@@ -14,6 +14,7 @@ import {
 } from '@/app/components/workflow/__tests__/fixtures'
 import { UserActionButtonType } from '@/app/components/workflow/nodes/human-input/types'
 import { BlockEnum, InputVarType, WorkflowRunningStatus } from '@/app/components/workflow/types'
+import { useWorkflowGeneratorStore } from '@/app/components/workflow/workflow-generator/store'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { submitHumanInputForm } from '@/service/workflow'
@@ -26,6 +27,7 @@ const renderWorkflowEditor = createRouterTestRenderer(renderWorkflowEditorWithou
 
 vi.mock('@/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config')>()),
+  ENABLE_FEATURE_PREVIEW: true,
   ENABLE_HITL_IM: true,
 }))
 
@@ -250,6 +252,7 @@ beforeEach(() => {
   mockSubmitHumanInputForm.mockReset().mockResolvedValue({ result: 'success' })
   vi.mocked(copy).mockReset().mockResolvedValue(true)
   vi.spyOn(toast, 'success')
+  useWorkflowGeneratorStore.setState({ isOpen: false })
   preflight.mockReset().mockResolvedValue({ ready: true, credentials: [] })
   credentialInfo.mockReset().mockResolvedValue({
     credentials: [
@@ -266,6 +269,47 @@ beforeEach(() => {
   })
 })
 afterEach(() => vi.restoreAllMocks())
+
+const createFailedRun = (error: string) =>
+  createPreviewRunningData({
+    result: createWorkflowResult({ status: WorkflowRunningStatus.Failed, error: 'Run failed' }),
+    tracing: [createNodeTracing({ title: 'Summarize', status: 'failed', error })],
+  })
+
+it.each([
+  { mode: 'workflow' as const, error: 'Variable summary not found' },
+  { mode: 'advanced-chat' as const, error: 'Variable summary not found' },
+  { mode: 'workflow' as const, error: "Variable 'summary' does not exist" },
+  { mode: 'workflow' as const, error: "Variable ['upstream', 'output'] does not exist" },
+])('opens refine for $mode when failed with "$error"', async ({ mode, error }) => {
+  const user = userEvent.setup()
+  renderPreview({
+    resource: { kind: 'app', appId: 'app-1', mode, collaborationEnabled: false },
+    initialStoreState: { workflowRunningData: createFailedRun(error) },
+  })
+
+  await user.click(screen.getByRole('button', { name: /workflowGenerator\.refineTitle/i }))
+
+  expect(useWorkflowGeneratorStore.getState()).toMatchObject({
+    isOpen: true,
+    intent: 'refine',
+    mode,
+    currentAppMode: mode,
+    currentAppId: 'app-1',
+    initialInstruction: expect.stringContaining(error),
+  })
+})
+
+it('does not offer workflow refinement for a provider failure', () => {
+  renderPreview({
+    resource: { kind: 'app', appId: 'app-1', mode: 'workflow', collaborationEnabled: false },
+    initialStoreState: { workflowRunningData: createFailedRun('Provider quota exceeded') },
+  })
+
+  expect(
+    screen.queryByRole('button', { name: /workflowGenerator\.refineTitle/i }),
+  ).not.toBeInTheDocument()
+})
 
 it('validates the real input form before starting a run and clears the preview state on close', async () => {
   const user = userEvent.setup()
