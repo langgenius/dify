@@ -4,6 +4,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { noop } from '@tanstack/react-query'
 import flow from 'es-toolkit/compat/flow'
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from 'react'
+import { useLocale } from '#i18n'
 import { preprocessLaTeX, preprocessThinkTag } from './markdown-utils'
 
 let loadedStreamdownWrapper: ComponentType<StreamdownWrapperProps> | undefined
@@ -45,6 +46,7 @@ export type MarkdownProps = {
 >
 
 export const Markdown = memo((props: MarkdownProps) => {
+  const locale = useLocale()
   const {
     content,
     customComponents = EMPTY_COMPONENTS,
@@ -63,6 +65,7 @@ export const Markdown = memo((props: MarkdownProps) => {
 
   return (
     <div
+      dir={locale === 'fa-IR' || locale === 'ar-TN' ? 'rtl' : undefined}
       className={cn('markdown-body', 'text-text-primary!', className)}
       data-testid="markdown-body"
     >

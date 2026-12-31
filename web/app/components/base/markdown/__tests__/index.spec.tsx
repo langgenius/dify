@@ -1,5 +1,8 @@
 import { render, screen } from '@testing-library/react'
+import { useLocale } from '#i18n'
 import { Markdown } from '../index'
+
+vi.mock('#i18n', () => ({ useLocale: vi.fn(() => 'en-US') }))
 
 const { mockReactMarkdownWrapper } = vi.hoisted(() => ({
   mockReactMarkdownWrapper: vi.fn(),
@@ -23,7 +26,21 @@ const getLastWrapperProps = (): CapturedProps => {
 describe('Markdown', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(useLocale).mockReturnValue('en-US')
   })
+
+  it.each(['fa-IR', 'ar-TN'] as const)(
+    'updates the reading direction when %s changes to English',
+    (locale) => {
+      vi.mocked(useLocale).mockReturnValue(locale)
+      const { rerender } = render(<Markdown content="سلام" />)
+      expect(screen.getByTestId('markdown-body')).toHaveAttribute('dir', 'rtl')
+
+      vi.mocked(useLocale).mockReturnValue('en-US')
+      rerender(<Markdown content="Hello" />)
+      expect(screen.getByTestId('markdown-body')).not.toHaveAttribute('dir')
+    },
+  )
 
   it.each(['', ' \n ', '---', ' *** ', '___', '- - -'])(
     'should leave empty or divider-only Markdown unrendered (%s)',
