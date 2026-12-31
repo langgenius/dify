@@ -259,6 +259,7 @@ def test_retriever_thread_exception_sets_error_span_and_is_collected(
             attachment_id=None,
             cancel_event=cancel_event,
             exceptions=thread_exceptions,
+            search_outcomes=[],
         )
 
     retrieval_span = next(
@@ -294,6 +295,7 @@ def test_retriever_thread_exception_emits_skip_event_when_requested(
             metadata_condition=None,
             attachment_ids=None,
             all_documents=documents,
+            search_outcomes=[],
         )
 
     parent_span = next(
