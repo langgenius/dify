@@ -33,7 +33,11 @@ from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowRun, WorkflowType
-from repositories.api_workflow_run_repository import APIWorkflowRunRepository, AppWorkflowRunStats
+from repositories.api_workflow_run_repository import (
+    APIWorkflowRunRepository,
+    AppWorkflowRunStats,
+    empty_workflow_run_status_counts,
+)
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.types import (
@@ -577,6 +581,8 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
             WHERE rn = 1
         """
 
+        status_counts = empty_workflow_run_status_counts()
+
         # If status is provided, count the latest version of each run.
         if status:
             escaped_status = escape_sql_string(status)
@@ -588,14 +594,9 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
                 )
                 count = results[0]["count"] if results and len(results) > 0 else 0
 
-                return {
-                    "total": count,
-                    "running": count if status == "running" else 0,
-                    "succeeded": count if status == "succeeded" else 0,
-                    "failed": count if status == "failed" else 0,
-                    "stopped": count if status == "stopped" else 0,
-                    "partial-succeeded": count if status == "partial-succeeded" else 0,
-                }
+                if status in status_counts:
+                    status_counts[status] = count
+                return {"total": count} | status_counts
             except Exception:
                 logger.exception("Failed to get workflow runs count")
                 raise
@@ -608,15 +609,6 @@ class LogstoreAPIWorkflowRunRepository(APIWorkflowRunRepository):
                 query="*",
                 logstore=AliyunLogStore.workflow_execution_logstore,
             )
-
-            # Build response
-            status_counts = {
-                "running": 0,
-                "succeeded": 0,
-                "failed": 0,
-                "stopped": 0,
-                "partial-succeeded": 0,
-            }
 
             total = 0
             for result in results:

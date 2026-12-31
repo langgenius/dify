@@ -187,7 +187,9 @@ export type AdvancedChatWorkflowRunPaginationResponse = {
 export type WorkflowRunCountResponse = {
   failed: number
   partial_succeeded: number
+  paused: number
   running: number
+  scheduled: number
   stopped: number
   succeeded: number
   total: number
@@ -6350,7 +6352,14 @@ export type GetAppsByAppIdAdvancedChatWorkflowRunsData = {
   query?: {
     last_id?: string
     limit?: number
-    status?: 'failed' | 'partial-succeeded' | 'running' | 'stopped' | 'succeeded'
+    status?:
+      | 'failed'
+      | 'partial-succeeded'
+      | 'paused'
+      | 'running'
+      | 'scheduled'
+      | 'stopped'
+      | 'succeeded'
     triggered_from?: 'app-run' | 'debugging'
   }
   url: '/apps/{app_id}/advanced-chat/workflow-runs'
@@ -6377,7 +6386,14 @@ export type GetAppsByAppIdAdvancedChatWorkflowRunsCountData = {
     app_id: string
   }
   query?: {
-    status?: 'failed' | 'partial-succeeded' | 'running' | 'stopped' | 'succeeded'
+    status?:
+      | 'failed'
+      | 'partial-succeeded'
+      | 'paused'
+      | 'running'
+      | 'scheduled'
+      | 'stopped'
+      | 'succeeded'
     time_range?: string
     triggered_from?: 'app-run' | 'debugging'
   }
@@ -9718,7 +9734,14 @@ export type GetAppsByAppIdWorkflowRunsData = {
   query?: {
     last_id?: string
     limit?: number
-    status?: 'failed' | 'partial-succeeded' | 'running' | 'stopped' | 'succeeded'
+    status?:
+      | 'failed'
+      | 'partial-succeeded'
+      | 'paused'
+      | 'running'
+      | 'scheduled'
+      | 'stopped'
+      | 'succeeded'
     triggered_from?: 'app-run' | 'debugging'
   }
   url: '/apps/{app_id}/workflow-runs'
@@ -9745,7 +9768,14 @@ export type GetAppsByAppIdWorkflowRunsCountData = {
     app_id: string
   }
   query?: {
-    status?: 'failed' | 'partial-succeeded' | 'running' | 'stopped' | 'succeeded'
+    status?:
+      | 'failed'
+      | 'partial-succeeded'
+      | 'paused'
+      | 'running'
+      | 'scheduled'
+      | 'stopped'
+      | 'succeeded'
     time_range?: string
     triggered_from?: 'app-run' | 'debugging'
   }

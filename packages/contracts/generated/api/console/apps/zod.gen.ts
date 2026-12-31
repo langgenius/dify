@@ -169,7 +169,9 @@ export const zAppDeployUnavailableError = zErrorResponse.and(
 export const zWorkflowRunCountResponse = z.object({
   failed: z.int(),
   partial_succeeded: z.int(),
+  paused: z.int(),
   running: z.int(),
+  scheduled: z.int(),
   stopped: z.int(),
   succeeded: z.int(),
   total: z.int(),
@@ -8677,7 +8679,9 @@ export const zGetAppsByAppIdAdvancedChatWorkflowRunsPath = z.object({
 export const zGetAppsByAppIdAdvancedChatWorkflowRunsQuery = z.object({
   last_id: z.string().optional(),
   limit: z.int().gte(1).lte(100).optional().default(20),
-  status: z.enum(['failed', 'partial-succeeded', 'running', 'stopped', 'succeeded']).optional(),
+  status: z
+    .enum(['failed', 'partial-succeeded', 'paused', 'running', 'scheduled', 'stopped', 'succeeded'])
+    .optional(),
   triggered_from: z.enum(['app-run', 'debugging']).optional(),
 })
 
@@ -8692,7 +8696,9 @@ export const zGetAppsByAppIdAdvancedChatWorkflowRunsCountPath = z.object({
 })
 
 export const zGetAppsByAppIdAdvancedChatWorkflowRunsCountQuery = z.object({
-  status: z.enum(['failed', 'partial-succeeded', 'running', 'stopped', 'succeeded']).optional(),
+  status: z
+    .enum(['failed', 'partial-succeeded', 'paused', 'running', 'scheduled', 'stopped', 'succeeded'])
+    .optional(),
   time_range: z.string().optional(),
   triggered_from: z.enum(['app-run', 'debugging']).optional(),
 })
@@ -10243,7 +10249,9 @@ export const zGetAppsByAppIdWorkflowRunsPath = z.object({
 export const zGetAppsByAppIdWorkflowRunsQuery = z.object({
   last_id: z.string().optional(),
   limit: z.int().gte(1).lte(100).optional().default(20),
-  status: z.enum(['failed', 'partial-succeeded', 'running', 'stopped', 'succeeded']).optional(),
+  status: z
+    .enum(['failed', 'partial-succeeded', 'paused', 'running', 'scheduled', 'stopped', 'succeeded'])
+    .optional(),
   triggered_from: z.enum(['app-run', 'debugging']).optional(),
 })
 
@@ -10257,7 +10265,9 @@ export const zGetAppsByAppIdWorkflowRunsCountPath = z.object({
 })
 
 export const zGetAppsByAppIdWorkflowRunsCountQuery = z.object({
-  status: z.enum(['failed', 'partial-succeeded', 'running', 'stopped', 'succeeded']).optional(),
+  status: z
+    .enum(['failed', 'partial-succeeded', 'paused', 'running', 'scheduled', 'stopped', 'succeeded'])
+    .optional(),
   time_range: z.string().optional(),
   triggered_from: z.enum(['app-run', 'debugging']).optional(),
 })

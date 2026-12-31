@@ -76,6 +76,7 @@ from repositories.api_workflow_run_repository import (
     AppWorkflowRunStats,
     RunsWithRelatedCountsDict,
     WorkflowRunCleanupRef,
+    empty_workflow_run_status_counts,
 )
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.types import (
@@ -430,13 +431,7 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
         """
         Get workflow runs count statistics grouped by status.
         """
-        _initial_status_counts = {
-            "running": 0,
-            "succeeded": 0,
-            "failed": 0,
-            "stopped": 0,
-            "partial-succeeded": 0,
-        }
+        status_counts = empty_workflow_run_status_counts()
 
         with self._session_maker() as session:
             # Build base where conditions
@@ -457,13 +452,9 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
                 count_stmt = select(func.count(WorkflowRun.id)).where(*base_conditions, WorkflowRun.status == status)
                 total = session.scalar(count_stmt) or 0
 
-                result = {"total": total} | _initial_status_counts
-
-                # Set the count for the filtered status
-                if status in result:
-                    result[status] = total
-
-                return result
+                if status in status_counts:
+                    status_counts[status] = total
+                return {"total": total} | status_counts
 
             # No status filter - get counts grouped by status
             base_stmt = (
@@ -474,9 +465,6 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
 
             # Execute query
             results = session.execute(base_stmt).all()
-
-            # Build response dictionary
-            status_counts = _initial_status_counts.copy()
 
             total = 0
             for status_val, count in results:

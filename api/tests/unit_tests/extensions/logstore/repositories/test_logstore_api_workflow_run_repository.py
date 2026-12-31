@@ -80,6 +80,33 @@ def _repository(rows: list[dict[str, object]]) -> tuple[LogstoreAPIWorkflowRunRe
     return repository, client
 
 
+def test_run_counts_include_paused_and_scheduled_runs() -> None:
+    repository, _ = _repository(
+        [
+            {"status": "succeeded", "count": 1},
+            {"status": "paused", "count": 2},
+            {"status": "scheduled", "count": 3},
+        ]
+    )
+
+    counts = repository.get_workflow_runs_count("tenant-1", "app-1", "debugging")
+
+    assert counts["total"] == 6
+    assert counts["paused"] == 2
+    assert counts["scheduled"] == 3
+    assert sum(count for key, count in counts.items() if key != "total") == counts["total"]
+
+
+@pytest.mark.parametrize("status", ["paused", "scheduled"])
+def test_filtered_run_counts_assign_the_total_to_the_requested_status(status: str) -> None:
+    repository, _ = _repository([{"count": 2}])
+
+    counts = repository.get_workflow_runs_count("tenant-1", "app-1", "debugging", status=status)
+
+    assert counts[status] == counts["total"] == 2
+    assert counts["running"] == 0
+
+
 _APPS = {"app-1": "tenant-1", "app-'2": "tenant-1"}
 _SOURCES = [WorkflowRunTriggeredFrom.APP_RUN, WorkflowRunTriggeredFrom.WEBHOOK]
 

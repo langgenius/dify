@@ -69,6 +69,22 @@ def workflow_run(sqlite_session_factory: sessionmaker[Session]) -> WorkflowRun:
     return run
 
 
+def test_paused_run_contributes_to_grouped_and_filtered_counts(
+    sqlite_session_factory: sessionmaker[Session], workflow_run: WorkflowRun
+) -> None:
+    repository = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+    for status in (None, "paused"):
+        counts = repository.get_workflow_runs_count(
+            tenant_id=workflow_run.tenant_id,
+            app_id=workflow_run.app_id,
+            triggered_from=workflow_run.triggered_from,
+            status=status,
+        )
+
+        assert counts["total"] == counts["paused"] == 1
+        assert counts["running"] == counts["scheduled"] == 0
+
+
 @pytest.mark.parametrize("owner_scope", ["matching", "other_tenant", "other_app", "missing_run"])
 def test_locked_workflow_run_read_requires_complete_owner_scope(
     sqlite_session_factory: sessionmaker[Session], workflow_run: WorkflowRun, owner_scope: str
