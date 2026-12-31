@@ -7,7 +7,7 @@
   "codegen.overwriteConfirmTitle": "覆蓋現有程式碼？",
   "codegen.title": "程式碼生成器",
   "generate.apply": "應用",
-  "generate.codeGenInstructionPlaceHolderLine": "反饋越詳細，例如輸入和輸出的數據類型以及變數的處理方式，程式碼生成就會越準確。",
+  "generate.codeGenInstructionPlaceHolderLine": "回饋越詳細，例如輸入和輸出的資料類型以及變數的處理方式，程式碼生成就會越準確。",
   "generate.description": "提示生成器使用配置的模型來優化提示，以獲得更高的品質和更好的結構。請寫出清晰詳細的說明。",
   "generate.dismiss": "解散",
   "generate.generate": "生成",

@@ -67,7 +67,7 @@
   "nodes.humanInput.insertInputField.options": "選項",
   "nodes.humanInput.insertInputField.prePopulateField": "預填充欄位",
   "nodes.humanInput.insertInputField.prePopulateFieldPlaceholder": "新增<staticContent/>或<variable/>,使用者將首先看到此內容,或留空。",
-  "nodes.humanInput.insertInputField.saveResponseAs": "保存響應為",
+  "nodes.humanInput.insertInputField.saveResponseAs": "儲存回應為",
   "nodes.humanInput.insertInputField.saveResponseAsPlaceholder": "命名此變數以便稍後引用",
   "nodes.humanInput.insertInputField.staticContent": "靜態內容",
   "nodes.humanInput.insertInputField.title": "插入輸入欄位",

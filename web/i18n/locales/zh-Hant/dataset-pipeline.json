@@ -42,7 +42,7 @@
   "inputFieldPanel.editInputField": "編輯輸入欄位",
   "inputFieldPanel.error.variableDuplicate": "變數名稱已存在。請選擇其他名稱。",
   "inputFieldPanel.globalInputs.title": "所有入口的全域輸入",
-  "inputFieldPanel.globalInputs.tooltip": "全域輸入在所有節點之間共用。使用者在選擇任何數據源時需要填寫它們。例如，分隔符號和最大區塊長度等欄位可以統一套用至多個資料來源。只有資料來源變數所參考的輸入欄位才會出現在第一個步驟 （資料來源） 中。所有其他欄位都會顯示在第二個步驟 （處理文件） 中。",
+  "inputFieldPanel.globalInputs.tooltip": "全域輸入在所有節點之間共用。使用者在選擇任何資料來源時需要填寫它們。例如，分隔符號和最大區塊長度等欄位可以統一套用至多個資料來源。只有資料來源變數所參考的輸入欄位才會出現在第一個步驟 （資料來源） 中。所有其他欄位都會顯示在第二個步驟 （處理文件） 中。",
   "inputFieldPanel.preview.stepOneTitle": "資料來源",
   "inputFieldPanel.preview.stepTwoTitle": "處理文件",
   "inputFieldPanel.title": "使用者輸入欄位",
