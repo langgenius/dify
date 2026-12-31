@@ -65,9 +65,8 @@ def _normalize_raw(raw: Any) -> Any:
         if enabled is True:
             if raw.get("config") is None:
                 raw = {**raw, "config": {}}
-        elif not enabled:
-            # enabled is None, False, or any falsy value —
-            # drop extra fields (type, config) so they don't
+        elif enabled is None or enabled is False:
+            # Drop extra fields (type, config) so they don't
             # violate SensitiveWordAvoidanceDisabledConfig.extra="forbid"
             raw = {"enabled": False}
     return raw

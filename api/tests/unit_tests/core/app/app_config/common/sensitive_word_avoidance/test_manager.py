@@ -102,6 +102,29 @@ class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
             SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(tenant_id="tenant1", config=config)
 
     @pytest.mark.parametrize(
+        "avoidance",
+        [
+            {"enabled": 0, "type": "keywords", "config": {"k": "v"}},
+            {"enabled": "", "type": "keywords", "config": {"k": "v"}},
+            {"enabled": [], "type": "keywords", "config": {"k": "v"}},
+            {"enabled": ""},
+            {"enabled": []},
+        ],
+        ids=[
+            "falsy-int-with-settings",
+            "empty-string-with-settings",
+            "empty-list-with-settings",
+            "empty-string",
+            "empty-list",
+        ],
+    )
+    def test_validate_raises_when_enabled_is_falsy_non_bool(self, avoidance: dict[str, object]) -> None:
+        config: dict[str, object] = {"sensitive_word_avoidance": avoidance}
+
+        with pytest.raises(ValidationError):
+            SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(tenant_id="tenant1", config=config)
+
+    @pytest.mark.parametrize(
         ("settings", "error"),
         [
             ({}, "discriminator 'type'"),
