@@ -23,6 +23,7 @@ from graphon.model_runtime.entities.message_entities import AssistantPromptMessa
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelPropertyKey
 from models.model import App, Conversation, Message, MessageAgentThought, MessageAnnotation
 from services.workflow_run_agg import WorkflowRunAgg
+from tests.helpers.unit.config_override import apply_config_overrides
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -71,6 +72,7 @@ class TestAgentChatAppRunnerRun:
         with pytest.raises(ValueError, match=f"^{missing} not found$"):
             runner.run(agent_generate_entity, agent_queue_manager, conversation, message, sqlite_session)
 
+    # spec: classic-apps/keep-blocked-turns-out-of-token-counts
     def test_run_moderation_error_direct_output(
         self,
         runner: AgentChatAppRunner,
@@ -83,6 +85,13 @@ class TestAgentChatAppRunnerRun:
             assert kwargs["query"] == "q"
             raise ModerationError("bad")
 
+        def unexpected_count(*_args: object, **_kwargs: object) -> int:
+            pytest.fail("A blocked turn must not reach the token counting plugin")
+
+        agent_generate_entity.conversation_id = "conv"
+        agent_generate_entity.model_conf.model_schema.model_properties[ModelPropertyKey.CONTEXT_SIZE] = 1024
+        apply_config_overrides(monkeypatch, PLUGIN_BASED_TOKEN_COUNTING_ENABLED=True)
+        monkeypatch.setattr(PluginModelClient, "get_llm_num_tokens", unexpected_count)
         monkeypatch.setattr(InputModeration, "check", reject_input)
         conversation, message = _records(sqlite_session)
 

@@ -53,6 +53,7 @@ class AgentChatAppRunner(AppRunner):
     ):
         """Run the assistant application with bounded explicit transactions.
 
+        Only the moderated turn is budgeted against conversation history.
         The setup session is committed and released before the multi-step agent
         runner begins model or tool I/O.
 
@@ -86,9 +87,7 @@ class AgentChatAppRunner(AppRunner):
 
             memory = TokenBufferMemory(conversation=conversation, model_instance=model_instance)
 
-        # organize all inputs and template to prompt messages
-        # Include: prompt template, inputs, query(optional), files(optional)
-        #          memory(optional)
+        # Keep direct replies local. Loading history can send the turn to a token counting plugin.
         prompt_messages, _ = self.organize_prompt_messages(
             app_record=app_record,
             model_config=application_generate_entity.model_conf,
@@ -96,7 +95,6 @@ class AgentChatAppRunner(AppRunner):
             inputs=dict(inputs),
             files=list(files),
             query=query,
-            memory=memory,
         )
 
         # moderation

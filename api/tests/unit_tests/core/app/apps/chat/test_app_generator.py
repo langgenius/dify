@@ -26,15 +26,20 @@ from core.app.entities.queue_entities import (
     QueueLLMChunkEvent,
     QueueMessageEndEvent,
 )
+from core.entities.provider_entities import CustomProviderConfiguration
+from core.model_manager import ModelInstance
 from core.moderation.base import ModerationError
+from core.plugin.impl.model import PluginModelClient
 from extensions.tracing import ExecutionTraceScopes, bind_tracing
-from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta
-from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
+from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
+from graphon.model_runtime.entities.model_entities import ModelPropertyKey
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from models import Account
 from models.enums import ConversationFromSource, ConversationStatus
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, AppModelConfig, Conversation, IconType, Message, MessageAnnotation
+from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
@@ -492,6 +497,39 @@ class TestChatAppRunner:
             )
 
         mock_direct.assert_called_once()
+
+    # spec: classic-apps/count-the-moderated-question
+    def test_history_counts_only_the_moderated_query(
+        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _, conversation, message = _persist_records(sqlite_session)
+        runner = _runner()
+        entity = _generate_entity()
+        entity.conversation_id = conversation.id
+        monkeypatch.setattr(generator_module.db, "session", lambda: sqlite_session)
+        config = entity.model_conf
+        config.model_schema.model_properties[ModelPropertyKey.CONTEXT_SIZE] = 1024
+        bundle = config.provider_model_bundle
+        bundle.configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={})
+        monkeypatch.setattr(bundle.model_type_instance, "get_model_schema", lambda **_kwargs: config.model_schema)
+        apply_config_overrides(monkeypatch, PLUGIN_BASED_TOKEN_COUNTING_ENABLED=True)
+        counted: list[str] = []
+
+        def count(_client: PluginModelClient, *, prompt_messages: list[PromptMessage], **_kwargs: object) -> int:
+            counted.extend(m.get_text_content() for m in prompt_messages)
+            return 1
+
+        monkeypatch.setattr(PluginModelClient, "get_llm_num_tokens", count)
+        monkeypatch.setattr(runner, "moderation_for_inputs", lambda **_kwargs: (True, {}, "approved"))
+        monkeypatch.setattr(runner, "query_app_annotations_to_reply", lambda **_kwargs: None)
+        result = LLMResult(
+            model=config.model, message=AssistantPromptMessage(content="answer"), usage=LLMUsage.empty_usage()
+        )
+        monkeypatch.setattr(ModelInstance, "invoke_llm", lambda *_args, **_kwargs: result)
+        runner.run(entity, DummyQueueManager(), conversation, message, sqlite_session)
+
+        # Both history budgeting and the final output limit must use the replacement.
+        assert counted == ["approved", "approved"]
 
     def test_run_annotation_reply_short_circuits(self, sqlite_session: Session) -> None:
         _, conversation, message = _persist_records(sqlite_session)

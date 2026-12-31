@@ -1,14 +1,31 @@
+from collections.abc import Sequence
 from typing import NoReturn
 
 import pytest
 
+from core.app.app_config.entities import (
+    AdvancedChatMessageEntity,
+    AdvancedChatPromptTemplateEntity,
+    PromptTemplateEntity,
+)
+from core.app.apps.base_app_runner import AppRunner
 from core.entities.provider_entities import CustomProviderConfiguration
+from core.memory.token_buffer_memory import HistoryPrompt, PreparedHistory
 from core.model_manager import ModelInstance
 from core.prompt.entities.advanced_prompt_entities import MemoryConfig
 from core.prompt.prompt_transform import PromptTransform
+from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage, UserPromptMessage
+from graphon.model_runtime.entities.message_entities import (
+    AssistantPromptMessage,
+    ImagePromptMessageContent,
+    PromptMessage,
+    PromptMessageRole,
+    UserPromptMessage,
+)
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelPropertyKey, ParameterRule, ParameterType
+from models.model import App, AppMode
+from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.core.model_fixtures import make_model_config, make_token_buffer_memory
 
 
@@ -201,6 +218,76 @@ class TestPromptTransform:
         assert result == messages
         assert history_calls[1:] == [{"max_token_limit": 10, "message_limit": None}]
 
+    @pytest.mark.parametrize(
+        ("mode", "with_image"),
+        [("simple", False), ("advanced", False), ("simple", True), ("advanced", True)],
+    )
+    def test_chat_history_reserves_current_message_tokens(
+        self, monkeypatch: pytest.MonkeyPatch, mode: str, with_image: bool
+    ) -> None:
+        config = make_model_config(provider="openai", model="test-model", mode="chat")
+        config.parameters = {"max_tokens": 128}
+        config.model_schema.model_properties = {ModelPropertyKey.CONTEXT_SIZE: 1024}
+        config.model_schema.parameter_rules = [
+            ParameterRule(name="max_tokens", label=I18nObject(en_US="Maximum tokens"), type=ParameterType.INT)
+        ]
+        bundle = config.provider_model_bundle
+        bundle.configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={})
+        monkeypatch.setattr(bundle.model_type_instance, "get_model_schema", lambda **_kwargs: config.model_schema)
+
+        def count_tokens(_model: ModelInstance, messages: Sequence[PromptMessage]) -> int:
+            tokens = sum(len(m.get_text_content().strip()) for m in messages)
+            for message in messages:
+                if isinstance(message.content, list):
+                    tokens += 100 * sum(isinstance(part, ImagePromptMessageContent) for part in message.content)
+            return tokens
+
+        monkeypatch.setattr(ModelInstance, "get_llm_num_tokens", count_tokens)
+        memory = make_token_buffer_memory(config)
+        history = PreparedHistory(
+            prompts=tuple(
+                HistoryPrompt(text * 200, is_user, (), None, ImagePromptMessageContent.DETAIL.LOW)
+                for text, is_user in [("a", True), ("b", False), ("c", True), ("d", False)]
+            )
+        )
+
+        def get_history(*, max_token_limit: int, **_kwargs: object) -> Sequence[PromptMessage]:
+            assert max_token_limit == (432 if with_image else 532)
+            return history.get_prompt_messages(model_instance=memory.model_instance, max_token_limit=max_token_limit)
+
+        monkeypatch.setattr(memory, "get_history_prompt_messages", get_history)
+        apply_config_overrides(monkeypatch, MULTIMODAL_SEND_FORMAT="url")
+        image = File(
+            type=FileType.IMAGE,
+            transfer_method=FileTransferMethod.REMOTE_URL,
+            remote_url="https://example.com/a.jpg",
+            extension=".jpg",
+            mime_type="image/jpg",
+        )
+        system = "s" * 64
+        query = "q" * 300
+        template = PromptTemplateEntity(
+            prompt_type=PromptTemplateEntity.PromptType(mode),
+            simple_prompt_template=system,
+            advanced_chat_prompt_template=AdvancedChatPromptTemplateEntity(
+                messages=[AdvancedChatMessageEntity(text=system, role=PromptMessageRole.SYSTEM)]
+            ),
+        )
+        runner = AppRunner()
+        messages, _ = runner.organize_prompt_messages(
+            app_record=App(mode=AppMode.CHAT),
+            model_config=config,
+            prompt_template_entity=template,
+            inputs={},
+            files=[image] if with_image and mode == "advanced" else [],
+            context_files=[image] if with_image and mode == "simple" else [],
+            query=query,
+            memory=memory,
+        )
+        assert [m.get_text_content().strip() for m in messages] == [system, "c" * 200, "d" * 200, query]
+        runner.recalc_llm_max_tokens(config, messages)
+        assert config.parameters["max_tokens"] == 128
+
     def test_append_chat_histories_extends_prompt_messages(self, monkeypatch: pytest.MonkeyPatch) -> None:
         transform = PromptTransform()
         model_config = make_model_config(provider="openai", model="test-model", mode="chat")
@@ -225,6 +312,7 @@ class TestPromptTransform:
             memory=memory,
             memory_config=memory_config,
             prompt_messages=messages,
+            user_message=UserPromptMessage(content="current"),
             model_instance=memory.model_instance,
         )
 
