@@ -20,6 +20,7 @@ members = [
     "dify-trace-sdk",
     "dify-trace-tencent",
     "dify-trace-weave",
+    "dify-vdb-aerospike",
     "dify-vdb-alibabacloud-mysql",
     "dify-vdb-analyticdb",
     "dify-vdb-baidu",
@@ -63,6 +64,36 @@ overrides = [
 excludes = [
     "diskcache",
     "orjson",
+]
+
+[[package]]
+name = "aerospike-native"
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "uvloop", marker = "sys_platform != 'win32'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d5/d5/455a1d64859b9c6334892b62255bfc0a040c620a8b14d33b14c4dc9abcec/aerospike_native-1.1.0.tar.gz", hash = "sha256:67c03ed45125607e523de805fa81386325a14e9bb721493dca32350c41647081", size = 666077, upload-time = "2026-12-11T01:53:25.391Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/2b/1d/8bf17c544726b0f146a02c5fc9ab332fb77f532a2f952addb53737bb0fe0/aerospike_native-1.1.0-cp313-cp313-macosx_10_15_x86_64.whl", hash = "sha256:b5e193eb9389d847b919792035028bf98ed351b22f4996906f5a250025290f7b", size = 5843145, upload-time = "2026-12-11T01:52:41.962Z" },
+    { url = "https://files.pythonhosted.org/packages/29/bb/744a21801009ddca16333370ddb0d1a8d7f14bc082102d6439554b577191/aerospike_native-1.1.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:bd0bd7605fe656b18a9a129f768aed5c0653b1a162ffdaecdb23a521b09cafd7", size = 5513403, upload-time = "2026-12-11T01:52:43.717Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/a3/d58e53b9e19a1ded0e0eb2afae597a80d9c2eedecb66187d825d7928872a/aerospike_native-1.1.0-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:078d5f3cb1a3d49416379f085d60fba0b581acc10961a9c34210becb1319ffa3", size = 6069171, upload-time = "2026-12-11T01:52:45.666Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/43/75d310a69bf5243c1e21cb02dc7b0f00aacda2ab8034d4b9fde9f26e6032/aerospike_native-1.1.0-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:7dc52596e7b7daf92439a5407e74250013b9a8e677ecb69d9424229a3745d3e6", size = 6085374, upload-time = "2026-12-11T01:52:47.615Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/45/6eb0c793e8cda9f331c1e2a301aa440a3cfc397f3cb0ae5ba81e98e8d031/aerospike_native-1.1.0-cp313-cp313-win_amd64.whl", hash = "sha256:5dec431d50746d095ccff388df7ecd2d04c32527d9479fb894719d4d5d8965d8", size = 5960870, upload-time = "2026-12-11T01:52:50.212Z" },
+]
+
+[[package]]
+name = "aerospike-sdk"
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aerospike-native" },
+    { name = "pyyaml" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ea/97/f4597688957903b1620ef6c834ae47085180f9ffcb9e3d0a476b4c9fce3e/aerospike_sdk-1.1.0.tar.gz", hash = "sha256:23962496470e697b9c3de2a045feee7f874d3addd7230a5dde3ed98f37227c40", size = 370038, upload-time = "2026-12-11T23:29:17.675Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/09/6f/70e0773ee61effa9ab986ac161f13f2e1de5685dbd1bd61cc0e9f21ffd32/aerospike_sdk-1.1.0-py3-none-any.whl", hash = "sha256:2ca430273de16550622b2058851a849d84a5f48a8d4c6076f13337ad0a48fcb5", size = 427902, upload-time = "2026-12-11T23:29:16.135Z" },
 ]
 
 [[package]]
@@ -1785,10 +1816,14 @@ trace-tencent = [
 trace-weave = [
     { name = "dify-trace-weave" },
 ]
+vdb-aerospike = [
+    { name = "dify-vdb-aerospike" },
+]
 vdb-alibabacloud-mysql = [
     { name = "dify-vdb-alibabacloud-mysql" },
 ]
 vdb-all = [
+    { name = "dify-vdb-aerospike" },
     { name = "dify-vdb-alibabacloud-mysql" },
     { name = "dify-vdb-analyticdb" },
     { name = "dify-vdb-baidu" },
@@ -2144,8 +2179,10 @@ trace-opik = [{ name = "dify-trace-opik", editable = "providers/trace/trace-opik
 trace-otel = [{ name = "dify-trace-otel", editable = "providers/trace/trace-otel" }]
 trace-tencent = [{ name = "dify-trace-tencent", editable = "providers/trace/trace-tencent" }]
 trace-weave = [{ name = "dify-trace-weave", editable = "providers/trace/trace-weave" }]
+vdb-aerospike = [{ name = "dify-vdb-aerospike", editable = "providers/vdb/vdb-aerospike" }]
 vdb-alibabacloud-mysql = [{ name = "dify-vdb-alibabacloud-mysql", editable = "providers/vdb/vdb-alibabacloud-mysql" }]
 vdb-all = [
+    { name = "dify-vdb-aerospike", editable = "providers/vdb/vdb-aerospike" },
     { name = "dify-vdb-alibabacloud-mysql", editable = "providers/vdb/vdb-alibabacloud-mysql" },
     { name = "dify-vdb-analyticdb", editable = "providers/vdb/vdb-analyticdb" },
     { name = "dify-vdb-baidu", editable = "providers/vdb/vdb-baidu" },
@@ -2337,6 +2374,17 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "dify-trace-sdk", editable = "providers/trace/trace-sdk" }]
+
+[[package]]
+name = "dify-vdb-aerospike"
+version = "0.0.1"
+source = { editable = "providers/vdb/vdb-aerospike" }
+dependencies = [
+    { name = "aerospike-sdk" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "aerospike-sdk", specifier = ">=1.1.0,<2.0.0" }]
 
 [[package]]
 name = "dify-vdb-alibabacloud-mysql"
@@ -8263,16 +8311,16 @@ standard = [
 
 [[package]]
 name = "uvloop"
-version = "0.22.1"
+version = "0.24.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/06/f0/18d39dbd1971d6d62c4629cc7fa67f74821b0dc1f5a77af43719de7936a7/uvloop-0.22.1.tar.gz", hash = "sha256:6c84bae345b9147082b17371e3dd5d42775bddce91f885499017f4607fdaf39f", size = 2443250, upload-time = "2025-10-16T22:17:19.342Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4f/07/10cae3b876535a0b9d7fedbafb15a25b3c076aad6908cf06810c9447c453/uvloop-0.24.0.tar.gz", hash = "sha256:5249873ab53a31c2593c5edcfe0cbb334c733b3f15740e0b8576bb3b66c7ce3b", size = 2645068, upload-time = "2026-12-08T21:15:19.433Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/89/8c/182a2a593195bfd39842ea68ebc084e20c850806117213f5a299dfc513d9/uvloop-0.22.1-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:561577354eb94200d75aca23fbde86ee11be36b00e52a4eaf8f50fb0c86b7705", size = 1358611, upload-time = "2025-10-16T22:16:36.833Z" },
-    { url = "https://files.pythonhosted.org/packages/d2/14/e301ee96a6dc95224b6f1162cd3312f6d1217be3907b79173b06785f2fe7/uvloop-0.22.1-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:1cdf5192ab3e674ca26da2eada35b288d2fa49fdd0f357a19f0e7c4e7d5077c8", size = 751811, upload-time = "2025-10-16T22:16:38.275Z" },
-    { url = "https://files.pythonhosted.org/packages/b7/02/654426ce265ac19e2980bfd9ea6590ca96a56f10c76e63801a2df01c0486/uvloop-0.22.1-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:6e2ea3d6190a2968f4a14a23019d3b16870dd2190cd69c8180f7c632d21de68d", size = 4288562, upload-time = "2025-10-16T22:16:39.375Z" },
-    { url = "https://files.pythonhosted.org/packages/15/c0/0be24758891ef825f2065cd5db8741aaddabe3e248ee6acc5e8a80f04005/uvloop-0.22.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:0530a5fbad9c9e4ee3f2b33b148c6a64d47bbad8000ea63704fa8260f4cf728e", size = 4366890, upload-time = "2025-10-16T22:16:40.547Z" },
-    { url = "https://files.pythonhosted.org/packages/d2/53/8369e5219a5855869bcee5f4d317f6da0e2c669aecf0ef7d371e3d084449/uvloop-0.22.1-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:bc5ef13bbc10b5335792360623cc378d52d7e62c2de64660616478c32cd0598e", size = 4119472, upload-time = "2025-10-16T22:16:41.694Z" },
-    { url = "https://files.pythonhosted.org/packages/f8/ba/d69adbe699b768f6b29a5eec7b47dd610bd17a69de51b251126a801369ea/uvloop-0.22.1-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:1f38ec5e3f18c8a10ded09742f7fb8de0108796eb673f30ce7762ce1b8550cad", size = 4239051, upload-time = "2025-10-16T22:16:43.224Z" },
+    { url = "https://files.pythonhosted.org/packages/f1/d7/785954eddf3bec5280146c786212ca96040fcb623fb8198471353b2f8281/uvloop-0.24.0-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:380c4f1620b35e8eeae9b26823ba7cae85c1831b1ddd316689fd696df3c4dd82", size = 1414740, upload-time = "2026-12-08T21:14:22.39Z" },
+    { url = "https://files.pythonhosted.org/packages/80/82/d01ccc6091731ddee337cb6991528d46a0304aed2dff01e7696850c35a0a/uvloop-0.24.0-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:ad7796d5bb3866720b10eca5577cbf7a374052fa3564b022ffb2b23a8cbf5bee", size = 779675, upload-time = "2026-12-08T21:14:23.721Z" },
+    { url = "https://files.pythonhosted.org/packages/2c/94/1e50a2269f71e1c40a6177a7f0ada334c2ea4579bb1b1b5f809800b43434/uvloop-0.24.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b2c8955472206060b26107158e19db071a4c96feaa21f9a17314e188716320ce", size = 4408191, upload-time = "2026-12-08T21:14:25.106Z" },
+    { url = "https://files.pythonhosted.org/packages/29/7b/24a67730c481018d24d1f741f7a2ee70dd1558ee0fef68ba1fe07011cc29/uvloop-0.24.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:11ae276915df093f3d8981ced45b2f0922bee52803cb67afe1e5e021b8007727", size = 4494669, upload-time = "2026-12-08T21:14:26.708Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/0b/6f827de6396f2db233056ddaac5cd05bdee98ddb879890a535c40a64d86c/uvloop-0.24.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:518283a064a9eefd8737ca981f1d6b258120afe5e6b9742e9c6caeed16657362", size = 4235895, upload-time = "2026-12-08T21:14:28.193Z" },
+    { url = "https://files.pythonhosted.org/packages/a1/82/3da5b070885688795fb07b894376956ba113a4147f01c245c9213859f8b2/uvloop-0.24.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:89db2d9d035597d18d246f80d67fb0d492231bfa60101623297d02f8d8cd9559", size = 4366299, upload-time = "2026-12-08T21:14:30.128Z" },
 ]
 
 [[package]]

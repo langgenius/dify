@@ -261,6 +261,20 @@ MySQL profile starts the database; it does not replace the PostgreSQL connection
 defaults. Set `DB_PASSWORD` to the same value used to initialize the MySQL server.
 Changing these settings on an existing PostgreSQL deployment does not migrate its data.
 
+#### Aerospike
+
+To use the bundled Aerospike server, set `VECTOR_STORE=aerospike` in
+`docker/.env` and add `aerospike` to `COMPOSE_PROFILES`. Run `docker compose up -d`
+from `docker/`. Compose connects Dify to `aerospike:3000` and stores server data in
+`docker/volumes/aerospike/data`.
+
+For an external cluster, leave the `aerospike` profile out and set
+`AEROSPIKE_HOST` (or `AEROSPIKE_SEEDS` for multiple seed nodes) in
+`docker/envs/vectorstores/aerospike.env`. The default namespace is `test` and the
+default set is `dify_vectors`. Use Aerospike Server 8.2.1 or later with vector and
+Top-K support on every node. Aerospike provides semantic search only; full-text
+and hybrid search are not available.
+
 ### Configure sandbox credentials
 
 Set `DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN` only in root `.env`, using the secret

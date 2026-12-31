@@ -11,6 +11,8 @@ x-shared-api-config: &shared-api-config
       required: false
     - path: ./envs/databases/redis.env
       required: false
+    - path: ./envs/vectorstores/aerospike.env
+      required: false
     - path: ./envs/vectorstores/weaviate.env
       required: false
     - path: ./envs/vectorstores/qdrant.env
@@ -84,6 +86,8 @@ x-shared-worker-config: &shared-worker-config
       required: false
     - path: ./envs/databases/redis.env
       required: false
+    - path: ./envs/vectorstores/aerospike.env
+      required: false
     - path: ./envs/vectorstores/weaviate.env
       required: false
     - path: ./envs/vectorstores/qdrant.env
@@ -156,6 +160,8 @@ x-shared-worker-beat-config: &shared-worker-beat-config
     - path: ./envs/databases/db-mysql.env
       required: false
     - path: ./envs/databases/redis.env
+      required: false
+    - path: ./envs/vectorstores/aerospike.env
       required: false
     - path: ./envs/vectorstores/weaviate.env
       required: false
@@ -757,6 +763,25 @@ services:
     volumes:
       # Mount the Weaviate data directory to the con tainer.
       - ./volumes/weaviate:/var/lib/weaviate
+
+  # The Aerospike vector store. AEROSPIKE_IMAGE must provide Server 8.2.1+.
+  aerospike:
+    env_file:
+      - path: ./envs/vectorstores/aerospike.env
+        required: false
+      - ./envs/vectorstores/aerospike.defaults
+    image: ${AEROSPIKE_IMAGE:-aerospike/aerospike-server-enterprise:8.2.1.0}
+    profiles:
+      - aerospike
+    restart: always
+    volumes:
+      - ./volumes/aerospike/data:/opt/aerospike/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3000"]
+      interval: 2s
+      timeout: 3s
+      retries: 90
+
   # OceanBase vector database
   oceanbase:
     env_file:

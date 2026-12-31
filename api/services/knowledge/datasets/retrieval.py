@@ -26,6 +26,7 @@ def retrieval_methods(
 
     # Define vector database types that only support semantic search
     semantic_only_types = {
+        VectorType.AEROSPIKE,
         VectorType.RELYT,
         VectorType.CHROMA,
         VectorType.PGVECTO_RS,

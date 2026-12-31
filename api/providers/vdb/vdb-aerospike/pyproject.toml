@@ -1,0 +1,18 @@
+[project]
+name = "dify-vdb-aerospike"
+version = "0.0.1"
+description = "Dify Aerospike exact-KNN vector backend."
+requires-python = ">=3.13"
+dependencies = [
+    "aerospike-sdk>=1.1.0,<2.0.0",
+]
+
+[project.entry-points."dify.vector_backends"]
+aerospike = "dify_vdb_aerospike.factory:AerospikeVectorFactory"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
