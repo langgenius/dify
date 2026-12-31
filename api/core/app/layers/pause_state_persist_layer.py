@@ -14,6 +14,7 @@ from core.app.entities.app_invoke_entities import (
     UserFrom,
     WorkflowAppGenerateEntity,
 )
+from core.workflow.response_stream_filter import DifyResponseStreamFilter
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.enums import NodeState
 from graphon.graph.scoping import resolve_container_id
@@ -174,8 +175,8 @@ class WorkflowResumptionContext(BaseModel):
 
     def get_response_stream_filter(self) -> ResponseStreamFilter:
         if self.serialized_response_stream_filter_state is None:
-            return ResponseStreamFilter.for_legacy_resume()
-        response_stream_filter = ResponseStreamFilter()
+            return DifyResponseStreamFilter.for_legacy_resume()
+        response_stream_filter = DifyResponseStreamFilter()
         response_stream_filter.loads(self.serialized_response_stream_filter_state)
         return response_stream_filter
 
