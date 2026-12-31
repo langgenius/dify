@@ -62,9 +62,11 @@ class ErrorSpec(TypedDict):
 
 
 # What the non-HTTP handlers in register_external_error_handlers emit, as (status, code).
+# Subclasses come before their base classes, matching handler registration order because
+# Flask-RESTX dispatches to the first matching handler instead of the most specific one.
 _SHARED_HANDLED_ERRORS: Mapping[type[Exception], tuple[int, str]] = {
-    ValueError: (400, "invalid_param"),
     AppInvokeQuotaExceededError: (429, "too_many_requests"),
+    ValueError: (400, "invalid_param"),
     PluginRuntimeError: (502, "plugin_runtime_error"),
 }
 
@@ -570,9 +572,11 @@ def register_external_error_handlers(api: Api, body_formatter: ErrorBodyFormatte
 
         return _finalize(e, data, status_code), status_code
 
+    # Flask-RESTX picks the first registered handler whose type matches (not the most
+    # specific one), so subclasses must be registered before their base classes.
     api.errorhandler(HTTPException)(handle_http_exception)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
-    api.errorhandler(ValueError)(handle_value_error)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
     api.errorhandler(AppInvokeQuotaExceededError)(handle_quota_exceeded)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
+    api.errorhandler(ValueError)(handle_value_error)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
     api.errorhandler(PluginRuntimeError)(handle_plugin_runtime_error)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
     api.errorhandler(Exception)(handle_general_exception)  # pyrefly: ignore[not-callable] - Flask-RESTX typing
 

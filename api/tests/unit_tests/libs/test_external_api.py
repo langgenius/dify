@@ -178,9 +178,12 @@ def test_external_api_param_mapping_and_quota() -> None:
     assert data["code"] == "invalid_param"
     assert data["params"] == "field"
 
-    # Quota path — depending on Flask-RESTX internals it may be handled
+    # Quota path — the specific handler must win over the generic ValueError handler.
     res = client.get("/api/quota")
-    assert res.status_code in (400, 429)
+    assert res.status_code == 429
+    data = res.get_json()
+    assert data["code"] == "too_many_requests"
+    assert data["status"] == 429
 
 
 def test_external_api_carries_exception_headers_to_429_response() -> None:
@@ -811,12 +814,11 @@ def test_error_code_classes_must_agree_on_details() -> None:
 
 def test_resolves_errors_in_flask_restx_dispatch_order() -> None:
     """Flask-RESTX picks the first registered handler that matches, not the most specific one."""
-    from core.errors.error import AppInvokeQuotaExceededError
-
     api = ExternalApi(Blueprint("dispatch_order", __name__))
 
-    # ValueError is registered before AppInvokeQuotaExceededError (a ValueError), so it wins.
-    assert api.resolve_error(AppInvokeQuotaExceededError) == (400, "invalid_param")
+    # AppInvokeQuotaExceededError is a ValueError, so its handler must be registered before ValueError's.
+    assert api.resolve_error(AppInvokeQuotaExceededError) == (429, "too_many_requests")
+    assert api.resolve_error(ValueError) == (400, "invalid_param")
     assert api.resolve_error(_DocumentedError) == (400, "documented_error")
 
 
