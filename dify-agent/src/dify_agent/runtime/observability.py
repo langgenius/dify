@@ -101,29 +101,14 @@ class _ResourceTracerProvider(Protocol):
 
 
 @dataclass(frozen=True)
-class _IsolatedTracer(Tracer):
+class _DelegatingTracer(Tracer):
     delegate: Tracer
-    client: Logfire
-    preserve_external_parent: bool
 
     def _parent_context(self, context: Context | None) -> Context | None:
-        parent = get_current_span(context)
-        if not parent.get_span_context().is_valid:
-            return context
-        # Logfire's ReadableSpan wrapper can delegate to a NonRecordingSpan,
-        # which propagates a valid context but has no SDK resource.
-        resource = getattr(parent, "resource", None) if isinstance(parent, ReadableSpan) else None
-        if resource is not None:
-            # OpenTelemetry shares service.instance.id across the process, so only
-            # spans from this provider share its SDK Resource instance; look up the
-            # active provider dynamically to follow ProxyTracerProvider re-assignment
-            # and detach when the provider exposes no SDK resource (e.g. NoOpTracerProvider).
-            provider = self.client.config.get_tracer_provider()
-            if isinstance(provider, _ResourceTracerProvider) and resource is provider.resource:
-                return context
-        elif self.preserve_external_parent:
-            return context
-        return set_span_in_context(INVALID_SPAN, context)
+        return context
+
+    def _span_attributes(self, attributes: Attributes) -> Attributes:
+        return attributes
 
     @override
     def start_span(
@@ -141,7 +126,7 @@ class _IsolatedTracer(Tracer):
             name,
             context=self._parent_context(context),
             kind=kind,
-            attributes=attributes,
+            attributes=self._span_attributes(attributes),
             links=links,
             start_time=start_time,
             record_exception=record_exception,
@@ -165,13 +150,39 @@ class _IsolatedTracer(Tracer):
             name,
             context=self._parent_context(context),
             kind=kind,
-            attributes=attributes,
+            attributes=self._span_attributes(attributes),
             links=links,
             start_time=start_time,
             record_exception=record_exception,
             set_status_on_exception=set_status_on_exception,
             end_on_exit=end_on_exit,
         )
+
+
+@dataclass(frozen=True)
+class _IsolatedTracer(_DelegatingTracer):
+    client: Logfire
+    preserve_external_parent: bool
+
+    @override
+    def _parent_context(self, context: Context | None) -> Context | None:
+        parent = get_current_span(context)
+        if not parent.get_span_context().is_valid:
+            return context
+        # Logfire's ReadableSpan wrapper can delegate to a NonRecordingSpan,
+        # which propagates a valid context but has no SDK resource.
+        resource = getattr(parent, "resource", None) if isinstance(parent, ReadableSpan) else None
+        if resource is not None:
+            # OpenTelemetry shares service.instance.id across the process, so only
+            # spans from this provider share its SDK Resource instance; look up the
+            # active provider dynamically to follow ProxyTracerProvider re-assignment
+            # and detach when the provider exposes no SDK resource (e.g. NoOpTracerProvider).
+            provider = self.client.config.get_tracer_provider()
+            if isinstance(provider, _ResourceTracerProvider) and resource is provider.resource:
+                return context
+        elif self.preserve_external_parent:
+            return context
+        return set_span_in_context(INVALID_SPAN, context)
 
 
 @dataclass(frozen=True)
@@ -199,63 +210,12 @@ class RunScopedTracerProvider(TracerProvider):
 
 
 @dataclass(frozen=True)
-class _RunScopedTracer(Tracer):
-    delegate: Tracer
+class _RunScopedTracer(_DelegatingTracer):
     attributes: tuple[tuple[str, str], ...]
 
-    def _run_attributes(self, attributes: Attributes) -> Attributes:
+    @override
+    def _span_attributes(self, attributes: Attributes) -> Attributes:
         return {**(attributes or {}), **dict(self.attributes)}
-
-    def _parent_context(self, context: Context | None) -> Context | None:
-        return context
-
-    @override
-    def start_span(
-        self,
-        name: str,
-        context: Context | None = None,
-        kind: SpanKind = SpanKind.INTERNAL,
-        attributes: Attributes = None,
-        links: Sequence[Link] | None = None,
-        start_time: int | None = None,
-        record_exception: bool = True,
-        set_status_on_exception: bool = True,
-    ) -> Span:
-        return self.delegate.start_span(
-            name,
-            context=self._parent_context(context),
-            kind=kind,
-            attributes=self._run_attributes(attributes),
-            links=links,
-            start_time=start_time,
-            record_exception=record_exception,
-            set_status_on_exception=set_status_on_exception,
-        )
-
-    @override
-    def start_as_current_span(
-        self,
-        name: str,
-        context: Context | None = None,
-        kind: SpanKind = SpanKind.INTERNAL,
-        attributes: Attributes = None,
-        links: Sequence[Link] | None = None,
-        start_time: int | None = None,
-        record_exception: bool = True,
-        set_status_on_exception: bool = True,
-        end_on_exit: bool = True,
-    ):
-        return self.delegate.start_as_current_span(
-            name,
-            context=self._parent_context(context),
-            kind=kind,
-            attributes=self._run_attributes(attributes),
-            links=links,
-            start_time=start_time,
-            record_exception=record_exception,
-            set_status_on_exception=set_status_on_exception,
-            end_on_exit=end_on_exit,
-        )
 
 
 @dataclass(frozen=True, slots=True)

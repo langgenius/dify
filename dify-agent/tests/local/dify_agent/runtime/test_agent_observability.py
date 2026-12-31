@@ -19,6 +19,7 @@ from opentelemetry.trace import (
     NonRecordingSpan,
     NoOpTracerProvider,
     SpanContext,
+    SpanKind,
     TraceFlags,
     get_current_span,
     set_span_in_context,
@@ -37,6 +38,7 @@ from dify_agent.runtime.observability import (
     GEN_AI_USER_ID_ATTRIBUTE,
     AgentObservability,
     IsolatedTracerProvider,
+    RunScopedTracerProvider,
     dify_run_attributes,
 )
 from dify_agent.server.settings import ServerSettings
@@ -813,6 +815,32 @@ def test_dify_run_attributes_use_data_push_names_and_drop_absent_fields() -> Non
         "dify.invoke_from": "web-app",
         "dify.conversation.id": "conversation-1",
     }
+
+
+def test_run_scoped_tracer_keeps_caller_options_and_overrides_conflicting_attributes() -> None:
+    exporter = InMemorySpanExporter()
+    provider = _platform_provider(exporter)
+    try:
+        tracer = RunScopedTracerProvider(provider, ((DIFY_TENANT_ID_ATTRIBUTE, "run"),)).get_tracer("test-scope")
+        attributes = {DIFY_TENANT_ID_ATTRIBUTE: "caller", "custom": "kept"}
+        with tracer.start_as_current_span("parent", attributes=attributes, start_time=100, end_on_exit=False) as parent:
+            child = tracer.start_span("child", kind=SpanKind.CLIENT, attributes=attributes, start_time=123)
+            child.end()
+        assert parent.is_recording()
+        parent.end()
+
+        child_span, parent_span = exporter.get_finished_spans()
+        assert parent_span.start_time == 100
+        assert child_span.parent == parent_span.context
+        assert child_span.kind == SpanKind.CLIENT
+        assert child_span.start_time == 123
+        for span in (parent_span, child_span):
+            assert span.attributes is not None
+            assert span.attributes[DIFY_TENANT_ID_ATTRIBUTE] == "run"
+            assert span.attributes["custom"] == "kept"
+        assert attributes[DIFY_TENANT_ID_ATTRIBUTE] == "caller"
+    finally:
+        provider.shutdown()
 
 
 @pytest.mark.parametrize("trace_context_mode", ["isolated", "shared"])
