@@ -27,6 +27,17 @@ A workspace SHALL install plugins from the Marketplace, a GitHub release package
 - **WHEN** a member upgrades a Marketplace plugin to its currently installed unique identifier
 - **THEN** the request is rejected and the installed version remains unchanged
 
+### Requirement: Reject plugins that need a newer Dify version
+
+When a package declares a minimum Dify version, a member's install or upgrade request SHALL be rejected before it starts on a deployment with an earlier release; a pre-release deployment SHALL count as its final release.
+
+#### Scenario: A plugin that needs a newer Dify is rejected
+
+- **GIVEN** a package whose declared minimum Dify version is later than the deployment's release
+- **WHEN** a permitted member installs it, or upgrades an installed plugin to it, from any supported source
+- **THEN** the request fails with a message naming the required and the running Dify versions
+- **AND** nothing is installed and any installed version remains unchanged
+
 ### Requirement: Restrict local plugin package installation to paid Cloud workspaces
 
 Cloud SHALL require a paid plan (`professional` or `team`) for local package and bundle uploads, local installs, GitHub release uploads, installs and upgrades, and remote debugging keys. Sandbox and unresolved entitlements SHALL fail before any side effects. Other deployments SHALL apply their policies without Billing. Workspace features SHALL expose this access via `plugin_local_package_install_enabled`, `plugin_github_install_enabled`, and `plugin_debug_enabled`.
