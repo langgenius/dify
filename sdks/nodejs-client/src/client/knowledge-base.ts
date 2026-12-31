@@ -1,5 +1,5 @@
 import type { SdkFormData } from '../http/form-data'
-import type { DifyResponse, DifyStream, QueryParams } from '../types/common'
+import type { DifyResponse, DifyStream } from '../types/common'
 import type {
   ChildChunkCreateRequest,
   ChildChunkListOptions,
@@ -33,10 +33,10 @@ import type {
 import { FileUploadError, ValidationError } from '../errors/dify-error'
 import { isFormData } from '../http/form-data'
 import { DifyClient } from './base'
+import { buildListQuery } from './list-query'
 import {
   ensureNonEmptyString,
   ensureOptionalBoolean,
-  ensureOptionalInt,
   ensureOptionalString,
   ensureStringArray,
 } from './validation'
@@ -55,19 +55,9 @@ const ensureNonEmptyArray = (value: unknown, name: string): void => {
 
 export class KnowledgeBaseClient extends DifyClient {
   async listDatasets(options?: DatasetListOptions): Promise<DifyResponse<KnowledgeBaseResponse>> {
-    ensureOptionalInt(options?.page, 'page')
-    ensureOptionalInt(options?.limit, 'limit')
-    if (options?.keyword !== '') {
-      ensureOptionalString(options?.keyword, 'keyword')
-    }
+    const query = buildListQuery(options)
     ensureOptionalBoolean(options?.includeAll, 'includeAll')
-
-    const query: QueryParams = {
-      page: options?.page,
-      limit: options?.limit,
-      keyword: options?.keyword ?? undefined,
-      include_all: options?.includeAll ?? undefined,
-    }
+    query.include_all = options?.includeAll ?? undefined
 
     if (options?.tagIds && options.tagIds.length > 0) {
       ensureStringArray(options.tagIds, 'tagIds')
@@ -269,22 +259,14 @@ export class KnowledgeBaseClient extends DifyClient {
     options?: DocumentListOptions,
   ): Promise<DifyResponse<KnowledgeBaseResponse>> {
     ensureNonEmptyString(datasetId, 'datasetId')
-    ensureOptionalInt(options?.page, 'page')
-    ensureOptionalInt(options?.limit, 'limit')
-    if (options?.keyword !== '') {
-      ensureOptionalString(options?.keyword, 'keyword')
-    }
+    const query = buildListQuery(options)
     ensureOptionalString(options?.status, 'status')
+    query.status = options?.status ?? undefined
 
     return this.http.request({
       method: 'GET',
       path: `/datasets/${datasetId}/documents`,
-      query: {
-        page: options?.page,
-        limit: options?.limit,
-        keyword: options?.keyword ?? undefined,
-        status: options?.status ?? undefined,
-      },
+      query,
     })
   }
 
@@ -356,21 +338,9 @@ export class KnowledgeBaseClient extends DifyClient {
   ): Promise<DifyResponse<KnowledgeBaseResponse>> {
     ensureNonEmptyString(datasetId, 'datasetId')
     ensureNonEmptyString(documentId, 'documentId')
-    ensureOptionalInt(options?.page, 'page')
-    ensureOptionalInt(options?.limit, 'limit')
-    if (options?.keyword !== '') {
-      ensureOptionalString(options?.keyword, 'keyword')
-    }
+    const query = buildListQuery(options)
     if (options?.status && options.status.length > 0) {
       ensureStringArray(options.status, 'status')
-    }
-
-    const query: QueryParams = {
-      page: options?.page,
-      limit: options?.limit,
-      keyword: options?.keyword ?? undefined,
-    }
-    if (options?.status && options.status.length > 0) {
       query.status = options.status
     }
 
@@ -451,20 +421,11 @@ export class KnowledgeBaseClient extends DifyClient {
     ensureNonEmptyString(datasetId, 'datasetId')
     ensureNonEmptyString(documentId, 'documentId')
     ensureNonEmptyString(segmentId, 'segmentId')
-    ensureOptionalInt(options?.page, 'page')
-    ensureOptionalInt(options?.limit, 'limit')
-    if (options?.keyword !== '') {
-      ensureOptionalString(options?.keyword, 'keyword')
-    }
 
     return this.http.request({
       method: 'GET',
       path: `/datasets/${datasetId}/documents/${documentId}/segments/${segmentId}/child_chunks`,
-      query: {
-        page: options?.page,
-        limit: options?.limit,
-        keyword: options?.keyword ?? undefined,
-      },
+      query: buildListQuery(options),
     })
   }
 

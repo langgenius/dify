@@ -167,6 +167,21 @@ describe('HttpClient integration', () => {
     expect(Array.from(response.data.values())).toEqual([1, 2, 3, 4])
   })
 
+  it('keeps pagination and repeated segment filters while omitting a null keyword', async () => {
+    await new KnowledgeBaseClient(client).listSegments('ds', 'doc', {
+      page: 2,
+      limit: 10,
+      keyword: null,
+      status: ['completed', 'error'],
+    })
+
+    const { searchParams } = new URL(requests.at(-1)!.url, 'http://localhost')
+    expect(searchParams.get('page')).toBe('2')
+    expect(searchParams.get('limit')).toBe('10')
+    expect(searchParams.has('keyword')).toBe(false)
+    expect(searchParams.getAll('status')).toEqual(['completed', 'error'])
+  })
+
   const keywordRequests = [
     {
       name: 'datasets',

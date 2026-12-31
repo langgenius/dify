@@ -15,6 +15,7 @@ import type {
   SuggestedQuestionsResponse,
 } from '../types/common'
 import { DifyClient } from './base'
+import { buildListQuery } from './list-query'
 import { ensureNonEmptyString, ensureOptionalInt, ensureOptionalString } from './validation'
 
 export class ChatClient extends DifyClient {
@@ -310,19 +311,10 @@ export class ChatClient extends DifyClient {
   }
 
   listAnnotations(options?: AnnotationListOptions): Promise<DifyResponse<AnnotationResponse>> {
-    ensureOptionalInt(options?.page, 'page')
-    ensureOptionalInt(options?.limit, 'limit')
-    if (options?.keyword !== '') {
-      ensureOptionalString(options?.keyword, 'keyword')
-    }
     return this.http.request({
       method: 'GET',
       path: '/apps/annotations',
-      query: {
-        page: options?.page,
-        limit: options?.limit,
-        keyword: options?.keyword ?? undefined,
-      },
+      query: buildListQuery(options),
     })
   }
 
