@@ -61,11 +61,16 @@ def prepare_template(
     scope: PipelineScope, *, sessions: sessionmaker[Session], exporting: PipelineDslExportService
 ) -> PublishedTemplateContent:
     """Release the read transaction before detecting plugin dependencies for the snapshot."""
-    dataset, workflow, description, icon_upload = read_pipeline_export(scope, published=True, sessions=sessions)
+    inputs = read_pipeline_export(scope, published=True, sessions=sessions)
+    dataset = inputs.dataset
     if not dataset.chunk_structure:
         raise RagPipelineResourceNotFoundError("Published knowledge index configuration not found")
     source = pipeline_export_source(
-        dataset, workflow, description=description, include_secret=False, icon_upload=icon_upload
+        dataset,
+        inputs.workflow,
+        description=inputs.description,
+        include_secret=False,
+        icon_upload=inputs.icon_upload,
     )
     content = exporting.render(dataset.tenant_id, source, include_secret=False)
-    return PublishedTemplateContent(workflow.id, dataset.chunk_structure, content)
+    return PublishedTemplateContent(inputs.workflow.id, dataset.chunk_structure, content)

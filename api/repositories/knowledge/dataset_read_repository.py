@@ -9,9 +9,9 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any, NamedTuple
+from typing import Any
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -205,7 +205,8 @@ def get_dataset_doc_form(dataset: Dataset, *, session: Session) -> str | None:
     )
 
 
-class DatasetIconPrefetch(NamedTuple):
+@dataclass(frozen=True, slots=True)
+class DatasetIconPrefetch:
     """Parsed icon metadata and its batch-loaded tenant upload; fallback keeps malformed legacy JSON."""
 
     icon: DatasetIconInfo | None
@@ -364,7 +365,7 @@ def build_dataset_detail_prefetch(datasets: Sequence[Dataset], *, session: Sessi
         owner = (dataset.id, dataset.tenant_id)
         icon = icons[owner].icon
         if icon is not None and icon.image_file_id is not None:
-            icons[owner] = icons[owner]._replace(upload=icon_files.get((dataset.tenant_id, icon.image_file_id)))
+            icons[owner] = replace(icons[owner], upload=icon_files.get((dataset.tenant_id, icon.image_file_id)))
 
     return DatasetDetailPrefetch(
         app_counts=app_counts,

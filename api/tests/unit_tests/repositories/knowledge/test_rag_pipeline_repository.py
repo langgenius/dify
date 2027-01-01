@@ -703,6 +703,39 @@ class TestExportSource:
         assert source.icon == {"icon_type": "image", "icon": upload.id, "icon_url": expected_url}
         assert loaded == ["icons/cover.png"]
 
+    def test_missing_icon_storage_keeps_the_stored_inline_icon(
+        self,
+        repository: SQLAlchemyPipelineDslRepository,
+        sqlite_session: Session,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _seed_pipeline(sqlite_session)
+        upload = make_upload_file(
+            tenant_id=WORKSPACE_ID,
+            created_by=ACCOUNT_ID,
+            key="icons/missing.png",
+            name="missing.png",
+            extension="png",
+            mime_type="image/png",
+        )
+        sqlite_session.add(upload)
+        dataset = sqlite_session.scalars(select(Dataset).where(Dataset.pipeline_id == PIPELINE_ID)).one()
+        dataset.icon_info = {
+            "icon_type": "image",
+            "icon": upload.id,
+            "icon_url": "data:image/png;base64,legacy-only-copy",
+        }
+        sqlite_session.commit()
+
+        def load_once(key: str) -> bytes:
+            raise FileNotFoundError(key)
+
+        monkeypatch.setattr(storage, "load_once", load_once)
+
+        source = repository.read_export_source(WORKSPACE_ID, PIPELINE_ID, include_secret=False)
+
+        assert source.icon == dataset.icon_info
+
     def test_malformed_icon_file_id_keeps_the_stored_icon_payload(
         self, repository: SQLAlchemyPipelineDslRepository, sqlite_session: Session
     ) -> None:

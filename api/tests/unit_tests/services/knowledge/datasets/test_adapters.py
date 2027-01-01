@@ -19,6 +19,7 @@ from controllers.console.datasets.datasets import (
 )
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
+from extensions.ext_storage import storage
 from fields.service_api.dataset import DatasetCreatePayload as ServiceDatasetCreatePayload
 from fields.service_api.dataset import DatasetUpdatePayload as ServiceDatasetUpdatePayload
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -655,8 +656,11 @@ def test_create_update_and_api_status_commit_owned_changes(
 
 
 def test_update_dataset_keeps_owned_icon_file_id_durable_across_saves(
-    service: DatasetApplicationService, sqlite_session_factory: sessionmaker[Session]
+    service: DatasetApplicationService,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(storage, "exists", lambda _key: True)
     upload = make_upload_file(
         tenant_id=REF.tenant_id,
         created_by=CONTEXT.account_id,
@@ -697,6 +701,38 @@ def test_update_dataset_keeps_owned_icon_file_id_durable_across_saves(
         row = session.get_one(Dataset, REF.dataset_id)
         assert row.name == "After"
         assert row.icon_info == {"icon_type": "image", "icon": upload.id, "icon_url": None}
+
+
+def test_update_dataset_preserves_inline_icon_when_upload_object_is_missing(
+    service: DatasetApplicationService,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(storage, "exists", lambda _key: False)
+    upload = make_upload_file(
+        tenant_id=REF.tenant_id,
+        created_by=CONTEXT.account_id,
+        extension="png",
+        mime_type="image/png",
+    )
+    icon_info = {
+        "icon_type": "image",
+        "icon": upload.id,
+        "icon_url": "data:image/png;base64,legacy-only-copy",
+    }
+    with sqlite_session_factory.begin() as session:
+        session.add(upload)
+
+    service.update_dataset(
+        CONTEXT,
+        dataset_id=REF.dataset_id,
+        values={"name": "Renamed", "icon_info": icon_info},
+    )
+
+    with sqlite_session_factory() as session:
+        row = session.get_one(Dataset, REF.dataset_id)
+        assert row.name == "Renamed"
+        assert row.icon_info == icon_info
 
 
 def test_update_dataset_preserves_unresolved_legacy_icon_data(

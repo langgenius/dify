@@ -3,5 +3,15 @@
 from extensions.ext_storage import storage
 
 
-def load_dataset_icon_bytes(key: str) -> bytes:
-    return storage.load_once(key)
+def load_dataset_icon_bytes(key: str) -> bytes | None:
+    try:
+        return storage.load_once(key)
+    except (OSError, AttributeError):
+        return None
+
+
+def dataset_icon_object_exists(key: str) -> bool:
+    try:
+        return storage.exists(key)
+    except (OSError, AttributeError):
+        return False

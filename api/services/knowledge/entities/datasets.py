@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import mimetypes
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple, NotRequired, TypedDict
 from uuid import UUID
@@ -62,7 +63,8 @@ def stored_dataset_icon_info(raw: object) -> dict[str, JsonValue] | None:
         return None
 
 
-class LegacyDatasetIcon(NamedTuple):
+@dataclass(frozen=True, slots=True)
+class LegacyDatasetIcon:
     """Malformed legacy icon JSON retained verbatim because it cannot be typed."""
 
     payload: dict[str, JsonValue]
@@ -80,7 +82,8 @@ def dataset_icon_payload(icon: MaterializedDatasetIcon | None) -> dict[str, Json
     return icon.stored()
 
 
-class DatasetIconUpload(NamedTuple):
+@dataclass(frozen=True, slots=True)
+class DatasetIconUpload:
     key: str
     name: str
     extension: str
@@ -103,7 +106,7 @@ def portable_icon_info(
     icon_info: object,
     upload: DatasetIconUpload | None,
     *,
-    load_bytes: Callable[[str], bytes],
+    load_bytes: Callable[[str], bytes | None],
 ) -> dict[str, JsonValue] | None:
     """Return icon metadata with durable image bytes inlined for DSL export."""
     stored = stored_dataset_icon_info(icon_info)
@@ -112,7 +115,10 @@ def portable_icon_info(
     mime_type = _icon_upload_mime_type(upload)
     if mime_type is None:
         return stored
-    encoded = base64.b64encode(load_bytes(upload.key)).decode("ascii")
+    data = load_bytes(upload.key)
+    if data is None:
+        return stored
+    encoded = base64.b64encode(data).decode("ascii")
     return {**stored, "icon_url": f"data:{mime_type};base64,{encoded}"}
 
 

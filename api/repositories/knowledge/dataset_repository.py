@@ -42,6 +42,7 @@ from repositories.resource_access_token_repository import ResourceAccessTokenCle
 from services.errors.rag_pipeline import PipelineNotFoundError
 from services.file_reference_parser import added_trusted_upload_file_ids, trusted_upload_file_ids
 from services.knowledge.dataset_access import DatasetAccessRecord, DatasetAccessSnapshot, DatasetNotFoundError
+from services.knowledge.dataset_icon_export import dataset_icon_object_exists
 from services.knowledge.datasets.contracts import (
     DatasetCreateMutation,
     DatasetIndexAction,
@@ -143,6 +144,8 @@ def _durable_icon_info_for_update(
     session: Session,
     dataset: Dataset,
     icon_info: object,
+    *,
+    upload_storage_exists: bool,
 ) -> dict[str, JsonValue]:
     """Keep an uploaded icon's durable file id without persisting its preview URL."""
     icon = DatasetIconInfo.from_stored(icon_info)
@@ -154,7 +157,7 @@ def _durable_icon_info_for_update(
     upload = session.scalar(
         select(UploadFile).where(UploadFile.id == icon.image_file_id, UploadFile.tenant_id == dataset.tenant_id)
     )
-    if upload is not None and upload.extension.lower() in IMAGE_EXTENSIONS:
+    if upload is not None and upload.extension.lower() in IMAGE_EXTENSIONS and upload_storage_exists:
         return icon.with_icon_url(None).stored()
     return icon.stored()
 
@@ -611,8 +614,27 @@ class SQLAlchemyDatasetRepository:
                 )
             return dataset.id
 
+    def _icon_upload_object_exists(self, mutation: DatasetUpdateMutation) -> bool:
+        icon_info = mutation.values.get("icon_info")
+        if icon_info is None:
+            return True
+        icon = DatasetIconInfo.from_stored(icon_info)
+        if icon is None or icon.image_file_id is None or not icon.icon_url:
+            return True
+        with self._session_factory() as session:
+            key = session.scalar(
+                select(UploadFile.key).where(
+                    UploadFile.id == icon.image_file_id,
+                    UploadFile.tenant_id == mutation.ref_tenant_id,
+                )
+            )
+        if key is None:
+            return True
+        return dataset_icon_object_exists(key)
+
     def update_dataset(self, mutation: DatasetUpdateMutation) -> bool:
         dataset_ref = DatasetRef(mutation.ref_tenant_id, mutation.ref_dataset_id)
+        upload_storage_exists = self._icon_upload_object_exists(mutation)
         with self._session_factory.begin() as session:
             dataset = session.scalar(
                 select(Dataset)
@@ -709,7 +731,9 @@ class SQLAlchemyDatasetRepository:
                     if key in {"retrieval_model", "summary_index_setting", "icon_info"} and value is not None:
                         value = dict(value)
                     if key == "icon_info" and value is not None:
-                        value = _durable_icon_info_for_update(session, dataset, value)
+                        value = _durable_icon_info_for_update(
+                            session, dataset, value, upload_storage_exists=upload_storage_exists
+                        )
                     setattr(dataset, key, value)
                 if "collection_binding_id" in values:
                     dataset.collection_binding_id = values["collection_binding_id"]
