@@ -71,6 +71,13 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
   const [hoverTime, setHoverTime] = useState(0)
   const [isAudioAvailable, setIsAudioAvailable] = useState(true)
   const theme = useResolvedTheme()
+  const sourceKey = srcs?.join('\u0000') ?? ''
+  const [sources, setSources] = useState(srcs ?? [])
+  const [previousSourceKey, setPreviousSourceKey] = useState(sourceKey)
+  if (previousSourceKey !== sourceKey) {
+    setPreviousSourceKey(sourceKey)
+    setSources(srcs ?? [])
+  }
   const playPauseLabel = t(($) => $[isPlaying ? 'operation.pause' : 'operation.play'], {
     ns: 'common',
   })
@@ -84,7 +91,7 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
     setDuration(0)
     setWaveformData([])
     setHoverTime(0)
-    setIsAudioAvailable(Boolean(srcs?.[0] || src))
+    setIsAudioAvailable(Boolean(sources[0] || src))
     const handleError = () => {
       setIsPlaying(false)
       setIsAudioAvailable(false)
@@ -105,7 +112,7 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
     // Preload audio metadata
     audio.load()
     // Use the first source or src to generate waveform
-    const primarySrc = srcs?.[0] || src
+    const primarySrc = sources[0] || src
     if (primarySrc) {
       waveformTimeout.start(1000, () => {
         void loadWaveform(primarySrc).then((waveform) => {
@@ -124,7 +131,7 @@ const AudioPlayer = ({ src, srcs }: AudioPlayerProps) => {
       audio.removeEventListener('ended', handleEnded)
       audio.removeEventListener('error', handleError)
     }
-  }, [src, srcs, waveformTimeout])
+  }, [src, sources, waveformTimeout])
   const togglePlay = useCallback(() => {
     const audio = audioRef.current
     if (audio && isAudioAvailable) {

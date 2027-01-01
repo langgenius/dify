@@ -176,3 +176,24 @@ it('ignores a failed waveform response from the previous public source', async (
   await expect.element(screen.getByRole('button', { name: 'common.operation.play' })).toBeEnabled()
   expect(audio.src).toBe(newAudio.url)
 })
+
+it('keeps playback when the same sources are passed as a new array', async () => {
+  const { url } = fixture()
+  const screen = await render(<AudioPlayer srcs={[url]} />)
+  const audio = screen.getByTestId('audio-player').element() as HTMLAudioElement
+  await expect.poll(() => audio.duration).toBeGreaterThan(0)
+  const load = vi.spyOn(audio, 'load')
+
+  const play = screen.getByRole('button', { name: 'common.operation.play' })
+  await userEvent.keyboard('{Tab}')
+  await expect.element(play).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect.poll(() => audio.paused).toBe(false)
+  await expect.element(screen.getByRole('button', { name: 'common.operation.pause' })).toBeVisible()
+
+  await screen.rerender(<AudioPlayer srcs={[url]} />)
+
+  expect(load).not.toHaveBeenCalled()
+  expect(audio.paused).toBe(false)
+  await expect.element(screen.getByRole('button', { name: 'common.operation.pause' })).toBeVisible()
+})
