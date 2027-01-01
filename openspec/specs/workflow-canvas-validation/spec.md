@@ -201,7 +201,7 @@ IF/ELSE SHALL require a case list and an ELSE branch definition. Each listed IF 
 
 - **WHEN** an IF or Loop condition is checked
 - **THEN** it needs a selector and operator; empty, not empty, null, not null, exists and does not exist need no operand
-- **AND** other direct comparisons require a truthy operand except that Boolean operands can be false; IF extends this exception to Boolean arrays
+- **AND** other direct comparisons require a truthy operand except that Boolean comparisons and Boolean array membership checks accept false
 - **AND** nested conditions require operators and truthy values unless value-free; Loop skips nested checks for outer empty and not-empty tests
 - **AND** as an exception, a nested IF Boolean or Boolean-array comparison requiring a value currently accepts an undefined value and rejects a defined one
 
