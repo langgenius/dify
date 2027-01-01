@@ -38,10 +38,12 @@ class FixedRecursiveCharacterTextSplitter(EnhanceRecursiveCharacterTextSplitter)
         def decode_escape(match: re.Match[str]) -> str:
             escape = match.group()
             try:
-                return escape.encode("ascii").decode("unicode_escape")
+                decoded = escape.encode("ascii").decode("unicode_escape")
             except UnicodeDecodeError:
                 # A complete escape can still name an unknown character or an invalid code point.
                 return escape
+            # A lone surrogate decodes, but cannot be encoded as UTF-8 later.
+            return escape if "\ud800" <= decoded <= "\udfff" else decoded
 
         self._fixed_separator = re.sub(
             r"""\\(?:[\\'"abfnrtv\n]|[0-7]{1,3}|x[\da-fA-F]{2}|u[\da-fA-F]{4}|U[\da-fA-F]{8}|N\{[a-zA-Z0-9 -]+\})""",
