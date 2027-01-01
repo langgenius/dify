@@ -269,6 +269,74 @@ def test_poll_publishes_real_celery_tasks_and_advances_batch(
         }
 
 
+# spec: trigger-schedules/disabled-or-rate-limited-schedules-are-not-claimed
+def test_poll_defers_inactive_schedules_until_rate_limited_trigger_is_enabled(
+    sqlite_session_factory: sessionmaker[Session],
+    repository: TriggerScheduleRepository,
+) -> None:
+    """Only enabled due plans may advance or publish; resuming one must not replay others."""
+    enabled = _plan(sqlite_session_factory)
+    rate_limited = _plan(sqlite_session_factory)
+    disabled = _plan(sqlite_session_factory, enabled=False)
+    AppTriggerService(
+        triggers=SQLAlchemyAppTriggerRepository(session_factory=sqlite_session_factory)
+    ).mark_tenant_triggers_rate_limited(rate_limited.tenant_id)
+    due = ensure_naive_utc(_NOW - timedelta(minutes=1))
+    advanced = ensure_naive_utc(_NOW + timedelta(minutes=1))
+
+    with sqlite_session_factory() as session:
+        trigger = session.scalar(select(AppTrigger).where(AppTrigger.app_id == rate_limited.app_id))
+        assert trigger is not None
+        assert trigger.status == AppTriggerStatus.RATE_LIMITED
+        trigger_id = trigger.id
+
+    from tasks.workflow_schedule_tasks import run_schedule_trigger
+
+    previous = run_schedule_trigger.app
+    with closing(Celery("schedule-status-test", broker="memory://", backend="cache+memory://")) as app:
+        app.set_current()
+        try:
+            with (
+                app.connection_for_write() as connection,
+                SimpleQueue(connection.channel(), "schedule_executor") as queue,
+            ):
+                queue.clear()
+                try:
+                    service = _service(sqlite_session_factory, repository, _Dispatch())
+                    assert service.poll() == 1
+                    message = queue.get(block=False)
+                    assert message.headers["task"] == "tasks.workflow_schedule_tasks.run_schedule_trigger"
+                    assert message.payload[0] == [enabled.id]
+                    message.ack()
+                    assert queue.qsize() == 0
+
+                    with sqlite_session_factory() as session:
+                        assert session.get_one(WorkflowSchedulePlan, enabled.id).next_run_at == advanced
+                        assert session.get_one(WorkflowSchedulePlan, rate_limited.id).next_run_at == due
+                        assert session.get_one(WorkflowSchedulePlan, disabled.id).next_run_at == due
+
+                    assert service.poll() == 0
+                    assert queue.qsize() == 0
+                    with sqlite_session_factory.begin() as session:
+                        session.get_one(AppTrigger, trigger_id).status = AppTriggerStatus.ENABLED
+
+                    assert service.poll() == 1
+                    message = queue.get(block=False)
+                    assert message.headers["task"] == "tasks.workflow_schedule_tasks.run_schedule_trigger"
+                    assert message.payload[0] == [rate_limited.id]
+                    message.ack()
+                    assert service.poll() == 0
+                    assert queue.qsize() == 0
+                    with sqlite_session_factory() as session:
+                        assert session.get_one(WorkflowSchedulePlan, enabled.id).next_run_at == advanced
+                        assert session.get_one(WorkflowSchedulePlan, rate_limited.id).next_run_at == advanced
+                        assert session.get_one(WorkflowSchedulePlan, disabled.id).next_run_at == due
+                finally:
+                    queue.clear()
+        finally:
+            previous.set_current()
+
+
 def test_publish_schedules_reuses_producer_without_result_backend_subscriptions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
