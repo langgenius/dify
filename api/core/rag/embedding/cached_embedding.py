@@ -1,11 +1,9 @@
 import base64
 import logging
-import pickle
 from typing import Any, cast, override
 
 import numpy as np
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
 from configs import dify_config
 from core.db.session_factory import session_factory
@@ -18,6 +16,7 @@ from graphon.model_runtime.entities.model_entities import ModelPropertyKey
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
 from libs import helper
 from models.dataset import Embedding
+from repositories.knowledge.embedding_cache_repository import cache_document_embeddings
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +73,7 @@ class CacheEmbedding(Embeddings):
 
     @override
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        """Embed search docs in batches of 10."""
+        """Embed uncached texts and return vectors in input order, even if another writer caches a text first."""
         # use doc embedding cache or store if not exists
         text_embeddings: list[Any] = [None for _ in range(len(texts))]
         embedding_queue_indices = []
@@ -133,26 +132,14 @@ class CacheEmbedding(Embeddings):
                             text_embeddings[queue_index] = normalized_embedding
                         except Exception as exc:
                             security_audit.failure(logger, "Failed transform embedding", exc)
-                cache_embeddings = []
-                with session_factory.create_session() as session:
-                    try:
-                        for queue_index in embedding_queue_indices:
-                            n_embedding = text_embeddings[queue_index]
-                            if n_embedding is None:
-                                continue
-                            hash = helper.generate_text_hash(texts[queue_index])
-                            if hash not in cache_embeddings:
-                                embedding_cache = Embedding(
-                                    model_name=self._model_instance.model_name,
-                                    hash=hash,
-                                    provider_name=self._model_instance.provider,
-                                    embedding=pickle.dumps(n_embedding, protocol=pickle.HIGHEST_PROTOCOL),
-                                )
-                                session.add(embedding_cache)
-                                cache_embeddings.append(hash)
-                        session.commit()
-                    except IntegrityError:
-                        session.rollback()
+                cache_document_embeddings(
+                    session_factory=session_factory.get_session_maker(),
+                    provider_name=self._model_instance.provider,
+                    model_name=self._model_instance.model_name,
+                    entries=(
+                        (helper.generate_text_hash(texts[i]), text_embeddings[i]) for i in embedding_queue_indices
+                    ),
+                )
             except Exception as ex:
                 security_audit.failure(logger, "Failed to embed documents", ex)
                 raise
@@ -161,7 +148,7 @@ class CacheEmbedding(Embeddings):
 
     @override
     def embed_multimodal_documents(self, multimodel_documents: list[dict[str, Any]]) -> list[list[float]]:
-        """Embed file documents."""
+        """Embed uncached files and return vectors in input order, even if another writer caches a file first."""
         # use doc embedding cache or store if not exists
         multimodel_embeddings: list[Any] = [None for _ in range(len(multimodel_documents))]
         embedding_queue_indices = []
@@ -220,27 +207,14 @@ class CacheEmbedding(Embeddings):
                             multimodel_embeddings[queue_index] = normalized_embedding
                         except Exception as exc:
                             security_audit.failure(logger, "Failed transform embedding", exc)
-                cache_embeddings = []
-                with session_factory.create_session() as session:
-                    try:
-                        for queue_index in embedding_queue_indices:
-                            n_embedding = multimodel_embeddings[queue_index]
-                            if n_embedding is None:
-                                continue
-                            file_id = multimodel_documents[queue_index]["file_id"]
-                            if file_id not in cache_embeddings:
-                                embedding_cache = Embedding(
-                                    model_name=self._model_instance.model_name,
-                                    hash=file_id,
-                                    provider_name=self._model_instance.provider,
-                                    embedding=pickle.dumps(n_embedding, protocol=pickle.HIGHEST_PROTOCOL),
-                                )
-                                embedding_cache.set_embedding(n_embedding)
-                                session.add(embedding_cache)
-                                cache_embeddings.append(file_id)
-                        session.commit()
-                    except IntegrityError:
-                        session.rollback()
+                cache_document_embeddings(
+                    session_factory=session_factory.get_session_maker(),
+                    provider_name=self._model_instance.provider,
+                    model_name=self._model_instance.model_name,
+                    entries=(
+                        (multimodel_documents[i]["file_id"], multimodel_embeddings[i]) for i in embedding_queue_indices
+                    ),
+                )
             except Exception as ex:
                 security_audit.failure(logger, "Failed to embed documents", ex)
                 raise

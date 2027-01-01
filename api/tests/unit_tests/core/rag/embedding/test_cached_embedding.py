@@ -1,6 +1,6 @@
 """Tests for :class:`CacheEmbedding`.
 
-The document caches run against SQLite, so hits, misses, cache identity, unique constraint races and rollbacks
+The document caches run against SQLite, so hits, misses, cache identity and unique constraint races
 execute real SQL. Model providers and Redis are external I/O: providers answer only the inputs a test expects, and
 Redis is an in-memory dictionary.
 
@@ -288,22 +288,29 @@ class TestEmbedDocuments:
         _assert_no_checked_out_connection(sqlite_engine)
         assert _saved_rows(sqlite_session) == {}
 
-    def test_integrity_race_rolls_back_without_losing_result(
+    def test_concurrent_insert_preserves_the_winner_and_caches_the_other_text(
         self, sqlite_session: Session, sqlite_engine: Engine, model_instance: Mock
     ) -> None:
+        documents = ["racing insert", "another text"]
+
         def save_same_text_elsewhere(*, texts: list[str], input_type: EmbeddingInputType) -> EmbeddingResult:
-            assert texts == ["racing insert"]
+            assert texts == documents
             assert input_type == EmbeddingInputType.DOCUMENT
             _save_row(sqlite_session, _text_key("racing insert"), [1.0, 0.0])
-            return _result([3.0, 4.0])
+            return _result([3.0, 4.0], [4.0, 3.0])
 
         model_instance.invoke_text_embedding.side_effect = save_same_text_elsewhere
 
-        result = CacheEmbedding(model_instance).embed_documents(["racing insert"])
+        cache = CacheEmbedding(model_instance)
+        result = cache.embed_documents(documents)
 
-        assert result == [[0.6, 0.8]]
+        assert result == [[0.6, 0.8], [0.8, 0.6]]
         _assert_no_checked_out_connection(sqlite_engine)
-        assert _saved_rows(sqlite_session) == {_text_key("racing insert"): [1.0, 0.0]}
+        assert _saved_rows(sqlite_session) == {
+            _text_key("racing insert"): [1.0, 0.0],
+            _text_key("another text"): [0.8, 0.6],
+        }
+        assert cache.embed_documents(documents) == [[1.0, 0.0], [0.8, 0.6]]
 
     def test_nan_vector_is_skipped_and_logged(
         self, sqlite_session: Session, model_instance: Mock, caplog: pytest.LogCaptureFixture
@@ -481,24 +488,28 @@ class TestEmbedMultimodalDocuments:
         _assert_no_checked_out_connection(sqlite_engine)
         assert _saved_rows(sqlite_session) == {}
 
-    def test_integrity_race_rolls_back_without_losing_result(
+    def test_concurrent_insert_preserves_the_winner_and_caches_the_other_file(
         self, sqlite_session: Session, sqlite_engine: Engine, model_instance: Mock
     ) -> None:
+        documents = [{"file_id": "file-1"}, {"file_id": "file-2"}]
+
         def save_same_file_elsewhere(
             *, multimodel_documents: list[dict[str, str]], input_type: EmbeddingInputType
         ) -> EmbeddingResult:
-            assert multimodel_documents == [{"file_id": "file-1"}]
+            assert multimodel_documents == documents
             assert input_type == EmbeddingInputType.DOCUMENT
             _save_row(sqlite_session, _file_key("file-1"), [1.0, 0.0])
-            return _result([3.0, 4.0])
+            return _result([3.0, 4.0], [4.0, 3.0])
 
         model_instance.invoke_multimodal_embedding.side_effect = save_same_file_elsewhere
 
-        result = CacheEmbedding(model_instance).embed_multimodal_documents([{"file_id": "file-1"}])
+        cache = CacheEmbedding(model_instance)
+        result = cache.embed_multimodal_documents(documents)
 
-        assert result == [[0.6, 0.8]]
+        assert result == [[0.6, 0.8], [0.8, 0.6]]
         _assert_no_checked_out_connection(sqlite_engine)
-        assert _saved_rows(sqlite_session) == {_file_key("file-1"): [1.0, 0.0]}
+        assert _saved_rows(sqlite_session) == {_file_key("file-1"): [1.0, 0.0], _file_key("file-2"): [0.8, 0.6]}
+        assert cache.embed_multimodal_documents(documents) == [[1.0, 0.0], [0.8, 0.6]]
 
     @pytest.mark.parametrize(
         ("other_provider", "other_model"),
