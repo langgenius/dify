@@ -1,4 +1,5 @@
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
+import type { ModelTypeEnum } from '../declarations'
 import type {
   ModelSelectorModel,
   ModelSelectorModelPredicate,
@@ -22,7 +23,7 @@ import {
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { renderI18nObject } from '@/i18n/metadata'
 import { consoleQuery } from '@/service/console'
-import { ModelStatusEnum } from '../declarations'
+import { ConfigurationMethodEnum, ModelStatusEnum } from '../declarations'
 import { useLanguage, useLazyModelProviderDetail } from '../hooks'
 import ModelIcon from '../model-icon'
 import ModelName from '../model-name'
@@ -76,14 +77,29 @@ function PopupItem({
   const hasCredits = !state.isCreditsExhausted
   const isApiKeyActive = state.variant === 'api-active' || state.variant === 'api-fallback'
   const { credentialName } = state
+  const supportsProviderCredentials = currentProvider?.configurate_methods.includes(
+    ConfigurationMethodEnum.predefinedModel,
+  )
 
-  const handleOpenModelModal = async () => {
+  const handleOpenModelModal = async (modelItem?: ModelSelectorModel) => {
     if (!canCreateCredential || !currentProvider) return
 
     preloadModelCredentialDialog()
     const detail = await loadProviderDetail()
     if (!detail) return
-    modelCredentialDialog.openWithPayload({ type: 'provider-credential', provider: detail })
+    if (detail.configurate_methods.includes(ConfigurationMethodEnum.predefinedModel)) {
+      modelCredentialDialog.openWithPayload({ type: 'provider-credential', provider: detail })
+      return
+    }
+    if (modelItem) {
+      modelCredentialDialog.openWithPayload({
+        type: 'model-credential',
+        provider: detail,
+        model: { model: modelItem.model, model_type: modelItem.model_type as ModelTypeEnum },
+      })
+      return
+    }
+    modelCredentialDialog.openWithPayload({ type: 'new-model', provider: detail })
   }
 
   const handleCloseDropdown = () => {
@@ -121,76 +137,84 @@ function PopupItem({
             )}
           />
         </CollapsibleTrigger>
-        <Popover open={dropdownOpen} onOpenChange={handleDropdownOpenChange}>
-          <PopoverTrigger
-            disabled={!canOpenCredentialDropdown}
-            render={
-              <Button
-                variant="ghost"
-                size="sm"
-                className="max-w-[50%] min-w-0 shrink-0 gap-0 px-1.5 py-1 system-xs-medium text-text-tertiary"
-              >
-                {isUsingCredits ? (
-                  hasCredits ? (
+        {supportsProviderCredentials ? (
+          <Popover open={dropdownOpen} onOpenChange={handleDropdownOpenChange}>
+            <PopoverTrigger
+              disabled={!canOpenCredentialDropdown}
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="max-w-[50%] min-w-0 shrink-0 gap-0 px-1.5 py-1 system-xs-medium text-text-tertiary"
+                >
+                  {isUsingCredits ? (
+                    hasCredits ? (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="i-custom-vender-line-financeAndECommerce-credits-coin size-3"
+                        />
+                        <span className="ms-1 truncate">
+                          {t(($) => $['modelProvider.selector.aiCredits'], { ns: 'modelProvider' })}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="i-ri-alert-fill size-3 shrink-0 text-text-warning-secondary"
+                        />
+                        <span className="ms-1 truncate text-text-warning">
+                          {t(($) => $['modelProvider.selector.creditsExhausted'], {
+                            ns: 'modelProvider',
+                          })}
+                        </span>
+                      </>
+                    )
+                  ) : credentialName ? (
                     <>
-                      <span
-                        aria-hidden="true"
-                        className="i-custom-vender-line-financeAndECommerce-credits-coin size-3"
-                      />
-                      <span className="ms-1 truncate">
-                        {t(($) => $['modelProvider.selector.aiCredits'], { ns: 'modelProvider' })}
-                      </span>
+                      <StatusDot size="sm" status={isApiKeyActive ? 'success' : 'error'} />
+                      <span className="ms-1 truncate text-text-tertiary">{credentialName}</span>
                     </>
                   ) : (
                     <>
-                      <span
-                        aria-hidden="true"
-                        className="i-ri-alert-fill size-3 shrink-0 text-text-warning-secondary"
-                      />
-                      <span className="ms-1 truncate text-text-warning">
-                        {t(($) => $['modelProvider.selector.creditsExhausted'], {
+                      <StatusDot size="sm" status="disabled" />
+                      <span className="ms-1 truncate text-text-tertiary">
+                        {t(($) => $['modelProvider.selector.configureRequired'], {
                           ns: 'modelProvider',
                         })}
                       </span>
                     </>
-                  )
-                ) : credentialName ? (
-                  <>
-                    <StatusDot size="sm" status={isApiKeyActive ? 'success' : 'error'} />
-                    <span className="ms-1 truncate text-text-tertiary">{credentialName}</span>
-                  </>
-                ) : (
-                  <>
-                    <StatusDot size="sm" status="disabled" />
-                    <span className="ms-1 truncate text-text-tertiary">
-                      {t(($) => $['modelProvider.selector.configureRequired'], {
-                        ns: 'modelProvider',
-                      })}
-                    </span>
-                  </>
-                )}
-                {canOpenCredentialDropdown && (
-                  <span
-                    aria-hidden="true"
-                    className="i-ri-arrow-down-s-line size-3.5! shrink-0 translate-y-px text-text-tertiary"
-                  />
-                )}
-              </Button>
-            }
-          />
-          <PopoverContent align="end">
-            <PopoverTitle className="sr-only">{providerLabel}</PopoverTitle>
-            {providerDetail && (
-              <DropdownContent
-                provider={providerDetail}
-                state={state}
-                isChangingPriority={isChangingPriority}
-                onChangePriority={handleChangePriority}
-                onClose={handleCloseDropdown}
-              />
-            )}
-          </PopoverContent>
-        </Popover>
+                  )}
+                  {canOpenCredentialDropdown && (
+                    <span
+                      aria-hidden="true"
+                      className="i-ri-arrow-down-s-line size-3.5! shrink-0 translate-y-px text-text-tertiary"
+                    />
+                  )}
+                </Button>
+              }
+            />
+            <PopoverContent align="end">
+              <PopoverTitle className="sr-only">{providerLabel}</PopoverTitle>
+              {providerDetail && (
+                <DropdownContent
+                  provider={providerDetail}
+                  state={state}
+                  isChangingPriority={isChangingPriority}
+                  onChangePriority={handleChangePriority}
+                  onClose={handleCloseDropdown}
+                />
+              )}
+            </PopoverContent>
+          </Popover>
+        ) : (
+          canCreateCredential && (
+            <Button variant="ghost-accent" size="sm" onClick={() => void handleOpenModelModal()}>
+              {t(($) => $['modelProvider.addModel'], { ns: 'modelProvider' })}
+            </Button>
+          )
+        )}
       </div>
       <CollapsiblePanel>
         <ul className="pb-1">
@@ -255,7 +279,7 @@ function PopupItem({
                     variant="ghost-accent"
                     size="sm"
                     className="h-auto shrink-0 p-0 text-xs opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-transparent focus-visible:opacity-100"
-                    onClick={() => void handleOpenModelModal()}
+                    onClick={() => void handleOpenModelModal(modelItem)}
                   >
                     {t(($) => $['operation.add'], { ns: 'common' }).toLocaleUpperCase()}
                   </Button>
