@@ -50,6 +50,19 @@ if TYPE_CHECKING:
 _TIDB_CLOUD_REQUEST_TIMEOUT = httpx.Timeout(30.0, connect=5.0)
 
 
+class PathQdrantParams(BaseModel):
+    path: str
+
+
+class UrlQdrantParams(BaseModel):
+    url: str
+    api_key: str | None
+    timeout: float
+    verify: bool
+    grpc_port: int
+    prefer_grpc: bool
+
+
 class TidbOnQdrantConfig(BaseModel):
     endpoint: str
     api_key: str | None = None
@@ -59,7 +72,7 @@ class TidbOnQdrantConfig(BaseModel):
     prefer_grpc: bool = False
     replication_factor: int = 1
 
-    def to_qdrant_params(self):
+    def to_qdrant_params(self) -> PathQdrantParams | UrlQdrantParams:
         if self.endpoint and self.endpoint.startswith("path:"):
             path = self.endpoint.replace("path:", "")
             if not os.path.isabs(path):
@@ -68,16 +81,16 @@ class TidbOnQdrantConfig(BaseModel):
                 else:
                     raise ValueError("root_path is required")
 
-            return {"path": path}
+            return PathQdrantParams(path=path)
         else:
-            return {
-                "url": self.endpoint,
-                "api_key": self.api_key,
-                "timeout": self.timeout,
-                "verify": False,
-                "grpc_port": self.grpc_port,
-                "prefer_grpc": self.prefer_grpc,
-            }
+            return UrlQdrantParams(
+                url=self.endpoint,
+                api_key=self.api_key,
+                timeout=self.timeout,
+                verify=False,
+                grpc_port=self.grpc_port,
+                prefer_grpc=self.prefer_grpc,
+            )
 
 
 class TidbConfig(BaseModel):
@@ -90,7 +103,7 @@ class TidbOnQdrantVector(BaseVector):
     def __init__(self, collection_name: str, group_id: str, config: TidbOnQdrantConfig, distance_func: str = "Cosine"):
         super().__init__(collection_name)
         self._client_config = config
-        self._client = qdrant_client.QdrantClient(**self._client_config.to_qdrant_params())
+        self._client = qdrant_client.QdrantClient(**self._client_config.to_qdrant_params().model_dump())
         self._distance_func = distance_func.upper()
         self._group_id = group_id
 
@@ -355,15 +368,15 @@ class TidbOnQdrantVector(BaseVector):
                     )
                 ],
             )
-        results = self._client.search(
+        results = self._client.query_points(
             collection_name=self._collection_name,
-            query_vector=query_vector,
+            query=query_vector,
             query_filter=filter,
             limit=kwargs.get("top_k", 4),
             with_payload=True,
             with_vectors=False,
             score_threshold=kwargs.get("score_threshold", 0.0),
-        )
+        ).points
         docs = []
         for result in results:
             if result.payload is None:
@@ -402,7 +415,7 @@ class TidbOnQdrantVector(BaseVector):
                 )
             )
 
-        seen_ids: set[str | int] = set()
+        seen_ids: set[int | str | uuid.UUID] = set()
         documents: list[Document] = []
         keyword_results: list[list[rest.Record]] = []
         # MatchText combines tokens with AND; separate searches provide OR between keywords.
