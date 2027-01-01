@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the observable contract for Dify acting as an MCP client to external MCP providers: workspace MCP provider connection CRUD and permissions, SSE and Streamable HTTP transport negotiation and discovery limits, OAuth 2.1 metadata discovery/DCR/PKCE flows and automatic auth retry, and MCP tool schema conversion, invocation, Enterprise identity forwarding, and output mapping. Shared tool catalog normalization is owned by [Tool Execution](../tool-execution/spec.md); exposing Dify apps as MCP servers is owned by [App MCP Server](../app-mcp-server/spec.md). Note: MCP tool execution currently injects stored OAuth bearer tokens only when custom headers are empty (unlike provider tool refresh, which always injects authorization), upstream `isError` flags on tool results are not automatically converted to tool failures, refreshing a provider's tool list currently mutates state over a read request, and MCP transport connections rely on outbound proxy enforcement without inspecting proxy block markers (code-alignment TODOs tracked separately).
+Define the observable contract for Dify acting as an MCP client to external MCP providers: workspace MCP provider connection CRUD and permissions, SSE and Streamable HTTP transport negotiation and discovery limits, OAuth 2.1 metadata discovery/DCR/PKCE flows and automatic auth retry, and MCP tool schema conversion, invocation, Enterprise identity forwarding, and output mapping. Shared tool catalog normalization is owned by [Tool Execution](../tool-execution/spec.md); exposing Dify apps as MCP servers is owned by [App MCP Server](../app-mcp-server/spec.md). Note: MCP tool execution currently injects stored OAuth bearer tokens only when custom headers are empty (unlike provider tool refresh, which always injects authorization), refreshing a provider's tool list currently mutates state over a read request, and MCP transport connections rely on outbound proxy enforcement without inspecting proxy block markers (code-alignment TODOs tracked separately).
 
 ## Requirements
 
@@ -65,6 +65,17 @@ On an HTTP or JSON-RPC `401` authentication failure, explicit authorization or r
 - **GIVEN** an OAuth state token that has expired after 5 minutes or was already consumed by an earlier callback
 - **WHEN** the OAuth callback receives that `state`
 - **THEN** the callback fails without modifying stored provider tokens
+
+### Requirement: Fail MCP tool invocation on error results
+
+MCP tool execution SHALL fail invocation with the server-supplied error text when a tool result has `isError` set, instead of returning the result content as successful output.
+
+#### Scenario: MCP tool error result fails invocation with the server message
+
+- **GIVEN** an MCP server returning a tool result with `isError: true` and a `TextContent` error message
+- **WHEN** Dify invokes that MCP tool
+- **THEN** tool invocation fails with the server's error message instead of returning it as successful output
+- **AND** when the error result has no text content, invocation still fails with a generic error message
 
 ### Requirement: Convert MCP schemas, forward Enterprise identity, and map outputs
 
