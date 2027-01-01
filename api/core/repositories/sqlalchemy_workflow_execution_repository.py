@@ -24,6 +24,7 @@ from models.enums import WorkflowRunTriggeredFrom
 from repositories.entities.workflow_execution import WorkflowExecution as TimedWorkflowExecution
 from repositories.entities.workflow_execution import serialize_connection_context
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from repositories.workflow_run_control import should_preserve_workflow_run
 from services.workflow.persistence import WorkflowExecutionRepository
 
 logger = logging.getLogger(__name__)
@@ -243,11 +244,8 @@ class SQLAlchemyWorkflowExecutionRepository(WorkflowExecutionRepository):
                     self._app_id is not None and existing_model.app_id != self._app_id
                 ):
                     raise ValueError("Unauthorized access to workflow run")
-                # A delayed persistence task must not resurrect a durably stopped run.
-                if (
-                    existing_model.stop_requested_at is not None
-                    and existing_model.status == WorkflowExecutionStatus.STOPPED
-                ):
+                # A delayed persistence task must not resurrect a durably stopped or failed run.
+                if should_preserve_workflow_run(existing_model, db_model.status):
                     result = callback(session, existing_model) if callback is not None else None
                     session.commit()
                     self._execution_cache[existing_model.id] = existing_model

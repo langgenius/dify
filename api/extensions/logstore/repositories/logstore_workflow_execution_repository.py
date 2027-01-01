@@ -11,7 +11,6 @@ from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchem
 from enums.creator import CreatorUserRole
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from graphon.entities import WorkflowExecution
-from graphon.enums import WorkflowExecutionStatus
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from models import (
     Account,
@@ -201,21 +200,27 @@ class LogstoreWorkflowExecutionRepository(WorkflowExecutionRepository):
         # Capture ordering before reading control state. A concurrent stop's
         # terminal record sorts after this snapshot even if its upload finishes first.
         version = time.time_ns()
+        logstore_execution = execution
         with self._session_factory() as session:
-            stopped = get_stopped_workflow_run(session, tenant_id=self._tenant_id, workflow_run_id=execution.id_)
+            stopped = get_stopped_workflow_run(
+                session,
+                tenant_id=self._tenant_id,
+                workflow_run_id=execution.id_,
+                incoming_status=execution.status,
+            )
             if stopped is not None:
-                execution = TimedWorkflowExecution.model_validate(
+                logstore_execution = TimedWorkflowExecution.model_validate(
                     {
                         **execution.model_dump(),
-                        "status": WorkflowExecutionStatus.STOPPED,
-                        "error_message": stopped.error,
+                        "status": stopped.status,
+                        "error_message": stopped.error or "",
                         "outputs": stopped.outputs_dict,
                         "finished_at": stopped.finished_at,
                         "accumulated_elapsed_time": stopped.elapsed_time,
                     }
                 )
         try:
-            logstore_model = self._to_logstore_model(execution, log_version=version)
+            logstore_model = self._to_logstore_model(logstore_execution, log_version=version)
             self.logstore_client.put_log(AliyunLogStore.workflow_execution_logstore, logstore_model)
 
             logger.debug("Saved workflow execution to logstore: id=%s", execution.id_)

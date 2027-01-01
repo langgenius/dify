@@ -30,13 +30,23 @@ from core.workflow.file_reference import build_file_reference
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from enums.creator import CreatorUserRole
 from graphon.entities import WorkflowNodeExecution
-from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
+from graphon.enums import (
+    BuiltinNodeTypes,
+    WorkflowExecutionStatus,
+    WorkflowNodeExecutionMetadataKey,
+    WorkflowNodeExecutionStatus,
+)
 from libs.datetime_utils import naive_utc_now
-from models import Account, EndUser
-from models.enums import ExecutionOffLoadType
+from models import Account, EndUser, WorkflowRun
+from models.enums import ExecutionOffLoadType, WorkflowRunTriggeredFrom
 from models.model import UploadFile
 from models.tools import ToolFile
-from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionOffload, WorkflowNodeExecutionTriggeredFrom
+from models.workflow import (
+    WorkflowNodeExecutionModel,
+    WorkflowNodeExecutionOffload,
+    WorkflowNodeExecutionTriggeredFrom,
+)
+from models.workflow import WorkflowType as ModelWorkflowType
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_adapters import build_file_service
 from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file
@@ -1238,3 +1248,204 @@ def test_persists_agent_tool_file_output(
         assert persisted.status == WorkflowNodeExecutionStatus.SUCCEEDED
         assert persisted.outputs_dict == output
         assert persisted.process_data_dict == process_data
+
+
+def _workflow_run(
+    *,
+    run_id: str = "run-1",
+    tenant_id: str = "tenant-1",
+    app_id: str = "app-1",
+    status: WorkflowExecutionStatus = WorkflowExecutionStatus.RUNNING,
+    error: str | None = None,
+    finished_at: datetime | None = None,
+    stop_requested_at: datetime | None = None,
+) -> WorkflowRun:
+    return WorkflowRun(
+        id=run_id,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        workflow_id="workflow-1",
+        type=ModelWorkflowType.WORKFLOW,
+        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        version="1",
+        status=status,
+        error=error,
+        finished_at=finished_at,
+        stop_requested_at=stop_requested_at,
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by="user-1",
+    )
+
+
+def test_save_execution_data_locks_workflow_run_before_node_execution_for_live_status(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.add(_workflow_run())
+    repo = _repository(monkeypatch, sqlite_session_factory)
+    paused = _execution(status=WorkflowNodeExecutionStatus.PAUSED, inputs={"prompt": "wait"})
+    repo.save(paused)
+
+    transactions: list[list[str]] = []
+
+    def on_begin(_conn: Any) -> None:
+        transactions.append([])
+
+    def record_select(
+        _conn: Any,
+        _cursor: Any,
+        statement: str,
+        _parameters: Any,
+        _context: Any,
+        _executemany: Any,
+    ) -> None:
+        if not statement.lstrip().upper().startswith("SELECT"):
+            return
+        if not transactions:
+            transactions.append([])
+        if "workflow_runs" in statement:
+            transactions[-1].append("workflow_runs")
+        elif "workflow_node_executions" in statement:
+            transactions[-1].append("workflow_node_executions")
+
+    event.listen(sqlite_engine, "begin", on_begin)
+    event.listen(sqlite_engine, "before_cursor_execute", record_select)
+    try:
+        repo._save_execution_data(paused)
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", record_select)
+        event.remove(sqlite_engine, "begin", on_begin)
+
+    write_tx_selects = [tx for tx in transactions if "workflow_runs" in tx]
+    assert len(write_tx_selects) == 1
+    assert write_tx_selects[0][:2] == ["workflow_runs", "workflow_node_executions"]
+
+
+def test_save_execution_data_preserves_terminal_failure_after_concurrent_agent_expiry(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    expired_at = datetime(2026, 8, 12, 1, 5)
+    with sqlite_session_factory.begin() as session:
+        session.add(_workflow_run())
+    repo = _repository(monkeypatch, sqlite_session_factory)
+    paused = _execution(status=WorkflowNodeExecutionStatus.PAUSED, inputs={"prompt": "wait"})
+    repo.save(paused)
+
+    expired = False
+
+    def expire_before_payload_write(*_args: Any, **_kwargs: Any) -> None:
+        nonlocal expired
+        if expired:
+            return
+        expired = True
+        with sqlite_session_factory.begin() as session:
+            run = session.get(WorkflowRun, "run-1")
+            assert run is not None
+            run.stop_requested_at = expired_at
+            run.status = WorkflowExecutionStatus.FAILED
+            run.error = "logical_deadline_exceeded"
+            run.finished_at = expired_at
+            node = session.get(WorkflowNodeExecutionModel, paused.id)
+            assert node is not None
+            node.status = WorkflowNodeExecutionStatus.FAILED
+            node.error = "logical_deadline_exceeded"
+            node.finished_at = expired_at
+            node.elapsed_time = 2.5
+            node.outputs = '{"terminal": true}'
+
+    monkeypatch.setattr(repo, "_truncate_and_upload", expire_before_payload_write)
+    paused.inputs = {"prompt": "delayed-payload"}
+    paused.outputs = {}
+    repo._save_execution_data(paused)
+
+    with sqlite_session_factory() as session:
+        persisted = session.get(WorkflowNodeExecutionModel, paused.id)
+        assert persisted is not None
+        assert persisted.status == WorkflowNodeExecutionStatus.FAILED
+        assert persisted.error == "logical_deadline_exceeded"
+        assert persisted.finished_at == expired_at
+        assert persisted.elapsed_time == 2.5
+        assert persisted.outputs_dict == {"terminal": True}
+        assert persisted.inputs_dict == {"prompt": "delayed-payload"}
+
+
+def test_save_with_execution_data_and_save_many_preserve_expired_failure_while_allowing_normal_pause(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    expired_at = datetime(2026, 8, 12, 1, 5)
+    with sqlite_session_factory.begin() as session:
+        session.add(
+            _workflow_run(
+                run_id="expired-run",
+                status=WorkflowExecutionStatus.FAILED,
+                error="logical_deadline_exceeded",
+                finished_at=expired_at,
+                stop_requested_at=expired_at,
+            )
+        )
+        session.add(_workflow_run(run_id="active-run", status=WorkflowExecutionStatus.RUNNING))
+    repo = _repository(monkeypatch, sqlite_session_factory)
+
+    caller = _execution(
+        execution_id="expired-caller",
+        node_execution_id="expired-caller",
+        run_id="expired-run",
+        status=WorkflowNodeExecutionStatus.FAILED,
+        inputs={"prompt": "original"},
+    )
+    caller.error = "logical_deadline_exceeded"
+    caller.finished_at = expired_at
+    caller.elapsed_time = 2.5
+    repo.save(caller)
+
+    delayed_pause = _execution(
+        execution_id="expired-caller",
+        node_execution_id="expired-caller",
+        run_id="expired-run",
+        status=WorkflowNodeExecutionStatus.PAUSED,
+        inputs={"prompt": "late"},
+    )
+    repo.save_with_execution_data(delayed_pause)
+    repo.save_many([delayed_pause])
+
+    late_insert = _execution(
+        execution_id="late-insert",
+        node_execution_id="late-insert",
+        run_id="expired-run",
+        status=WorkflowNodeExecutionStatus.PAUSED,
+        inputs={"prompt": "late-insert"},
+    )
+    repo.save_with_execution_data(late_insert)
+
+    active_pause = _execution(
+        execution_id="active-caller",
+        node_execution_id="active-caller",
+        run_id="active-run",
+        status=WorkflowNodeExecutionStatus.PAUSED,
+        inputs={"prompt": "ok"},
+    )
+    repo.save_with_execution_data(active_pause)
+
+    with sqlite_session_factory() as session:
+        stored_caller = session.get(WorkflowNodeExecutionModel, "expired-caller")
+        assert stored_caller is not None
+        assert stored_caller.status == WorkflowNodeExecutionStatus.FAILED
+        assert stored_caller.error == "logical_deadline_exceeded"
+        assert stored_caller.finished_at == expired_at
+        assert stored_caller.elapsed_time == 2.5
+        assert stored_caller.inputs_dict == {"prompt": "original"}
+
+        stored_late = session.get(WorkflowNodeExecutionModel, "late-insert")
+        assert stored_late is not None
+        assert stored_late.status == WorkflowNodeExecutionStatus.FAILED
+        assert stored_late.error == "logical_deadline_exceeded"
+        assert stored_late.finished_at == expired_at
+        assert stored_late.inputs_dict == {"prompt": "late-insert"}
+
+        stored_active = session.get(WorkflowNodeExecutionModel, "active-caller")
+        assert stored_active is not None
+        assert stored_active.status == WorkflowNodeExecutionStatus.PAUSED

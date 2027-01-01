@@ -372,12 +372,11 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             and not self._needs_truncation(execution.outputs)
             and self._save(execution, with_execution_data=True)
         )
-        if not writes_once:
-            self.save(execution)
+        if not writes_once and self._save(execution, with_execution_data=False):
             self._save_execution_data(execution)
 
     def _save(self, execution: WorkflowNodeExecution, *, with_execution_data: bool) -> bool:
-        """Insert or update the row for ``execution``; return whether execution data was stored too."""
+        """Insert or update the row for ``execution``; return whether the row was persisted."""
         # NOTE: The workflow engine triggers `save` multiple times for a single node execution:
         # when the node starts, any time it retries, and once more when it reaches a terminal state.
         # Only the final call contains the complete inputs and outputs payloads, so earlier invocations
@@ -394,9 +393,9 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             before_sleep=before_sleep_log(logger, logging.WARNING),
             reraise=True,
         )
-        def _save_with_retry():
+        def _save_with_retry() -> bool:
             try:
-                self._persist_to_database(db_model, execution_data=execution_data)
+                return self._persist_to_database(db_model, execution_data=execution_data)
             except IntegrityError as e:
                 if self._is_duplicate_key_error(e):
                     # Generate new UUID and retry
@@ -408,10 +407,10 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                     raise
 
         try:
-            _save_with_retry()
+            persisted = _save_with_retry()
 
             # Update the in-memory cache after successful save
-            if db_model.node_execution_id:
+            if persisted and db_model.node_execution_id:
                 self._node_execution_cache[db_model.node_execution_id] = db_model
 
         except _ExecutionDataNeedsOffloadError:
@@ -419,7 +418,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
         except Exception:
             logger.exception("Failed to save workflow node execution after all retries")
             raise
-        return with_execution_data
+        return persisted
 
     def _needs_truncation(self, values: Mapping[str, Any] | None) -> bool:
         """Return whether ``_save_execution_data`` would truncate and offload ``values``."""
@@ -455,12 +454,9 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             return
         db_models = [self._to_db_model(execution) for execution in executions]
         with self._session_factory() as session, session.begin():
-            for db_model in db_models:
-                if db_model.status in (
-                    WorkflowNodeExecutionStatus.RUNNING,
-                    WorkflowNodeExecutionStatus.PAUSED,
-                    WorkflowNodeExecutionStatus.RETRY,
-                ):
+            entries = [(db_model, db_model.status in _LIVE_STATUSES) for db_model in db_models]
+            for db_model, is_live_write in entries:
+                if is_live_write:
                     apply_workflow_stop_to_node(
                         db_model,
                         get_stopped_workflow_run(
@@ -486,8 +482,10 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 model.id: model
                 for model in session.scalars(query.order_by(WorkflowNodeExecutionModel.id).with_for_update())
             }
-            for db_model in db_models:
+            for db_model, is_live_write in entries:
                 existing = existing_models.get(db_model.id)
+                if existing is not None and is_live_write and existing.status not in _LIVE_STATUSES:
+                    continue
                 lock_new_workflow_upload_file_references(
                     session,
                     tenant_id=self._tenant_id,
@@ -533,7 +531,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
 
     def _persist_to_database(
         self, db_model: WorkflowNodeExecutionModel, *, execution_data: WorkflowNodeExecution | None = None
-    ) -> None:
+    ) -> bool:
         """
         Persist the database model to the database.
 
@@ -554,17 +552,14 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 would need truncation. Nothing is written.
         """
         with self._session_factory() as session:
-            if db_model.status in (
-                WorkflowNodeExecutionStatus.RUNNING,
-                WorkflowNodeExecutionStatus.PAUSED,
-                WorkflowNodeExecutionStatus.RETRY,
-            ):
-                apply_workflow_stop_to_node(
-                    db_model,
-                    get_stopped_workflow_run(
-                        session, tenant_id=self._tenant_id, workflow_run_id=db_model.workflow_run_id, lock=True
-                    ),
+            is_live_write = db_model.status in _LIVE_STATUSES
+            stopped_run = (
+                get_stopped_workflow_run(
+                    session, tenant_id=self._tenant_id, workflow_run_id=db_model.workflow_run_id, lock=True
                 )
+                if is_live_write
+                else None
+            )
             # Scope the lookup to this repository owner and lock the row before
             # reconciling payload-owned upload-file references.
             execution_scope = (
@@ -581,28 +576,47 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
                 db_model.execution_metadata,
             )
             if any(trusted_upload_file_ids(payload) for payload in (db_model.inputs, *current_result_payloads)):
-                existing = session.execute(
+                existing_with_refs = session.execute(
                     select(
                         WorkflowNodeExecutionModel.inputs,
                         WorkflowNodeExecutionModel.process_data,
                         WorkflowNodeExecutionModel.outputs,
                         WorkflowNodeExecutionModel.execution_metadata,
+                        WorkflowNodeExecutionModel.status,
                     )
                     .where(*execution_scope)
                     .with_for_update()
                 ).first()
+                if is_live_write and existing_with_refs is not None and existing_with_refs.status not in _LIVE_STATUSES:
+                    return False
+                if is_live_write:
+                    apply_workflow_stop_to_node(db_model, stopped_run)
+                existing = existing_with_refs
                 lock_new_workflow_upload_file_references(
                     session,
                     tenant_id=self._tenant_id,
-                    previous_payloads=(existing.inputs if existing is not None else None,),
+                    previous_payloads=(existing_with_refs.inputs if existing_with_refs is not None else None,),
                     current_payloads=(db_model.inputs,),
                     previous_result_payloads=(
-                        existing.process_data if existing is not None else None,
-                        existing.outputs if existing is not None else None,
-                        existing.execution_metadata if existing is not None else None,
+                        existing_with_refs.process_data if existing_with_refs is not None else None,
+                        existing_with_refs.outputs if existing_with_refs is not None else None,
+                        existing_with_refs.execution_metadata if existing_with_refs is not None else None,
                     ),
                     current_result_payloads=current_result_payloads,
                 )
+            elif is_live_write:
+                existing_live = session.execute(
+                    select(
+                        WorkflowNodeExecutionModel.process_data,
+                        WorkflowNodeExecutionModel.status,
+                    )
+                    .where(*execution_scope)
+                    .with_for_update()
+                ).first()
+                if existing_live is not None and existing_live.status not in _LIVE_STATUSES:
+                    return False
+                apply_workflow_stop_to_node(db_model, stopped_run)
+                existing = existing_live
             else:
                 # Without upload references, only process data is needed to retain
                 # the Agent and Workflow Tool IDs owned by other stores.
@@ -662,6 +676,7 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
             # Only cache if we have a node_execution_id to use as the cache key
             if db_model.node_execution_id:
                 self._node_execution_cache[db_model.node_execution_id] = db_model
+            return True
 
     def _save_execution_data(self, execution: WorkflowNodeExecution):
         domain_model = execution
@@ -734,18 +749,24 @@ class SQLAlchemyWorkflowNodeExecutionRepository(WorkflowNodeExecutionRepository)
 
         db_model.offload_data = offload_data
         with self._session_factory() as session, session.begin():
-            existing = session.get(WorkflowNodeExecutionModel, db_model.id, with_for_update=True)
-            if db_model.status in (
-                WorkflowNodeExecutionStatus.RUNNING,
-                WorkflowNodeExecutionStatus.PAUSED,
-                WorkflowNodeExecutionStatus.RETRY,
-            ):
-                apply_workflow_stop_to_node(
-                    db_model,
-                    get_stopped_workflow_run(
-                        session, tenant_id=self._tenant_id, workflow_run_id=db_model.workflow_run_id, lock=True
-                    ),
+            is_live_write = db_model.status in _LIVE_STATUSES or domain_model.status in _LIVE_STATUSES
+            stopped_run = (
+                get_stopped_workflow_run(
+                    session, tenant_id=self._tenant_id, workflow_run_id=db_model.workflow_run_id, lock=True
                 )
+                if is_live_write
+                else None
+            )
+            existing = session.get(WorkflowNodeExecutionModel, db_model.id, with_for_update=True)
+            if is_live_write:
+                if existing is not None and existing.status not in _LIVE_STATUSES:
+                    db_model.status = existing.status
+                    db_model.error = existing.error
+                    db_model.finished_at = existing.finished_at
+                    db_model.elapsed_time = existing.elapsed_time
+                    db_model.outputs = existing.outputs
+                else:
+                    apply_workflow_stop_to_node(db_model, stopped_run)
             lock_new_workflow_upload_file_references(
                 session,
                 tenant_id=self._tenant_id,

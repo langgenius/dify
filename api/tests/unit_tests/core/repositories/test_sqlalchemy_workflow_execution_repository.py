@@ -33,9 +33,13 @@ from models.workflow import WorkflowNodeExecutionTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.entities.workflow_execution import WorkflowExecution as TimedWorkflowExecution
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from repositories.workflow_run_control import apply_workflow_stop_to_node
+from repositories.workflow_run_control import (
+    apply_workflow_stop_to_node,
+    get_stopped_workflow_run,
+    should_preserve_workflow_run,
+)
 from services.file_adapters import build_file_service
-from tasks.workflow_execution_tasks import _update_workflow_run_from_execution
+from tasks.workflow_execution_tasks import _update_workflow_run_from_execution, save_workflow_execution_task
 
 RESOURCE_TENANT_ID = "resource-tenant-id"
 
@@ -738,3 +742,259 @@ class TestWorkflowControlPersistenceCases:
         apply_workflow_stop_to_node(node, stopped)
 
         assert node.model_dump() == original
+
+    @staticmethod
+    @pytest.mark.parametrize("backend", ["sql", "celery", "logstore"])
+    def test_delayed_writes_cannot_overwrite_expired_failed_run(
+        sqlite_session_factory: sessionmaker[Session],
+        logstore: AliyunLogStore,
+        mocker: MockerFixture,
+        backend: str,
+    ) -> None:
+        queued_save = mocker.patch(
+            "core.repositories.celery_workflow_execution_repository.save_workflow_execution_task.delay"
+        )
+        records: list[dict[str, str]] = []
+        mocker.patch.object(
+            logstore,
+            "put_log",
+            side_effect=lambda _store, fields: records.append(dict(fields)),
+        )
+        repository_class = {
+            "sql": SQLAlchemyWorkflowExecutionRepository,
+            "celery": CeleryWorkflowExecutionRepository,
+            "logstore": LogstoreWorkflowExecutionRepository,
+        }[backend]
+        user = Account(name="Test", email="test@example.com")
+        user.id = "account-1"
+        repository = repository_class(
+            session_factory=sqlite_session_factory,
+            tenant_id="tenant-1",
+            user=user,
+            app_id="app-1",
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+        )
+        if isinstance(repository, LogstoreWorkflowExecutionRepository):
+            repository._enable_dual_write = False
+        execution = TimedWorkflowExecution(
+            id_="run-1",
+            workflow_id="workflow-1",
+            workflow_type=WorkflowType.WORKFLOW,
+            workflow_version="1",
+            graph={"nodes": [], "edges": []},
+            inputs={},
+            started_at=naive_utc_now(),
+            accumulated_elapsed_time=3.5,
+        )
+        repository.save_synchronously(execution)
+
+        stale_snapshots = [
+            execution.model_copy(update={"status": stale_status, "error_message": "", "finished_at": None})
+            for stale_status in (WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.PAUSED)
+        ]
+        if backend == "celery":
+            for stale_snapshot in stale_snapshots:
+                repository.save(stale_snapshot)
+            assert queued_save.call_count == 2
+
+        expired_at = datetime(2026, 8, 12, 1, 5)
+        with sqlite_session_factory.begin() as session:
+            run = session.get(WorkflowRun, "run-1")
+            assert run is not None
+            run.stop_requested_at = expired_at
+            run.status = WorkflowExecutionStatus.FAILED
+            run.error = "logical_deadline_exceeded"
+            run.finished_at = expired_at
+
+        for stale_snapshot in stale_snapshots:
+            repository.save_synchronously(stale_snapshot)
+            if backend == "logstore":
+                assert records[-1]["status"] == WorkflowExecutionStatus.FAILED.value
+                assert records[-1]["error_message"] == "logical_deadline_exceeded"
+                assert records[-1]["finished_at"] == expired_at.isoformat()
+                assert float(records[-1]["elapsed_time"]) == 3.5
+
+        if backend == "celery":
+            for call in queued_save.call_args_list:
+                for _ in range(2):
+                    assert save_workflow_execution_task.run(**call.kwargs) is True
+
+        with sqlite_session_factory() as session:
+            run = session.get(WorkflowRun, "run-1")
+            assert run is not None
+            assert run.status == WorkflowExecutionStatus.FAILED
+            assert run.error == "logical_deadline_exceeded"
+            assert run.finished_at == expired_at
+            assert run.stop_requested_at == expired_at
+            assert run.elapsed_time == 3.5
+
+        if isinstance(repository, LogstoreWorkflowExecutionRepository):
+            # Dual-write must pass the original live status to SQL so a FAILED run without
+            # stop_requested_at keeps its recorded metrics intact.
+            with sqlite_session_factory.begin() as session:
+                session.add(
+                    WorkflowRun(
+                        id="failed-no-stop",
+                        tenant_id="tenant-1",
+                        app_id="app-1",
+                        workflow_id="workflow-1",
+                        type=ModelWorkflowType.WORKFLOW,
+                        triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                        version="1",
+                        status=WorkflowExecutionStatus.FAILED,
+                        created_by_role=CreatorUserRole.ACCOUNT,
+                        created_by="account-1",
+                        error="node failed",
+                        finished_at=expired_at,
+                        total_tokens=42,
+                        total_steps=7,
+                        exceptions_count=2,
+                    )
+                )
+            repository._enable_dual_write = True
+            stale_no_stop = execution.model_copy(
+                update={
+                    "id_": "failed-no-stop",
+                    "status": WorkflowExecutionStatus.PAUSED,
+                    "error_message": "",
+                    "finished_at": None,
+                    "total_tokens": 1,
+                    "total_steps": 1,
+                    "exceptions_count": 0,
+                }
+            )
+            repository.save(stale_no_stop)
+            assert records[-1]["status"] == WorkflowExecutionStatus.FAILED.value
+            assert records[-1]["error_message"] == "node failed"
+            with sqlite_session_factory() as session:
+                failed_row = session.get(WorkflowRun, "failed-no-stop")
+                assert failed_row is not None
+                assert failed_row.status == WorkflowExecutionStatus.FAILED
+                assert failed_row.error == "node failed"
+                assert failed_row.finished_at == expired_at
+                assert failed_row.total_tokens == 42
+                assert failed_row.total_steps == 7
+                assert failed_row.exceptions_count == 2
+
+    @staticmethod
+    def test_get_stopped_workflow_run_and_apply_stop_handle_expired_failed_run(
+        sqlite_session_factory: sessionmaker[Session],
+    ) -> None:
+        expired_at = datetime(2026, 8, 12, 1, 5)
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                WorkflowRun(
+                    id="expired-run",
+                    tenant_id="tenant-1",
+                    app_id="app-1",
+                    workflow_id="workflow-1",
+                    type=ModelWorkflowType.WORKFLOW,
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                    version="1",
+                    status=WorkflowExecutionStatus.FAILED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account-1",
+                    error="logical_deadline_exceeded",
+                    finished_at=expired_at,
+                    stop_requested_at=expired_at,
+                )
+            )
+            session.add(
+                WorkflowRun(
+                    id="expired-run-no-error",
+                    tenant_id="tenant-1",
+                    app_id="app-1",
+                    workflow_id="workflow-1",
+                    type=ModelWorkflowType.WORKFLOW,
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                    version="1",
+                    status=WorkflowExecutionStatus.FAILED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account-1",
+                    error=None,
+                    finished_at=expired_at,
+                    stop_requested_at=expired_at,
+                )
+            )
+            session.add(
+                WorkflowRun(
+                    id="stopping-running-run",
+                    tenant_id="tenant-1",
+                    app_id="app-1",
+                    workflow_id="workflow-1",
+                    type=ModelWorkflowType.WORKFLOW,
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                    version="1",
+                    status=WorkflowExecutionStatus.RUNNING,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account-1",
+                    stop_requested_at=expired_at,
+                )
+            )
+            session.add(
+                WorkflowRun(
+                    id="failed-without-stop-marker",
+                    tenant_id="tenant-1",
+                    app_id="app-1",
+                    workflow_id="workflow-1",
+                    type=ModelWorkflowType.WORKFLOW,
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+                    version="1",
+                    status=WorkflowExecutionStatus.FAILED,
+                    created_by_role=CreatorUserRole.ACCOUNT,
+                    created_by="account-1",
+                    error="node failed",
+                    finished_at=expired_at,
+                )
+            )
+        with sqlite_session_factory() as session:
+            stopped = get_stopped_workflow_run(session, tenant_id="tenant-1", workflow_run_id="expired-run")
+            stopped_no_error = get_stopped_workflow_run(
+                session, tenant_id="tenant-1", workflow_run_id="expired-run-no-error"
+            )
+            stopping = get_stopped_workflow_run(session, tenant_id="tenant-1", workflow_run_id="stopping-running-run")
+            failed_run = session.get(WorkflowRun, "failed-without-stop-marker")
+            assert failed_run is not None
+            assert should_preserve_workflow_run(failed_run, WorkflowExecutionStatus.PAUSED) is True
+            assert should_preserve_workflow_run(failed_run, WorkflowExecutionStatus.RUNNING) is True
+            assert should_preserve_workflow_run(failed_run, WorkflowExecutionStatus.FAILED) is False
+        assert stopped is not None
+        assert stopped_no_error is not None
+        assert stopping is None
+
+        node = WorkflowNodeExecution(
+            id="node-1",
+            workflow_id="workflow-1",
+            workflow_execution_id="expired-run",
+            index=1,
+            node_id="agent",
+            node_type="agent",
+            title="Agent",
+            status=WorkflowNodeExecutionStatus.PAUSED,
+            created_at=datetime(2026, 8, 12, 1, 4),
+        )
+
+        apply_workflow_stop_to_node(node, stopped)
+
+        assert node.status == WorkflowNodeExecutionStatus.FAILED
+        assert node.error == "logical_deadline_exceeded"
+        assert node.finished_at == expired_at
+        assert node.elapsed_time == 60.0
+
+        node_no_error = WorkflowNodeExecution(
+            id="node-2",
+            workflow_id="workflow-1",
+            workflow_execution_id="expired-run-no-error",
+            index=1,
+            node_id="agent",
+            node_type="agent",
+            title="Agent",
+            status=WorkflowNodeExecutionStatus.PAUSED,
+            created_at=datetime(2026, 8, 12, 1, 4),
+        )
+
+        apply_workflow_stop_to_node(node_no_error, stopped_no_error)
+
+        assert node_no_error.status == WorkflowNodeExecutionStatus.FAILED
+        assert node_no_error.error is None
+        assert node_no_error.finished_at == expired_at
