@@ -35,7 +35,7 @@ METADATA_FILTER_ASSISTANT_PROMPT_2 = """
 ```json
     {"metadata_map": [
         {"metadata_field_name": "year", "metadata_field_value": "2024", "comparison_operator": "="},
-        {"metadata_field_name": "rating", "metadata_field_value": "9", "comparison_operator": ">"},
+        {"metadata_field_name": "rating", "metadata_field_value": "9", "comparison_operator": ">"}
     ]}
 ```
 """
