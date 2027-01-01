@@ -1,10 +1,9 @@
-import type { Var } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
-import { VarType } from '../../../types'
 import Selector from '../../_base/components/selector'
+import { isTextVar } from '../../_base/components/variable/text-var-types'
 import useAvailableVarList from '../../_base/hooks/use-available-var-list'
 import { Method } from '../types'
 
@@ -31,11 +30,7 @@ const ApiInput = ({ nodeId, readonly, method, onMethodChange, url, onUrlChange }
   const [isFocus, setIsFocus] = useState(false)
   const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
-    filterVar: (varPayload: Var) => {
-      const textVariableTypes: readonly VarType[] = [VarType.string, VarType.number, VarType.secret]
-
-      return textVariableTypes.includes(varPayload.type)
-    },
+    filterVar: isTextVar,
   })
 
   return (
