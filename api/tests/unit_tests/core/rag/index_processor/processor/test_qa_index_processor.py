@@ -148,6 +148,43 @@ class TestQAIndexProcessor:
         assert model.completed_chunks == ["First <chunk>"]
         assert [(doc.page_content, doc.metadata["answer"]) for doc in result] == [("Pears?", "First.")]
 
+    @pytest.mark.parametrize(
+        "page_contents",
+        [
+            pytest.param(["   "], id="whitespace-document"),
+            pytest.param([], id="empty-documents"),
+        ],
+    )
+    def test_transform_preview_empty_documents_returns_empty_result(
+        self,
+        processor: QAIndexProcessor,
+        process_rule: dict[str, object],
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_session: Session,
+        page_contents: list[str],
+    ) -> None:
+        app = Flask(__name__)
+        model = _QAResponses(app, {})
+        monkeypatch.setattr(LLMGenerator, "generate_qa_document", staticmethod(model.generate))
+        documents = [
+            Document(page_content=content, metadata={"dataset_id": "dataset-1", "document_id": "doc-1"})
+            for content in page_contents
+        ]
+
+        with app.app_context():
+            result = processor.transform(
+                documents,
+                process_rule=process_rule,
+                preview=True,
+                tenant_id="tenant-1",
+                on_upload_file_created=_ignore_created_file,
+                doc_language="English",
+                session=sqlite_session,
+            )
+
+        assert result == []
+        assert model.completed_chunks == []
+
     @pytest.mark.parametrize("document_count", [2, 11])
     def test_transform_generates_pairs_for_every_document(
         self,
