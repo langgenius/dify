@@ -70,15 +70,25 @@ def _json_client(payload: JsonValue, *, status_code: int = 200) -> BasePluginCli
     return BasePluginClient(httpx_client=httpx.Client(transport=transport))
 
 
-def _i18n(text: str) -> dict[str, str]:
+def _i18n(text: str) -> dict[str, JsonValue]:
     return {"en_US": text}
+
+
+def _json_object(value: JsonValue) -> dict[str, JsonValue]:
+    assert isinstance(value, dict)
+    return value
+
+
+def _json_array(value: JsonValue) -> list[JsonValue]:
+    assert isinstance(value, list)
+    return value
 
 
 def _tool_provider_payload(
     *,
     plugin_id: str = "langgenius/weather",
     provider: str = "weather",
-    tools: list[dict[str, JsonValue]] | None = None,
+    tools: list[JsonValue] | None = None,
 ) -> dict[str, JsonValue]:
     if tools is None:
         tools = [
@@ -124,7 +134,7 @@ def _valid_tool_declaration(name: str, provider: str) -> dict[str, JsonValue]:
 
 def _issue_41605_csv_files_provider() -> dict[str, JsonValue]:
     """Provider matching #41605: tools[6].parameters[0] sets multiple=true on a files parameter."""
-    tools = [_valid_tool_declaration(f"tool-{index}", "csv-import") for index in range(6)]
+    tools: list[JsonValue] = [_valid_tool_declaration(f"tool-{index}", "csv-import") for index in range(6)]
     tools.append(
         {
             "identity": {
@@ -151,9 +161,9 @@ def _issue_41605_csv_files_provider() -> dict[str, JsonValue]:
     return _tool_provider_payload(plugin_id="community/csv-import", provider="csv-import", tools=tools)
 
 
-def _issue_41605_management_tools_list() -> list[dict[str, JsonValue]]:
+def _issue_41605_management_tools_list() -> list[JsonValue]:
     """List shaped like the #41605 traceback: data[3] is the invalid provider."""
-    leading = [
+    leading: list[JsonValue] = [
         _tool_provider_payload(plugin_id=f"langgenius/provider-{index}", provider=f"provider-{index}")
         for index in range(3)
     ]
@@ -447,12 +457,13 @@ class TestBasePluginClientImpl:
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         valid = _tool_provider_payload()
-        malformed = {
+        malformed: dict[str, JsonValue] = {
             "plugin_id": "langgenius/broken",
             "provider": "broken",
             "plugin_unique_identifier": "langgenius/broken:0.0.1@def",
         }
-        client = _json_client({"code": 0, "message": "", "data": [valid, malformed, "not-an-object"]})
+        data: list[JsonValue] = [valid, malformed, "not-an-object"]
+        client = _json_client({"code": 0, "message": "", "data": data})
 
         with caplog.at_level(logging.WARNING):
             result = client._request_with_plugin_daemon_response(
@@ -473,11 +484,13 @@ class TestBasePluginClientImpl:
         invalid_provider = _issue_41605_csv_files_provider()
         with pytest.raises(ValidationError, match="multiple is only valid"):
             PluginToolProviderEntity.model_validate(invalid_provider)
-        assert len(invalid_provider["declaration"]["tools"]) == 7
-        assert invalid_provider["declaration"]["tools"][6]["parameters"][0]["name"] == "csv_files"
+        tools = _json_array(_json_object(invalid_provider["declaration"])["tools"])
+        assert len(tools) == 7
+        csv_files = _json_object(_json_array(_json_object(tools[6])["parameters"])[0])
+        assert csv_files["name"] == "csv_files"
 
         mixed_list = _issue_41605_management_tools_list()
-        assert mixed_list[3]["plugin_id"] == "community/csv-import"
+        assert _json_object(mixed_list[3])["plugin_id"] == "community/csv-import"
 
         client = _json_client({"code": 0, "message": "", "data": mixed_list})
 
