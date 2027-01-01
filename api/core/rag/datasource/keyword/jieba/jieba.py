@@ -280,14 +280,28 @@ class Jieba(BaseKeyword):
         *,
         candidate_ids: set[str] | None = None,
     ) -> list[str]:
+        """Return up to ``k`` node IDs ranked by how many query keywords they match.
+
+        Preconditions: ``keyword_table`` maps stored keywords, in their original case,
+        to node IDs. ``candidate_ids``, when given, limits which node IDs may match.
+
+        Postconditions: keywords are compared case-insensitively, so existing tables
+        need no rebuild. Stored keywords that differ only in case share their node IDs,
+        and query keywords that differ only in case count once per node. The table is
+        not modified.
+        """
         keyword_table_handler = JiebaKeywordTableHandler()
-        keywords = keyword_table_handler.extract_keywords(query)
+        keywords = {keyword.lower() for keyword in keyword_table_handler.extract_keywords(query)}
+
+        node_ids_by_keyword: dict[str, set[str]] = defaultdict(set)
+        for stored_keyword, node_ids in keyword_table.items():
+            node_ids_by_keyword[stored_keyword.lower()].update(node_ids)
 
         # go through text chunks in order of most matching keywords
         chunk_indices_count: dict[str, int] = defaultdict(int)
-        keywords_list = [keyword for keyword in keywords if keyword in keyword_table]
+        keywords_list = [keyword for keyword in keywords if keyword in node_ids_by_keyword]
         for keyword in keywords_list:
-            for node_id in keyword_table[keyword]:
+            for node_id in node_ids_by_keyword[keyword]:
                 if candidate_ids is None or node_id in candidate_ids:
                     chunk_indices_count[node_id] += 1
 
