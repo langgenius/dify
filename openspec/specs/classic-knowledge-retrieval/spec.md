@@ -84,6 +84,13 @@ Classic hit tests and workflow retrieval SHALL respect applicable metadata filte
 - **WHEN** a classic hit test formats its results
 - **THEN** the foreign segment and its attachments are omitted
 
+#### Scenario: Preserve keyword rank in an Economy hit test
+
+- **GIVEN** an Economy keyword search ranks matching paragraphs without assigning similarity scores
+- **WHEN** a member tests the query
+- **THEN** the eligible paragraphs retain their relative search order up to the result limit
+- **AND** the hit test leaves the reported scores unchanged
+
 ### Requirement: Use a workspace external knowledge connection
 
 External retrieval SHALL use the selected connection and report provider failures separately from empty results. An authorized editor SHALL be able to confirm deletion after reviewing connection usage.

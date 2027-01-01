@@ -249,7 +249,8 @@ class DatasetHitTestingGateway:
                 )
 
             model = dict(request.retrieval_model or dataset.retrieval_model or _DEFAULT_RETRIEVAL_MODEL)
-            if dataset.indexing_technique == IndexTechniqueType.ECONOMY:
+            is_economy = dataset.indexing_technique == IndexTechniqueType.ECONOMY
+            if is_economy:
                 model = {**model, "search_method": RetrievalMethod.KEYWORD_SEARCH}
             document_filter = None
             has_metadata_matches = True
@@ -290,7 +291,7 @@ class DatasetHitTestingGateway:
             return HitTestingResult(
                 response={
                     "query": {"content": request.query},
-                    "records": self._format_records(ref, documents, top_k=top_k),
+                    "records": self._format_records(ref, documents, top_k=top_k, is_economy=is_economy),
                 },
                 # An empty metadata match has always skipped the query history write.
                 record_query=has_metadata_matches,
@@ -309,14 +310,15 @@ class DatasetHitTestingGateway:
             raise HitTestingInvocationError(error.description) from error
 
     def _format_records(
-        self, ref: DatasetRef, retrieved: list[Document], *, top_k: int
+        self, ref: DatasetRef, retrieved: list[Document], *, top_k: int, is_economy: bool
     ) -> list[dict[str, Any] | ExternalHitTestingRecord]:
         """Reconcile provider hits with current rows and publish final access grants.
 
         Preconditions: candidates belong to the requested retrieval execution but remain untrusted until current
         ownership is loaded. Postconditions: return at most ``top_k`` eligible records and grant access only to files
         and segments present in those final records. Embedded links are signed only after persisted file access
-        is checked for that selection; failures publish no new execution grants.
+        is checked for that selection. Failures publish no new execution grants. Direct unscored Economy
+        matches retain the retriever's order without assigning a numeric relevance score.
         """
         scope = get_current_file_access_scope()
         if scope is not None and scope.tenant_id != ref.tenant_id:
@@ -442,7 +444,18 @@ class DatasetHitTestingGateway:
                     attachments,
                 )
             )
-        eligible_records.sort(key=itemgetter(0), reverse=True)
+        if (
+            is_economy
+            and not (image_scores or summary_pairs or children)
+            and all(hit.metadata.get("score") is None for hit in retrieved)
+        ):
+            # The first occurrence of each node carries its rank. The snapshot can return rows in any order.
+            ranks = {pair: rank for rank, pair in enumerate(node_scores)}
+            eligible_records.sort(
+                key=lambda row: ranks.get((row[2].document_id, row[2].index_node_id or ""), len(ranks))
+            )
+        else:
+            eligible_records.sort(key=itemgetter(0), reverse=True)
         selected_records = eligible_records[:top_k] if top_k else eligible_records
         included_segment_ids = [segment.id for _, _, segment, _ in selected_records]
         included_file_ids = [attachment.id for _, _, _, attachments in selected_records for attachment in attachments]
