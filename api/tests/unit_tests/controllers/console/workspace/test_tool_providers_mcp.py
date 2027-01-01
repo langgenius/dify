@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterator
+from functools import partial
 from inspect import unwrap
 from tempfile import TemporaryDirectory
 from types import TracebackType
 from typing import override
+from urllib.parse import parse_qs
 
+import httpx
 import pytest
 from flask import Flask
 from sqlalchemy import Engine
@@ -32,6 +35,7 @@ from controllers.console.workspace.tool_providers import (
 )
 from core.entities.mcp_provider import MCPProviderEntity
 from core.helper import encrypter
+from core.mcp.auth.auth_flow import auth
 from core.mcp.entities import AuthAction, AuthActionType, AuthResult, OAuthCallbackState
 from core.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
 from core.mcp.types import OAuthClientInformation, OAuthTokens, Tool
@@ -383,6 +387,62 @@ def test_tool_mcp_auth_post_executes_oauth_actions_on_auth_error(
     assert persisted is not None
     assert persisted.authed is True
     assert persisted.to_entity().decrypt_credentials()["access_token"] == "tok-123"
+
+
+# spec: mcp-client/token-refresh-without-a-new-refresh-token-keeps-the-stored-one
+def test_tool_mcp_auth_post_refreshes_repeatedly_when_server_issues_no_new_refresh_token(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    _persist_provider(sqlite_session_factory, authed=True)
+    with sqlite_session_factory.begin() as session:
+        MCPToolManageService(session=session).save_oauth_data(
+            PROVIDER_ID,
+            TENANT_ID,
+            {
+                "access_token": "access-0",
+                "token_type": "Bearer",
+                "refresh_token": "long-lived-refresh-token",
+                "client_information": {"client_id": "client-id"},
+            },
+        )
+
+    sent_refresh_tokens: list[str] = []
+
+    def _authorization_server(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/.well-known/oauth-authorization-server":
+            return httpx.Response(
+                200,
+                json={
+                    "authorization_endpoint": "https://mcp.example.com/authorize",
+                    "token_endpoint": "https://mcp.example.com/token",
+                    "response_types_supported": ["code"],
+                    "grant_types_supported": ["authorization_code", "refresh_token"],
+                },
+            )
+        if request.url.path == "/token":
+            sent_refresh_tokens.extend(parse_qs(request.content.decode())["refresh_token"])
+            return httpx.Response(
+                200, json={"access_token": f"access-{len(sent_refresh_tokens)}", "token_type": "Bearer"}
+            )
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(_authorization_server)) as http_client:
+        api = ToolMCPAuthApi(
+            session_maker=sqlite_session_factory,
+            mcp_client_factory=_FailingMCPClient(MCPAuthError("access token expired")),
+            auth_handler=partial(auth, http_get=http_client.get, http_post=http_client.post),
+        )
+        responses = [unwrap(api.post)(api, MCPAuthPayload(provider_id=PROVIDER_ID), TENANT_ID) for _ in range(2)]
+
+    assert [MCPAuthResponse.model_validate(response).result for response in responses] == ["success", "success"]
+    assert sent_refresh_tokens == ["long-lived-refresh-token"] * 2
+    with sqlite_session_factory() as verify_session:
+        persisted = verify_session.get(MCPToolProvider, PROVIDER_ID)
+    assert persisted is not None
+    tokens = persisted.to_entity().retrieve_tokens()
+    assert tokens is not None
+    assert tokens.access_token == "access-2"
+    assert tokens.refresh_token == "long-lived-refresh-token"
 
 
 def test_tool_mcp_auth_post_clears_credentials_on_refresh_token_error(

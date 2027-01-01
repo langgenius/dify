@@ -596,6 +596,33 @@ class TestAuthorizationFlow:
         assert "refresh_token=old-refresh-token" in request.content.decode()
 
     @pytest.mark.parametrize(
+        "token_response",
+        [
+            pytest.param(httpx.Response(200, json={"access_token": "new", "token_type": "Bearer"}), id="omitted"),
+            pytest.param(
+                httpx.Response(200, json={"access_token": "new", "token_type": "Bearer", "refresh_token": ""}),
+                id="empty",
+            ),
+        ],
+    )
+    def test_refresh_authorization_keeps_refresh_token_when_none_is_issued(
+        self, token_response: httpx.Response
+    ) -> None:
+        client, _requests = _client_with_outcomes([token_response])
+
+        with client:
+            tokens = refresh_authorization(
+                "https://api.example.com",
+                None,
+                OAuthClientInformation(client_id="test-client-id"),
+                "old-refresh-token",
+                http_post=client.post,
+            )
+
+        assert tokens.access_token == "new"
+        assert tokens.refresh_token == "old-refresh-token"
+
+    @pytest.mark.parametrize(
         ("scope", "client_uri", "token_endpoint_auth_method", "expected_optional_fields"),
         [
             pytest.param(None, None, None, {}, id="omit-none-metadata"),
