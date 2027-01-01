@@ -22,12 +22,20 @@ const MARKDOWN_BUTTON_SIZES = {
   large: 'lg',
 } satisfies Record<string, NonNullable<ButtonProps['size']>>
 
+const VALID_BUTTON_TONES: ReadonlySet<string> = new Set(['default', 'destructive'] satisfies Array<
+  NonNullable<ButtonProps['tone']>
+>)
+
 function isMarkdownButtonVariant(value: string): value is keyof typeof MARKDOWN_BUTTON_APPEARANCES {
   return Object.hasOwn(MARKDOWN_BUTTON_APPEARANCES, value)
 }
 
 function isMarkdownButtonSize(value: string): value is keyof typeof MARKDOWN_BUTTON_SIZES {
   return Object.hasOwn(MARKDOWN_BUTTON_SIZES, value)
+}
+
+function isButtonTone(value: string): value is NonNullable<ButtonProps['tone']> {
+  return VALID_BUTTON_TONES.has(value)
 }
 
 function normalizeAttribute(value: unknown) {
@@ -39,19 +47,34 @@ function normalizeAttribute(value: unknown) {
 function getMarkdownButtonAppearance(
   dataVariant: unknown,
   dataSize: unknown,
+  dataTone?: unknown,
 ): MarkdownButtonAppearance {
   const variant = normalizeAttribute(dataVariant)
   const size = normalizeAttribute(dataSize)
+  const tone = normalizeAttribute(dataTone)
   const resolvedSize = isMarkdownButtonSize(size) ? MARKDOWN_BUTTON_SIZES[size] : undefined
 
   if (isMarkdownButtonVariant(variant)) {
+    const base = MARKDOWN_BUTTON_APPEARANCES[variant]
+    if (base.variant === 'secondary-accent' || base.variant === 'ghost-accent') {
+      return {
+        ...base,
+        ...(tone === 'default' ? { tone } : undefined),
+        size: resolvedSize,
+      }
+    }
+
     return {
-      ...MARKDOWN_BUTTON_APPEARANCES[variant],
+      ...base,
+      ...(isButtonTone(tone) ? { tone } : undefined),
       size: resolvedSize,
     }
   }
 
-  return { size: resolvedSize }
+  return {
+    ...(isButtonTone(tone) ? { tone } : undefined),
+    size: resolvedSize,
+  }
 }
 
 export { getMarkdownButtonAppearance }
