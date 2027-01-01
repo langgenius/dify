@@ -62,6 +62,53 @@ class TestPluginAgentClient:
         assert result[0].declaration.identity.name == "org/plugin/remote"
         assert result[0].declaration.strategies[0].identity.provider == "org/plugin/remote"
 
+    def test_fetch_agent_strategy_providers_skips_strategy_without_identity(self, mocker: MockerFixture) -> None:
+        client = PluginAgentClient()
+        sibling = _agent_provider("good")
+
+        def fake_request(
+            method: str, path: str, type_: object, *, transformer: _Transformer, **kwargs: object
+        ) -> list[SimpleNamespace]:
+            payload = _raw_response(
+                [
+                    {
+                        "declaration": {
+                            "identity": {"name": "good"},
+                            "strategies": [{"identity": {"provider": "old"}}],
+                        }
+                    },
+                    {
+                        "declaration": {
+                            "identity": {"name": "broken"},
+                            "strategies": [{"name": "missing-identity"}],
+                        }
+                    },
+                ]
+            )
+            transformed = transformer(payload)
+            assert transformed.data == [
+                {
+                    "declaration": {
+                        "identity": {"name": "good"},
+                        "strategies": [{"identity": {"provider": "good"}}],
+                    }
+                },
+                {
+                    "declaration": {
+                        "identity": {"name": "broken"},
+                        "strategies": [],
+                    }
+                },
+            ]
+            return [sibling]
+
+        request_mock = mocker.patch.object(client, "_request_with_plugin_daemon_response", side_effect=fake_request)
+
+        result = client.fetch_agent_strategy_providers("tenant-1")
+
+        assert request_mock.call_count == 1
+        assert result[0].declaration.identity.name == "org/plugin/good"
+
     def test_fetch_agent_strategy_provider(self, mocker: MockerFixture) -> None:
         client = PluginAgentClient()
         provider = _agent_provider("provider")

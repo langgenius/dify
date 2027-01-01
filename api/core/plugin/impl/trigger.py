@@ -17,7 +17,11 @@ from core.plugin.entities.request import (
     TriggerSubscriptionResponse,
     TriggerValidateProviderCredentialsResponse,
 )
-from core.plugin.impl.base import BasePluginClient
+from core.plugin.impl.base import (
+    BasePluginClient,
+    keep_declaration_items_with_identity,
+    plugin_daemon_item_identity_hint,
+)
 from core.plugin.utils.http_parser import serialize_request
 from core.trigger.entities.entities import Subscription
 from models.provider_ids import TriggerProviderID
@@ -30,17 +34,26 @@ class PluginTriggerClient(BasePluginClient):
         """
 
         def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
-            """Precondition: validated envelope. Postcondition: enrich valid identities and return it."""
+            """Precondition: validated envelope. Postcondition: enrich valid identities and skip malformed items."""
             for provider_value in as_plugin_daemon_json_array(json_response.data):
-                provider = as_plugin_daemon_json_object(provider_value)
-                plugin_id = provider.get("plugin_id")
-                provider_name = provider.get("provider")
-                declaration = as_plugin_daemon_json_object(provider.get("declaration"))
-                if isinstance(plugin_id, str) and isinstance(provider_name, str):
-                    provider_id = f"{plugin_id}/{provider_name}"
-                    for event_value in as_plugin_daemon_json_array(declaration.get("events")):
-                        event = as_plugin_daemon_json_object(event_value)
-                        as_plugin_daemon_json_object(event.get("identity"))["provider"] = provider_id
+                if not isinstance(provider_value, dict):
+                    continue
+                declaration = provider_value.get("declaration")
+                if not isinstance(declaration, dict):
+                    continue
+                plugin_id = provider_value.get("plugin_id")
+                provider_name = provider_value.get("provider")
+                provider_id = (
+                    f"{plugin_id}/{provider_name}"
+                    if isinstance(plugin_id, str) and isinstance(provider_name, str)
+                    else None
+                )
+                declaration["events"] = keep_declaration_items_with_identity(
+                    declaration.get("events"),
+                    provider_id,
+                    item_kind="event",
+                    provider_hint=plugin_daemon_item_identity_hint(provider_value),
+                )
 
             return json_response
 

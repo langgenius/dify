@@ -12,7 +12,12 @@ from core.plugin.entities.plugin_daemon import (
     as_plugin_daemon_json_object,
 )
 from core.plugin.entities.request import PluginInvokeContext
-from core.plugin.impl.base import BasePluginClient, observe_plugin_call
+from core.plugin.impl.base import (
+    BasePluginClient,
+    keep_declaration_items_with_identity,
+    observe_plugin_call,
+    plugin_daemon_item_identity_hint,
+)
 from core.plugin.utils.chunk_merger import merge_blob_chunks
 from models.provider_ids import GenericProviderID
 
@@ -26,12 +31,19 @@ class PluginAgentClient(BasePluginClient):
         def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
             """Precondition: validated envelope. Postcondition: enrich valid identities and return it."""
             for provider_value in as_plugin_daemon_json_array(json_response.data):
-                provider = as_plugin_daemon_json_object(provider_value)
-                declaration = as_plugin_daemon_json_object(provider.get("declaration"))
-                provider_name = as_plugin_daemon_json_object(declaration.get("identity")).get("name")
-                for strategy_value in as_plugin_daemon_json_array(declaration.get("strategies")):
-                    strategy = as_plugin_daemon_json_object(strategy_value)
-                    as_plugin_daemon_json_object(strategy.get("identity"))["provider"] = provider_name
+                if not isinstance(provider_value, dict):
+                    continue
+                declaration = provider_value.get("declaration")
+                if not isinstance(declaration, dict):
+                    continue
+                identity = declaration.get("identity")
+                provider_name = identity.get("name") if isinstance(identity, dict) else None
+                declaration["strategies"] = keep_declaration_items_with_identity(
+                    declaration.get("strategies"),
+                    provider_name,
+                    item_kind="strategy",
+                    provider_hint=plugin_daemon_item_identity_hint(provider_value),
+                )
 
             return json_response
 
