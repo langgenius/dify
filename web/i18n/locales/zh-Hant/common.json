@@ -216,6 +216,7 @@
   "operation.opensInNewTab": "（在新分頁中開啟）",
   "operation.params": "引數設定",
   "operation.pause": "暫停",
+  "operation.pdfLoadFailed": "PDF 載入失敗，請重試。",
   "operation.play": "播放",
   "operation.playbackProgress": "播放進度",
   "operation.refresh": "重新開始",

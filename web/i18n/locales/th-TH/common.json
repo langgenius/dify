@@ -216,6 +216,7 @@
   "operation.opensInNewTab": "(เปิดในแท็บใหม่)",
   "operation.params": "พารามิเตอร์",
   "operation.pause": "หยุดชั่วคราว",
+  "operation.pdfLoadFailed": "Failed to load the PDF. Please try again.",
   "operation.play": "เล่น",
   "operation.playbackProgress": "ความคืบหน้าการเล่น",
   "operation.refresh": "เริ่มใหม่",

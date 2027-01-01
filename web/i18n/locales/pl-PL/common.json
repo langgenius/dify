@@ -216,6 +216,7 @@
   "operation.opensInNewTab": "(otwiera się w nowej karcie)",
   "operation.params": "Parametry",
   "operation.pause": "Pauza",
+  "operation.pdfLoadFailed": "Failed to load the PDF. Please try again.",
   "operation.play": "Odtwórz",
   "operation.playbackProgress": "Postęp odtwarzania",
   "operation.refresh": "Odśwież",

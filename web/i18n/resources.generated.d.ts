@@ -2534,6 +2534,7 @@ export default interface Resources {
     'operation.opensInNewTab': '(opens in new tab)'
     'operation.params': 'Params'
     'operation.pause': 'Pause'
+    'operation.pdfLoadFailed': 'Failed to load the PDF. Please try again.'
     'operation.play': 'Play'
     'operation.playbackProgress': 'Playback progress'
     'operation.refresh': 'Restart'

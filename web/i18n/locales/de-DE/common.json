@@ -216,6 +216,7 @@
   "operation.opensInNewTab": "(öffnet sich in neuem Tab)",
   "operation.params": "Parameter",
   "operation.pause": "Pausieren",
+  "operation.pdfLoadFailed": "PDF konnte nicht geladen werden. Bitte versuche es erneut.",
   "operation.play": "Abspielen",
   "operation.playbackProgress": "Wiedergabefortschritt",
   "operation.refresh": "Neustart",

@@ -216,6 +216,7 @@
   "operation.opensInNewTab": "(mở trong thẻ mới)",
   "operation.params": "Tham số",
   "operation.pause": "Tạm dừng",
+  "operation.pdfLoadFailed": "Không thể tải PDF. Vui lòng thử lại.",
   "operation.play": "Phát",
   "operation.playbackProgress": "Tiến trình phát",
   "operation.refresh": "Làm mới",

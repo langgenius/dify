@@ -216,6 +216,7 @@
   "operation.opensInNewTab": "(se deschide într-o filă nouă)",
   "operation.params": "Parametri",
   "operation.pause": "Pauză",
+  "operation.pdfLoadFailed": "Failed to load the PDF. Please try again.",
   "operation.play": "Redare",
   "operation.playbackProgress": "Progresul redării",
   "operation.refresh": "Reîncarcă",

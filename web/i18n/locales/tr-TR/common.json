@@ -216,6 +216,7 @@
   "operation.opensInNewTab": "(yeni sekmede açılır)",
   "operation.params": "Parametreler",
   "operation.pause": "Duraklat",
+  "operation.pdfLoadFailed": "Failed to load the PDF. Please try again.",
   "operation.play": "Oynat",
   "operation.playbackProgress": "Oynatma ilerlemesi",
   "operation.refresh": "Yeniden Başlat",

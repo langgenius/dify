@@ -216,6 +216,7 @@
   "operation.opensInNewTab": "(откроется в новой вкладке)",
   "operation.params": "Параметры",
   "operation.pause": "Пауза",
+  "operation.pdfLoadFailed": "Не удалось загрузить PDF. Попробуйте ещё раз.",
   "operation.play": "Воспроизвести",
   "operation.playbackProgress": "Ход воспроизведения",
   "operation.refresh": "Перезапустить",
