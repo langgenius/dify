@@ -4,7 +4,7 @@ import contextlib
 import logging
 import re
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, TypedDict, cast, override
 
 from sqlalchemy import select
@@ -144,7 +144,9 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
         with_keywords: bool = True,
         *,
         session: Session,
+        keywords_list: Sequence[Sequence[str] | None] | None = None,
     ) -> None:
+        """Index paragraphs, passing any document-aligned selections to the keyword writer."""
         if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
             vector = (
                 self._load_vector_factory(dataset, session)
@@ -157,7 +159,7 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
             with_keywords = False
         if with_keywords:
             keyword = Keyword(dataset)
-            keyword.add_texts(documents, session)
+            keyword.add_texts(documents, session, keywords_list=keywords_list)
 
     @override
     def clean(

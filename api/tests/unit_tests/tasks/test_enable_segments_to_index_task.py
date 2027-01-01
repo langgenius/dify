@@ -3,19 +3,27 @@
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
+from threading import Lock
 from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.rag.datasource.keyword.jieba.jieba import Jieba
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from services.knowledge.indexing.locks import KnowledgeIndexingLeaseLostError, KnowledgeIndexingLockBusyError
+from tasks.add_document_to_index_task import _add_document_to_index
 from tasks.enable_segment_to_index_task import enable_segment_to_index_task
-from tasks.enable_segments_to_index_task import SEGMENT_INDEX_MAX_RETRIES, enable_segments_to_index_task
+from tasks.enable_segments_to_index_task import (
+    SEGMENT_INDEX_MAX_RETRIES,
+    _enable_segments_to_index,
+    enable_segments_to_index_task,
+)
 from tasks.indexing_task_retry import LOCK_BUSY_RETRY_MAX_SECONDS, TaskRetriesExhaustedError
+from tests.helpers.unit.config_override import apply_config_overrides
 
 
 class _LoadProbe:
@@ -249,8 +257,73 @@ def test_late_enable_delivery_skips_segment_restored_after_publish_failure(
 
 
 class _OwnedLease:
+    token = "owned"
+
     def assert_owned(self) -> None:
         return None
+
+    def renew(self) -> bool:
+        return True
+
+    def release(self) -> bool:
+        return True
+
+
+# spec: classic-knowledge-retrieval/restore-edited-keywords-when-re-enabling-a-segment
+def test_restoring_economy_indexes_keeps_edited_keywords(
+    sqlite_session: Session,
+    indexed_segment: tuple[Dataset, Document, DocumentSegment],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The editor replaced 设置 with the word 执行 from the title of this deployment FAQ.
+    dataset, document, segment = indexed_segment
+    dataset.indexing_technique = "economy"
+    segment.content = "节点执行超时\n在 `.env` 中设置 `TEXT_GENERATION_TIMEOUT_MS` 以控制每个节点的运行时间。"
+    saved = ["每个", "GENERATION", "超时", "运行", "env", "MS", "节点", "TEXT", "TIMEOUT", "执行"]
+    segment.keywords = saved
+    automatic = DocumentSegment(
+        tenant_id=dataset.tenant_id,
+        dataset_id=dataset.id,
+        document_id=document.id,
+        position=2,
+        content="工作流复杂度限制",
+        word_count=8,
+        tokens=1,
+        created_by=dataset.created_by,
+        index_node_id="node-2",
+        index_node_hash="hash-2",
+        status=SegmentStatus.COMPLETED,
+    )
+    sqlite_session.add(automatic)
+    sqlite_session.commit()
+    assert segment.index_node_id is not None
+    node_id = segment.index_node_id
+    apply_config_overrides(monkeypatch, KEYWORD_DATA_SOURCE_TYPE="database")
+    index = Jieba(dataset)
+    with (
+        patch("core.rag.datasource.keyword.jieba.jieba.redis_client.lock", return_value=Lock()),
+        patch("tasks.enable_segment_to_index_task.redis_client.delete"),
+        patch("services.knowledge.summaries.adapters.SummaryIndexAdapter.enable_summaries_for_segments"),
+    ):
+        enable_segment_to_index_task.run(segment.id)
+        sqlite_session.refresh(segment)
+        assert segment.keywords == saved
+        assert [hit.metadata["doc_id"] for hit in index.search("执行", session=sqlite_session)] == [node_id]
+
+        for restore in (
+            lambda: _enable_segments_to_index([automatic.id, segment.id], dataset.id, document.id, lease=_OwnedLease()),
+            lambda: _add_document_to_index(document.id, lease=_OwnedLease()),
+        ):
+            index.delete_by_ids([node_id, "node-2"], sqlite_session)
+            sqlite_session.commit()
+            restore()
+            sqlite_session.refresh(segment)
+            sqlite_session.refresh(automatic)
+            assert segment.keywords == saved
+            assert "复杂度" in automatic.keywords
+            assert not index.search("设置", session=sqlite_session)
+            assert [hit.metadata["doc_id"] for hit in index.search("执行", session=sqlite_session)] == [node_id]
+            assert [hit.metadata["doc_id"] for hit in index.search("复杂度", session=sqlite_session)] == ["node-2"]
 
 
 class _ScriptedLocks:

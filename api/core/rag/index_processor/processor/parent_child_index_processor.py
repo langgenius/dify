@@ -3,7 +3,7 @@
 import json
 import logging
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, TypedDict, override
 
 from sqlalchemy import delete, select
@@ -148,7 +148,9 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
         with_keywords: bool = True,
         *,
         session: Session,
+        keywords_list: Sequence[Sequence[str] | None] | None = None,
     ) -> None:
+        """Load high-quality child vectors independently of paragraph keyword selections."""
         if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
             vector = (
                 self._load_vector_factory(dataset, session)

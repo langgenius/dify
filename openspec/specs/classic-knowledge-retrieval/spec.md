@@ -22,6 +22,13 @@ Editors SHALL be able to add, change and disable segments of a classic document.
 - **WHEN** one is disabled and its index update completes
 - **THEN** only the remaining enabled segment can contribute a hit
 
+#### Scenario: Restore edited keywords when re-enabling a segment
+
+- **GIVEN** an editor has added or removed keywords on an economy segment
+- **WHEN** the unchanged segment is re-enabled individually, in a batch or with its document
+- **THEN** the searchable keywords agree with the saved selection for that segment
+- **AND** segments without a usable selection still receive automatically extracted keywords
+
 #### Scenario: Change a child chunk
 
 - **GIVEN** a hierarchical document has two parent segments and the member can edit children

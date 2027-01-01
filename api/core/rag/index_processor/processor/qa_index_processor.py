@@ -3,7 +3,7 @@
 import logging
 import re
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypedDict, override
 
@@ -140,7 +140,9 @@ class QAIndexProcessor(BaseIndexProcessor):
         with_keywords: bool = True,
         *,
         session: Session,
+        keywords_list: Sequence[Sequence[str] | None] | None = None,
     ) -> None:
+        """Load high-quality question vectors independently of paragraph keyword selections."""
         if dataset.indexing_technique == IndexTechniqueType.HIGH_QUALITY:
             vector = (
                 self._load_vector_factory(dataset, session)

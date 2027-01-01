@@ -43,6 +43,7 @@ from repositories.knowledge.segment_query_repository import (
     get_segment_child_chunks,
     retrieved_segment_statement,
     segment_content_file_ids,
+    stored_segment_keywords,
 )
 from services.entities.file_access import FileAccessScopeView
 from services.errors.file import UploadFileReferenceNotFoundError
@@ -589,19 +590,15 @@ class SQLAlchemySegmentRepository:
             return _detail(session, segment, document)
 
     def get_segment_update_state(self, segment_ref: SegmentRef) -> SegmentUpdateState | None:
+        """Read the scoped segment's edit state, or return None when the segment is absent."""
         with self._session_factory() as session:
             segment = _get_segment(session, segment_ref)
             if segment is None:
                 return None
-            # Legacy rows may contain scalar or malformed JSON keywords. Treat
-            # those as absent so a write can repair them without building a DTO.
-            keywords = segment.keywords
             return SegmentUpdateState(
                 content=segment.content,
                 enabled=segment.enabled,
-                keywords=tuple(keywords)
-                if isinstance(keywords, list) and all(isinstance(keyword, str) for keyword in keywords)
-                else None,
+                keywords=stored_segment_keywords(segment),
                 answer=segment.answer,
                 status=str(segment.status),
             )
