@@ -296,12 +296,12 @@ class TestMCPClient:
         assert sessions.sessions[0].initialize_calls == 1
         assert client._session is sessions.sessions[0]
 
-    def test_initialize_with_unknown_method_fallback_to_sse(self) -> None:
-        """Test initialization with unknown method falls back to SSE."""
-        read_stream = Mock()
-        write_stream = Mock()
-        sse_transport = _FakeTransportFactory((read_stream, write_stream))
-        streamable_transport = _FakeTransportFactory()
+    def test_initialize_with_unknown_method_tries_streamable_http_first(self) -> None:
+        """An unknown path tries streamable HTTP, the MCP default transport, before SSE (#39301)."""
+        read_stream: Queue[object] = Queue()
+        write_stream: Queue[object] = Queue()
+        sse_transport = _FakeTransportFactory()
+        streamable_transport = _FakeTransportFactory((read_stream, write_stream, object()))
         sessions = _FakeSessionFactory()
 
         client = MCPClient(
@@ -312,36 +312,26 @@ class TestMCPClient:
         )
         client._initialize()
 
-        assert len(sse_transport.calls) == 1
-        assert streamable_transport.calls == []
-        assert client._session is sessions.sessions[0]
-
-    def test_initialize_fallback_from_sse_to_mcp(self) -> None:
-        """Test initialization falls back from SSE to MCP on connection error."""
-        read_stream = Mock()
-        write_stream = Mock()
-        sse_transport = _FakeTransportFactory(error=MCPConnectionError("SSE connection failed"))
-        streamable_transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
-        sessions = _FakeSessionFactory()
-
-        client = MCPClient(
-            server_url="http://test.example.com/unknown",
-            sse_transport=sse_transport,
-            streamable_transport=streamable_transport,
-            session_factory=sessions,
-        )
-        client._initialize()
-
-        assert len(sse_transport.calls) == 1
         assert len(streamable_transport.calls) == 1
+        assert sse_transport.calls == []
+        assert sessions.calls == [(read_stream, write_stream)]
         assert client._session is sessions.sessions[0]
 
-    def test_initialize_fallback_closes_partial_sse_connection(self) -> None:
-        """A failed SSE handshake is closed before streamable HTTP fallback starts."""
-        events: list[str] = []
-        sse_transport = _FakeTransportFactory((Mock(), Mock()), events=events, exit_event="sse_closed")
-        streamable_transport = _FakeTransportFactory((Mock(), Mock(), Mock()), events=events, enter_event="mcp_opened")
-        sessions = _FakeSessionFactory(init_errors=[MCPConnectionError("SSE handshake failed")], events=events)
+    @pytest.mark.parametrize(
+        "error",
+        [
+            MCPConnectionError("streamable-http connection failed"),
+            httpx.ReadTimeout("timed out"),
+            httpx.ConnectError("[Errno 111] Connection refused"),
+        ],
+    )
+    def test_initialize_fallback_from_streamable_http_to_sse(self, error: Exception) -> None:
+        """A streamable HTTP failure, including a raw httpx timeout or refused connection, falls back to SSE."""
+        read_stream: Queue[object] = Queue()
+        write_stream: Queue[object] = Queue()
+        sse_transport = _FakeTransportFactory((read_stream, write_stream))
+        streamable_transport = _FakeTransportFactory(error=error)
+        sessions = _FakeSessionFactory()
 
         client = MCPClient(
             server_url="http://test.example.com/unknown",
@@ -351,40 +341,61 @@ class TestMCPClient:
         )
         client._initialize()
 
-        assert events[:3] == ["session_closed", "sse_closed", "mcp_opened"]
+        assert len(streamable_transport.calls) == 1
+        assert len(sse_transport.calls) == 1
+        assert sessions.calls == [(read_stream, write_stream)]
+        assert client._session is sessions.sessions[0]
+
+    def test_initialize_fallback_closes_partial_streamable_http_connection(self) -> None:
+        """A failed streamable HTTP handshake is closed before the SSE fallback starts."""
+        events: list[str] = []
+        sse_transport = _FakeTransportFactory((Queue(), Queue()), events=events, enter_event="sse_opened")
+        streamable_transport = _FakeTransportFactory(
+            (Queue(), Queue(), object()), events=events, exit_event="mcp_closed"
+        )
+        sessions = _FakeSessionFactory(
+            init_errors=[MCPConnectionError("streamable-http handshake failed")], events=events
+        )
+
+        client = MCPClient(
+            server_url="http://test.example.com/unknown",
+            sse_transport=sse_transport,
+            streamable_transport=streamable_transport,
+            session_factory=sessions,
+        )
+        client._initialize()
+
+        assert events[:3] == ["session_closed", "mcp_closed", "sse_opened"]
         assert sessions.sessions[0].exit_count == 1
-        assert sse_transport.contexts[0].exited
+        assert streamable_transport.contexts[0].exited
         assert client._session is sessions.sessions[-1]
 
     @patch("core.mcp.client.sse_client.ssrf_proxy_sse_connect")
     @patch("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client")
-    def test_initialize_fallback_from_sse_transport_error_to_mcp(
+    def test_initialize_sse_fallback_transport_error_raises_mcp_error(
         self,
         mock_http_client: MagicMock,
         mock_sse_connect: MagicMock,
     ) -> None:
-        """A transport failure on the SSE probe must still fall back to streamable HTTP.
+        """When streamable HTTP fails and the SSE fallback hits a transport error, the caller gets an MCPError.
 
         Uses the real sse_client so the exception translation between the two
-        layers is exercised: an httpx error leaking out of sse_client skips the
-        fallback entirely and reaches the console API as an opaque 500.
+        layers is exercised: an httpx error leaking out of sse_client would
+        reach the console API as an opaque 500.
         """
         mock_sse_connect.side_effect = httpx.ConnectError("[Errno 111] Connection refused")
-
-        read_stream = Mock()
-        write_stream = Mock()
-        streamable_transport = _FakeTransportFactory((read_stream, write_stream, Mock()))
-        sessions = _FakeSessionFactory()
+        streamable_transport = _FakeTransportFactory(error=MCPConnectionError("streamable-http connection failed"))
 
         client = MCPClient(
             server_url="http://test.example.com/unknown",
             streamable_transport=streamable_transport,
-            session_factory=sessions,
+            session_factory=_FakeSessionFactory(),
         )
-        client._initialize()
+
+        with pytest.raises(MCPConnectionError, match="Connection refused"):
+            client._initialize()
 
         assert len(streamable_transport.calls) == 1
-        assert client._session is sessions.sessions[-1]
 
     @patch("core.mcp.client.sse_client.ssrf_proxy_sse_connect")
     @patch("core.mcp.client.sse_client.create_ssrf_proxy_mcp_http_client")
