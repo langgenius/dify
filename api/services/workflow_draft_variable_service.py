@@ -1,7 +1,7 @@
 import dataclasses
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from enum import StrEnum
@@ -37,6 +37,7 @@ from graphon.variables.consts import SELECTORS_LENGTH
 from graphon.variables.segments import (
     ArrayFileSegment,
     FileSegment,
+    SecretSegment,
 )
 from graphon.variables.types import SegmentType
 from graphon.variables.utils import dumps_with_segments
@@ -675,6 +676,7 @@ class DraftVariableSaver:
         user: Account,
         files: UploadFileCreator,
         enclosing_node_id: str | None = None,
+        secret_environment_variable_names: Collection[str] = (),
     ):
         # Important: `node_execution_id` parameter refers to the primary key (`id`) of the
         # WorkflowNodeExecutionModel/WorkflowNodeExecution, not their `node_execution_id`
@@ -688,6 +690,7 @@ class DraftVariableSaver:
         self._user = user
         self._files = files
         self._enclosing_node_id = enclosing_node_id
+        self._secret_environment_variable_names = frozenset(secret_environment_variable_names)
 
     def _create_dummy_output_variable(self):
         return WorkflowDraftVariable.new_node_variable(
@@ -739,8 +742,12 @@ class DraftVariableSaver:
         draft_vars = []
         has_non_sys_variables = False
         for name, value in output.items():
-            value_seg = _build_segment_for_serialized_values(value)
             node_id, name = self._normalize_variable_for_start_node(name)
+            if node_id == ENVIRONMENT_VARIABLE_NODE_ID and (
+                isinstance(value, SecretSegment) or name in self._secret_environment_variable_names
+            ):
+                continue
+            value_seg = value if isinstance(value, Segment) else _build_segment_for_serialized_values(value)
             if node_id == SYSTEM_VARIABLE_NODE_ID:
                 if name == SystemVariableKey.FILES:
                     # Here we know the type of variable must be `array[file]`, we
