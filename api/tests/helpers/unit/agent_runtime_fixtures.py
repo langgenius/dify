@@ -14,7 +14,7 @@ from core.agent.entities import AgentEntity, AgentPromptEntity
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
 from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, InvokeFrom, UserFrom
 from core.entities.provider_entities import CustomProviderConfiguration
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
@@ -107,6 +107,7 @@ def agent_generate_entity(monkeypatch: pytest.MonkeyPatch) -> AgentChatAppGenera
         files=[],
         stream=True,
         user_id="user",
+        user_from=UserFrom.END_USER,
         invoke_from=InvokeFrom.SERVICE_API,
     )
 

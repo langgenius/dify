@@ -22,7 +22,12 @@ from core.app.app_config.entities import (
     ModelConfigEntity,
     PromptTemplateEntity,
 )
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import (
+    ChatAppGenerateEntity,
+    CompletionAppGenerateEntity,
+    InvokeFrom,
+    UserFrom,
+)
 from core.app.entities.queue_entities import (
     QueueAnnotationReplyEvent,
     QueueMessageFileEvent,
@@ -90,6 +95,7 @@ def _entity(
         inputs={},
         files=[],
         user_id="end-user-1",
+        user_from=UserFrom.END_USER,
         stream=True,
         invoke_from=InvokeFrom.WEB_APP,
         is_new_conversation=is_new_conversation,
@@ -233,6 +239,7 @@ class TestScheduleConversationName:
             inputs={},
             files=[],
             user_id="end-user-1",
+            user_from=UserFrom.END_USER,
             stream=True,
             invoke_from=InvokeFrom.WEB_APP,
         )

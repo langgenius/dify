@@ -25,10 +25,7 @@ from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 # Wrapper types for `WorkflowAppGenerateEntity` and
 # `AdvancedChatAppGenerateEntity`. These wrappers enable type discrimination
 # and correct reconstruction of the entity field during (de)serialization.
-class _WorkflowGenerateEntityWrapper(BaseModel):
-    type: Literal[AppMode.WORKFLOW] = AppMode.WORKFLOW
-    entity: WorkflowAppGenerateEntity
-
+class _GenerateEntityWrapperBase(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def normalize_legacy_identity(cls, value: Any) -> Any:
@@ -43,7 +40,12 @@ class _WorkflowGenerateEntityWrapper(BaseModel):
         return value
 
 
-class _AdvancedChatAppGenerateEntityWrapper(BaseModel):
+class _WorkflowGenerateEntityWrapper(_GenerateEntityWrapperBase):
+    type: Literal[AppMode.WORKFLOW] = AppMode.WORKFLOW
+    entity: WorkflowAppGenerateEntity
+
+
+class _AdvancedChatAppGenerateEntityWrapper(_GenerateEntityWrapperBase):
     type: Literal[AppMode.ADVANCED_CHAT] = AppMode.ADVANCED_CHAT
     entity: AdvancedChatAppGenerateEntity
 

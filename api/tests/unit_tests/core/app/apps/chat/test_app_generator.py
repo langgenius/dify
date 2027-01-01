@@ -19,7 +19,7 @@ from core.app.apps.chat.app_config_manager import ChatAppConfig
 from core.app.apps.chat.app_generator import ChatAppGenerator
 from core.app.apps.chat.app_runner import ChatAppRunner
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     QueueAnnotationReplyEvent,
@@ -162,6 +162,7 @@ def _generate_entity(*, model: str = "mock-model", stream: bool = False) -> Chat
         parent_message_id=UUID_NIL,
         stream=stream,
         user_id="user-1",
+        user_from=UserFrom.END_USER,
         invoke_from=InvokeFrom.SERVICE_API,
     )
 

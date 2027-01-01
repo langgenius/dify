@@ -25,6 +25,7 @@ from core.app.entities.app_invoke_entities import (
     EasyUIBasedAppGenerateEntity,
     InvokeFrom,
     ModelConfigWithCredentialsEntity,
+    UserFrom,
 )
 from core.app.entities.queue_entities import (
     QueueAgentMessageEvent,
@@ -475,7 +476,9 @@ class TestAppRunner:
         runner = AppRunner()
         queue = _queue_manager()
         model_config = ModelConfigWithCredentialsEntity.model_construct(model="mock")
-        app_generate_entity = EasyUIBasedAppGenerateEntity.model_construct(model_conf=model_config, stream=True)
+        app_generate_entity = EasyUIBasedAppGenerateEntity.model_construct(
+            model_conf=model_config, stream=True, user_from=UserFrom.END_USER
+        )
 
         runner.direct_output(
             queue_manager=queue,
@@ -877,6 +880,7 @@ class TestAppRunner:
             inputs={},
             files=[],
             user_id="user",
+            user_from=UserFrom.END_USER,
             stream=False,
             invoke_from=InvokeFrom.WEB_APP,
             trace_scope=trace_scope,

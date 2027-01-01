@@ -312,7 +312,11 @@ def _build_entity(app_config: WorkflowUIBasedAppConfig, **overrides: Any) -> Adv
         "trace_scope": None,
         "workflow_run_id": "run-id",
     }
-    return AdvancedChatAppGenerateEntity.model_construct(**(fields | overrides))
+    merged = fields | overrides
+    if "user_from" not in merged:
+        invoke_from = merged["invoke_from"]
+        merged["user_from"] = UserFrom.ACCOUNT if invoke_from.runs_as_account() else UserFrom.END_USER
+    return AdvancedChatAppGenerateEntity.model_construct(**merged)
 
 
 def _stub_generate_dependencies(
@@ -1390,6 +1394,7 @@ def _make_generate_entity(app_config: WorkflowUIBasedAppConfig) -> AdvancedChatA
         files=[],
         parent_message_id=None,
         user_id="user-id",
+        user_from=UserFrom.END_USER,
         stream=True,
         invoke_from=InvokeFrom.WEB_APP,
         extras={},
@@ -1814,6 +1819,7 @@ def _make_advanced_chat_generate_entity() -> AdvancedChatAppGenerateEntity:
         query="query",
         files=[],
         user_id="user",
+        user_from=UserFrom.END_USER,
         stream=False,
         invoke_from=InvokeFrom.SERVICE_API,
         workflow_run_id="adv-paused",

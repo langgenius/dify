@@ -16,7 +16,7 @@ from core.app.app_config.entities import (
 from core.app.apps.chat.generate_response_converter import ChatAppGenerateResponseConverter
 from core.app.apps.completion.generate_response_converter import CompletionAppGenerateResponseConverter
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import QueueErrorEvent
 from core.app.entities.task_entities import (
     ChatbotAppStreamResponse,
@@ -70,6 +70,7 @@ def _pipeline(
         inputs={},
         files=[],
         user_id="end-user-1",
+        user_from=UserFrom.ACCOUNT if invoke_from.runs_as_account() else UserFrom.END_USER,
         stream=True,
         invoke_from=invoke_from,
     )

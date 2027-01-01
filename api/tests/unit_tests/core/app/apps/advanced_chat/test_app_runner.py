@@ -13,7 +13,7 @@ import core.app.apps.advanced_chat.app_runner as module
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat import app_runner as app_runner_module
 from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueStopEvent, QueueTextChunkEvent
 from core.moderation.base import ModerationError
 from factories import variable_factory
@@ -245,6 +245,7 @@ class TestAppRunnerInputModerationCases:
             query="raw-query",
             files=[],
             user_id=str(uuid4()),
+            user_from=UserFrom.END_USER,
             invoke_from=InvokeFrom.SERVICE_API,
             workflow_run_id=str(uuid4()),
             task_id=str(uuid4()),

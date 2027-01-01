@@ -195,6 +195,8 @@ class AppGenerateEntity(BaseModel):
     #
     # Note: The `user_id` field does not indicate whether the user is a platform user or an end user.
     user_id: str
+    # Every new execution supplies its actual role. Legacy snapshots are normalized when loaded.
+    user_from: UserFrom
 
     # extras
     stream: bool
@@ -209,22 +211,12 @@ class AppGenerateEntity(BaseModel):
     # Process-local: a resumed execution creates its scope again.
     trace_scope: TraceScope | None = Field(default=None, exclude=True, repr=False)
 
-
-class MessageBasedAppGenerateEntity(AppGenerateEntity):
-    """Base entity for message- and conversation-based app generation."""
-
-    # Explicit actor role for `user_id` when supplied by the generator.
-    # Optional for compatibility with legacy callers and paused snapshots.
-    user_from: UserFrom | None = None
-
     def is_end_user(self) -> bool:
         """Whether `user_id` belongs to an EndUser rather than a workspace Account."""
-        if self.user_from is not None:
-            return self.user_from == UserFrom.END_USER
-        return self.invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API}
+        return self.user_from == UserFrom.END_USER
 
 
-class EasyUIBasedAppGenerateEntity(MessageBasedAppGenerateEntity):
+class EasyUIBasedAppGenerateEntity(AppGenerateEntity):
     """
     Chat Application Generate Entity.
     """
@@ -239,7 +231,7 @@ class EasyUIBasedAppGenerateEntity(MessageBasedAppGenerateEntity):
     model_config = ConfigDict(protected_namespaces=())
 
 
-class ConversationAppGenerateEntity(MessageBasedAppGenerateEntity):
+class ConversationAppGenerateEntity(AppGenerateEntity):
     """
     Base entity for conversation-based app generation.
     """
@@ -363,8 +355,6 @@ class WorkflowAppGenerateEntity(AppGenerateEntity):
 
     # app config
     app_config: WorkflowUIBasedAppConfig = None  # type: ignore
-    # Every new execution supplies its actual role. Legacy snapshots are normalized when loaded.
-    user_from: UserFrom
     workflow_execution_id: str
     # Older pauses do not record which entry started the run.
     root_node_id: str | None = None

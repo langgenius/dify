@@ -89,6 +89,7 @@ def _make_chat_generate_entity(app_config: EasyUIBasedAppConfig) -> ChatAppGener
         files=[],
         parent_message_id=None,
         user_id="user-id",
+        user_from=UserFrom.END_USER,
         stream=False,
         invoke_from=InvokeFrom.WEB_APP,
         extras={},
@@ -125,6 +126,7 @@ def _make_completion_generate_entity(app_config: EasyUIBasedAppConfig) -> Comple
         query="hello",
         files=[],
         user_id="user-id",
+        user_from=UserFrom.END_USER,
         stream=False,
         invoke_from=InvokeFrom.WEB_APP,
         extras={},
@@ -394,7 +396,7 @@ def _make_advanced_chat_generate_entity(
     app_id: str = "app-id",
     user_id: str,
     invoke_from: InvokeFrom,
-    user_from: UserFrom | None = None,
+    user_from: UserFrom,
     query: str = "hello",
     files: list[File] | None = None,
 ) -> AdvancedChatAppGenerateEntity:
@@ -406,7 +408,7 @@ def _make_advanced_chat_generate_entity(
         additional_features=AppAdditionalFeatures(),
         variables=[],
     )
-    return AdvancedChatAppGenerateEntity.model_construct(
+    return AdvancedChatAppGenerateEntity(
         task_id="task-id",
         app_config=app_config,
         file_upload_config=None,
@@ -577,38 +579,3 @@ class TestOpenApiConversationOwnership:
                 user=other_end_user,
                 session=sqlite_session,
             )
-
-    @pytest.mark.parametrize(
-        ("invoke_from", "expected_source"),
-        [
-            (InvokeFrom.WEB_APP, ConversationFromSource.API),
-            (InvokeFrom.SERVICE_API, ConversationFromSource.API),
-            (InvokeFrom.EXPLORE, ConversationFromSource.CONSOLE),
-            (InvokeFrom.DEBUGGER, ConversationFromSource.CONSOLE),
-        ],
-    )
-    def test_legacy_entity_without_user_from_preserves_invoke_from_classification(
-        self,
-        sqlite_session: Session,
-        invoke_from: InvokeFrom,
-        expected_source: ConversationFromSource,
-    ) -> None:
-        generator = MessageBasedAppGenerator()
-        entity = _make_advanced_chat_generate_entity(
-            user_id="caller-1",
-            invoke_from=invoke_from,
-            user_from=None,
-        )
-        conversation, message = generator._init_generate_records(
-            entity,
-            conversation=None,
-            session=sqlite_session,
-        )
-        assert conversation.from_source == expected_source
-        assert message.from_source == expected_source
-        if expected_source == ConversationFromSource.API:
-            assert conversation.from_end_user_id == "caller-1"
-            assert conversation.from_account_id is None
-        else:
-            assert conversation.from_account_id == "caller-1"
-            assert conversation.from_end_user_id is None

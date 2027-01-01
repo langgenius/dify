@@ -14,7 +14,7 @@ from core.app.app_config.entities import (
 )
 from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, InvokeFrom, UserFrom
 from core.model_manager import ModelInstance
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
@@ -66,6 +66,7 @@ def _generate_entity(*, file_upload_config: FileUploadConfig | None = None) -> A
         inputs={},
         files=[],
         user_id="user-id",
+        user_from=UserFrom.ACCOUNT,
         stream=False,
         invoke_from=InvokeFrom.DEBUGGER,
         file_upload_config=file_upload_config,

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfig
 from core.app.apps.advanced_chat.app_runner import AdvancedChatAppRunner
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import QueueWorkflowPausedEvent
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.entities.execution_extra_content import HumanInputContent as HumanInputContentDomainModel
@@ -267,6 +267,7 @@ def test_chatflow_message_history_restores_workflow_tool_v2_forms(
     entity = AdvancedChatAppGenerateEntity(
         task_id=str(uuid4()),
         user_id=user_id,
+        user_from=UserFrom.ACCOUNT,
         workflow_run_id=run_id,
         conversation_id=conversation_id,
         app_config=AdvancedChatAppConfig(

@@ -36,7 +36,12 @@ from core.app.app_config.entities import (
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import (
+    ChatAppGenerateEntity,
+    CompletionAppGenerateEntity,
+    InvokeFrom,
+    UserFrom,
+)
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     MessageQueueMessage,
@@ -156,6 +161,7 @@ def _make_entity[EntityT: (ChatAppGenerateEntity, CompletionAppGenerateEntity)](
         query="hello",
         files=[],
         user_id="user",
+        user_from=UserFrom.END_USER,
         stream=True,
         invoke_from=InvokeFrom.WEB_APP,
     )

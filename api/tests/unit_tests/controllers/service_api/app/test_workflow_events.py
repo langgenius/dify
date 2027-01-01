@@ -563,6 +563,7 @@ class TestHitlServiceApi:
             query="hello",
             files=[],
             user_id="user",
+            user_from=UserFrom.END_USER,
             stream=False,
             invoke_from=InvokeFrom.WEB_APP,
             extras={},

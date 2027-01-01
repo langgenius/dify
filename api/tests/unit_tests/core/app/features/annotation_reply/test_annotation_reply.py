@@ -20,8 +20,8 @@ def _app() -> App:
     return make_app(icon_type=None, max_active_requests=0)
 
 
-def _message() -> Message:
-    return make_message(message_id="msg-1", app_id=None, conversation_id=None)
+def _message(*, from_source: ConversationFromSource = ConversationFromSource.API) -> Message:
+    return make_message(message_id="msg-1", app_id=None, conversation_id=None, from_source=from_source)
 
 
 def _persist_binding(session: Session) -> DatasetCollectionBinding:
@@ -111,7 +111,7 @@ class TestAnnotationReplyFeature:
         ) as vector_cls:
             result = AnnotationReplyFeature().query(
                 app_record=_app(),
-                message=_message(),
+                message=_message(from_source=ConversationFromSource.API),
                 query="hi",
                 user_id="user-1",
                 invoke_from=InvokeFrom.SERVICE_API,
@@ -145,7 +145,7 @@ class TestAnnotationReplyFeature:
         with patch("core.app.features.annotation_reply.annotation_reply.Vector", return_value=vector_instance):
             result = AnnotationReplyFeature().query(
                 app_record=_app(),
-                message=_message(),
+                message=_message(from_source=ConversationFromSource.CONSOLE),
                 query="hi",
                 user_id="user-1",
                 invoke_from=InvokeFrom.EXPLORE,
@@ -156,6 +156,32 @@ class TestAnnotationReplyFeature:
         history = sqlite_session.scalar(select(AppAnnotationHitHistory))
         assert history is not None
         assert history.source == ConversationFromSource.CONSOLE
+
+    @pytest.mark.parametrize("expected_source", [ConversationFromSource.API, ConversationFromSource.CONSOLE])
+    def test_query_uses_message_from_source_for_openapi(
+        self, sqlite_session: Session, expected_source: ConversationFromSource
+    ) -> None:
+        binding = _persist_binding(sqlite_session)
+        _persist_setting(sqlite_session, collection_binding_id=binding.id)
+        annotation = _persist_annotation(sqlite_session)
+        document = SimpleNamespace(metadata={"annotation_id": annotation.id, "score": 0.7})
+        vector_instance = Mock()
+        vector_instance.search_by_vector.return_value = [document]
+
+        with patch("core.app.features.annotation_reply.annotation_reply.Vector", return_value=vector_instance):
+            result = AnnotationReplyFeature().query(
+                app_record=_app(),
+                message=_message(from_source=expected_source),
+                query="hi",
+                user_id="user-1",
+                invoke_from=InvokeFrom.OPENAPI,
+                session=sqlite_session,
+            )
+
+        assert result is annotation
+        history = sqlite_session.scalar(select(AppAnnotationHitHistory))
+        assert history is not None
+        assert history.source == expected_source
 
     def test_query_logs_and_returns_none_on_exception(
         self, sqlite_session: Session, caplog: pytest.LogCaptureFixture

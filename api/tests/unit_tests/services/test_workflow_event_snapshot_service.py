@@ -261,6 +261,7 @@ def _build_advanced_chat_resumption_context(conversation_id: str | None) -> Work
         inputs={},
         files=[],
         user_id="user-1",
+        user_from=UserFrom.ACCOUNT,
         stream=True,
         invoke_from=InvokeFrom.EXPLORE,
         call_depth=0,

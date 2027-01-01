@@ -33,7 +33,12 @@ from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.base_app_runner import AppRunner
 from core.app.apps.chat.generate_response_converter import ChatAppGenerateResponseConverter
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, ChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import (
+    AdvancedChatAppGenerateEntity,
+    ChatAppGenerateEntity,
+    InvokeFrom,
+    UserFrom,
+)
 from core.app.entities.queue_entities import (
     QueueAdvancedChatMessageEndEvent,
     QueueLLMChunkEvent,
@@ -520,6 +525,7 @@ def test_direct_app_routes_input_and_output_to_exactly_one_openai_backend(
         inputs={},
         files=[],
         user_id="account-1",
+        user_from=UserFrom.ACCOUNT,
         stream=False,
         invoke_from=InvokeFrom.DEBUGGER,
     )
@@ -591,6 +597,7 @@ def test_chat_pipeline_renders_platform_rejection_with_existing_app_reply_events
         inputs={},
         files=[],
         user_id="account-1",
+        user_from=UserFrom.ACCOUNT,
         stream=True,
         invoke_from=InvokeFrom.DEBUGGER,
     )
@@ -661,6 +668,7 @@ def test_output_failure_emits_safe_error_and_persists_message_status(
                 inputs={},
                 files=[],
                 user_id="account-1",
+                user_from=UserFrom.ACCOUNT,
                 stream=stream,
                 invoke_from=InvokeFrom.DEBUGGER,
             )
@@ -697,6 +705,7 @@ def test_output_failure_emits_safe_error_and_persists_message_status(
                 inputs={},
                 files=[],
                 user_id="account-1",
+                user_from=UserFrom.ACCOUNT,
                 stream=stream,
                 invoke_from=InvokeFrom.DEBUGGER,
             )
@@ -831,6 +840,7 @@ def test_sequential_app_replacements_are_delivered_and_persisted_without_final_r
                 inputs={},
                 files=[],
                 user_id="account-1",
+                user_from=UserFrom.ACCOUNT,
                 stream=stream,
                 invoke_from=InvokeFrom.DEBUGGER,
             )
@@ -865,6 +875,7 @@ def test_sequential_app_replacements_are_delivered_and_persisted_without_final_r
                 inputs={},
                 files=[],
                 user_id="account-1",
+                user_from=UserFrom.ACCOUNT,
                 stream=stream,
                 invoke_from=InvokeFrom.DEBUGGER,
             )
@@ -968,6 +979,7 @@ def test_default_chat_reply_finishes_and_persists_without_app_configuration(
             inputs={},
             files=[],
             user_id="account-1",
+            user_from=UserFrom.ACCOUNT,
             stream=stream,
             invoke_from=InvokeFrom.DEBUGGER,
         )

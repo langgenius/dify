@@ -760,6 +760,7 @@ def _make_entity(query: str) -> AgentAppGenerateEntity:
         files=[],
         query=query,
         user_id="user-1",
+        user_from=UserFrom.END_USER,
         stream=True,
         invoke_from=InvokeFrom.WEB_APP,
         trace_scope=TraceScope(

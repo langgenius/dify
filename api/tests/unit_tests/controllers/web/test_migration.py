@@ -30,7 +30,7 @@ from core.app.app_config.entities import (
     ModelConfigEntity,
     PromptTemplateEntity,
 )
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, UserFrom
 from core.app.entities.app_invoke_entities import InvokeFrom as AppInvokeFrom
 from enums import WebAppAccessMode
 from extensions.ext_application_services import build_webapp_access
@@ -1261,6 +1261,7 @@ def chatbot_entity(harness: ClaimHarness) -> ChatAppGenerateEntity:
         inputs={},
         files=[],
         user_id=guest.end_user_id,
+        user_from=UserFrom.END_USER,
         stream=True,
         invoke_from=AppInvokeFrom.WEB_APP,
     )

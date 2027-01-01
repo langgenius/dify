@@ -18,7 +18,7 @@ from opentelemetry.trace import StatusCode, get_current_span
 from sqlalchemy import Engine
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, UserFrom
 from core.logging.context import get_logging_context, task_logging_context
 from core.logging.structured_formatter import StructuredJSONFormatter
 from extensions.otel.decorators.handlers.workflow_app_runner_handler import WorkflowAppRunnerHandler
@@ -95,6 +95,7 @@ def test_chat_runner_scope_unwinds_on_error(
             stream=True,
             query="",
             user_id="user",
+            user_from=UserFrom.END_USER,
             invoke_from=InvokeFrom.WEB_APP,
             workflow_run_id="run",
         )

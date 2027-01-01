@@ -24,7 +24,7 @@ from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.apps.streaming_utils import STREAM_COMPLETE_SIGNAL, _normalize_terminal_events, stream_topic_events
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import (
     QueueStopEvent,
     QueueTextChunkEvent,
@@ -450,6 +450,7 @@ def test_input_moderation_direct_reply_completes_without_workflow_events(
         inputs={},
         files=[],
         user_id=user.id,
+        user_from=UserFrom.END_USER,
         stream=True,
         invoke_from=InvokeFrom.WEB_APP,
         query=message.query,
@@ -601,6 +602,7 @@ def test_chatflow_model_failures_do_not_override_graphon_results(
         inputs={},
         files=[],
         user_id=user.id,
+        user_from=UserFrom.ACCOUNT if invoke_from.runs_as_account() else UserFrom.END_USER,
         stream=stream,
         invoke_from=invoke_from,
         workflow_run_id="workflow-run-1",

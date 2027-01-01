@@ -22,7 +22,7 @@ from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import QueueErrorEvent
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
 from core.entities.provider_entities import (
@@ -555,6 +555,7 @@ class TestCompletionAppGenerator:
             query="q",
             files=[],
             user_id="user",
+            user_from=UserFrom.END_USER,
             stream=False,
             invoke_from=InvokeFrom.WEB_APP,
         )
