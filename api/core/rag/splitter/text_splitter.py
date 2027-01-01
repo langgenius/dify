@@ -48,7 +48,7 @@ def _split_text_with_regex(text: str, separator: str, keep_separator: bool) -> l
             if len(_splits) % 2 != 0:
                 splits += _splits[-1:]
         else:
-            splits = re.split(separator, text)
+            splits = re.split(re.escape(separator), text)
     else:
         splits = list(text)
     return [s for s in splits if s != "" and (separator == "" or s != "\n")]
@@ -296,7 +296,7 @@ class RecursiveCharacterTextSplitter(TextSplitter):
             if _s == "":
                 separator = _s
                 break
-            if re.search(_s, text):
+            if re.search(re.escape(_s), text):
                 separator = _s
                 new_separators = separators[i + 1 :]
                 break

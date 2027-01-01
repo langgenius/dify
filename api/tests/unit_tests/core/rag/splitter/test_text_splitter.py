@@ -36,6 +36,8 @@ from core.rag.splitter.text_splitter import (
         pytest.param("", ",", True, [], id="empty-text"),
         pytest.param("a\nb", "", True, ["a", "\n", "b"], id="empty-separator-splits-chars"),
         pytest.param("a\nb", "", False, ["a", "\n", "b"], id="empty-separator-keeps-newlines"),
+        pytest.param("Hello.World.Test", ".", False, ["Hello", "World", "Test"], id="escapes-dot-metacharacter"),
+        pytest.param("hello world. next", ". ", False, ["hello world", "next"], id="escapes-dot-space-separator"),
     ],
 )
 def test_split_text_with_regex(text: str, separator: str, keep_separator: bool, expected: list[str]) -> None:
@@ -86,6 +88,15 @@ class TestRecursiveCharacterTextSplitter:
     def test_splits_at_newline_by_default(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=6, chunk_overlap=0)
         assert splitter.split_text("aaaa\nbbbb") == ["aaaa", "bbbb"]
+
+    def test_escapes_regex_metacharacter_separators(self) -> None:
+        splitter = RecursiveCharacterTextSplitter(
+            separators=[". ", " ", ""],
+            chunk_size=10,
+            chunk_overlap=0,
+            keep_separator=False,
+        )
+        assert splitter.split_text("hello world foo bar") == ["hello", "world foo", "bar"]
 
     def test_recurses_to_word_level(self) -> None:
         splitter = RecursiveCharacterTextSplitter(chunk_size=8, chunk_overlap=0)
