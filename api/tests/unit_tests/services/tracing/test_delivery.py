@@ -218,6 +218,7 @@ def test_every_sink_receives_the_record_and_the_provider_gets_the_trace() -> Non
     assert delivery.retries.scheduled == []
 
 
+# spec: tracing-delivery/ee-enterprise-telemetry-receives-all-trace-records-independently
 def test_enterprise_sink_is_skipped_on_redelivery() -> None:
     delivery = _delivery(_record(workflow_run_id=None), [response(200, {})])
 
@@ -246,6 +247,7 @@ def test_an_unavailable_collector_asks_for_redelivery() -> None:
         )
 
 
+# spec: tracing-delivery/chatflow-message-event-is-not-exported-twice-to-the-app-provider
 def test_chatflow_message_is_covered_by_its_workflow_trace() -> None:
     delivery = _delivery(_record(workflow_run_id="run-1"), [])
 
@@ -254,6 +256,7 @@ def test_chatflow_message_is_covered_by_its_workflow_trace() -> None:
     assert delivery.sent() == []
 
 
+# spec: tracing-delivery/unready-source-record-is-redelivered-up-to-the-redelivery-limit
 def test_source_not_ready_propagates_for_redelivery() -> None:
     delivery = _delivery(SourceNotReadyError(), [])
 
@@ -271,6 +274,7 @@ def test_an_app_without_an_active_destination_sends_nothing() -> None:
     assert delivery.destinations.lookups == [(TENANT_ID, APP_ID)]
 
 
+# spec: tracing-delivery/retryable-provider-failure-persists-only-the-canonical-trace-and-retries-with-backoff
 def test_retryable_failure_schedules_the_next_attempt_until_the_limit() -> None:
     delivery = _delivery(_record(workflow_run_id=None), [ExportRetryableError("busy"), ExportRetryableError("busy")])
     service = delivery.service(enterprise=False, collector=None)
@@ -286,6 +290,7 @@ def test_retryable_failure_schedules_the_next_attempt_until_the_limit() -> None:
     assert len(delivery.retries.scheduled) == 1
 
 
+# spec: tracing-delivery/rejected-or-unknown-outcome-export-does-not-retry
 @pytest.mark.parametrize("failure", [ExportRejectedError("bad key"), ExportOutcomeUnknownError("timeout")])
 def test_rejected_or_unknown_outcomes_are_never_retried(failure: Exception) -> None:
     delivery = _delivery(_record(workflow_run_id=None), [failure])
@@ -295,6 +300,7 @@ def test_rejected_or_unknown_outcomes_are_never_retried(failure: Exception) -> N
     assert delivery.retries.scheduled == []
 
 
+# spec: tracing-delivery/scheduled-retry-aborts-after-destination-changes
 def test_retry_is_dropped_when_the_app_now_traces_elsewhere() -> None:
     trace = CanonicalTraceBuilder().build(_record(workflow_run_id=None))
     assert trace is not None

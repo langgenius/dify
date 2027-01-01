@@ -1290,6 +1290,7 @@ def _workflow_tool_tracing_boundary_seed(
 
 
 class TestWorkflowToolTracingBoundaryCases:
+    # spec: tracing-agent-collection/hidden-workflow-tool-invocations-are-not-collected
     @staticmethod
     @pytest.mark.parametrize("root_has_agent", [False, True])
     @pytest.mark.parametrize("source_enabled", [False, True])

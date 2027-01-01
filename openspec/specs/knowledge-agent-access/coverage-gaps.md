@@ -40,3 +40,5 @@ not listed here is referenced by at least one test (`spec: knowledge-agent-acces
 | Successful and failed calls                | partial  | Audit records for connection created and ended are not asserted                            |
 | Never used                                 | untested | "Not used yet" label not asserted                                                          |
 | Why a connection ended                     | untested | Audit records for a connection being created and ended are not asserted                    |
+| Search rate limits and deadlines           | untested | Check both refusals, the Fast suggestion and the absence of a second search.               |
+| Conflicts and oversized requests           | untested | Compare the guidance for an outdated request with the guidance for an oversized one.       |

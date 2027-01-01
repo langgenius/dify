@@ -621,10 +621,8 @@ class TestArchiveWorkflowRunsCases:
 
     @staticmethod
     def test_archive_workflow_runs_raises_click_exception_when_tenant_plan_fails(
-        sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        registry = scoped_session(sessionmaker(bind=sqlite_engine))
-        monkeypatch.setattr(retention, "db", SimpleNamespace(engine=sqlite_engine, session=registry))
         monkeypatch.setattr(
             retention,
             "_resolve_archive_tenant_ids_from_plan",
@@ -650,6 +648,33 @@ class TestArchiveWorkflowRunsCases:
                 dry_run=True,
                 delete_after_archive=False,
             )
+
+    @staticmethod
+    def test_archive_workflow_runs_plan_uses_shared_session_factory(
+        archive_db: ArchiveDatabase,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        tenant_id = _tenant_id("a", 1)
+        archive_db.add_run(tenant_id)
+        monkeypatch.setattr(
+            retention,
+            "_filter_paid_workflow_archive_tenant_ids",
+            lambda tenant_ids: (list(tenant_ids), []),
+        )
+
+        callback = retention.archive_workflow_runs_plan.callback
+        assert callback is not None
+        callback(
+            before_days=90,
+            from_days_ago=None,
+            to_days_ago=None,
+            start_from=archive_db.end_before - datetime.timedelta(days=2),
+            end_before=archive_db.end_before,
+            include_archived=False,
+        )
+
+        assert "a,1,1,0,1,0" in capsys.readouterr().out
 
     @staticmethod
     def test_delete_archived_workflow_runs_keeps_single_page_behavior_without_all_pages(

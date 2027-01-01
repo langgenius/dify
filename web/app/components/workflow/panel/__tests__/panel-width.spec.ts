@@ -3,13 +3,9 @@
 import { getPreviewPanelMaxWidth } from '../panel-width'
 
 describe('getPreviewPanelMaxWidth', () => {
-  it.each([undefined, 0])(
-    'uses the caller fallback before canvas width is measured (%s)',
-    (canvasWidth) => {
-      expect(getPreviewPanelMaxWidth(canvasWidth, false)).toBe(1024)
-      expect(getPreviewPanelMaxWidth(canvasWidth, true, 720)).toBe(720)
-    },
-  )
+  it.each([undefined, 0])('has a limit before canvas width is measured (%s)', (canvasWidth) => {
+    expect(getPreviewPanelMaxWidth(canvasWidth, false)).toBe(1024)
+  })
 
   it.each([
     { hasSelectedNode: false, expected: 1000 },
@@ -18,7 +14,6 @@ describe('getPreviewPanelMaxWidth', () => {
     'reserves space for the canvas and an open node panel (selected: $hasSelectedNode)',
     ({ hasSelectedNode, expected }) => {
       expect(getPreviewPanelMaxWidth(1400, hasSelectedNode)).toBe(expected)
-      expect(getPreviewPanelMaxWidth(1400, hasSelectedNode, 720)).toBe(expected)
     },
   )
 

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.service_api import flask_admission
 from controllers.service_api.flask_admission import DatasetApiResource
+from extensions import ext_request_logging
 from machinery.context import RequestContext
 from models.dataset import Dataset
 from models.enums import ApiTokenType
@@ -162,6 +163,7 @@ def _http_client(
     )
     app = Flask(__name__)
     app.config["TESTING"] = True
+    ext_request_logging.init_app(app)
     app.login_manager = _LoginManager()  # type: ignore[attr-defined]
 
     monkeypatch.setattr(flask_admission, "application_services", lambda: services)

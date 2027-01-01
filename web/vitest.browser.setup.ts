@@ -105,6 +105,12 @@ const markPointerDirty = (event: MouseEvent) => {
 for (const eventName of ['pointermove', 'pointerdown', 'mousemove', 'mousedown'] as const)
   window.addEventListener(eventName, markPointerDirty, { capture: true, passive: true })
 
+// Spec files share one origin, so stored preferences outlive the file that wrote them.
+beforeEach(() => {
+  localStorage.clear()
+  sessionStorage.clear()
+})
+
 // Tests in one file share a page, so the viewport and pointer position outlive the test that set them.
 beforeEach(async () => {
   const { width, height } = server.config.browser.viewport

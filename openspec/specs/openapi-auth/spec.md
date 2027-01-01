@@ -121,7 +121,7 @@ A `dfoa_` credential issued by the device flow SHALL authenticate the Dify accou
 
 ### Requirement: Authenticate an MCP sign-in bearer
 
-A `dfoa_` credential issued when an account signs an MCP client in to this surface's MCP server SHALL authenticate that account and SHALL be held to the access the account approved: `openapi:read` or also `openapi:write`, in one workspace or in every workspace the account belongs to. `openapi:write` SHALL include reading. It SHALL be accepted on the operations themselves as well as on the MCP endpoint, SHALL never carry the `full` scope, and SHALL otherwise be admitted as an account bearer. It SHALL answer 401 `invalid bearer` once it expires, its connection is ended, or the deployment turns this surface's MCP server off.
+An MCP sign-in bearer (`dfoa_`) SHALL authenticate the approving account on the MCP endpoint and direct operations under account bearer rules. Approval SHALL limit access to one workspace or all workspaces the account belongs to and to `openapi:read` or `openapi:write`. Write includes read. The bearer SHALL never carry `full`. Expiry, disconnection or disabling this surface’s MCP server SHALL result in 401 `invalid bearer`.
 
 #### Scenario: Read-only sign-in calls a write operation
 
@@ -286,7 +286,7 @@ An `sk-` credential SHALL authenticate a workspace-bound machine identity with s
 
 ### Requirement: Authenticate an external SSO bearer
 
-A `dfoe_` credential SHALL authenticate an external identity asserted by the deployment's SSO provider and SHALL carry the `apps:run` and `apps:read` scopes. It SHALL be accepted only on Enterprise deployments, for app discovery or on app-scoped operations that serve external identities. It SHALL reach only apps whose access mode is `PUBLIC` or `SSO_VERIFIED`, in any workspace, and console permissions SHALL never apply to it. On those app-scoped operations the caller acts as an end user of the addressed app.
+A `dfoe_` credential SHALL authenticate an external identity asserted by the deployment’s SSO provider on Enterprise only. It SHALL grant `apps:run` and `apps:read` only for discovery and app operations serving external identities. It SHALL reach only `PUBLIC` or `SSO_VERIFIED` apps across workspaces. On app operations the caller acts as that app’s end user. Console permissions SHALL never apply.
 
 #### Scenario: SSO branch of the device flow
 

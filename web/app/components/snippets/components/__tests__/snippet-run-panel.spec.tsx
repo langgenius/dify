@@ -1,5 +1,5 @@
 import type { InputVar } from '@/models/pipeline'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ReactFlowProvider } from 'reactflow'
 import { renderWorkflowComponent as renderWithWorkflowStoreWithoutRouter } from '@/app/components/workflow/__tests__/workflow-test-env'
@@ -69,18 +69,19 @@ const fields: InputVar[] = [
 describe('SnippetRunPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.setItem('debug-and-preview-panel-width', '480')
   })
 
   it('resizes the run panel with the keyboard within the available canvas width', async () => {
     const user = userEvent.setup()
     renderWorkflowComponent(<SnippetRunPanel fields={[]} />, {
-      initialStoreState: { previewPanelWidth: 480, workflowCanvasWidth: 1000 },
+      initialStoreState: { workflowCanvasWidth: 1000 },
     })
-    await user.tab()
     const handle = screen.getByRole('separator', { name: 'workflow.singleRun.testRun' })
-    expect(handle).toHaveFocus()
+    act(() => handle.focus())
     await user.keyboard('{ArrowLeft}{Shift>}{ArrowLeft}{/Shift}')
     expect(handle).toHaveAttribute('aria-valuenow', '520')
+    expect(localStorage.getItem('debug-and-preview-panel-width')).toBe('520')
     await user.keyboard('{End}{ArrowLeft}')
     expect(handle).toHaveAttribute('aria-valuenow', '600')
     await user.keyboard('{Home}{ArrowRight}')
@@ -90,7 +91,7 @@ describe('SnippetRunPanel', () => {
   it('closes the panel from its close action', async () => {
     const user = userEvent.setup()
     const { store } = renderWorkflowComponent(<SnippetRunPanel fields={[]} />, {
-      initialStoreState: { previewPanelWidth: 480, showDebugAndPreviewPanel: true },
+      initialStoreState: { showDebugAndPreviewPanel: true },
     })
 
     const closeButton = screen.getByRole('button', { name: 'common.operation.close' })
@@ -104,7 +105,6 @@ describe('SnippetRunPanel', () => {
     renderWorkflowComponent(<SnippetRunPanel fields={fields} />, {
       initialStoreState: {
         showInputsPanel: true,
-        previewPanelWidth: 480,
       },
     })
 
@@ -126,7 +126,6 @@ describe('SnippetRunPanel', () => {
     renderWorkflowComponent(<SnippetRunPanel fields={fields} />, {
       initialStoreState: {
         showInputsPanel: true,
-        previewPanelWidth: 480,
       },
     })
 
@@ -154,7 +153,6 @@ describe('SnippetRunPanel', () => {
     renderWorkflowComponent(<SnippetRunPanel fields={[]} />, {
       initialStoreState: {
         showInputsPanel: false,
-        previewPanelWidth: 480,
         workflowRunningData: {
           task_id: 'task-1',
           resultText: 'final answer',

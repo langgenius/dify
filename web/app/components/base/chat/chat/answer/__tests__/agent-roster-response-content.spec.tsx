@@ -1,5 +1,6 @@
+import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import type { ChatItem } from '../../../types'
-import type { CitationItem } from '../../type'
+import type { AgentResponsePart, CitationItem } from '../../type'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vite-plus/test'
@@ -40,6 +41,19 @@ const thinkingOnlyItem = {
     },
   ],
 } satisfies ChatItem
+
+function createAgentCall(callId: string, previousCallId?: string): ConsoleCallLogDetail {
+  return {
+    call_id: callId,
+    previous_call_id: previousCallId,
+    created_at: '2026-12-01T00:00:00Z',
+    reply_state: 'received',
+    status: 'succeeded',
+    status_details: { lifecycle_status: 'succeeded' },
+    target_id: 'agent-1',
+    target_kind: 'dify',
+  }
+}
 
 describe('AgentRosterResponseContent', () => {
   it('shows trimmed plain-text thoughts in collapsed history activity only when enabled', async () => {
@@ -555,8 +569,144 @@ describe('AgentRosterResponseContent', () => {
       'aria-expanded',
       'false',
     )
-    expect(screen.queryByText('new progress update')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ran commands' })).not.toBeInTheDocument()
+    expect(screen.getByText('new progress update')).toBeVisible()
   })
+
+  it('should keep the rendered answer while it streams and after it completes', async () => {
+    const thought = {
+      id: 'thought-streaming-answer',
+      thought: '',
+      tool: 'shell_run',
+      tool_input: 'pwd',
+      observation: '/workspace',
+      message_id: 'answer-streaming',
+      conversation_id: 'conversation-streaming',
+      position: 1,
+    }
+    const createStreamingItem = (content: string): ChatItem => ({
+      id: 'answer-streaming',
+      content: '',
+      isAnswer: true,
+      agent_response_parts: [
+        { type: 'message', content: 'Looking at the project.' },
+        { type: 'thought', thought },
+        { type: 'message', content },
+      ],
+    })
+
+    const { rerender } = render(
+      <AgentRosterResponseContent item={createStreamingItem('The first')} responding />,
+    )
+    const toggle = screen.getByRole('button', { name: /Thinking/ })
+    const progress = await screen.findByText('Looking at the project.')
+    const answer = await screen.findByText('The first')
+    toggle.focus()
+
+    rerender(
+      <AgentRosterResponseContent item={createStreamingItem('The first paragraph.')} responding />,
+    )
+    expect(screen.getByText('The first paragraph.')).toBe(answer)
+    expect(screen.getByText('Looking at the project.')).toBe(progress)
+
+    rerender(
+      <AgentRosterResponseContent
+        item={{
+          id: 'answer-streaming',
+          content: 'The first paragraph.',
+          isAnswer: true,
+          agent_thoughts: [
+            { ...thought, id: 'thought-progress', tool: '', answer: 'Looking at the project.' },
+            { ...thought, position: 2 },
+          ],
+        }}
+        content="The first paragraph."
+      />,
+    )
+    expect(screen.getByText('The first paragraph.')).toBe(answer)
+    expect(screen.getByRole('button', { name: 'Thinking' })).toBe(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveFocus()
+  })
+
+  it.each([
+    {
+      name: 'hidden thinking',
+      parts: [
+        {
+          type: 'thought',
+          thought: {
+            id: 'thought-hidden',
+            thought: 'internal thought should not render',
+            tool: '',
+            tool_input: '',
+            observation: '',
+            message_id: 'answer-boundary',
+            conversation_id: 'conversation-boundary',
+            position: 3,
+          },
+        },
+      ],
+      calls: [],
+    },
+    {
+      name: 'a tool call that has no activity of its own',
+      parts: [
+        {
+          type: 'thought',
+          thought: {
+            id: 'thought-answer-only',
+            thought: '',
+            tool: '',
+            tool_input: '',
+            observation: '',
+            message_id: 'answer-boundary',
+            conversation_id: 'conversation-boundary',
+            position: 3,
+          },
+        },
+      ],
+      calls: [],
+    },
+    {
+      name: 'a follow-up call shown with the first call',
+      parts: [{ type: 'agent_call', callId: 'call-2' }],
+      calls: [createAgentCall('call-1'), createAgentCall('call-2', 'call-1')],
+    },
+  ] satisfies {
+    name: string
+    parts: AgentResponsePart[]
+    calls: ConsoleCallLogDetail[]
+  }[])(
+    'should keep text before $name in the activity, not in the answer',
+    async ({ parts, calls }) => {
+      const user = userEvent.setup()
+      render(
+        <AgentRosterResponseContent
+          item={{
+            id: 'answer-boundary',
+            content: '',
+            isAnswer: true,
+            agent_calls: calls,
+            agent_response_parts: [
+              { type: 'agent_call', callId: 'call-1' },
+              { type: 'message', content: 'interim progress' },
+              ...parts,
+              { type: 'message', content: 'final answer' },
+            ],
+          }}
+          responding
+          renderAgentCall={() => <div>agent call</div>}
+        />,
+      )
+      expect(await screen.findByText('interim progress')).toBeVisible()
+
+      await user.click(screen.getByRole('button', { name: /Thinking/ }))
+
+      expect(screen.queryByText('interim progress')).not.toBeInTheDocument()
+      expect(screen.getByText('final answer')).toBeVisible()
+    },
+  )
 
   it('should keep a historical answer and its activity in the same process entry', async () => {
     const user = userEvent.setup()

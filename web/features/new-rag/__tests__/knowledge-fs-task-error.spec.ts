@@ -128,6 +128,7 @@ describe('KnowledgeFS task error presentation', () => {
     ).toBeUndefined()
   })
 
+  // spec: knowledge-documents/the-embedding-model-changed-during-processing
   it('offers a retry instead of settings when the embedding model changed during processing', () => {
     const changed = failure({
       action: 'retry',

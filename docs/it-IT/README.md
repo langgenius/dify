@@ -166,4 +166,4 @@ Segnala le vulnerabilità in privato tramite GitHub Security Advisories. Segui l
 
 ## Licenza
 
-La [Dify Open Source License](../../LICENSE) si basa sulla licenza Apache 2.0 e include condizioni aggiuntive.
+[Apache License, Version 2.0](../../LICENSE)

@@ -114,7 +114,7 @@ it('replaces the visible panel configuration on migration and undo without closi
   })
   queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
   const stores = createStoresFromOptions({
-    initialStoreState: { workflowCanvasWidth: 1400, nodePanelWidth: 520 },
+    initialStoreState: { workflowCanvasWidth: 1400 },
   })
   const Wrapper = createWorkflowWrapper(stores, undefined, queryClient, {
     kind: 'snippet',

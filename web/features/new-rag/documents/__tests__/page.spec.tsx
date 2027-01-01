@@ -1203,6 +1203,7 @@ describe('DocumentsPage', () => {
 
   // spec: knowledge-documents/text-is-ready-but-the-knowledge-graph-is-not
   // spec: knowledge-documents/what-counts-as-needing-attention
+  // spec: knowledge-documents/retry-a-separate-graph-repair
   it('keeps published text ready and retries only its failed graph task', async () => {
     const user = userEvent.setup({ delay: null })
     const latestTask = task({

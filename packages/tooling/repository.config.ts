@@ -23,6 +23,14 @@ export default defineConfig({
           output: [],
         },
       },
+      'test:packages': {
+        // Run unit tests and asset checks for workspace packages not covered by dedicated CI workflows.
+        command: [
+          'vp run --filter ./packages/* --filter !@langgenius/dify-ui --filter !@langgenius/dify-ui-docs --filter !@langgenius/dev-proxy --filter !@dify/image-resources --fail-if-no-match --no-bail test',
+          'vp run @dify/iconify-collections#check:dimensions',
+        ],
+        cache: false,
+      },
     },
   },
   staged: {

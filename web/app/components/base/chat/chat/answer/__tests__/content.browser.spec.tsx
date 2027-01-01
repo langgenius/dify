@@ -148,6 +148,34 @@ it('passes thought visibility to the actual custom agent renderer for response-p
   await expect.element(page.getByText('Streamed answer')).toBeVisible()
 })
 
+it('keeps the rendered answer when a reply without activity completes', async () => {
+  const renderAnswer = (item: ReturnType<typeof chatItem>, responding: boolean) => (
+    <Answer
+      item={item}
+      question="Question"
+      index={0}
+      renderAgentContent={AgentRosterResponseContent}
+      responding={responding}
+    />
+  )
+  const screen = await renderChatOwner(
+    renderAnswer(
+      chatItem({
+        content: 'Direct answer',
+        agent_response_parts: [{ type: 'message', content: 'Direct answer' }],
+      }),
+      true,
+    ),
+  )
+  const answer = page.getByText('Direct answer', { exact: true })
+  await expect.element(answer).toBeVisible()
+  const streamedElement = answer.element()
+
+  await screen.rerender(renderAnswer(chatItem({ content: 'Direct answer' }), false))
+
+  expect(answer.element()).toBe(streamedElement)
+})
+
 it('exposes response metadata on real pointer hover', async () => {
   await renderChatOwner(
     <Answer

@@ -1,20 +1,32 @@
+import hmac
+import re
 import tempfile
 from binascii import hexlify, unhexlify
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import closing, nullcontext
+from dataclasses import replace
 from enum import Enum
 from operator import itemgetter
 from typing import Any
+from uuid import uuid4
 
+from flask import has_request_context, request
+from opentelemetry import trace
+from opentelemetry.instrumentation.utils import suppress_instrumentation
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import BaseModel
 
+from configs import dify_config
 from core.base.tts.audio_mime import get_model_audio_mime_type, inspect_audio_stream
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
 from core.llm_generator.output_parser.structured_output import invoke_llm_with_structured_output
+from core.logging.context import IdentityContext, get_logging_context, task_logging_context, validate_request_id
 from core.model_context import get_credit_usage_metadata, with_credit_usage_created_by
 from core.model_manager import ModelManager
 from core.plugin.backwards_invocation.base import BaseBackwardsInvocation
 from core.plugin.entities.request import (
+    BaseRequestInvokeModel,
     InvokableModelCatalogItem,
     InvokableModelCatalogPage,
     InvokableModelTokenLimits,
@@ -29,6 +41,7 @@ from core.plugin.entities.request import (
     RequestInvokeTTS,
     RequestListModels,
 )
+from core.plugin.impl.base import agent_parent_from_trace, observe_plugin_call
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.plugin.plugin_service import PluginService
 from core.tools.entities.tool_entities import ToolProviderType
@@ -61,6 +74,101 @@ def _json_compatible(value: Any) -> Any:
     if isinstance(value, list | tuple | set):
         return [_json_compatible(child) for child in value]
     return value
+
+
+def _is_daemon_request() -> bool:
+    """Read bridge identifiers only after authenticating the active request."""
+    if not has_request_context() or not dify_config.PLUGIN_DAEMON_KEY:
+        return False
+    supplied = request.headers.get("X-Inner-Api-Key", "")
+    return bool(supplied) and hmac.compare_digest(supplied.encode(), dify_config.INNER_API_KEY_FOR_PLUGIN.encode())
+
+
+def _daemon_trace(traceparent: str, tracestate: str) -> tuple[trace.Span, bool]:
+    """Keep track of a signed claim even when the W3C parser discards the entire state."""
+    claims = [
+        member.strip(" \t") for member in tracestate.split(",") if member.partition("=")[0].strip() == "difyagent"
+    ]
+    # OTel can echo malformed members in warnings. Extract just the sampling
+    # decision and trace IDs when our own wire format is already invalid.
+    carrier = {"traceparent": traceparent}
+    if not claims or (len(claims) == 1 and re.fullmatch(r"difyagent=[A-Za-z0-9._-]{1,128}\.[a-f0-9]{64}", claims[0])):
+        carrier["tracestate"] = tracestate
+    remote = trace.get_current_span(TraceContextTextMapPropagator().extract(carrier))
+    return remote, bool(claims) or "difyagent" in remote.get_span_context().trace_state
+
+
+def _observe_model[T](
+    user_id: str, tenant_id: str, payload: BaseRequestInvokeModel, invoke: Callable[[], T]
+) -> T | Generator[Any]:
+    """Scope one callback attempt to trusted lineage, keeping quota metadata and responses intact."""
+    current = get_logging_context().for_tenant(tenant_id)
+    bridge: dict[str, str] = {}
+    parent = None
+    verified_parent = ""
+    suppress_sampling = False
+    invocation_id = current.invocation_id or current.parent_invocation_id
+    if _is_daemon_request():
+        headers = request.headers
+        bridge["session_id"] = validate_request_id(headers.get("X-Session-Id"))
+        bridge["backwards_request_id"] = validate_request_id(headers.get("X-Backwards-Request-Id"))
+        remote, declared = _daemon_trace(headers.get("traceparent", ""), headers.get("tracestate", ""))
+        remote_context = remote.get_span_context()
+        verified_parent = agent_parent_from_trace(tenant_id, remote_context)
+        if declared and not verified_parent:
+            # Detach even if HTTP instrumentation already created a local child.
+            # An unsampled request must not become a new sampled root on rejection.
+            invocation_id = ""
+            parent = trace.INVALID_SPAN
+            suppress_sampling = remote_context.is_valid and not remote_context.trace_flags.sampled
+        elif not invocation_id:
+            invocation_id = verified_parent or validate_request_id(headers.get("X-Dify-Invocation-Id"))
+            if (
+                remote_context.is_valid
+                and remote_context.trace_id != trace.get_current_span().get_span_context().trace_id
+            ):
+                parent = remote
+            if invocation_id:
+                bridge["parent_request_id"] = validate_request_id(headers.get("X-Dify-Request-Id"))
+                current = replace(
+                    current,
+                    app_id=validate_request_id(headers.get("X-Dify-App-Id")) or current.app_id,
+                    workflow_id=validate_request_id(headers.get("X-Dify-Workflow-Id")),
+                    workflow_run_id=validate_request_id(headers.get("X-Dify-Workflow-Run-Id")),
+                    node_id=validate_request_id(headers.get("X-Dify-Node-Id")),
+                    node_execution_id=validate_request_id(headers.get("X-Dify-Node-Execution-Id")),
+                    node_attempt_id=validate_request_id(headers.get("X-Dify-Node-Attempt-Id")),
+                    caller_workflow_id=validate_request_id(headers.get("X-Dify-Caller-Workflow-Id")),
+                    caller_node_execution_id=validate_request_id(headers.get("X-Dify-Caller-Node-Execution-Id")),
+                )
+    snapshot = replace(
+        current,
+        identity=IdentityContext(
+            tenant_id, user_id, current.identity.user_type if current.identity.user_id == user_id else ""
+        ),
+        invocation_id=invocation_id or "unknown",
+        parent_invocation_id=invocation_id or "unknown",
+        callback_attempt_id=str(uuid4()),
+    )
+    attributes = {
+        key: value
+        for key, value in {
+            "provider": payload.provider,
+            "model": payload.model,
+            "model_type": payload.model_type.value,
+            "app_type": payload.app_type.value if payload.app_type else "",
+            "created_by": payload.created_by.value if payload.created_by else "",
+            **bridge,
+        }.items()
+        if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_./-]{0,127}", value)
+    }
+    # The request hook suppresses arbitrary incoming W3C IDs. Only this verified
+    # daemon hop may re-enable trace IDs in the isolated callback context.
+    with (
+        task_logging_context(snapshot.request_id) if verified_parent else nullcontext(),
+        suppress_instrumentation() if suppress_sampling else nullcontext(),
+    ):
+        return observe_plugin_call("plugin.model.callback", snapshot, attributes, invoke, parent=parent)
 
 
 class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
@@ -130,9 +238,12 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
     def invoke_llm(
         cls, user_id: str, tenant: Tenant, payload: RequestInvokeLLM
     ) -> Generator[LLMResultChunk] | LLMResult:
-        """
-        invoke llm
-        """
+        """Track the admitted LLM callback through its final chunk or cancellation."""
+        return _observe_model(user_id, tenant.id, payload, lambda: cls._invoke_llm(user_id, tenant, payload))
+
+    @classmethod
+    def _invoke_llm(cls, user_id: str, tenant: Tenant, payload: RequestInvokeLLM):
+        """Use the tenant-bound model with the original billing metadata and propagate provider errors."""
         model_instance = cls._get_bound_model_instance(
             tenant_id=tenant.id,
             user_id=user_id,
@@ -154,9 +265,10 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         if isinstance(response, Generator):
 
             def handle() -> Generator[LLMResultChunk]:
-                for chunk in response:
-                    chunk.prompt_messages = []
-                    yield chunk
+                with closing(response):
+                    for chunk in response:
+                        chunk.prompt_messages = []
+                        yield chunk
 
             return handle()
         else:
@@ -180,9 +292,16 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
     def invoke_llm_with_structured_output(
         cls, user_id: str, tenant: Tenant, payload: RequestInvokeLLMWithStructuredOutput
     ):
-        """
-        invoke llm with structured output
-        """
+        """Track a structured LLM callback through its final chunk or cancellation."""
+        return _observe_model(
+            user_id, tenant.id, payload, lambda: cls._invoke_llm_with_structured_output(user_id, tenant, payload)
+        )
+
+    @classmethod
+    def _invoke_llm_with_structured_output(
+        cls, user_id: str, tenant: Tenant, payload: RequestInvokeLLMWithStructuredOutput
+    ):
+        """Use the tenant-bound model with the original billing metadata and propagate provider errors."""
         model_instance = cls._get_bound_model_instance(
             tenant_id=tenant.id,
             user_id=user_id,
@@ -212,9 +331,10 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         if isinstance(response, Generator):
 
             def handle() -> Generator[LLMResultChunkWithStructuredOutput]:
-                for chunk in response:
-                    chunk.prompt_messages = []
-                    yield chunk
+                with closing(response):
+                    for chunk in response:
+                        chunk.prompt_messages = []
+                        yield chunk
 
             return handle()
         else:
@@ -239,9 +359,12 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
 
     @classmethod
     def invoke_text_embedding(cls, user_id: str, tenant: Tenant, payload: RequestInvokeTextEmbedding):
-        """
-        invoke text embedding
-        """
+        """Track text embedding without inspecting the source text or returned vectors."""
+        return _observe_model(user_id, tenant.id, payload, lambda: cls._invoke_text_embedding(user_id, tenant, payload))
+
+    @classmethod
+    def _invoke_text_embedding(cls, user_id: str, tenant: Tenant, payload: RequestInvokeTextEmbedding):
+        """Use the tenant-bound model with the original billing metadata and propagate provider errors."""
         model_instance = cls._get_bound_model_instance(
             tenant_id=tenant.id,
             user_id=user_id,
@@ -263,7 +386,14 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         tenant: Tenant,
         payload: RequestInvokeMultimodalEmbedding,
     ):
-        """Invoke multimodal embedding through the tenant-bound model instance."""
+        """Track multimodal embedding without inspecting the documents or returned vectors."""
+        return _observe_model(
+            user_id, tenant.id, payload, lambda: cls._invoke_multimodal_embedding(user_id, tenant, payload)
+        )
+
+    @classmethod
+    def _invoke_multimodal_embedding(cls, user_id: str, tenant: Tenant, payload: RequestInvokeMultimodalEmbedding):
+        """Use the tenant-bound model with the original billing metadata and propagate provider errors."""
         model_instance = cls._get_bound_model_instance(
             tenant_id=tenant.id,
             user_id=user_id,

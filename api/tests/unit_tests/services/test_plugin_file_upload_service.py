@@ -83,6 +83,7 @@ def _upload(
     )
 
 
+# spec: file-handling/validate-a-signed-plugin-upload-before-storing-bytes
 @pytest.mark.parametrize("user_from", [None, "end-user", "account"])
 def test_valid_ticket_authorizes_owner_then_stores_file(
     service: PluginFileUploadService,
@@ -145,6 +146,7 @@ def test_valid_ticket_authorizes_owner_then_stores_file(
     )
 
 
+# spec: file-handling/validate-a-signed-plugin-upload-before-storing-bytes
 def test_invalid_signature_has_no_database_or_stream_side_effect(
     service: PluginFileUploadService,
     owners: SQLAlchemyPluginFileUploadOwnerRepository,
@@ -164,6 +166,7 @@ def test_invalid_signature_has_no_database_or_stream_side_effect(
     store.assert_not_called()
 
 
+# spec: file-handling/validate-a-signed-plugin-upload-before-storing-bytes
 def test_unknown_owner_is_rejected_before_reading_or_storing(
     service: PluginFileUploadService,
     files: ToolFilePluginUploadGateway,
@@ -219,6 +222,7 @@ def test_zero_signed_size_accepts_an_empty_file(
         pytest.param(0, b"1", id="zero-limit"),
     ],
 )
+# spec: file-handling/validate-a-signed-plugin-upload-before-storing-bytes
 def test_signed_size_rejects_oversized_content_before_storage(
     service: PluginFileUploadService,
     files: ToolFilePluginUploadGateway,
