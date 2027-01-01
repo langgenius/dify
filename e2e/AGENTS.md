@@ -34,7 +34,7 @@ Make dependent UI transitions explicit: after opening a dialog or menu, assert t
 
 When validation is CI-only, do not start local browsers, services, seed, builds, or E2E runners. Perform scoped static checks, then use CI reports as the runtime evidence. Cucumber dry-run validates bindings only; it does not prove browser behavior. Keep deferred designs in the PR description rather than adding placeholder or permanently skipped scenarios.
 
-The runner reuses `web/dist/server/index.mjs` when present. Set `E2E_FORCE_WEB_BUILD=1` to force a frontend rebuild. Use `E2E_BROWSER=webkit` for focused cross-browser runs and `E2E_SLOW_MO=500` with a headed command for local action debugging.
+The runner reuses an existing web build only when both `web/dist/server/index.mjs` exists and the `web/dist/e2e-web-build.sha256` stamp matches the current commit, the `web/`, `packages/`, and workspace manifest sources, and `web/.env.local`. Set `E2E_FORCE_WEB_BUILD=1` to force a frontend rebuild. Use `E2E_BROWSER=webkit` for focused cross-browser runs and `E2E_SLOW_MO=500` with a headed command for local action debugging.
 
 Core CI builds the shared Web artifact in `core-build` and downloads/extracts it into `web/` via `actions/download-artifact` before running `e2e:full`.
 
