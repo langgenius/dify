@@ -6,7 +6,7 @@ const CURSOR_MIN_MOVE_DISTANCE = 10
 const CURSOR_THROTTLE_MS = 300
 
 export class CursorService {
-  private containerRef: RefObject<HTMLElement> | null = null
+  private containerElement: HTMLElement | null = null
   private reactFlowInstance: ReactFlowInstance | null = null
   private isTracking = false
   private onCursorUpdate: ((cursors: Record<string, CursorPosition>) => void) | null = null
@@ -21,20 +21,18 @@ export class CursorService {
   ): void {
     if (this.isTracking) this.stopTracking()
 
-    this.containerRef = containerRef
+    this.containerElement = containerRef.current
     this.onEmitPosition = onEmitPosition
     this.reactFlowInstance = reactFlowInstance || null
     this.isTracking = true
 
-    if (containerRef.current)
-      containerRef.current.addEventListener('mousemove', this.handleMouseMove)
+    this.containerElement?.addEventListener('mousemove', this.handleMouseMove)
   }
 
   stopTracking(): void {
-    if (this.containerRef?.current)
-      this.containerRef.current.removeEventListener('mousemove', this.handleMouseMove)
+    this.containerElement?.removeEventListener('mousemove', this.handleMouseMove)
 
-    this.containerRef = null
+    this.containerElement = null
     this.reactFlowInstance = null
     this.onEmitPosition = null
     this.isTracking = false
@@ -50,9 +48,9 @@ export class CursorService {
   }
 
   private handleMouseMove = (event: MouseEvent): void => {
-    if (!this.containerRef?.current || !this.onEmitPosition) return
+    if (!this.containerElement || !this.onEmitPosition) return
 
-    const rect = this.containerRef.current.getBoundingClientRect()
+    const rect = this.containerElement.getBoundingClientRect()
     let x = event.clientX - rect.left
     let y = event.clientY - rect.top
 
