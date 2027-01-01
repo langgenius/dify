@@ -4,9 +4,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import fields
 from typing import Protocol
 
+from pydantic import JsonValue
 from sqlalchemy import and_, delete, exists, literal, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants import IMAGE_EXTENSIONS
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.helper.name_generator import generate_incremental_name
 from enums.creator import CreatorUserRole
@@ -24,6 +26,7 @@ from models.dataset import (
     RateLimitLog,
 )
 from models.enums import DatasetQuerySource, DatasetRuntimeMode
+from models.model import UploadFile
 from repositories.file.upload_file_repository import (
     lock_and_validate_owned_upload_files_in_session,
 )
@@ -39,6 +42,7 @@ from repositories.resource_access_token_repository import ResourceAccessTokenCle
 from services.errors.rag_pipeline import PipelineNotFoundError
 from services.file_reference_parser import added_trusted_upload_file_ids, trusted_upload_file_ids
 from services.knowledge.dataset_access import DatasetAccessRecord, DatasetAccessSnapshot, DatasetNotFoundError
+from services.knowledge.dataset_icon_export import dataset_icon_object_exists
 from services.knowledge.datasets.contracts import (
     DatasetCreateMutation,
     DatasetIndexAction,
@@ -52,7 +56,11 @@ from services.knowledge.datasets.contracts import (
     RagPipelineDatasetSettings,
 )
 from services.knowledge.documents.contracts import DocumentCreationDefaults
-from services.knowledge.entities.datasets import DatasetCleanupRecord
+from services.knowledge.entities.datasets import (
+    DatasetCleanupRecord,
+    DatasetIconInfo,
+    stored_dataset_icon_info,
+)
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.hit_testing.entities import HitTestingDatasetRecord
@@ -130,6 +138,28 @@ def sync_app_dataset_joins(
     for dataset_id in sorted(dataset_ids - old_dataset_ids):
         if lock_dataset_row_for_child_write(session, tenant_id=tenant_id, dataset_id=dataset_id) is not None:
             session.add(AppDatasetJoin(app_id=app_id, dataset_id=dataset_id))
+
+
+def _durable_icon_info_for_update(
+    session: Session,
+    dataset: Dataset,
+    icon_info: object,
+    *,
+    upload_storage_exists: bool,
+) -> dict[str, JsonValue]:
+    """Keep an uploaded icon's durable file id without persisting its preview URL."""
+    icon = DatasetIconInfo.from_stored(icon_info)
+    if icon is None or icon.image_file_id is None:
+        stored = stored_dataset_icon_info(icon_info)
+        if stored is None:
+            raise ValueError("icon_info must be a JSON object")
+        return stored
+    upload = session.scalar(
+        select(UploadFile).where(UploadFile.id == icon.image_file_id, UploadFile.tenant_id == dataset.tenant_id)
+    )
+    if upload is not None and upload.extension.lower() in IMAGE_EXTENSIONS and upload_storage_exists:
+        return icon.with_icon_url(None).stored()
+    return icon.stored()
 
 
 def _dataset_update_snapshot(dataset: Dataset) -> DatasetUpdateSnapshot:
@@ -584,8 +614,27 @@ class SQLAlchemyDatasetRepository:
                 )
             return dataset.id
 
+    def _icon_upload_object_exists(self, mutation: DatasetUpdateMutation) -> bool:
+        icon_info = mutation.values.get("icon_info")
+        if icon_info is None:
+            return True
+        icon = DatasetIconInfo.from_stored(icon_info)
+        if icon is None or icon.image_file_id is None or not icon.icon_url:
+            return True
+        with self._session_factory() as session:
+            key = session.scalar(
+                select(UploadFile.key).where(
+                    UploadFile.id == icon.image_file_id,
+                    UploadFile.tenant_id == mutation.ref_tenant_id,
+                )
+            )
+        if key is None:
+            return True
+        return dataset_icon_object_exists(key)
+
     def update_dataset(self, mutation: DatasetUpdateMutation) -> bool:
         dataset_ref = DatasetRef(mutation.ref_tenant_id, mutation.ref_dataset_id)
+        upload_storage_exists = self._icon_upload_object_exists(mutation)
         with self._session_factory.begin() as session:
             dataset = session.scalar(
                 select(Dataset)
@@ -681,6 +730,10 @@ class SQLAlchemyDatasetRepository:
                     value = values[key]
                     if key in {"retrieval_model", "summary_index_setting", "icon_info"} and value is not None:
                         value = dict(value)
+                    if key == "icon_info" and value is not None:
+                        value = _durable_icon_info_for_update(
+                            session, dataset, value, upload_storage_exists=upload_storage_exists
+                        )
                     setattr(dataset, key, value)
                 if "collection_binding_id" in values:
                     dataset.collection_binding_id = values["collection_binding_id"]

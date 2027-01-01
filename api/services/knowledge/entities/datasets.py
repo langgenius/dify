@@ -4,11 +4,122 @@ Timestamps remain datetimes until transport serialization. JSON configuration
 objects retain their stored keys; this boundary does not apply response defaults.
 """
 
-from collections.abc import Mapping, Sequence
+from __future__ import annotations
+
+import base64
+import mimetypes
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import NamedTuple, NotRequired, TypedDict
+from uuid import UUID
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter, ValidationError
+
+
+class DatasetIconInfo(BaseModel):
+    """Stored knowledge-base icon metadata, preserving unknown legacy keys."""
+
+    model_config = ConfigDict(extra="allow")
+
+    icon_type: str | None = None
+    icon: str | None = None
+    icon_background: str | None = None
+    icon_url: str | None = None
+
+    @classmethod
+    def from_stored(cls, raw: object) -> DatasetIconInfo | None:
+        try:
+            return cls.model_validate(raw)
+        except ValidationError:
+            return None
+
+    @property
+    def image_file_id(self) -> str | None:
+        if self.icon_type != "image" or not isinstance(self.icon, str) or not self.icon:
+            return None
+        try:
+            return str(UUID(self.icon))
+        except ValueError:
+            return None
+
+    def with_icon_url(self, icon_url: str | None) -> DatasetIconInfo:
+        return self.model_copy(update={"icon_url": icon_url})
+
+    def stored(self) -> dict[str, JsonValue]:
+        return self.model_dump(exclude_unset=True)
+
+
+_DATASET_ICON_MAPPING_ADAPTER = TypeAdapter(dict[str, JsonValue])
+
+
+def stored_dataset_icon_info(raw: object) -> dict[str, JsonValue] | None:
+    """Return a JSON mapping for legacy icon payloads; None means no stored icon."""
+    if raw is None:
+        return None
+    try:
+        return _DATASET_ICON_MAPPING_ADAPTER.validate_python(raw)
+    except ValidationError:
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class LegacyDatasetIcon:
+    """Malformed legacy icon JSON retained verbatim because it cannot be typed."""
+
+    payload: dict[str, JsonValue]
+
+
+type MaterializedDatasetIcon = DatasetIconInfo | LegacyDatasetIcon
+
+
+def dataset_icon_payload(icon: MaterializedDatasetIcon | None) -> dict[str, JsonValue] | None:
+    """Serialize a materialized icon for the response contract."""
+    if icon is None:
+        return None
+    if isinstance(icon, LegacyDatasetIcon):
+        return icon.payload
+    return icon.stored()
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetIconUpload:
+    key: str
+    name: str
+    extension: str
+    mime_type: str | None
+
+
+def _icon_upload_mime_type(upload: DatasetIconUpload) -> str | None:
+    if isinstance(upload.mime_type, str):
+        mime_type = upload.mime_type.split(";", 1)[0].strip().lower()
+        if mime_type.startswith("image/"):
+            return mime_type
+    for candidate in (upload.name, f"icon.{upload.extension}"):
+        guessed = mimetypes.guess_type(candidate)[0]
+        if guessed is not None and guessed.startswith("image/"):
+            return guessed
+    return None
+
+
+def portable_icon_info(
+    icon_info: object,
+    upload: DatasetIconUpload | None,
+    *,
+    load_bytes: Callable[[str], bytes | None],
+) -> dict[str, JsonValue] | None:
+    """Return icon metadata with durable image bytes inlined for DSL export."""
+    stored = stored_dataset_icon_info(icon_info)
+    if upload is None or stored is None:
+        return stored
+    mime_type = _icon_upload_mime_type(upload)
+    if mime_type is None:
+        return stored
+    data = load_bytes(upload.key)
+    if data is None:
+        return stored
+    encoded = base64.b64encode(data).decode("ascii")
+    return {**stored, "icon_url": f"data:{mime_type};base64,{encoded}"}
 
 
 class DatasetTagRecord(TypedDict):

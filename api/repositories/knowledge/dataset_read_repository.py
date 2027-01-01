@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -42,6 +42,7 @@ from models.dataset import (
 )
 from models.enums import DatasetQuerySource, ProcessRuleMode
 from models.model import App, Tag, TagBinding, UploadFile
+from services.knowledge.entities.datasets import DatasetIconInfo, DatasetIconUpload, stored_dataset_icon_info
 
 _DEFAULT_PROCESS_RULES: dict[str, Any] = {
     "pre_processing_rules": [
@@ -141,6 +142,24 @@ def get_query_upload_files(query: DatasetQuery, file_ids: set[str], *, session: 
     return {original: files[normalized] for original, normalized in normalized_ids.items() if normalized in files}
 
 
+def get_dataset_icon_upload(dataset: Dataset, *, session: Session) -> DatasetIconUpload | None:
+    """Resolve a tenant-owned icon upload after normalizing its durable UUID."""
+    icon = DatasetIconInfo.from_stored(dataset.icon_info)
+    if icon is None or icon.image_file_id is None:
+        return None
+    upload = session.scalar(
+        select(UploadFile).where(UploadFile.id == icon.image_file_id, UploadFile.tenant_id == dataset.tenant_id)
+    )
+    if upload is None:
+        return None
+    return DatasetIconUpload(
+        key=upload.key,
+        name=upload.name,
+        extension=upload.extension,
+        mime_type=upload.mime_type,
+    )
+
+
 def get_dataset_keyword_table(
     dataset: Dataset,
     *,
@@ -186,6 +205,15 @@ def get_dataset_doc_form(dataset: Dataset, *, session: Session) -> str | None:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class DatasetIconPrefetch:
+    """Parsed icon metadata and its batch-loaded tenant upload; fallback keeps malformed legacy JSON."""
+
+    icon: DatasetIconInfo | None
+    fallback: dict[str, Any] | None
+    upload: UploadFile | None
+
+
 @dataclass(frozen=True)
 class DatasetDetailPrefetch:
     """Batch-loaded values backing the session-scoped fields of a page of datasets.
@@ -206,6 +234,7 @@ class DatasetDetailPrefetch:
     external_knowledge_infos: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     doc_metadata: dict[str, list[DatasetMetadata]] = field(default_factory=dict)
     pipeline_published: dict[str, bool] = field(default_factory=dict)
+    icons: dict[tuple[str, str], DatasetIconPrefetch] = field(default_factory=dict)
 
 
 def build_dataset_detail_prefetch(datasets: Sequence[Dataset], *, session: Session) -> DatasetDetailPrefetch:
@@ -314,6 +343,30 @@ def build_dataset_detail_prefetch(datasets: Sequence[Dataset], *, session: Sessi
             .all()
         )
 
+    icon_file_owners: set[tuple[str, str]] = set()
+    icons: dict[tuple[str, str], DatasetIconPrefetch] = {}
+    for dataset in datasets:
+        icon = DatasetIconInfo.from_stored(dataset.icon_info)
+        fallback = stored_dataset_icon_info(dataset.icon_info) if icon is None else None
+        icons[(dataset.id, dataset.tenant_id)] = DatasetIconPrefetch(icon=icon, fallback=fallback, upload=None)
+        if icon is not None and icon.image_file_id is not None:
+            icon_file_owners.add((dataset.tenant_id, icon.image_file_id))
+    icon_files = (
+        {
+            (file.tenant_id, file.id): file
+            for file in session.scalars(
+                select(UploadFile).where(tuple_(UploadFile.tenant_id, UploadFile.id).in_(icon_file_owners))
+            )
+        }
+        if icon_file_owners
+        else {}
+    )
+    for dataset in datasets:
+        owner = (dataset.id, dataset.tenant_id)
+        icon = icons[owner].icon
+        if icon is not None and icon.image_file_id is not None:
+            icons[owner] = replace(icons[owner], upload=icon_files.get((dataset.tenant_id, icon.image_file_id)))
+
     return DatasetDetailPrefetch(
         app_counts=app_counts,
         document_counts=document_counts,
@@ -325,6 +378,7 @@ def build_dataset_detail_prefetch(datasets: Sequence[Dataset], *, session: Sessi
         external_knowledge_infos=_load_external_knowledge_infos(datasets, session=session),
         doc_metadata=doc_metadata,
         pipeline_published=pipeline_published,
+        icons=icons,
     )
 
 

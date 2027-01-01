@@ -1,5 +1,7 @@
 """SQLAlchemy query helpers for RAG pipeline-owned projections."""
 
+from dataclasses import dataclass
+
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
@@ -7,16 +9,18 @@ from machinery.context import RequestContext
 from models.account import Account
 from models.dataset import Dataset, Pipeline, PipelineRecommendedPlugin
 from models.workflow import Workflow
+from repositories.knowledge.dataset_read_repository import get_dataset_icon_upload
 from services.errors.rag_pipeline import (
     PipelineNotFoundError,
     RagPipelineResourceNotFoundError,
 )
 from services.knowledge.dataset_access import DatasetAccessDeniedError
+from services.knowledge.entities.datasets import DatasetIconUpload
 from services.rag_pipeline.entity.workflow import PipelineScope
 
 
 def get_pipeline_dataset(
-    pipeline: Pipeline, session: Session | scoped_session, *, dataset_id: str | None = None
+    pipeline: Pipeline, session: Session | scoped_session[Session], *, dataset_id: str | None = None
 ) -> Dataset | None:
     """Read only the named dataset when executing a job whose dataset identity is already known."""
     query = pipeline_dataset_query(pipeline.tenant_id, pipeline.id)
@@ -86,9 +90,17 @@ def require_pipeline_dataset(session: Session, scope: PipelineScope) -> tuple[Da
     return bound[0], bound[1]
 
 
+@dataclass(frozen=True, slots=True)
+class PipelineExportInputs:
+    dataset: Dataset
+    workflow: Workflow
+    description: str
+    icon_upload: DatasetIconUpload | None
+
+
 def read_pipeline_export(
     scope: PipelineScope, *, published: bool, sessions: sessionmaker[Session]
-) -> tuple[Dataset, Workflow, str]:
+) -> PipelineExportInputs:
     """Load the exact admitted binding and detach its inputs before contacting plugin providers."""
     with sessions() as session:
         dataset, pipeline = require_pipeline_dataset(session, scope)
@@ -97,7 +109,13 @@ def read_pipeline_export(
             raise RagPipelineResourceNotFoundError(
                 "Published workflow not found" if published else "Draft workflow not found"
             )
-        return dataset, workflow, (dataset.description or "") if published else pipeline.description
+        icon_upload = get_dataset_icon_upload(dataset, session=session)
+        return PipelineExportInputs(
+            dataset=dataset,
+            workflow=workflow,
+            description=(dataset.description or "") if published else pipeline.description,
+            icon_upload=icon_upload,
+        )
 
 
 def get_pipeline_workflow(
