@@ -8,6 +8,7 @@ from dataclasses import replace
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
+from core.app.apps.exc import format_exception_message
 from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner
 from core.app.entities.app_invoke_entities import (
@@ -306,7 +307,8 @@ class WorkflowRunAgg:
         except Exception as error:
             logger.exception("Workflow run orchestration failed")
             failed = GraphRunFailedEvent(
-                error=str(error), exceptions_count=self._runtime_state.graph_execution.exceptions_count
+                error=format_exception_message(error),
+                exceptions_count=self._runtime_state.graph_execution.exceptions_count,
             )
             for layer in self._application_layers:
                 try:

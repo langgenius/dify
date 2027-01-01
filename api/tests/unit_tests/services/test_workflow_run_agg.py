@@ -913,6 +913,33 @@ class TestWorkflowRunAggCases:
             assert session.scalar(select(WorkflowPause)) is None
 
     @staticmethod
+    def test_orchestration_failure_formats_messageless_exception(
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_engine: Engine,
+    ) -> None:
+        from services.errors.conversation import ConversationNotExistsError
+
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=False)
+        prepared = runner.prepare()
+        assert prepared is not None
+        aggregate = WorkflowRunAgg(
+            prepared,
+            runner,
+            PauseStateLayerConfig(sqlite_engine, runner.application_generate_entity.user_id),
+            workflow_execution_repository=workflow_repository,
+            workflow_node_execution_repository=node_repository,
+        )
+
+        def fail_run(*_args: object, **_kwargs: object):
+            raise ConversationNotExistsError()
+            yield  # pragma: no cover
+
+        monkeypatch.setattr(prepared.entry, "run", fail_run)
+        events = list(aggregate.iter_events())
+        assert isinstance(events[-1], GraphRunFailedEvent)
+        assert events[-1].error == "ConversationNotExistsError"
+
+    @staticmethod
     @pytest.mark.usefixtures("_local_storage")
     def test_elapsed_time_accumulates_across_pauses_and_matches_delayed_stream_responses(
         monkeypatch: pytest.MonkeyPatch,

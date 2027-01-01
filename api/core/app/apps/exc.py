@@ -13,3 +13,14 @@ class ModerationInvocationError(AppGenerateError):
 
 class GenerateTaskStoppedError(Exception):
     pass
+
+
+def format_exception_message(exc: Exception) -> str:
+    """Return a non-blank error string for an exception, preferring `str(exc)`, then `.description`, then class name."""
+    message = str(exc)
+    if message.strip():
+        return message
+    description = getattr(exc, "description", None)
+    if isinstance(description, str) and description.strip():
+        return description
+    return type(exc).__name__
