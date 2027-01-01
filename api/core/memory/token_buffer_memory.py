@@ -1,6 +1,7 @@
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from enum import StrEnum, auto
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only, sessionmaker
@@ -31,6 +32,12 @@ from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.agent.runtime_config_service import AgentRuntimeConfigService
 
 _file_access_controller = DatabaseFileAccessController()
+
+
+class UserFileHistory(StrEnum):
+    ALL = auto()
+    LATEST_TURN = auto()
+    NONE = auto()
 
 
 @dataclass(frozen=True)
@@ -92,6 +99,26 @@ class PreparedHistory:
     """
 
     prompts: tuple[HistoryPrompt, ...]
+
+    def with_user_files(self, policy: UserFileHistory) -> "PreparedHistory":
+        """Select uploads from chronological prompts before file I/O and token counting.
+
+        Preserve text and assistant outputs. A follow-up retains every file from
+        the latest user turn with uploads, even across intervening text turns.
+        The original history remains available to callers that need all files.
+        """
+        if policy == UserFileHistory.ALL:
+            return self
+
+        latest = None
+        if policy == UserFileHistory.LATEST_TURN:
+            latest = next((p for p in reversed(self.prompts) if p.is_user_message and p.files), None)
+
+        return PreparedHistory(
+            prompts=tuple(
+                replace(p, files=()) if p.is_user_message and p.files and p is not latest else p for p in self.prompts
+            )
+        )
 
     def get_prompt_messages(self, *, model_instance: ModelInstance, max_token_limit: int) -> Sequence[PromptMessage]:
         prompt_messages = [prompt.to_prompt_message() for prompt in self.prompts]
@@ -350,10 +377,15 @@ class TokenBufferMemory:
         return PreparedHistory(prompts=tuple(prompts))
 
     def get_history_prompt_messages(
-        self, max_token_limit: int = 2000, message_limit: int | None = None
+        self,
+        max_token_limit: int = 2000,
+        message_limit: int | None = None,
+        *,
+        user_files: UserFileHistory = UserFileHistory.ALL,
     ) -> Sequence[PromptMessage]:
         """Prepare bounded history, then restore files and count tokens outside its fence.
 
+        By default all user uploads in the history window are eligible for replay.
         An enrolled Web actor must still own the conversation. Otherwise raise
         before reading history. Unenrolled callers retain their existing session
         semantics, including visibility of their own uncommitted App changes.
@@ -382,7 +414,9 @@ class TokenBufferMemory:
                     session=session,
                     message_limit=message_limit,
                 )
-        return history.get_prompt_messages(model_instance=self.model_instance, max_token_limit=max_token_limit)
+        return history.with_user_files(user_files).get_prompt_messages(
+            model_instance=self.model_instance, max_token_limit=max_token_limit
+        )
 
     def get_history_prompt_text(
         self,
