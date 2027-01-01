@@ -1604,6 +1604,28 @@ def test_resume_app_execution_clears_stale_cancellation_signals_before_resuming(
     assert calls[1][1]["knowledge_retrieval"] is knowledge_retrieval
 
 
+def test_resume_app_execution_skips_overlapping_resume_when_workflow_already_running(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    knowledge_retrieval: KnowledgeRetriever,
+) -> None:
+    calls = _pause_run(
+        monkeypatch, sqlite_engine, sqlite_session_factory, _build_workflow_generate_entity(stream=False)
+    )
+    with sqlite_session_factory.begin() as session:
+        session.get_one(WorkflowRun, "run-id").status = WorkflowExecutionStatus.RUNNING
+
+    _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=knowledge_retrieval)
+
+    assert calls == []
+    with sqlite_session_factory() as session:
+        run = session.get_one(WorkflowRun, "run-id")
+        pause = session.scalars(select(WorkflowPause)).one()
+        assert run.status == WorkflowExecutionStatus.RUNNING
+        assert pause.resumed_at is None
+
+
 @pytest.mark.parametrize("entry_point", ["workflow", "chat"])
 @pytest.mark.parametrize(
     "scenario",

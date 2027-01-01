@@ -526,6 +526,38 @@ class TestWorkflowRunAggCases:
 
     @staticmethod
     @pytest.mark.usefixtures("_local_storage")
+    def test_pause_enqueues_follow_up_resume_when_hitl_forms_already_submitted(
+        sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        runner, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
+        run_id = runner.application_generate_entity.workflow_execution_id
+        session_maker = sessionmaker(sqlite_engine, expire_on_commit=False)
+        config = PauseStateLayerConfig(session_maker, runner.application_generate_entity.user_id)
+        enqueued: list[dict[str, object]] = []
+
+        def record_enqueue(**kwargs: object) -> None:
+            enqueued.append(kwargs)
+
+        monkeypatch.setattr(
+            "services.workflow_run_agg.maybe_enqueue_resume_for_submitted_hitl_pause",
+            record_enqueue,
+        )
+
+        WorkflowRunAgg.run(runner, config, workflow_repository, node_repository)
+
+        events = [message.event for message in runner._queue_manager.listen()]
+        paused = events[-1]
+        assert isinstance(paused, QueueWorkflowPausedEvent), events
+        assert enqueued == [
+            {
+                "workflow_run_id": run_id,
+                "pause_reasons": list(paused.reasons),
+                "session_factory": session_maker,
+            }
+        ]
+
+    @staticmethod
+    @pytest.mark.usefixtures("_local_storage")
     def test_trigger_projection_failure_preserves_committed_pause(
         sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
     ) -> None:

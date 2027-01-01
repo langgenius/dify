@@ -6,7 +6,7 @@ from contextlib import closing
 from dataclasses import replace
 
 from sqlalchemy import Engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner
@@ -61,6 +61,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import WorkflowPauseSto
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow_tool_source_repository import SQLAlchemyWorkflowToolSourceRepository
 from services.conversation_variable_updater import ConversationVariableUpdater
+from services.human_input_resume_coordinator import maybe_enqueue_resume_for_submitted_hitl_pause
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from services.workflow_run_index import WorkflowRunIndex
@@ -327,12 +328,15 @@ class WorkflowRunAgg:
                 raise ValueError(f"Human input form not found or does not belong to this workflow run: {form_id}")
         return forms
 
-    def _api_run_repository(self):
+    def _pause_session_factory(self) -> sessionmaker[Session]:
         config = self._pause_state_config
         factory = session_factory.get_session_maker() if config is None else config.session_factory
         if isinstance(factory, Engine):
-            factory = sessionmaker(factory)
-        return WorkflowRepositoryFactory.create_api_workflow_run_repository(factory)
+            return sessionmaker(factory)
+        return factory
+
+    def _api_run_repository(self):
+        return WorkflowRepositoryFactory.create_api_workflow_run_repository(self._pause_session_factory())
 
     def _refresh_form_completions(self) -> None:
         pending = {key: reason for key, reason in self._pending_forms.items() if key not in self._published_form_ids}
@@ -408,10 +412,16 @@ class WorkflowRunAgg:
         self._persistence_layer.persist_unfinished_nodes_synchronously()
         self._workflow_execution_repository.save_synchronously(execution)
         if config is not None and snapshot is not None:
+            pause_session_factory = self._pause_session_factory()
             repository = self._api_run_repository()
             repository.create_workflow_pause(
                 workflow_run_id=self._run_id,
                 state_owner_user_id=config.state_owner_user_id,
                 state=snapshot,
                 pause_reasons=self.pause_reasons,
+            )
+            maybe_enqueue_resume_for_submitted_hitl_pause(
+                workflow_run_id=self._run_id,
+                pause_reasons=self.pause_reasons,
+                session_factory=pause_session_factory,
             )
