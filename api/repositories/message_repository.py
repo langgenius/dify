@@ -182,11 +182,18 @@ class MessageRepository:
             self._require_page_actor(
                 session, app_id=app_id, tenant_id=app_owner_tenant_id, actor=MessageAccount(account_id=account_id)
             )
-            statement = select(Message).where(Message.id == message_id, Message.app_id == app_id)
-            if require_owner:
-                statement = statement.join(Conversation, Conversation.id == Message.conversation_id).where(
-                    *conversation_actor_scope(app_id, account_id=account_id, end_user_id=None)
+            statement = (
+                select(Message)
+                .join(Conversation, Conversation.id == Message.conversation_id)
+                .where(
+                    Message.id == message_id,
+                    Message.app_id == app_id,
+                    Conversation.app_id == app_id,
+                    Conversation.is_deleted.is_(False),
                 )
+            )
+            if require_owner:
+                statement = statement.where(*conversation_actor_scope(app_id, account_id=account_id, end_user_id=None))
             message = session.scalar(statement)
             if message is None:
                 raise MessageNotExistsError(f"Message {message_id} is unavailable for app {app_id}")
@@ -236,13 +243,16 @@ class MessageRepository:
     def _require_page_conversation(
         session: Session, *, app_id: str, conversation_id: str, actor: MessageActor | None
     ) -> None:
-        statement = select(Conversation.id).where(Conversation.id == conversation_id, Conversation.app_id == app_id)
+        statement = select(Conversation.id).where(
+            Conversation.id == conversation_id,
+            Conversation.app_id == app_id,
+            Conversation.is_deleted.is_(False),
+        )
         if actor is not None:
             statement = statement.where(
                 Conversation.from_source == ("console" if isinstance(actor, MessageAccount) else "api"),
                 Conversation.from_account_id == (actor.account_id if isinstance(actor, MessageAccount) else None),
                 Conversation.from_end_user_id == (None if isinstance(actor, MessageAccount) else actor.end_user_id),
-                Conversation.is_deleted.is_(False),
             )
         if session.scalar(statement) is None:
             raise ConversationNotExistsError(f"Conversation {conversation_id} is unavailable for this app and actor")

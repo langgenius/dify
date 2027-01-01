@@ -1624,14 +1624,12 @@ def test_detail_materializes_after_session_closes_without_marking_read(
 
 
 @pytest.mark.parametrize("actor", ["current_account", "other_account", "end_user"])
-@pytest.mark.parametrize("soft_deleted", [False, True])
-def test_detail_and_mark_are_app_wide_even_for_other_actors_and_soft_deleted_rows(
-    sqlite_session_factory: sessionmaker[Session], detail_data: DetailData, actor: str, soft_deleted: bool
+def test_detail_and_mark_are_app_wide_for_other_actors(
+    sqlite_session_factory: sessionmaker[Session], detail_data: DetailData, actor: str
 ) -> None:
     data = detail_data
     with sqlite_session_factory.begin() as session:
         conversation = session.get_one(Conversation, data.conversation_id)
-        conversation.is_deleted = soft_deleted
         if actor != "end_user":
             conversation.from_source = ConversationFromSource.CONSOLE
             conversation.from_end_user_id = None
@@ -1644,7 +1642,7 @@ def test_detail_and_mark_are_app_wide_even_for_other_actors_and_soft_deleted_row
         stored = session.get_one(Conversation, data.conversation_id)
         assert stored.read_account_id == data.context.account_id
         assert stored.read_at is not None
-        assert stored.is_deleted is soft_deleted
+        assert stored.is_deleted is False
 
 
 @pytest.mark.parametrize("operation", ["detail", "mark"])
@@ -1686,7 +1684,7 @@ def test_detail_and_mark_reject_unavailable_app_without_writing(
 
 
 @pytest.mark.parametrize("operation", ["detail", "mark"])
-@pytest.mark.parametrize("change", ["missing", "other_app"])
+@pytest.mark.parametrize("change", ["missing", "other_app", "soft_deleted"])
 def test_detail_and_mark_scope_conversation_id_to_app(
     sqlite_session_factory: sessionmaker[Session], detail_data: DetailData, operation: str, change: str
 ) -> None:
@@ -1695,6 +1693,9 @@ def test_detail_and_mark_scope_conversation_id_to_app(
     if change == "other_app":
         with sqlite_session_factory.begin() as session:
             session.get_one(Conversation, data.conversation_id).app_id = str(uuid4())
+    elif change == "soft_deleted":
+        with sqlite_session_factory.begin() as session:
+            session.get_one(Conversation, data.conversation_id).is_deleted = True
     repository = ConversationRepository(session_factory=sqlite_session_factory)
     query = repository.get_console_detail if operation == "detail" else repository.mark_console_read
     with pytest.raises(ConversationNotExistsError):

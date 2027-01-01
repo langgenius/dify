@@ -559,7 +559,7 @@ def test_console_uses_actual_app_mode_for_ownership(
     repository = MessageRepository(
         session_factory=sqlite_session_factory,
     )
-    if mode == AppMode.AGENT:
+    if mode == AppMode.AGENT or mismatch == "is_deleted":
         with pytest.raises(ConversationNotExistsError):
             repository.get_console_message_page(
                 app_id=installation.app_id,
@@ -859,7 +859,6 @@ def test_console_detail_preserves_app_wide_access_for_every_mode(
         session.flush()
         conversation = _conversation(session, installation)
         conversation.from_account_id = other_account.id
-        conversation.is_deleted = True
         message = _message(session, conversation)
     repository = MessageRepository(
         session_factory=sqlite_session_factory,
@@ -877,7 +876,10 @@ def test_console_detail_preserves_app_wide_access_for_every_mode(
     assert inspect(record, raiseerr=False) is None
 
 
-@pytest.mark.parametrize("mismatch", ["app_tenant", "deleted_app", "deleted_account", "message_app", "missing_message"])
+@pytest.mark.parametrize(
+    "mismatch",
+    ["app_tenant", "deleted_app", "deleted_account", "message_app", "missing_message", "soft_deleted_conversation"],
+)
 def test_console_detail_rechecks_app_tenant_actor_and_message_ownership(
     sqlite_session_factory: sessionmaker[Session], installation: InstalledAppRef, mismatch: str
 ) -> None:
@@ -901,6 +903,8 @@ def test_console_detail_rechecks_app_tenant_actor_and_message_ownership(
             session.delete(account)
         elif mismatch == "message_app":
             message.app_id = foreign_app.id
+        elif mismatch == "soft_deleted_conversation":
+            conversation.is_deleted = True
     expected_error = (
         AppDefinitionUnavailableError
         if mismatch in {"app_tenant", "deleted_app"}

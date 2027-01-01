@@ -652,9 +652,13 @@ class ConversationRepository:
 
     @staticmethod
     def _get_console_conversation(*, session: Session, app_id: str, conversation_id: str) -> Conversation:
-        # Console details include every actor's history and soft-deleted rows.
+        # Console details include every actor's history, excluding soft-deleted rows.
         conversation = session.scalar(
-            select(Conversation).where(Conversation.id == conversation_id, Conversation.app_id == app_id)
+            select(Conversation).where(
+                Conversation.id == conversation_id,
+                Conversation.app_id == app_id,
+                Conversation.is_deleted.is_(False),
+            )
         )
         if conversation is None:
             raise ConversationNotExistsError(f"Conversation {conversation_id} is unavailable for app {app_id}.")
