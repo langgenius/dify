@@ -245,7 +245,8 @@ class TokenBufferMemory:
     ) -> PreparedHistory:
         """Read ordered history and attachment configuration without provider or file I/O.
 
-        ``None`` for message_limit uses the existing 500-message ceiling. A missing
+        ``None`` for message_limit uses the existing 500-message ceiling. The newest
+        message does not count toward the limit while its answer is empty. A missing
         app keeps text-only legacy history available; Agent and workflow attachments still
         require the app. An omitted workflow repository uses the configured factory.
         """
@@ -271,7 +272,8 @@ class TokenBufferMemory:
 
         message_limit = min(message_limit, 500) if message_limit and message_limit > 0 else 500
 
-        msg_limit_stmt = stmt.limit(message_limit)
+        # one extra row, because the newest message may be dropped below
+        msg_limit_stmt = stmt.limit(message_limit + 1)
 
         messages = session.scalars(msg_limit_stmt).all()
 
@@ -283,7 +285,7 @@ class TokenBufferMemory:
         if thread_messages and not thread_messages[0].answer and thread_messages[0].answer_tokens == 0:
             thread_messages.pop(0)
 
-        messages = list(reversed(thread_messages))
+        messages = list(reversed(thread_messages[:message_limit]))
 
         # Batch-load message files for the whole thread to avoid an N+1 query pattern.
         # Previously each message issued two MessageFile queries (user + assistant),

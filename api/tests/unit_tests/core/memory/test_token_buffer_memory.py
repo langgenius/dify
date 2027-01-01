@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
 
 from core.app.file_access import FileAccessControllerProtocol
@@ -338,6 +338,23 @@ class TestGetHistoryPromptMessages:
         assert database.session.get(Message, message.id) is message
 
     @pytest.mark.usefixtures("bind_wrapper_session")
+    def test_message_limit_excludes_newest_message_without_answer(self, database: Database) -> None:
+        mem = self._make_memory(database)
+        _persist_turns(database, mem.conversation.id, turns=3)
+        newest = database.session.scalars(select(Message).where(Message.query == "q3")).one()
+        newest.answer = ""
+        newest.answer_tokens = 0
+        database.session.commit()
+
+        assert [prompt.content for prompt in mem.get_history_prompt_messages(message_limit=1)] == ["q2", "a2"]
+
+        newest.answer = "a3"
+        newest.answer_tokens = 5
+        database.session.commit()
+
+        assert [prompt.content for prompt in mem.get_history_prompt_messages(message_limit=1)] == ["q3", "a3"]
+
+    @pytest.mark.usefixtures("bind_wrapper_session")
     def test_message_with_answer_returns_user_and_assistant_prompts(self, database: Database) -> None:
         mem = self._make_memory(database)
         _persist_message(database, mem.conversation.id, query="My query", answer="My answer", answer_tokens=10)
@@ -366,7 +383,7 @@ class TestGetHistoryPromptMessages:
 
     @pytest.mark.parametrize(
         ("message_limit", "expected_limit"),
-        [(None, 500), (9999, 500), (10, 10), (0, 500)],
+        [(None, 501), (9999, 501), (10, 11), (0, 501)],
     )
     @pytest.mark.usefixtures("bind_wrapper_session")
     def test_message_limit_is_applied_to_executable_query(
