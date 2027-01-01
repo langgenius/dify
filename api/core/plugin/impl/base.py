@@ -8,7 +8,7 @@ from asyncio import CancelledError
 from collections.abc import Callable, Generator, Mapping
 from contextlib import closing, contextmanager
 from contextvars import ContextVar, copy_context
-from typing import Any, cast, get_args, get_origin
+from typing import Any, TypeIs, cast, get_args, get_origin
 from urllib.parse import unquote
 
 import httpx
@@ -337,6 +337,20 @@ def _plugin_daemon_structured_list_item_type(type_: Any) -> type[BaseModel] | No
     return None
 
 
+def _plugin_daemon_payload_matches_type[T](value: object, type_: type[T]) -> TypeIs[T]:
+    """Narrow a plugin-daemon payload to ``type_`` by checking its runtime origin.
+
+    Preconditions: ``type_`` is a class or a generic alias such as ``list[Model]``
+    or ``dict[str, Any]``.
+    Postconditions: True only when ``value`` is an instance of
+    ``get_origin(type_) or type_``. List item types and dict value types are
+    validated separately before this check.
+    """
+    origin = get_origin(type_)
+    runtime_type = origin if origin is not None else type_
+    return isinstance(value, runtime_type)
+
+
 def _filter_valid_plugin_daemon_list_items[T: BaseModel](
     items: list[Any],
     item_type: type[T],
@@ -662,7 +676,15 @@ class BasePluginClient:
         type_: type[T],
         transformer: Callable[[PluginDaemonRawResponse], PluginDaemonRawResponse] | None = None,
     ) -> T:
-        """Validate a successful plugin daemon response as ``type_`` and raise the daemon's own errors."""
+        """Validate a successful plugin daemon response as ``type_`` and raise the daemon's own errors.
+
+        Preconditions: ``response`` is a successful HTTP response whose JSON body is a
+        plugin-daemon envelope, optionally transformed, then normalized for ``type_``.
+        Postconditions: structured list payloads return only items that validate as the
+        list element model; other payloads are the daemon ``data`` value after envelope
+        validation. Nonzero daemon codes and missing ``data`` raise as before. The result
+        is narrowed to ``type_`` by a runtime origin check.
+        """
         list_item_type: type[BaseModel] | None = None
         try:
             json_response = response.json()
@@ -699,8 +721,15 @@ class BasePluginClient:
 
         if list_item_type is not None:
             items = rep.data if isinstance(rep.data, list) else []
-            return cast(T, _filter_valid_plugin_daemon_list_items(items, list_item_type, path))
-        return cast(T, rep.data)
+            payload: object = _filter_valid_plugin_daemon_list_items(items, list_item_type, path)
+        else:
+            payload = rep.data
+        if _plugin_daemon_payload_matches_type(payload, type_):
+            return payload
+        raise ValueError(
+            f"Failed to parse response from plugin daemon to PluginDaemonBasicResponse [{str(type_.__name__)}],"
+            f" url: {path}"
+        )
 
     def _request_with_plugin_daemon_response_stream[T: BaseModel | dict[str, Any] | list[Any] | bool | str](
         self,
