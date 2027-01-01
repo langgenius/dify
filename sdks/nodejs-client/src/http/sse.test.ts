@@ -234,6 +234,21 @@ describe('sse parsing', () => {
     expect(text).toBe('hello')
   })
 
+  it('toText rejects a failed workflow instead of returning partial output', async () => {
+    const failure = { event: 'workflow_finished', data: { status: 'failed', error: 'Node failed' } }
+    const stream = Readable.from([
+      'data: {"event":"text_chunk","data":{"text":"partial"}}\n\n',
+      `data: ${JSON.stringify(failure)}\n\n`,
+    ])
+    const result = createSseStream(stream, { status: 200, headers: {}, requestId: 'req-1' }).toText()
+    await expect(result).rejects.toBeInstanceOf(APIError)
+    await expect(result).rejects.toMatchObject({
+      message: 'Node failed',
+      responseBody: failure,
+      requestId: 'req-1',
+    })
+  })
+
   it('toText collects text_chunk events from workflow streams', async () => {
     const stream = Readable.from([
       'data: {"event":"workflow_started","data":{"id":"run"}}\n\n',
