@@ -16,7 +16,11 @@ from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, DocumentSegment
 from models.dataset import Document as DatasetDocument
 from models.enums import SegmentStatus
-from repositories.knowledge.segment_query_repository import get_segment_attachment_files, get_segment_child_chunks
+from repositories.knowledge.segment_query_repository import (
+    get_segment_attachment_files,
+    get_segment_child_chunks,
+    keywords_for_index_restore,
+)
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
@@ -96,6 +100,7 @@ def enable_segments_to_index_task(self: Task, segment_ids: list, dataset_id: str
 def _enable_segments_to_index(
     segment_ids: list[str], dataset_id: str, document_id: str, *, lease: KnowledgeIndexingLease
 ) -> tuple[str, ...]:
+    """Restore eligible segments under the document lease and return the IDs indexed with their saved selections."""
     start_at = time.perf_counter()
     with session_factory.create_session() as session:
         dataset = session.scalar(select(Dataset).where(Dataset.id == dataset_id).limit(1))
@@ -187,10 +192,15 @@ def _enable_segments_to_index(
                         )
                     )
             documents.append(document)
-        # save vector index
         try:
             lease.assert_owned()
-            index_processor.load(dataset, documents, multimodal_documents=multimodal_documents, session=session)
+            index_processor.load(
+                dataset,
+                documents,
+                multimodal_documents=multimodal_documents,
+                session=session,
+                keywords_list=keywords_for_index_restore(dataset, segments),
+            )
             lease.assert_owned()
             session.commit()
         except KnowledgeIndexingLeaseLostError:

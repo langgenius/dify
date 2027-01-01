@@ -19,6 +19,7 @@ from repositories.knowledge.segment_query_repository import (
     get_segment_child_chunks,
     get_segment_dataset,
     get_segment_document,
+    keywords_for_index_restore,
 )
 
 logger = logging.getLogger(__name__)
@@ -27,8 +28,8 @@ logger = logging.getLogger(__name__)
 @shared_task(queue="dataset")
 def enable_segment_to_index_task(segment_id: str):
     """
-    Async enable segment to index
-    :param segment_id:
+    Restore a completed segment using its saved Economy keywords when available.
+    A failed load rolls back the index write and disables the segment.
 
     Usage: enable_segment_to_index_task.delay(segment_id)
     """
@@ -111,8 +112,13 @@ def enable_segment_to_index_task(segment_id: str):
                         )
                     )
 
-            # save vector index
-            index_processor.load(dataset, [document], multimodal_documents=multimodel_documents, session=session)
+            index_processor.load(
+                dataset,
+                [document],
+                multimodal_documents=multimodel_documents,
+                session=session,
+                keywords_list=keywords_for_index_restore(dataset, [segment]),
+            )
             session.commit()
 
             # Enable summary index for this segment

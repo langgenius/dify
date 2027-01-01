@@ -5,7 +5,7 @@ import mimetypes
 import os
 import re
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 from urllib.parse import unquote, urlparse
 
@@ -113,7 +113,14 @@ class BaseIndexProcessor(ABC):
         with_keywords: bool = True,
         *,
         session: Session,
+        keywords_list: Sequence[Sequence[str] | None] | None = None,
     ) -> None:
+        """Load index entries for the supplied documents in the caller's session.
+
+        When supplied, keywords_list must have one entry per document, in input order.
+        Economy paragraphs reuse nonempty entries and extract missing or empty ones.
+        Vector indexes ignore these selections. Indexing errors propagate to the caller.
+        """
         raise NotImplementedError
 
     @abstractmethod

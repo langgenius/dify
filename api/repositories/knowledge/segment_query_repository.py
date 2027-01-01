@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from core.app.file_access import DatabaseFileAccessController
 from core.rag.entities import ParentMode, Rule
+from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from models.dataset import ChildChunk, Dataset, Document, DocumentSegment, SegmentAttachmentBinding
 from models.model import UploadFile
 from models.tools import ToolFile
@@ -20,6 +21,27 @@ SEGMENT_FILE_LINK = re.compile(
     rf"|tools/(?P<tool>{_FILE_ID})\.(?P<extension>[a-zA-Z0-9]+))"
     r"(?:\?[^\s)\"'<>]*)?"
 )
+
+
+def stored_segment_keywords(segment: DocumentSegment) -> tuple[str, ...] | None:
+    """Read a saved selection, treating legacy scalar or malformed JSON as missing."""
+    keywords = segment.keywords
+    if isinstance(keywords, list) and all(isinstance(keyword, str) for keyword in keywords):
+        return tuple(keywords)
+    return None
+
+
+def keywords_for_index_restore(
+    dataset: Dataset, segments: Sequence[DocumentSegment]
+) -> list[tuple[str, ...] | None] | None:
+    """Read Economy selections in the same order as the segments used to build the index input.
+
+    Keep a slot for each missing selection so extraction cannot shift a later segment's keywords.
+    Other index types do not need the keyword data.
+    """
+    if dataset.indexing_technique != IndexTechniqueType.ECONOMY:
+        return None
+    return [stored_segment_keywords(segment) for segment in segments]
 
 
 def segment_content_file_ids(content: str) -> tuple[set[str], set[str]]:

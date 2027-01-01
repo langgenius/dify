@@ -20,7 +20,11 @@ from repositories.knowledge.dataset_read_repository import (
     get_dataset_doc_form,
 )
 from repositories.knowledge.document_query_repository import get_document_dataset
-from repositories.knowledge.segment_query_repository import get_segment_attachment_files, get_segment_child_chunks
+from repositories.knowledge.segment_query_repository import (
+    get_segment_attachment_files,
+    get_segment_child_chunks,
+    keywords_for_index_restore,
+)
 from services.knowledge.indexing.adapters.redis_lock import RedisKnowledgeIndexingLock
 from services.knowledge.indexing.locks import (
     KnowledgeIndexingLease,
@@ -101,6 +105,7 @@ def _resolve_unindexed_document(dataset_document_id: str, error: Exception) -> N
 
 
 def _add_document_to_index(dataset_document_id: str, *, lease: KnowledgeIndexingLease) -> None:
+    """Restore an eligible document under its lease, preserving saved Economy keywords on completed segments."""
     logger.info(click.style(f"Start add document to index: {dataset_document_id}", fg="green"))
     start_at = time.perf_counter()
 
@@ -179,7 +184,13 @@ def _add_document_to_index(dataset_document_id: str, *, lease: KnowledgeIndexing
             index_type = get_dataset_doc_form(dataset, session=session)
             index_processor = IndexProcessorFactory(index_type).init_index_processor()
             lease.assert_owned()
-            index_processor.load(dataset, documents, multimodal_documents=multimodal_documents, session=session)
+            index_processor.load(
+                dataset,
+                documents,
+                multimodal_documents=multimodal_documents,
+                session=session,
+                keywords_list=keywords_for_index_restore(dataset, segments),
+            )
             lease.assert_owned()
 
             # delete auto disable log
