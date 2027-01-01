@@ -350,7 +350,7 @@ services:
       # Mount the storage directory to the container, for storing user files.
       - ./volumes/app/storage:/app/api/storage
     healthcheck:
-      test: ["CMD-SHELL", "celery -A celery_healthcheck.celery inspect ping"]
+      test: ["CMD-SHELL", 'celery -A celery_healthcheck.celery inspect ping --destination "celery@$$(hostname)"']
       interval: ${COMPOSE_WORKER_HEALTHCHECK_INTERVAL:-30s}
       timeout: ${COMPOSE_WORKER_HEALTHCHECK_TIMEOUT:-30s}
       retries: 3
