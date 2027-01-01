@@ -69,6 +69,7 @@ from core.app.entities.task_entities import (
     MessageReplaceStreamResponse,
     MessageStreamResponse,
     PingStreamResponse,
+    ReasoningChunkStreamResponse,
     StreamResponse,
 )
 from core.app.task_pipeline import easy_ui_based_generate_task_pipeline as pipeline_module
@@ -1144,6 +1145,80 @@ class TestOutputModeration:
         assert (saved.message_tokens, saved.answer_tokens) == (8, 0)
         # Text that arrives after the block must not queue a second stop.
         assert pipeline.queue_manager._q.empty()
+
+
+class TestReasoningSeparation:
+    def test_llm_chunk_event_routes_reasoning_out_of_answer(
+        self, sqlite_session: Session, stored_message: _StoreMessage
+    ) -> None:
+        """Reasoning must never reach the answer; it is published on its own channel."""
+        stored_message()
+        pipeline = _make_pipeline()
+
+        responses = _stream(pipeline, _llm("<think>hidden</think>visible"), QueueMessageEndEvent())
+
+        assert responses[:-1] == [
+            ReasoningChunkStreamResponse(
+                task_id="task",
+                data=ReasoningChunkStreamResponse.Data(
+                    message_id="msg", reasoning="hidden", node_id=None, is_final=False
+                ),
+            ),
+            _message("visible"),
+        ]
+        assert pipeline._task_state.llm_result.message.content == "visible"
+        assert _saved(sqlite_session).answer == "visible"
+
+    def test_llm_chunk_event_handles_tag_split_across_chunks(
+        self, sqlite_session: Session, stored_message: _StoreMessage
+    ) -> None:
+        """A tag split across deltas must not leak into the answer."""
+        stored_message()
+        pipeline = _make_pipeline()
+
+        responses = _stream(
+            pipeline,
+            _llm("<thi"),
+            _llm("nk>reasoning</thi"),
+            _llm("nk>answer"),
+            QueueMessageEndEvent(),
+        )
+
+        reasoning = "".join(r.data.reasoning for r in responses if isinstance(r, ReasoningChunkStreamResponse))
+        assert reasoning == "reasoning"
+        assert [r for r in responses if isinstance(r, MessageStreamResponse)] == [_message("answer")]
+        assert pipeline._task_state.llm_result.message.content == "answer"
+        assert _saved(sqlite_session).answer == "answer"
+
+    def test_agent_message_event_routes_reasoning_out_of_answer(self, stored_message: _StoreMessage) -> None:
+        """Agent messages take the same path as regular LLM chunks."""
+        stored_message()
+
+        responses = _stream(
+            _make_pipeline(),
+            QueueAgentMessageEvent(chunk=_chunk("<think>reasoning</think>answer")),
+            QueueMessageEndEvent(),
+        )
+
+        reasoning = [r.data.reasoning for r in responses if isinstance(r, ReasoningChunkStreamResponse)]
+        assert reasoning == ["reasoning"]
+        assert [r for r in responses if isinstance(r, AgentMessageStreamResponse)] == [
+            AgentMessageStreamResponse(task_id="task", id="msg", answer="answer")
+        ]
+
+    def test_message_end_event_strips_reasoning_from_stored_result(
+        self, sqlite_session: Session, stored_message: _StoreMessage
+    ) -> None:
+        """Blocking results and the stored message must match the streamed answer."""
+        stored_message()
+        pipeline = _make_pipeline()
+
+        responses = _stream(pipeline, _end("<think>reasoning</think>final"))
+
+        reasoning = [r.data.reasoning for r in responses if isinstance(r, ReasoningChunkStreamResponse)]
+        assert reasoning == ["reasoning"]
+        assert pipeline._task_state.llm_result.message.content == "final"
+        assert _saved(sqlite_session).answer == "final"
 
 
 class _ScriptedPublisher(AppGeneratorTTSPublisher):

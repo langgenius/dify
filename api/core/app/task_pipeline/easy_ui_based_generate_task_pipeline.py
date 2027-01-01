@@ -51,6 +51,7 @@ from core.app.entities.task_entities import (
     MessageAudioStreamResponse,
     MessageEndStreamResponse,
     MessageStreamResponse,
+    ReasoningChunkStreamResponse,
     StreamEvent,
     StreamResponse,
 )
@@ -71,6 +72,7 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from libs.datetime_utils import naive_utc_now
+from libs.think_split import REASONING, ThinkSplitter, split_think
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
 from repositories.entities.web_execution import EndUserBusyError
@@ -136,6 +138,9 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                 usage=LLMUsage.empty_usage(),
             )
         )
+        # Reasoning models embed <think> reasoning in the message content. Keep it
+        # out of the answer and publish it on the dedicated reasoning channel.
+        self._think_splitter = ThinkSplitter()
 
         self._message_cycle_manager = MessageCycleManager(
             application_generate_entity=application_generate_entity,
@@ -353,9 +358,39 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                     yield from self._handle_error_event(event)
                     break
                 case QueueStopEvent() | QueueMessageEndEvent():
+                    if (
+                        not (isinstance(event, QueueMessageEndEvent) and event.llm_result is not None)
+                        and not moderation_reply
+                    ):
+                        for kind, piece in self._think_splitter.finalize():
+                            if kind == REASONING:
+                                yield self._reasoning_to_stream_response(piece)
+                            elif piece:
+                                for response in self._handle_output_moderation_chunk(piece):
+                                    if publisher and moderated and isinstance(response, MessageStreamResponse):
+                                        publisher.publish(
+                                            replace(message, event=QueueTextChunkEvent(text=response.answer))
+                                        )
+                                    yield response
                     delivered_answer = self._task_state.llm_result.message.get_text_content()
                     if isinstance(event, QueueMessageEndEvent):
                         if event.llm_result is not None:
+                            # Flush buffered text, then strip reasoning from the final
+                            # content so blocking responses and the stored message agree
+                            # with the streamed answer.
+                            for kind, piece in self._think_splitter.finalize():
+                                if kind == REASONING:
+                                    yield self._reasoning_to_stream_response(piece)
+                                elif piece:
+                                    buffered = cast(str, event.llm_result.message.content)
+                                    event.llm_result.message.content = buffered + piece
+                            final_content = event.llm_result.message.content
+                            if isinstance(final_content, str) and final_content:
+                                clean_content, reasoning = split_think(final_content)
+                                if reasoning:
+                                    yield self._reasoning_to_stream_response(reasoning)
+                                if clean_content != final_content:
+                                    event.llm_result.message.content = clean_content
                             self._task_state.llm_result = event.llm_result
                     elif not moderation_reply:
                         self._handle_stop(event)
@@ -434,10 +469,14 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                     delta_text = self._chunk_delta_text(chunk)
                     if delta_text is None:
                         continue
-                    yield self._agent_message_to_stream_response(
-                        answer=delta_text,
-                        message_id=self._message_id,
-                    )
+                    for kind, piece in self._think_splitter.feed(delta_text):
+                        if kind == REASONING:
+                            yield self._reasoning_to_stream_response(piece)
+                        elif piece:
+                            yield self._agent_message_to_stream_response(
+                                answer=piece,
+                                message_id=self._message_id,
+                            )
                 case QueueLLMChunkEvent():
                     chunk = event.chunk
                     delta_text = self._chunk_delta_text(chunk)
@@ -447,10 +486,17 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
                     if not self._task_state.llm_result.prompt_messages:
                         self._task_state.llm_result.prompt_messages = chunk.prompt_messages
 
-                    for response in self._handle_output_moderation_chunk(delta_text):
-                        if publisher and moderated and isinstance(response, MessageStreamResponse):
-                            publisher.publish(replace(message, event=QueueTextChunkEvent(text=response.answer)))
-                        yield response
+                    for kind, piece in self._think_splitter.feed(delta_text):
+                        if kind == REASONING:
+                            yield self._reasoning_to_stream_response(piece)
+                            continue
+                        if not piece:
+                            continue
+
+                        for response in self._handle_output_moderation_chunk(piece):
+                            if publisher and moderated and isinstance(response, MessageStreamResponse):
+                                publisher.publish(replace(message, event=QueueTextChunkEvent(text=response.answer)))
+                            yield response
                 case QueueMessageReplaceEvent():
                     yield self._message_cycle_manager.message_replace_to_stream_response(answer=event.text)
                 case QueuePingEvent():
@@ -701,6 +747,18 @@ class EasyUIBasedGenerateTaskPipeline(BasedGenerateTaskPipeline[EasyUIAppGenerat
             id=self._message_id,
             metadata=metadata_dict,
             files=files,
+        )
+
+    def _reasoning_to_stream_response(self, reasoning: str) -> ReasoningChunkStreamResponse:
+        """Publish reasoning on its own channel; it never enters the answer."""
+        return ReasoningChunkStreamResponse(
+            task_id=self._application_generate_entity.task_id,
+            data=ReasoningChunkStreamResponse.Data(
+                message_id=self._message_id,
+                reasoning=reasoning,
+                node_id=None,
+                is_final=False,
+            ),
         )
 
     def _agent_message_to_stream_response(self, answer: str, message_id: str) -> AgentMessageStreamResponse:
