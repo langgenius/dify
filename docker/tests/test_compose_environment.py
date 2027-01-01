@@ -1255,6 +1255,22 @@ class ComposeEnvironmentTests(unittest.TestCase):
         for name in ("web", "plugin_daemon", "nginx", "db_postgres", "agent_backend"):
             self.assertNotIn("PASSWORD_PEPPER", services[name]["environment"], name)
 
+    def test_agent_ssrf_proxy_receives_configured_file_urls(self):
+        self.override_root(
+            {
+                "INTERNAL_FILES_URL": "https://files.internal:8443",
+                "SERVER_CONSOLE_API_URL": "http://api:5001",
+                "FILES_URL": "https://files.example.com",
+                "CONSOLE_API_URL": "https://console.example.com",
+            }
+        )
+        services = self.render()
+        proxy_env = services["agent_ssrf_proxy"]["environment"]
+        self.assertEqual(proxy_env.get("INTERNAL_FILES_URL"), "https://files.internal:8443")
+        self.assertEqual(proxy_env.get("SERVER_CONSOLE_API_URL"), "http://api:5001")
+        self.assertEqual(proxy_env.get("FILES_URL"), "https://files.example.com")
+        self.assertEqual(proxy_env.get("CONSOLE_API_URL"), "https://console.example.com")
+
     def test_generated_compose_matches_template(self):
         self.assertTrue(
             (DOCKER_DIR / "docker-compose.yaml")

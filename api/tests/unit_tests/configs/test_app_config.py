@@ -230,6 +230,40 @@ def test_internal_files_url_prefers_explicit_value() -> None:
     assert config.INTERNAL_FILES_URL == "http://files-internal:5001"
 
 
+@pytest.mark.parametrize("empty_value", ["", "   "])
+def test_empty_internal_files_url_falls_back_to_server_console_api_url(empty_value: str) -> None:
+    config = _make_config(
+        INTERNAL_FILES_URL=empty_value,
+        SERVER_CONSOLE_API_URL="http://api:5001",
+    )
+
+    assert config.INTERNAL_FILES_URL == "http://api:5001"
+
+
+def test_empty_internal_files_url_env_falls_back_to_server_console_api_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _EnvOnlyDifyConfig(DifyConfig):
+        @classmethod
+        @override
+        def settings_customise_sources(
+            cls,
+            settings_cls: type[BaseSettings],
+            init_settings: PydanticBaseSettingsSource,
+            env_settings: PydanticBaseSettingsSource,
+            dotenv_settings: PydanticBaseSettingsSource,
+            file_secret_settings: PydanticBaseSettingsSource,
+        ) -> tuple[PydanticBaseSettingsSource, ...]:
+            return (init_settings, env_settings)
+
+    monkeypatch.setenv("INTERNAL_FILES_URL", "")
+    monkeypatch.setenv("SERVER_CONSOLE_API_URL", "http://api:5001")
+
+    config = _EnvOnlyDifyConfig()
+
+    assert config.INTERNAL_FILES_URL == "http://api:5001"
+
+
 def test_empty_files_url_overrides_console_api_url_for_relative_browser_uris() -> None:
     config = _make_config(FILES_URL="", CONSOLE_API_URL="http://api:5001")
 

@@ -94,4 +94,100 @@ if ! grep -A1 "include /etc/squid/dify_allow_private.conf" "$ROOT_DIR/squid-agen
     exit 1
 fi
 
+# Verify template includes configured file allowlist before CONNECT !SSL_ports and guards against traversal.
+if ! grep -Fq "include /etc/squid/dify_allow_files.conf" "$ROOT_DIR/squid-agent.conf.template"; then
+    echo "squid-agent.conf.template must include dify_allow_files.conf."
+    exit 1
+fi
+
+if ! grep -A1 "include /etc/squid/dify_allow_files.conf" "$ROOT_DIR/squid-agent.conf.template" | grep -Fq "http_access deny CONNECT !SSL_ports"; then
+    echo "dify_allow_files.conf must be included immediately before http_access deny CONNECT !SSL_ports."
+    exit 1
+fi
+
+if ! grep -Fq "acl path_traversal urlpath_regex" "$ROOT_DIR/squid-agent.conf.template"; then
+    echo "squid-agent.conf.template must define path_traversal ACL."
+    exit 1
+fi
+
+if ! grep -Fq "http_access allow !CONNECT dst_dify_api !path_traversal path_files" "$ROOT_DIR/squid-agent.conf.template"; then
+    echo "dst_dify_api path_files rule must require !CONNECT and !path_traversal."
+    exit 1
+fi
+
+# Source production entrypoint helpers and verify configured file origin allowlist generation.
+# shellcheck source=./docker-agent-entrypoint.sh
+source "$ROOT_DIR/docker-agent-entrypoint.sh"
+
+ALLOW_FILES_CONF="$WORK_DIR/dify_allow_files.conf"
+export ALLOW_FILES_CONF
+
+# 1. Explicit HTTPS URL with custom port preserves scheme and exact port (does not open port 443).
+unset INTERNAL_FILES_URL SERVER_CONSOLE_API_URL FILES_URL CONSOLE_API_URL
+export INTERNAL_FILES_URL="https://files.internal:8443/prefix"
+generate_configured_file_allowlist
+assert_contains "$ALLOW_FILES_CONF" "acl dify_file_host_1 dstdomain files.internal"
+assert_contains "$ALLOW_FILES_CONF" "acl dify_file_port_1 port 8443"
+assert_contains "$ALLOW_FILES_CONF" "http_access allow client_localnet CONNECT dify_file_host_1 dify_file_port_1"
+assert_not_contains "$ALLOW_FILES_CONF" "port 443"
+assert_not_contains "$ALLOW_FILES_CONF" "path_files"
+
+# 2. Empty INTERNAL_FILES_URL falls back to SERVER_CONSOLE_API_URL, and distinct FILES_URL is also allowed.
+export INTERNAL_FILES_URL=""
+export SERVER_CONSOLE_API_URL="http://files.corp.local:5001"
+export FILES_URL="https://cdn.corp.internal"
+generate_configured_file_allowlist
+assert_contains "$ALLOW_FILES_CONF" "acl dify_file_host_1 dstdomain files.corp.local"
+assert_contains "$ALLOW_FILES_CONF" "acl dify_file_port_1 port 5001"
+assert_contains "$ALLOW_FILES_CONF" "http_access allow client_localnet !CONNECT dify_file_host_1 dify_file_port_1 !path_traversal path_files"
+assert_contains "$ALLOW_FILES_CONF" "acl dify_file_host_2 dstdomain cdn.corp.internal"
+assert_contains "$ALLOW_FILES_CONF" "acl dify_file_port_2 port 443"
+assert_contains "$ALLOW_FILES_CONF" "http_access allow client_localnet CONNECT dify_file_host_2 dify_file_port_2"
+
+# 3. IPv4 literal uses dst ACL and default HTTP port 80; duplicate URLs are deduplicated.
+export INTERNAL_FILES_URL="http://10.20.30.40"
+export SERVER_CONSOLE_API_URL=""
+export FILES_URL="http://10.20.30.40:80/"
+generate_configured_file_allowlist
+assert_contains "$ALLOW_FILES_CONF" "acl dify_file_host_1 dst 10.20.30.40"
+assert_contains "$ALLOW_FILES_CONF" "acl dify_file_port_1 port 80"
+assert_not_contains "$ALLOW_FILES_CONF" "dify_file_host_2"
+
+# 4. Metadata endpoints, non-HTTP(S) schemes, userinfo, and invalid ports are rejected.
+export INTERNAL_FILES_URL="http://169.254.169.254/latest/meta-data"
+export SERVER_CONSOLE_API_URL="http://metadata.google.internal"
+export FILES_URL="ftp://files.corp.local:21"
+export CONSOLE_API_URL="http://user:pass@files.corp.local:8080"
+generate_configured_file_allowlist
+assert_not_contains "$ALLOW_FILES_CONF" "acl dify_file_host_"
+assert_not_contains "$ALLOW_FILES_CONF" "169.254.169.254"
+assert_not_contains "$ALLOW_FILES_CONF" "metadata.google.internal"
+
+# 5. Verify path_traversal regex blocks traversal variants while allowing legitimate file paths.
+python3 - "$ROOT_DIR/squid-agent.conf.template" <<'PY'
+import re, sys
+content = open(sys.argv[1]).read()
+m = re.search(r"acl path_traversal urlpath_regex -i (.+)", content)
+assert m, "path_traversal regex not found"
+pat = re.compile(m.group(1).strip(), re.IGNORECASE)
+for blocked in [
+    "/files/../console/api/apps",
+    "/files/%2e%2e/console/api/apps",
+    "/files/.%2e/console/api/apps",
+    "/files/%2e./console/api/apps",
+    "/files/..%2fconsole/api/apps",
+    "/files/..\\",
+    "/files/foo%5cbar",
+    "/files/..",
+]:
+    assert pat.search(blocked), f"Expected traversal regex to block: {blocked}"
+for allowed in [
+    "/files/1234-5678/file-preview?token=abc",
+    "/files/tools/abc.png",
+    "/files/report..v2/file-preview",
+    "/files/v1.0/doc.pdf",
+]:
+    assert not pat.search(allowed), f"Expected traversal regex to allow: {allowed}"
+PY
+
 echo "Agent SSRF allowlist unit tests passed."

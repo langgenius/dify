@@ -10,13 +10,17 @@ acl dst_agent_backend dstdomain agent_backend
 acl dst_dify_api dstdomain api
 acl path_files urlpath_regex -i ^/files/
 acl path_agent_stub urlpath_regex -i ^/agent-stub/
+# Reject dot-segment and backslash path traversal so upstream proxies (e.g. Nginx)
+# cannot normalize `/files/../console/api/...` outside `/files/`.
+acl path_traversal urlpath_regex -i ((^|/|%2f)(%2e|\.)(%2e|\.)(/|%2f|\?|$)|\\|%5c)
 
 http_port ${HTTP_PORT}
 
 http_access deny !Safe_ports
+include /etc/squid/dify_allow_files.conf
 http_access deny CONNECT !SSL_ports
-http_access allow dst_agent_backend path_agent_stub
-http_access allow dst_dify_api path_files
+http_access allow !CONNECT dst_agent_backend !path_traversal path_agent_stub
+http_access allow !CONNECT dst_dify_api !path_traversal path_files
 include /etc/squid/dify_allow_private.conf
 http_access deny to_private_networks
 http_access allow all
