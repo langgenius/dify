@@ -556,7 +556,8 @@ def refresh_authorization(
 
     Preconditions: If metadata lists supported grants, it includes refresh_token.
     Postconditions: Successful responses are parsed as OAuthTokens; the default HTTP client
-    remains the SSRF-safe proxy. Tests may inject a transport-backed client.
+    remains the SSRF-safe proxy. Tests may inject a transport-backed client. The returned
+    tokens always carry a refresh token: the new one, or the given one if none was issued.
     Raises: ValueError for unsupported grants or unsuccessful responses, and
     MCPRefreshTokenError when the SSRF proxy exhausts retries.
     """
@@ -584,7 +585,11 @@ def refresh_authorization(
         raise MCPRefreshTokenError(e) from e
     if not response.is_success:
         raise MCPRefreshTokenError(response.text)
-    return _parse_token_response(response)
+    tokens = _parse_token_response(response)
+    if not tokens.refresh_token:
+        # RFC 6749 Section 6: a new refresh token is optional, and without one the old one stays valid.
+        tokens.refresh_token = refresh_token
+    return tokens
 
 
 def client_credentials_flow(

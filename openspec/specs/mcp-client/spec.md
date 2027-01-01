@@ -60,6 +60,12 @@ On an HTTP or JSON-RPC `401` authentication failure, explicit authorization or r
 - **THEN** the client refreshes tokens via the OAuth token endpoint, saves the new tokens, reconnects with the updated bearer header, and retries the tool call once
 - **AND** if retry is already exhausted or identity forwarding is active, the authentication error is surfaced immediately
 
+#### Scenario: Token refresh without a new refresh token keeps the stored one
+
+- **GIVEN** an authenticated MCP provider with a stored `refresh_token`
+- **WHEN** a token refresh succeeds and the response contains no new `refresh_token`
+- **THEN** the client saves the new `access_token`, keeps the stored `refresh_token`, and uses it for the next refresh
+
 #### Scenario: OAuth callback rejects expired or replayed state
 
 - **GIVEN** an OAuth state token that has expired after 5 minutes or was already consumed by an earlier callback
