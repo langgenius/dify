@@ -9,7 +9,7 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { toJpeg, toPng, toSvg } from 'html-to-image'
+import { getFontEmbedCSS, toJpeg, toPng, toSvg } from 'html-to-image'
 import { useAtomValue } from 'jotai'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -18,9 +18,41 @@ import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore } from '@/app/components/workflow/store/workflow'
 import { consoleQuery } from '@/service/console'
-import { downloadUrl } from '@/utils/download'
+import { downloadBlob } from '@/utils/download'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import TipPopup from './tip-popup'
+
+// html-to-image inlines every computed property on every cloned element, including around 900
+// design-token custom properties. That repetition pushes large workflows past the 2^26-character
+// data URL WebKit can load, so only regular properties are copied per element. html-to-image
+// caches the first list it receives, so this list must not depend on the exported content.
+const getRegularStyleProperties = () =>
+  Array.from(window.getComputedStyle(document.documentElement)).filter(
+    (name) => !name.startsWith('--'),
+  )
+
+// SVG content such as edges is cloned as-is, so its inline var() references must still resolve.
+// Declaring the custom properties once on the image root keeps them inherited everywhere.
+const getCustomPropertiesCSS = (element: HTMLElement) => {
+  const style = window.getComputedStyle(element)
+  const declarations = Array.from(style)
+    .filter((name) => name.startsWith('--'))
+    .map((name) => `${name}:${style.getPropertyValue(name)};`)
+    .join('')
+  return `:root{${declarations}}`
+}
+
+// WebKit cannot download a data URL longer than 2^26 characters either; a Blob has no such limit.
+const dataUrlToBlob = (dataUrl: string) => {
+  const separator = dataUrl.indexOf(',')
+  const header = dataUrl.slice(0, separator)
+  const data = dataUrl.slice(separator + 1)
+  const type = header.slice('data:'.length).split(';')[0]
+  if (header.endsWith(';base64'))
+    return new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))], { type })
+
+  return new Blob([decodeURIComponent(data)], { type })
+}
 
 const transparentPixel =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
@@ -50,8 +82,12 @@ async function captureWorkflow(
       clearTimeout(timer)
     }
   }
+  // html-to-image embeds this CSS once in the image, alongside the webfonts it normally embeds.
+  const fontEmbedCSS = `${await getFontEmbedCSS(viewport)}\n${getCustomPropertiesCSS(viewport)}`
   const render = { png: toPng, jpeg: toJpeg, svg: toSvg }[format]
   return render(viewport, {
+    includeStyleProperties: getRegularStyleProperties(),
+    fontEmbedCSS,
     ...options,
     filter: (node) =>
       !(node instanceof HTMLImageElement) || (node.complete && node.naturalHeight > 0),
@@ -164,7 +200,7 @@ const ExportImage = () => {
           setIsPreviewOpen(true)
         }
 
-        downloadUrl({ url: dataUrl, fileName })
+        downloadBlob({ data: dataUrlToBlob(dataUrl), fileName })
       } catch (error) {
         console.error('Export image failed:', error)
       }
