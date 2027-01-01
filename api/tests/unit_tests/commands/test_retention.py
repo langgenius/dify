@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from commands import clean_expired_messages, retention
 from dify_app import DifyApp
+from enums import DeploymentEdition
 from extensions import ext_application_services, ext_commands
 from extensions.ext_storage import storage
 from extensions.storage.opendal_storage import OpenDALStorage
@@ -648,6 +649,24 @@ class TestArchiveWorkflowRunsCases:
                 dry_run=True,
                 delete_after_archive=False,
             )
+
+    @staticmethod
+    @pytest.mark.usefixtures("unbound_session_factory")
+    def test_archive_workflow_runs_uses_cli_session_factory(
+        archive_db: ArchiveDatabase, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        tenant_id = _tenant_id("a", 1)
+        archive_db.add_run(tenant_id)
+        monkeypatch.setattr(retention, "get_session_maker", lambda: archive_db.session_maker)
+        monkeypatch.setattr(retention.dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.COMMUNITY)
+
+        result = CliRunner().invoke(
+            retention.archive_workflow_runs,
+            ["--tenant-ids", tenant_id, "--start-from", "2025-03-01", "--end-before", "2025-04-01", "--dry-run"],
+        )
+
+        assert result.exit_code == 0, result.exception
+        assert "Summary: processed=1, archived=1, skipped=0, failed=0" in result.output
 
     @staticmethod
     def test_archive_workflow_runs_plan_uses_shared_session_factory(

@@ -731,6 +731,7 @@ def archive_workflow_runs(
             return
 
     archiver = WorkflowRunArchiver(
+        session_factory=session_maker,
         days=before_days,
         batch_size=batch_size,
         start_from=start_from,
