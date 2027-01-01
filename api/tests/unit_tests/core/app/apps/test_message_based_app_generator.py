@@ -14,26 +14,33 @@ from core.app.app_config.entities import (
     EasyUIBasedAppModelConfigFrom,
     ModelConfigEntity,
     PromptTemplateEntity,
+    WorkflowUIBasedAppConfig,
 )
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.entities.app_invoke_entities import (
+    AdvancedChatAppGenerateEntity,
     ChatAppGenerateEntity,
     CompletionAppGenerateEntity,
     InvokeFrom,
     ModelConfigWithCredentialsEntity,
+    UserFrom,
 )
 from core.app.entities.queue_entities import AppQueueEvent
 from core.workflow.file_reference import build_file_reference
+from enums.creator import CreatorUserRole
 from graphon.file import File, FileTransferMethod, FileType
 from models.account import Account
-from models.model import App, AppMode, Conversation, Message, MessageFile, UploadFile
+from models.enums import ConversationFromSource, EndUserType
+from models.model import App, AppMode, Conversation, EndUser, Message, MessageFile, UploadFile
 from repositories.file.upload_file_repository import (
     UploadFileRepository,
     lock_and_validate_owned_upload_files_in_session,
 )
+from services.conversation_service import ConversationService
 from services.errors.app_model_config import AppModelConfigBrokenError
+from services.errors.conversation import ConversationNotExistsError
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_adapters import build_upload_file_reclaimer
 from tests.helpers.unit.core.model_fixtures import make_model_config
@@ -82,6 +89,7 @@ def _make_chat_generate_entity(app_config: EasyUIBasedAppConfig) -> ChatAppGener
         files=[],
         parent_message_id=None,
         user_id="user-id",
+        user_from=UserFrom.END_USER,
         stream=False,
         invoke_from=InvokeFrom.WEB_APP,
         extras={},
@@ -118,6 +126,7 @@ def _make_completion_generate_entity(app_config: EasyUIBasedAppConfig) -> Comple
         query="hello",
         files=[],
         user_id="user-id",
+        user_from=UserFrom.END_USER,
         stream=False,
         invoke_from=InvokeFrom.WEB_APP,
         extras={},
@@ -380,3 +389,193 @@ class TestMessageBasedAppGeneratorExtras:
         generator = MessageBasedAppGenerator()
 
         assert generator._get_conversation_introduction(entity) == "Hello {name}"
+
+
+def _make_advanced_chat_generate_entity(
+    *,
+    app_id: str = "app-id",
+    user_id: str,
+    invoke_from: InvokeFrom,
+    user_from: UserFrom,
+    query: str = "hello",
+    files: list[File] | None = None,
+) -> AdvancedChatAppGenerateEntity:
+    app_config = WorkflowUIBasedAppConfig(
+        tenant_id="tenant-id",
+        app_id=app_id,
+        app_mode=AppMode.ADVANCED_CHAT,
+        workflow_id="workflow-id",
+        additional_features=AppAdditionalFeatures(),
+        variables=[],
+    )
+    return AdvancedChatAppGenerateEntity(
+        task_id="task-id",
+        app_config=app_config,
+        file_upload_config=None,
+        conversation_id=None,
+        inputs={},
+        query=query,
+        files=files or [],
+        parent_message_id=None,
+        user_id=user_id,
+        user_from=user_from,
+        stream=True,
+        invoke_from=invoke_from,
+        extras={},
+        call_depth=0,
+        trace_scope=None,
+        workflow_run_id="workflow-run-id",
+    )
+
+
+class TestOpenApiConversationOwnership:
+    def test_openapi_end_user_conversation_persists_api_ownership_and_continues(self, sqlite_session: Session) -> None:
+        app = _app(app_id="app-id")
+        other_app = _app(app_id="other-app-id")
+        end_user = EndUser(
+            id="openapi-end-user-1",
+            tenant_id="tenant-id",
+            app_id=app.id,
+            type=EndUserType.OPENAPI,
+            session_id="resource-token:token-1",
+        )
+        other_end_user = EndUser(
+            id="openapi-end-user-2",
+            tenant_id="tenant-id",
+            app_id=app.id,
+            type=EndUserType.OPENAPI,
+            session_id="resource-token:token-2",
+        )
+        other_account = make_account(account_id="account-1", name="Account One", email="acc1@example.com")
+        upload = make_upload_file(file_id="upload-openapi-1", tenant_id="tenant-id", key="uploads/openapi.txt")
+        sqlite_session.add(upload)
+        sqlite_session.commit()
+
+        generator = MessageBasedAppGenerator()
+
+        # Turn 1: create conversation via OpenAPI as an EndUser (e.g. Workspace Access Token / MCP)
+        turn1_entity = _make_advanced_chat_generate_entity(
+            app_id=app.id,
+            user_id=end_user.id,
+            invoke_from=InvokeFrom.OPENAPI,
+            user_from=UserFrom.END_USER,
+            query="Generate report",
+            files=[_make_upload_backed_file(upload)],
+        )
+        conversation, turn1_message = generator._init_generate_records(
+            turn1_entity,
+            conversation=None,
+            session=sqlite_session,
+        )
+
+        assert conversation.from_source == ConversationFromSource.API
+        assert conversation.from_end_user_id == end_user.id
+        assert conversation.from_account_id is None
+        assert turn1_message.from_source == ConversationFromSource.API
+        assert turn1_message.from_end_user_id == end_user.id
+        assert turn1_message.from_account_id is None
+
+        message_file = sqlite_session.scalar(select(MessageFile).where(MessageFile.message_id == turn1_message.id))
+        assert message_file is not None
+        assert message_file.created_by_role == CreatorUserRole.END_USER
+        assert message_file.created_by == end_user.id
+
+        # Turn 2: same EndUser looks up and continues the conversation via ConversationService
+        resumed = ConversationService.get_conversation(
+            app_model=app,
+            conversation_id=conversation.id,
+            user=end_user,
+            session=sqlite_session,
+        )
+        assert resumed.id == conversation.id
+
+        turn2_entity = _make_advanced_chat_generate_entity(
+            app_id=app.id,
+            user_id=end_user.id,
+            invoke_from=InvokeFrom.OPENAPI,
+            user_from=UserFrom.END_USER,
+            query="Revise report",
+        )
+        turn2_conversation, turn2_message = generator._init_generate_records(
+            turn2_entity,
+            conversation=resumed,
+            session=sqlite_session,
+        )
+        assert turn2_conversation.id == conversation.id
+        assert turn2_message.conversation_id == conversation.id
+        assert turn2_message.from_source == ConversationFromSource.API
+        assert turn2_message.from_end_user_id == end_user.id
+        assert turn2_message.from_account_id is None
+
+        # Isolation: other callers and other apps must not access the conversation
+        with pytest.raises(ConversationNotExistsError):
+            ConversationService.get_conversation(
+                app_model=app,
+                conversation_id=conversation.id,
+                user=other_end_user,
+                session=sqlite_session,
+            )
+        with pytest.raises(ConversationNotExistsError):
+            ConversationService.get_conversation(
+                app_model=other_app,
+                conversation_id=conversation.id,
+                user=end_user,
+                session=sqlite_session,
+            )
+        with pytest.raises(ConversationNotExistsError):
+            ConversationService.get_conversation(
+                app_model=app,
+                conversation_id=conversation.id,
+                user=other_account,
+                session=sqlite_session,
+            )
+
+    def test_openapi_account_conversation_persists_console_ownership_and_continues(
+        self, sqlite_session: Session
+    ) -> None:
+        app = _app(app_id="app-id")
+        account = make_account(account_id="openapi-account-1", name="PAT User", email="pat@example.com")
+        other_end_user = EndUser(
+            id="openapi-end-user-other",
+            tenant_id="tenant-id",
+            app_id=app.id,
+            type=EndUserType.OPENAPI,
+            session_id="resource-token:other",
+        )
+        generator = MessageBasedAppGenerator()
+
+        entity = _make_advanced_chat_generate_entity(
+            app_id=app.id,
+            user_id=account.id,
+            invoke_from=InvokeFrom.OPENAPI,
+            user_from=UserFrom.ACCOUNT,
+            query="Hello from PAT",
+        )
+        conversation, message = generator._init_generate_records(
+            entity,
+            conversation=None,
+            session=sqlite_session,
+        )
+
+        assert conversation.from_source == ConversationFromSource.CONSOLE
+        assert conversation.from_account_id == account.id
+        assert conversation.from_end_user_id is None
+        assert message.from_source == ConversationFromSource.CONSOLE
+        assert message.from_account_id == account.id
+        assert message.from_end_user_id is None
+
+        resumed = ConversationService.get_conversation(
+            app_model=app,
+            conversation_id=conversation.id,
+            user=account,
+            session=sqlite_session,
+        )
+        assert resumed.id == conversation.id
+
+        with pytest.raises(ConversationNotExistsError):
+            ConversationService.get_conversation(
+                app_model=app,
+                conversation_id=conversation.id,
+                user=other_end_user,
+                session=sqlite_session,
+            )

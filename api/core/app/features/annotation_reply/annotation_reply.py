@@ -7,7 +7,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from models.dataset import Dataset
-from models.enums import CollectionBindingType, ConversationFromSource
+from models.enums import CollectionBindingType
 from models.model import (
     App,
     AppMode,
@@ -80,11 +80,6 @@ class AnnotationReplyFeature:
                 score = documents[0].metadata["score"]
                 annotation = AppAnnotationService.get_annotation_by_id(annotation_id, session=session)
                 if annotation:
-                    if invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.WEB_APP}:
-                        from_source = ConversationFromSource.API
-                    else:
-                        from_source = ConversationFromSource.CONSOLE
-
                     # insert annotation history
                     if (
                         invoke_from == InvokeFrom.WEB_APP
@@ -106,7 +101,7 @@ class AnnotationReplyFeature:
                         query,
                         user_id,
                         message.id,
-                        from_source,
+                        message.from_source,
                         score,
                         session=session,
                     )

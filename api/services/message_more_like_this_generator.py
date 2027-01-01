@@ -128,6 +128,7 @@ class MessageMoreLikeThisGenerator:
                 query=source.query,
                 files=list(files),
                 user_id=user_id,
+                user_from=UserFrom.ACCOUNT if account else UserFrom.END_USER,
                 stream=streaming,
                 invoke_from=invoke_from,
                 extras={},

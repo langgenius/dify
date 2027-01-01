@@ -15,6 +15,7 @@ from core.app.app_config.entities import (
 from core.app.entities.app_invoke_entities import (
     EasyUIBasedAppGenerateEntity,
     InvokeFrom,
+    UserFrom,
 )
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from libs.datetime_utils import Timing
@@ -64,6 +65,7 @@ def test_retrieve_app_context_emits_dataset_retrieval_event() -> None:
         files=[],
         stream=False,
         user_id="user-1",
+        user_from=UserFrom.END_USER,
         invoke_from=InvokeFrom.SERVICE_API,
         model_conf=make_model_config(provider="openai", mode="chat", model="model"),
         app_config=EasyUIBasedAppConfig(

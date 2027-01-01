@@ -197,6 +197,7 @@ def _build_advanced_chat_generate_entity(conversation_id: str | None) -> Advance
         inputs={},
         files=[],
         user_id="user-id",
+        user_from=UserFrom.END_USER,
         stream=True,
         invoke_from=InvokeFrom.WEB_APP,
         query="query",

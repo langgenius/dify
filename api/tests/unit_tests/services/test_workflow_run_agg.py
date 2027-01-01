@@ -1510,6 +1510,7 @@ def test_chatflow_resumes_an_external_wait_after_streaming_a_child_answer(
             AdvancedChatAppGenerateEntity(
                 task_id=str(uuid4()),
                 user_id=user_id,
+                user_from=UserFrom.ACCOUNT,
                 workflow_run_id=run_id,
                 conversation_id=conversation.id,
                 app_config=AdvancedChatAppConfig(

@@ -14,6 +14,7 @@ from core.app.entities.app_invoke_entities import (
     ChatAppGenerateEntity,
     InvokeFrom,
     ModelConfigWithCredentialsEntity,
+    UserFrom,
 )
 from core.entities.provider_entities import QuotaConfiguration, QuotaUnit, SystemConfiguration
 from enums.provider import ProviderQuotaType
@@ -67,6 +68,7 @@ def test_message_created_trial_credit_accounting_does_not_raise_when_balance_is_
         inputs={},
         files=[],
         user_id="user-1",
+        user_from=UserFrom.ACCOUNT,
         stream=False,
         invoke_from=InvokeFrom.DEBUGGER,
         app_config=_app_config(tenant_id, AppMode.CHAT),
@@ -114,6 +116,7 @@ def test_agent_app_gateway_accounting_skips_legacy_message_charge() -> None:
         inputs={},
         files=[],
         user_id="user-1",
+        user_from=UserFrom.ACCOUNT,
         stream=False,
         invoke_from=InvokeFrom.DEBUGGER,
         agent_id="agent-1",

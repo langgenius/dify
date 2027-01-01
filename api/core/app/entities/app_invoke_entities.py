@@ -195,6 +195,8 @@ class AppGenerateEntity(BaseModel):
     #
     # Note: The `user_id` field does not indicate whether the user is a platform user or an end user.
     user_id: str
+    # Every new execution supplies its actual role. Legacy snapshots are normalized when loaded.
+    user_from: UserFrom
 
     # extras
     stream: bool
@@ -208,6 +210,10 @@ class AppGenerateEntity(BaseModel):
 
     # Process-local: a resumed execution creates its scope again.
     trace_scope: TraceScope | None = Field(default=None, exclude=True, repr=False)
+
+    def is_end_user(self) -> bool:
+        """Whether `user_id` belongs to an EndUser rather than a workspace Account."""
+        return self.user_from == UserFrom.END_USER
 
 
 class EasyUIBasedAppGenerateEntity(AppGenerateEntity):
@@ -349,8 +355,6 @@ class WorkflowAppGenerateEntity(AppGenerateEntity):
 
     # app config
     app_config: WorkflowUIBasedAppConfig = None  # type: ignore
-    # Every new execution supplies its actual role. Legacy snapshots are normalized when loaded.
-    user_from: UserFrom
     workflow_execution_id: str
     # Older pauses do not record which entry started the run.
     root_node_id: str | None = None

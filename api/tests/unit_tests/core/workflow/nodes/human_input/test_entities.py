@@ -964,6 +964,7 @@ def _sse_payloads(
         query="hello",
         files=[],
         user_id="user",
+        user_from=UserFrom.ACCOUNT if invoke_from.runs_as_account() else UserFrom.END_USER,
         stream=True,
         invoke_from=invoke_from,
         workflow_run_id="run-1",

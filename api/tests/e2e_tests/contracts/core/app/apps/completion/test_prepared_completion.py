@@ -20,7 +20,7 @@ from core.app.app_config.entities import (
 )
 from core.app.apps.completion.app_config_manager import CompletionAppConfig
 from core.app.apps.completion.app_generator import CompletionAppGenerator
-from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom, UserFrom
 from models import AppMode, Conversation, Message
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -45,6 +45,7 @@ def _entity(invoke_from: InvokeFrom) -> CompletionAppGenerateEntity:
         files=[],
         query="  original query  ",
         user_id=str(uuid4()),
+        user_from=UserFrom.ACCOUNT if invoke_from.runs_as_account() else UserFrom.END_USER,
         stream=True,
         invoke_from=invoke_from,
         extras={},

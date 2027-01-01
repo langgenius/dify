@@ -80,6 +80,7 @@ def _create_advanced_chat_generate_entity(trace_scope: TraceScope) -> AdvancedCh
         inputs={"topic": "roundtrip"},
         files=[],
         user_id="user-advanced",
+        user_from=UserFrom.ACCOUNT,
         stream=False,
         invoke_from=InvokeFrom.DEBUGGER,
         query="Explain serialization",

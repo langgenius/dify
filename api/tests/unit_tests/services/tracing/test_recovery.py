@@ -554,6 +554,7 @@ def save_agent_stop(
         inputs={},
         files=[],
         user_id=identifier("stop-race-user"),
+        user_from=UserFrom.ACCOUNT,
         stream=True,
         invoke_from=InvokeFrom.DEBUGGER,
         trace_scope=TraceScope(

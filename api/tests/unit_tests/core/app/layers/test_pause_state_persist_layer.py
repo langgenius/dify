@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from constants import UUID_NIL
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import (
     AdvancedChatAppGenerateEntity,
@@ -69,6 +70,7 @@ def _build_advanced_chat_generate_entity_for_roundtrip() -> WorkflowResumptionCo
         serialized_graph_runtime_state=serialized_state,
         generate_entity=_AdvancedChatAppGenerateEntityWrapper(
             entity=AdvancedChatAppGenerateEntity(
+                user_from=UserFrom.ACCOUNT,
                 task_id="advanced-task",
                 app_config=app_config,
                 inputs={"topic": "roundtrip"},
@@ -175,6 +177,24 @@ def test_legacy_workflow_snapshot_uses_previous_runner_role(invoke_from: InvokeF
     assert "user_from" not in entity
 
 
+@pytest.mark.parametrize("invoke_from", list(InvokeFrom))
+def test_legacy_advanced_chat_snapshot_uses_previous_runner_role(invoke_from: InvokeFrom) -> None:
+    payload = _build_advanced_chat_generate_entity_for_roundtrip().model_dump(mode="json")
+    entity = payload["generate_entity"]["entity"]
+    entity.pop("user_from")
+    entity["invoke_from"] = invoke_from.value
+    if invoke_from == InvokeFrom.SERVICE_API:
+        entity["parent_message_id"] = UUID_NIL
+
+    restored = WorkflowResumptionContext.loads(json.dumps(payload)).get_generate_entity()
+
+    expected = UserFrom.ACCOUNT if invoke_from in (InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE) else UserFrom.END_USER
+    assert isinstance(restored, AdvancedChatAppGenerateEntity)
+    assert restored.user_from == expected
+    # Normalization must not rewrite the source payload.
+    assert "user_from" not in entity
+
+
 @pytest.mark.parametrize("field", ["single_iteration_run", "single_loop_run"])
 def test_legacy_single_node_snapshot_preserves_debugger_role(field: str) -> None:
     payload = _build_workflow_generate_entity_for_roundtrip().model_dump(mode="json")
@@ -186,6 +206,21 @@ def test_legacy_single_node_snapshot_preserves_debugger_role(field: str) -> None
     restored = WorkflowResumptionContext.loads(json.dumps(payload)).get_generate_entity()
 
     assert isinstance(restored, WorkflowAppGenerateEntity)
+    assert restored.user_from == UserFrom.ACCOUNT
+
+
+@pytest.mark.parametrize("field", ["single_iteration_run", "single_loop_run"])
+def test_legacy_advanced_chat_single_node_snapshot_preserves_debugger_role(field: str) -> None:
+    payload = _build_advanced_chat_generate_entity_for_roundtrip().model_dump(mode="json")
+    entity = payload["generate_entity"]["entity"]
+    entity.pop("user_from")
+    entity["invoke_from"] = InvokeFrom.SERVICE_API.value
+    entity["parent_message_id"] = UUID_NIL
+    entity[field] = {"node_id": "node", "inputs": {}}
+
+    restored = WorkflowResumptionContext.loads(json.dumps(payload)).get_generate_entity()
+
+    assert isinstance(restored, AdvancedChatAppGenerateEntity)
     assert restored.user_from == UserFrom.ACCOUNT
 
 
@@ -204,6 +239,14 @@ def test_new_execution_requires_explicit_identity() -> None:
 
     with pytest.raises(ValidationError, match="user_from"):
         WorkflowAppGenerateEntity.model_validate(payload)
+
+
+def test_new_advanced_chat_execution_requires_explicit_identity() -> None:
+    payload = _build_advanced_chat_generate_entity_for_roundtrip().get_generate_entity().model_dump(mode="json")
+    payload.pop("user_from")
+
+    with pytest.raises(ValidationError, match="user_from"):
+        AdvancedChatAppGenerateEntity.model_validate(payload)
 
 
 def _legacy_external_wait_snapshot() -> str:

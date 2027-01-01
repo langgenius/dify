@@ -186,6 +186,7 @@ def generate_entity(harness: ConversationHarness, connection_id: str) -> Advance
                 additional_features=AppAdditionalFeatures(),
             ),
             "user_id": base.context.end_user_id,
+            "user_from": "end-user",
             "inputs": {},
             "query": "hello",
             "files": [],

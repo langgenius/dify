@@ -21,7 +21,7 @@ from core.app.app_config.entities import (
 from core.app.apps.completion.app_config_manager import CompletionAppConfig
 from core.app.apps.completion.app_runner import CompletionAppRunner
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import QueueLLMChunkEvent, QueueMessageEndEvent
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.entities.provider_configuration import ProviderModelBundle
@@ -219,6 +219,7 @@ def _build_generate_entity(
         file_upload_config=file_upload_config,
         stream=True,
         user_id="user",
+        user_from=UserFrom.END_USER,
         invoke_from=InvokeFrom.SERVICE_API,
     )
 

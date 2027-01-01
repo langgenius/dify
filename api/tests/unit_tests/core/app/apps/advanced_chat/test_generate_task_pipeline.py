@@ -22,7 +22,7 @@ from core.app.apps.advanced_chat.generate_task_pipeline import (
     MessageSnapshot,
     WorkflowSnapshot,
 )
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.queue_entities import (
     QueueAdvancedChatMessageEndEvent,
     QueueAnnotationReplyEvent,
@@ -119,6 +119,7 @@ def _build_generate_entity() -> AdvancedChatAppGenerateEntity:
         inputs={},
         files=[],
         user_id="user-1",
+        user_from=UserFrom.END_USER,
         stream=True,
         invoke_from=InvokeFrom.WEB_APP,
         query="hello",
@@ -374,6 +375,7 @@ def _make_pipeline(message: MessageSnapshot | None = None) -> AdvancedChatAppGen
         query="hello",
         files=[],
         user_id="user",
+        user_from=UserFrom.END_USER,
         stream=False,
         invoke_from=InvokeFrom.WEB_APP,
         extras={},

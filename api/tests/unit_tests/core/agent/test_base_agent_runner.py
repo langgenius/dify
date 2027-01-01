@@ -24,6 +24,7 @@ from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueMa
 from core.app.entities.app_invoke_entities import (
     AgentChatAppGenerateEntity,
     InvokeFrom,
+    UserFrom,
 )
 from core.model_manager import ModelInstance
 from core.tools.__base.tool import Tool
@@ -158,6 +159,7 @@ def _app_generate(
         inputs={},
         files=files or [],
         user_id="user",
+        user_from=UserFrom.ACCOUNT,
         stream=False,
         invoke_from=InvokeFrom.DEBUGGER,
     )

@@ -673,6 +673,7 @@ def _seed_pause(
                 inputs={},
                 files=[],
                 user_id=run.created_by,
+                user_from=UserFrom.END_USER,
                 stream=True,
                 invoke_from=InvokeFrom.WEB_APP,
                 workflow_run_id=run.id,
