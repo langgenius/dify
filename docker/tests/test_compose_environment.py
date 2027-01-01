@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,22 @@ class ComposeEnvironmentTests(unittest.TestCase):
         self.assertFalse((DOCKER_DIR / ".env.custom.example").exists())
         self.assertEqual(services["elasticsearch"]["environment"]["xpack.security.enabled"], "true")
         self.assertEqual(services["elasticsearch"]["environment"]["discovery.type"], "single-node")
+
+    def test_worker_healthcheck_targets_its_own_replica(self):
+        self.override_root({"COMPOSE_WORKER_HEALTHCHECK_DISABLED": "false"})
+        check = self.render()["worker"]["healthcheck"]
+        self.assertFalse(check.get("disable", False))
+        shell, command = check["test"]
+        self.assertEqual(shell, "CMD-SHELL")
+        # The root .env can override HOSTNAME, but Celery uses the system hostname.
+        result = subprocess.run(
+            ["sh", "-c", 'celery() { printf "%s\\n" "$@"; }\n' + command.replace("$$", "$")],
+            env={"HOSTNAME": "unrelated-host"},
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout.splitlines()[-2:], ["--destination", f"celery@{socket.gethostname()}"])
 
     def test_external_agent_worker_preserves_common_env_file_and_root_overrides(self):
         self.copy_template(
