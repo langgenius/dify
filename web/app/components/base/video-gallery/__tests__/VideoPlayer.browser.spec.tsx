@@ -153,3 +153,33 @@ it('keeps a rejected playback attempt retryable', async () => {
   await expect.poll(() => video.paused).toBe(false)
   await expect.element(screen.getByRole('button', { name: 'common.operation.pause' })).toBeVisible()
 })
+
+it('resets playback state when the source changes', async () => {
+  await page.viewport(640, 640)
+  const { screen, video } = await renderPlayer()
+  const progress = screen.getByTestId('video-progress-bar')
+  const progressBounds = progress.element().getBoundingClientRect()
+
+  video.playbackRate = 0.25
+  await screen.getByRole('button', { name: 'common.operation.play' }).click()
+  await expect.poll(() => video.paused).toBe(false)
+  await expect.element(screen.getByRole('button', { name: 'common.operation.pause' })).toBeVisible()
+
+  await userEvent.click(progress, {
+    position: { x: progressBounds.width * 0.5, y: progressBounds.height / 2 },
+  })
+  await expect.poll(() => video.seeking).toBe(false)
+  await expect
+    .poll(() => Number(progress.element().getAttribute('aria-valuenow')))
+    .toBeGreaterThan(0)
+
+  await screen.rerender(
+    <div style={{ width: '100vw' }}>
+      <VideoPlayer src={fixture().url} />
+    </div>,
+  )
+
+  await expect.element(screen.getByRole('button', { name: 'common.operation.play' })).toBeVisible()
+  await expect.element(progress).toHaveAttribute('aria-valuenow', '0')
+  await expect.element(screen.getByTestId('video-hover-time')).not.toBeInTheDocument()
+})

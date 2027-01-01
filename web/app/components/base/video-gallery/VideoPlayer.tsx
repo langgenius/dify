@@ -105,6 +105,16 @@ const VideoPlayer = ({ src, srcs }: VideoPlayerProps) => {
   })
   const toggleMuteLabel = t(($) => $['operation.toggleMute'], { ns: 'common' })
   const toggleFullscreenLabel = t(($) => $['operation.toggleFullscreen'], { ns: 'common' })
+  const sourceSignature = `${src ?? ''}\n${srcs?.join('\n') ?? ''}`
+  const [prevSourceSignature, setPrevSourceSignature] = useState(sourceSignature)
+  if (prevSourceSignature !== sourceSignature) {
+    setPrevSourceSignature(sourceSignature)
+    setIsPlaying(false)
+    setCurrentTime(0)
+    setDuration(0)
+    setHoverTime(null)
+    setIsDragging(false)
+  }
 
   useEffect(() => {
     const video = videoRef.current
