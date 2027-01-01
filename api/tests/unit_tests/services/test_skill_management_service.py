@@ -1880,26 +1880,38 @@ def test_build_assistant_attachment_context_extracts_docx_text() -> None:
 
 
 def test_build_assistant_attachment_context_extracts_xlsx_text() -> None:
-    payload = _zip_payload(
-        {
-            "xl/sharedStrings.xml": (
-                '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-                "<si><t>Forecast Q1</t></si>"
-                "</sst>"
-            ),
-            "xl/worksheets/sheet1.xml": (
-                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-                '<sheetData><row><c t="s"><v>0</v></c><c><v>42</v></c></row></sheetData>'
-                "</worksheet>"
-            ),
-        }
+    """Resolve each cell against the original shared string indices."""
+    cases = (
+        ("<si><t>Forecast Q1</t></si>", [0], "Forecast Q1\n42"),
+        (
+            '<si><r><t xml:space="preserve">Hello </t></r><r><t>world</t></r></si><si><t>Second</t></si>',
+            [0, 1],
+            "Hello world\nSecond\n42",
+        ),
+        ("<si/><si><t>Second</t></si>", [1, 1], "Second\nSecond\n42"),
+        (
+            '<si><t>漢字</t><rPh sb="0" eb="2"><t>かんじ</t></rPh></si><si><t>Second</t></si>',
+            [0, 1],
+            "漢字\nSecond\n42",
+        ),
     )
-
-    body = _attachment_context("forecast.xlsx", f"{_OPENXML}.spreadsheetml.sheet", payload)
-
-    assert "Forecast Q1" in body
-    assert "42" in body
-    assert "Binary attachment available" not in body
+    for shared_items, cell_indices, expected_text in cases:
+        payload = _zip_payload(
+            {
+                "xl/sharedStrings.xml": (
+                    f'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{shared_items}</sst>'
+                ),
+                "xl/worksheets/sheet1.xml": (
+                    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                    "<sheetData><row>"
+                    + "".join(f'<c t="s"><v>{index}</v></c>' for index in cell_indices)
+                    + "<c><v>42</v></c></row></sheetData>"
+                    "</worksheet>"
+                ),
+            }
+        )
+        body = _attachment_context("forecast.xlsx", f"{_OPENXML}.spreadsheetml.sheet", payload)
+        assert body == expected_text, shared_items
 
 
 def test_build_assistant_attachment_context_extracts_pptx_text() -> None:
