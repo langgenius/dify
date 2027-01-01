@@ -240,3 +240,30 @@ def test_node_data_reuses_input_and_action_identifier_validation() -> None:
                 UserActionConfig(id="approve", title="Approve again"),
             ],
         )
+
+
+def test_compiler_treats_output_slot_syntax_inside_interpolated_variables_as_literal_markdown() -> None:
+    node_data = _node_data(
+        form_content="User said: {{#start.msg#}}\n\nReason: {{#$output.reason#}}\n\nNote: {{#start.note#}}",
+        inputs=[ParagraphInputConfig(output_variable_name="reason")],
+    )
+
+    pool_unknown = VariablePool.empty()
+    pool_unknown.add(("start", "msg"), StringSegment(value="see {{#$output.injected#}}"))
+    pool_unknown.add(("start", "note"), StringSegment(value="trailing {{#$output.other#}}"))
+    resolved_unknown = compile_resolved_form(node_data, pool_unknown)
+    assert resolved_unknown.parts == (
+        MarkdownFragment(text="User said: see {{#$output.injected#}}\n\nReason: "),
+        ParagraphInput(output_variable_name="reason", resolved_default_value=None),
+        MarkdownFragment(text="\n\nNote: trailing {{#$output.other#}}"),
+    )
+
+    pool_duplicate = VariablePool.empty()
+    pool_duplicate.add(("start", "msg"), StringSegment(value="fake {{#$output.reason#}}"))
+    pool_duplicate.add(("start", "note"), StringSegment(value="ok"))
+    resolved_duplicate = compile_resolved_form(node_data, pool_duplicate)
+    assert resolved_duplicate.parts == (
+        MarkdownFragment(text="User said: fake {{#$output.reason#}}\n\nReason: "),
+        ParagraphInput(output_variable_name="reason", resolved_default_value=None),
+        MarkdownFragment(text="\n\nNote: ok"),
+    )
