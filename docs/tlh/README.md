@@ -166,4 +166,4 @@ Hung puj Datu'chugh, De' yIpegh. GitHub Security Advisories yIlo' 'ej ghoja'. [H
 
 ## chaw'
 
-Apache 2.0 chut lo' [Dify Open Source License](../../LICENSE). latlh chutmey ngaS je.
+[Apache License, Version 2.0](../../LICENSE)

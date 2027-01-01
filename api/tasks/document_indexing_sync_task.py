@@ -7,6 +7,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import delete, select
 
 from core.db.session_factory import get_session_maker, session_factory
+from core.logging import security_audit
 from core.rag.extractor.notion_extractor import NotionExtractor
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.application_services.data_sources import build_data_source_credentials
@@ -25,6 +26,7 @@ from services.knowledge.indexing.locks import (
     KnowledgeIndexingLockBusyError,
     document_index_lock_name,
 )
+from tasks.document_indexing_task import document_indexing_context
 
 logger = logging.getLogger(__name__)
 _NOTION_PREFLIGHT_ERROR = "Failed to inspect the Notion source before synchronization."
@@ -109,8 +111,8 @@ def _clean_and_reindex_notion_document(
                 except KnowledgeIndexingLeaseLostError:
                     session.rollback()
                     raise
-                except Exception:
-                    logger.exception("Failed to clean vector index for document %s", document_id)
+                except Exception as exc:
+                    security_audit.failure(logger, "rag.index_cleanup_failed", exc, document_id=document_id)
                     session.rollback()
                     document = session.scalar(
                         select(Document)
@@ -132,20 +134,22 @@ def _clean_and_reindex_notion_document(
             lease.assert_owned()
             session.execute(segment_delete_stmt)
             document_refs = [DatasetRef(document.tenant_id, document.dataset_id).document(document.id)]
+            batch_id = document.batch
             # Make the parsing state and segment deletion visible before extraction.
             session.commit()
 
             logger.info(click.style(f"Deleted segments for document {document_id}", fg="green"))
 
-            indexing_service.run(document_refs, owned_leases={document.id: lease})
+            with document_indexing_context(document_ref, batch_id):
+                indexing_service.run(document_refs, owned_leases={document.id: lease})
         end_at = time.perf_counter()
         logger.info(click.style(f"Sync completed for document {document_id} latency: {end_at - start_at}", fg="green"))
     except DocumentIsPausedError as ex:
-        logger.info(click.style(str(ex), fg="yellow"))
+        security_audit.failure(logger, "rag.indexing_paused", ex, level=logging.INFO, document_id=document_id)
     except KnowledgeIndexingLeaseLostError:
         raise
     except Exception as e:
-        logger.exception("document_indexing_sync_task failed for document_id: %s", document_id)
+        security_audit.failure(logger, "rag.sync_failed", e, document_id=document_id)
         with session_factory.create_session() as session:
             document = session.scalar(
                 select(Document)
@@ -228,6 +232,7 @@ def _run_document_indexing_sync_task(
         tenant_id = document.tenant_id
         index_type = document.doc_form
         resume_status = document.indexing_status
+        batch_id = document.batch
         document_ref = DatasetRef(tenant_id, dataset_id).document(document_id)
 
         segments = session.scalars(select(DocumentSegment).where(DocumentSegment.document_id == document_id)).all()
@@ -255,14 +260,15 @@ def _run_document_indexing_sync_task(
     }:
         indexing_service = build_document_indexing_service(session_factory=session_factory.get_session_maker())
         try:
-            if resume_status == IndexingStatus.INDEXING:
-                indexing_service.run_in_indexing_status(document_ref, owned_lease=lease)
-            elif resume_status == IndexingStatus.SPLITTING:
-                indexing_service.run_in_splitting_status(document_ref, owned_lease=lease)
-            else:
-                indexing_service.run([document_ref], owned_leases={document_id: lease})
+            with document_indexing_context(document_ref, batch_id):
+                if resume_status == IndexingStatus.INDEXING:
+                    indexing_service.run_in_indexing_status(document_ref, owned_lease=lease)
+                elif resume_status == IndexingStatus.SPLITTING:
+                    indexing_service.run_in_splitting_status(document_ref, owned_lease=lease)
+                else:
+                    indexing_service.run([document_ref], owned_leases={document_id: lease})
         except DocumentIsPausedError as error:
-            logger.info(click.style(str(error), fg="yellow"))
+            security_audit.failure(logger, "rag.indexing_paused", error, level=logging.INFO, document_id=document_id)
         return
 
     document_repository = SQLAlchemyDocumentRepository(session_factory=session_factory.get_session_maker())
@@ -275,12 +281,9 @@ def _run_document_indexing_sync_task(
         notion_access_token = datasource_provider_service.get_stored_notion_access_token(
             tenant_id=tenant_id, credential_id=credential_id
         )
-    except ValueError:
-        logger.exception(
-            "Datasource credential not found for document %s, tenant_id: %s, credential_id: %s",
-            document_id,
-            tenant_id,
-            credential_id,
+    except ValueError as exc:
+        security_audit.failure(
+            logger, "rag.datasource_credential_failed", exc, document_id=document_id, tenant_id=tenant_id
         )
 
         lease.assert_owned()
@@ -300,8 +303,8 @@ def _run_document_indexing_sync_task(
 
     try:
         last_edited_time = _validate_notion_last_edited_time(loader.get_notion_last_edited_time())
-    except Exception:
-        logger.exception("Failed to inspect Notion source before sync: document_id=%s", document_id)
+    except Exception as exc:
+        security_audit.failure(logger, "rag.sync_preflight_failed", exc, document_id=document_id)
         lease.assert_owned()
         outcome = document_repository.resolve_notion_sync_preflight_failure(
             document_ref,

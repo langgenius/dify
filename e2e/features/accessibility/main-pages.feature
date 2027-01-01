@@ -2,6 +2,7 @@
 Feature: Main page automated WCAG checks
   Axe checks only automatically detectable issues and does not establish WCAG conformance.
 
+  # spec: console-accessibility/main-page-checks
   Scenario Outline: <page> page has no automatically detectable WCAG Level <level> violations
     Given I am signed in as the default E2E admin
     When I open the "<page>" main page

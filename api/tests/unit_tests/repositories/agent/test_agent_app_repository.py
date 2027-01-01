@@ -5,7 +5,9 @@ from enum import StrEnum
 from uuid import uuid4
 
 import pytest
+from psycopg2.errors import StringDataRightTruncation
 from sqlalchemy import Select, event, select
+from sqlalchemy.exc import DataError
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from machinery.context import RequestContext
@@ -24,8 +26,10 @@ from models.model import App, AppMode, AppModelConfig, Tag
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_runtime_app import resolve_agent_runtime_app
 from services.agent.agent_app_contracts import AgentAppNotFoundError
+from services.agent.dsl_entities import AgentPackageMetadata
 from services.entities.agent_entities import AgentSoulConfig
 from services.entities.app_entities import AppListParams, UpdateAppParams
+from services.errors.app import AgentAppMetadataTooLongError
 from services.evaluation_service import EvaluationService
 from tests.helpers.unit.agent_model_factories import agent_soul_with_model, make_test_agent, make_test_agent_snapshot
 from tests.helpers.unit.model_factories import make_app
@@ -224,6 +228,40 @@ def agent_app_repo(sqlite_session_factory: sessionmaker[Session]) -> AgentAppRep
         session_factory=sqlite_session_factory,
         stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
     )
+
+
+def test_import_translates_truncation_on_agent_icon_update(
+    agent_app_repo: AgentAppRepository, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """A rejected package icon override rolls back the previously flushed Agent and App."""
+    background = "x" * 65
+
+    def reject_background(_mapper: object, _connection: object, agent: Agent) -> None:
+        """Fail only the second identity write, after the initial snapshot has been staged."""
+        if agent.icon_background == background:
+            raise DataError("update", {"icon_background": background}, StringDataRightTruncation())
+
+    event.listen(Agent, "before_update", reject_background)
+    try:
+        with pytest.raises(AgentAppMetadataTooLongError, match="too long"):
+            agent_app_repo.persist_import(
+                tenant_id="tenant-1",
+                account_id="account-1",
+                interface_language="en-US",
+                metadata=AgentPackageMetadata(name="Agent", icon_type="emoji", icon="🤖", icon_background=background),
+                app_metadata=AgentPackageMetadata(
+                    name="Agent", icon_type="emoji", icon="🤖", icon_background="#ffffff"
+                ),
+                soul=AgentSoulConfig(),
+                allow_premium_site_settings=False,
+                site_data=None,
+            )
+    finally:
+        event.remove(Agent, "before_update", reject_background)
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(Agent.id)) is None
+        assert session.scalar(select(App.id)) is None
+        assert session.scalar(select(AgentConfigSnapshot.id)) is None
 
 
 @pytest.fixture

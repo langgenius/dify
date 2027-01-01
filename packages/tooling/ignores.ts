@@ -13,16 +13,10 @@ export const nonFrontendDirectoryIgnores = [
   'docs/**',
   'scripts/**/*',
   'sdks/php-client/**',
-  'sdks/python-client/**',
 ]
 
 /** Root and directory non-frontend paths excluded from repository formatting. */
-export const nonFrontendIgnores = [
-  ...nonFrontendDirectoryIgnores,
-  '/*.md',
-  'codecov.yml',
-  'depot.json',
-]
+export const nonFrontendIgnores = [...nonFrontendDirectoryIgnores, '/*.md', 'depot.json']
 
 /** Build outputs and generated artifacts shared across formatting and linting. */
 export const generatedBuildIgnores = [

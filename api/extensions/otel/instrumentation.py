@@ -26,6 +26,14 @@ from extensions.otel.workflow_collaboration import init_workflow_collaboration_m
 logger = logging.getLogger(__name__)
 
 
+def should_start_span() -> bool:
+    """Allow new roots and sampled children only when Dify instrumentation is enabled."""
+    if not (dify_config.ENABLE_OTEL or is_instrument_flag_enabled()):
+        return False
+    parent = get_current_span().get_span_context()
+    return not parent.is_valid or parent.trace_flags.sampled
+
+
 def set_correlation_span_attributes() -> None:
     """Enrich a recording span only when manual or external instrumentation is enabled."""
     if not (dify_config.ENABLE_OTEL or is_instrument_flag_enabled()):
@@ -40,6 +48,15 @@ def set_correlation_span_attributes() -> None:
             DifySpanAttributes.REQUEST_ID: context.request_id,
             DifySpanAttributes.APP_ID: context.app_id,
             DifySpanAttributes.WORKFLOW_RUN_ID: context.workflow_run_id,
+            DifySpanAttributes.WORKFLOW_ID: context.workflow_id,
+            DifySpanAttributes.NODE_ID: context.node_id,
+            DifySpanAttributes.NODE_EXECUTION_ID: context.node_execution_id,
+            DifySpanAttributes.NODE_ATTEMPT_ID: context.node_attempt_id,
+            DifySpanAttributes.CALLER_WORKFLOW_ID: context.caller_workflow_id,
+            DifySpanAttributes.CALLER_NODE_EXECUTION_ID: context.caller_node_execution_id,
+            DifySpanAttributes.INVOCATION_ID: context.invocation_id,
+            DifySpanAttributes.PARENT_INVOCATION_ID: context.parent_invocation_id,
+            DifySpanAttributes.CALLBACK_ATTEMPT_ID: context.callback_attempt_id,
             DifySpanAttributes.TENANT_ID: identity.tenant_id,
             DifySpanAttributes.USER_ID: identity.user_id,
             DifySpanAttributes.USER_TYPE: identity.user_type,
@@ -95,6 +112,7 @@ class ExceptionLoggingHandler(logging.Handler):
 
     @override
     def emit(self, record: logging.LogRecord) -> None:
+        """Keep exception bodies off workflow and plugin spans even when a dependency logs them."""
         with contextlib.suppress(Exception):
             if not record.exc_info:
                 return
@@ -103,6 +121,13 @@ class ExceptionLoggingHandler(logging.Handler):
 
             span = get_current_span()
             if not span or not span.is_recording():
+                return
+
+            context = get_logging_context()
+            if context.workflow_run_id or context.node_execution_id or context.invocation_id:
+                span.set_status(StatusCode.ERROR)
+                if record.exc_info[0]:
+                    span.set_attribute(DifySpanAttributes.ERROR_CLASS, record.exc_info[0].__name__)
                 return
 
             # Record exception on the current span instead of creating a new one

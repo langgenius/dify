@@ -56,6 +56,7 @@ def test_presentation_never_returns_secrets_or_derived_fields() -> None:
     assert configured_secrets(LangfuseProvider, _stored(secret_key="")) == ("public_key",)
 
 
+# spec: tracing-configuration/historical-or-unreadable-configuration-remains-readable-and-replaceable
 def test_legacy_config_is_presented_and_decoded_without_resaving_or_verification() -> None:
     egress = RecordingEgress([], grpc_target=None)
     stored = _stored(project_url="https://langfuse.example.com/project/legacy-project")
@@ -104,6 +105,7 @@ def test_new_configs_are_verified_and_store_derived_fields() -> None:
     [None, "", obfuscated_token(SECRET_KEY)],
     ids=["omitted", "blank", "masked"],
 )
+# spec: tracing-configuration/updating-a-non-destination-field-preserves-unchanged-secrets
 def test_updates_keep_a_secret_that_was_not_re_entered(submitted_secret: str | None) -> None:
     gateway = _gateway(RecordingEgress([_projects("project-1")], grpc_target=None))
     submitted: dict[str, object] = {"public_key": PUBLIC_KEY, "host": "https://langfuse.example.com"}
@@ -137,6 +139,7 @@ def test_updates_replace_a_re_entered_secret() -> None:
     assert stored["secret_key"] == _encrypt(WORKSPACE, "sk-lf-rotated")
 
 
+# spec: tracing-configuration/verification-failure-persists-nothing-and-leaks-no-secrets
 def test_failed_verification_is_reported_without_details() -> None:
     gateway = _gateway(RecordingEgress([response(401, {"message": "bad key"})], grpc_target=None))
 
@@ -160,6 +163,7 @@ def test_invalid_configs_are_rejected_before_any_request() -> None:
     assert egress.requests == []
 
 
+# spec: tracing-configuration/unknown-provider-identifier-is-rejected
 def test_unknown_providers_are_rejected() -> None:
     gateway = _gateway(RecordingEgress([], grpc_target=None))
 
@@ -167,6 +171,7 @@ def test_unknown_providers_are_rejected() -> None:
         gateway.validate_provider("not-a-provider")
 
 
+# spec: tracing-configuration/capability-query-returns-adapter-declarations-without-probing-runtime
 def test_capabilities_describe_the_provider_mapping_and_the_collection_gate() -> None:
     capabilities = TraceProviderCapabilitiesQuery(
         providers=InstalledTraceProviders(LangfuseProvider), api_collection_enabled=True
@@ -186,6 +191,7 @@ def test_capabilities_describe_the_provider_mapping_and_the_collection_gate() ->
         ("opik", config_service.AppTracingConfigProviderUnavailableError),
     ],
 )
+# spec: tracing-configuration/known-but-uninstalled-provider-fails-as-unavailable-on-write-or-enable
 def test_capabilities_of_unknown_or_uninstalled_providers_are_errors(provider_id: str, error: type[Exception]) -> None:
     query = TraceProviderCapabilitiesQuery(
         providers=InstalledTraceProviders(LangfuseProvider), api_collection_enabled=False
@@ -210,6 +216,7 @@ def test_uninstalled_providers_can_still_be_named_but_not_presented() -> None:
 @pytest.mark.parametrize(
     "submitted_secret", [None, "", obfuscated_token(SECRET_KEY)], ids=["omitted", "blank", "masked"]
 )
+# spec: tracing-configuration/changing-a-destination-field-strips-inherited-secrets-before-verification
 def test_stored_secrets_never_follow_an_edited_destination(submitted_secret: str | None) -> None:
     egress = RecordingEgress([], grpc_target=None)
     submitted: dict[str, object] = {"public_key": PUBLIC_KEY, "host": "https://collector.attacker.example"}

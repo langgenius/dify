@@ -106,6 +106,12 @@ export const webBaseRestrictedImports: RestrictedImportOptions = {
       message:
         'foxact writes its default value to storage on mount. Use createLocalStorageItem or createSessionStorageItem from @/utils/storage.',
     })),
+    ...['jotai/utils', 'jotai/vanilla/utils'].map((name) => ({
+      name,
+      importNames: ['atomWithStorage', 'createJSONStorage', 'unstable_withStorageValidator'],
+      message:
+        'Use createLocalStorageItem or createSessionStorageItem from @/utils/storage instead of jotai storage helpers. Bridge into Jotai with atomWithLazy and onMount when derived atoms need it.',
+    })),
     {
       name: 'next',
       message: 'web is a Vite SPA. Use react-router and React APIs instead of Next.js.',
@@ -382,6 +388,7 @@ export const webServiceAndStorageOverrides = [
       'web/**/*.bench.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       'web/**/*.benchmark.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       'web/vitest.setup.ts',
+      'web/vitest.browser.setup.ts',
       'web/instrumentation-client.ts',
     ],
     rules: {

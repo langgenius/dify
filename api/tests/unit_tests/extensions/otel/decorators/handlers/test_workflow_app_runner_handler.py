@@ -70,6 +70,7 @@ def test_workflow_log_scope_without_tracing(
     assert json.loads(event)["attributes"] == {
         "request_id": "api-request",
         "app_id": entity.app_config.app_id,
+        "workflow_id": entity.app_config.workflow_id,
         "workflow_run_id": entity.workflow_execution_id,
     }
     assert not memory_span_exporter.get_finished_spans()
@@ -101,7 +102,12 @@ def test_chat_runner_scope_unwinds_on_error(
 
     def fail(runner: ChatRunner) -> None:
         ctx = get_logging_context()
-        assert ctx.attributes() == {"request_id": "request", "app_id": "app", "workflow_run_id": "run"}
+        assert ctx.execution_attributes() == {
+            "request_id": "request",
+            "app_id": "app",
+            "workflow_id": "workflow",
+            "workflow_run_id": "run",
+        }
         assert ctx.identity.tenant_id == "tenant"
         raise ValueError("workflow failed")
 

@@ -11,11 +11,14 @@ from typing import Annotated, Any
 
 from celery import Task, shared_task
 from flask import current_app, json
+from opentelemetry import trace
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic import BaseModel, Discriminator, Field, Tag
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
@@ -31,10 +34,17 @@ from core.app.entities.app_invoke_entities import (
 from core.app.entities.task_entities import WorkflowFinishStreamResponse, WorkflowStartStreamResponse
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
 from core.app.layers.trigger_post_layer import TriggerPostLayer
-from core.logging.context import get_request_id, workflow_logging_context
+from core.logging.context import (
+    get_logging_context,
+    get_request_id,
+    is_trace_correlation_suppressed,
+    validate_request_id,
+    workflow_logging_context,
+)
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from extensions.otel.instrumentation import bind_authenticated_context, set_correlation_span_attributes
+from extensions.otel.runtime import is_instrument_flag_enabled
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
 from graphon.entities import WorkflowStartReason
@@ -68,6 +78,7 @@ from services.workflow_test_execution import require_workflow_test_credentials
 from tasks.workflow_execution_contract import RESUME_APP_EXECUTION_TASK, WORKFLOW_BASED_APP_EXECUTION_QUEUE
 
 logger = logging.getLogger(__name__)
+_TRACE_CONTEXT = TraceContextTextMapPropagator()
 
 
 class _UserType(StrEnum):
@@ -126,6 +137,12 @@ class AppExecutionParams(BaseModel):
     workflow_run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     # The subscription callback or fallback timer can publish after HTTP teardown.
     request_id: str | None = None
+    traceparent: str = ""
+    tracestate: str = ""
+    caller_workflow_id: str = ""
+    caller_node_execution_id: str = ""
+    invocation_id: str = ""
+    parent_invocation_id: str = ""
 
     @classmethod
     def new(
@@ -141,6 +158,7 @@ class AppExecutionParams(BaseModel):
         workflow_run_id: str | None = None,
         connection_context: ConnectionExecutionContext | None = None,
     ):
+        """Capture only admitted workflow and trace identifiers before a delayed publication."""
         user_params: _Account | _EndUser
         match user:
             case Account():
@@ -149,6 +167,10 @@ class AppExecutionParams(BaseModel):
                 user_params = _EndUser(end_user_id=user.id)
             case _:
                 raise AssertionError("this statement should be unreachable.")
+        context = get_logging_context().for_tenant(app_model.tenant_id)
+        carrier: dict[str, str] = {}
+        if (dify_config.ENABLE_OTEL or is_instrument_flag_enabled()) and not is_trace_correlation_suppressed():
+            _TRACE_CONTEXT.inject(carrier)
         return cls(
             app_id=app_model.id,
             workflow_id=workflow.id,
@@ -163,7 +185,32 @@ class AppExecutionParams(BaseModel):
             root_node_id=root_node_id,
             workflow_run_id=workflow_run_id or str(uuid.uuid4()),
             request_id=get_request_id() or None,
+            traceparent=carrier.get("traceparent", ""),
+            tracestate=carrier.get("tracestate", ""),
+            caller_workflow_id=context.workflow_id if context.node_execution_id else context.caller_workflow_id,
+            caller_node_execution_id=context.node_execution_id or context.caller_node_execution_id,
+            invocation_id=context.invocation_id,
+            parent_invocation_id=context.parent_invocation_id,
         )
+
+    @contextlib.contextmanager
+    def restore_trace(self) -> Generator[None]:
+        """Keep a linked Celery span, or restore the original W3C parent when publication lost it."""
+        if (
+            self.traceparent
+            and not is_trace_correlation_suppressed()
+            and (dify_config.ENABLE_OTEL or is_instrument_flag_enabled())
+        ):
+            carrier = {"traceparent": self.traceparent}
+            if self.tracestate:
+                carrier["tracestate"] = self.tracestate
+            parent = trace.get_current_span(_TRACE_CONTEXT.extract(carrier))
+            remote = parent.get_span_context()
+            if remote.is_valid and remote.trace_id != trace.get_current_span().get_span_context().trace_id:
+                with trace.use_span(parent, record_exception=False, set_status_on_exception=False):
+                    yield
+                return
+        yield
 
 
 class _AppRunner:
@@ -622,13 +669,21 @@ def workflow_based_app_execution_task(
 
     exec_params = AppExecutionParams.model_validate_json(payload)
     user = exec_params.user
-    with workflow_logging_context(
-        request_id=exec_params.request_id,
-        tenant_id=exec_params.tenant_id,
-        app_id=exec_params.app_id,
-        workflow_run_id=exec_params.workflow_run_id,
-        user_id=user.user_id if isinstance(user, _Account) else user.end_user_id,
-        user_type="account" if isinstance(user, _Account) else "enduser",
+    with (
+        exec_params.restore_trace(),
+        workflow_logging_context(
+            request_id=exec_params.request_id,
+            tenant_id=exec_params.tenant_id,
+            app_id=exec_params.app_id,
+            workflow_id=exec_params.workflow_id,
+            workflow_run_id=exec_params.workflow_run_id,
+            caller_workflow_id=validate_request_id(exec_params.caller_workflow_id),
+            caller_node_execution_id=validate_request_id(exec_params.caller_node_execution_id),
+            invocation_id=validate_request_id(exec_params.invocation_id),
+            parent_invocation_id=validate_request_id(exec_params.parent_invocation_id),
+            user_id=user.user_id if isinstance(user, _Account) else user.end_user_id,
+            user_type="account" if isinstance(user, _Account) else "enduser",
+        ),
     ):
         set_correlation_span_attributes()
         logger.info("Starting workflow execution for run %s", exec_params.workflow_run_id)

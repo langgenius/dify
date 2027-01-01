@@ -62,7 +62,6 @@ catalog:
   '@tailwindcss/postcss': 4.3.5
   '@tailwindcss/vite': 4.3.5
   '@tanstack/eslint-plugin-query': 5.108.9
-  '@tanstack/form-core': 1.33.6
   '@tanstack/query-core': 5.108.9
   '@tanstack/react-form': 1.33.6
   '@tanstack/react-hotkeys': 1.0.1

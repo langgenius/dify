@@ -166,4 +166,4 @@ Laporkan kerentanan secara privat melalui GitHub Security Advisories. Ikuti [keb
 
 ## Lisensi
 
-[Dify Open Source License](../../LICENSE) didasarkan pada Apache 2.0 dengan beberapa ketentuan tambahan.
+[Apache License, Version 2.0](../../LICENSE)

@@ -265,7 +265,7 @@ const setupConnections = ({
     edges: [],
     hooksStoreProps: { doSyncWorkflowDraft: sync },
     queryClient,
-    initialStoreState: { previewPanelWidth: 480, workflowCanvasWidth: 1000 },
+    initialStoreState: { workflowCanvasWidth: 1000 },
   })
   return { sync, chatRef }
 }

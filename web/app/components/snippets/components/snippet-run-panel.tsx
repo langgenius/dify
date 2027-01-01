@@ -5,18 +5,17 @@ import { Button } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import copy from 'copy-to-clipboard'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useStore as useReactFlowStore } from 'reactflow'
 import { useCheckInputsForms } from '@/app/components/base/chat/chat/check-input-forms-hooks'
 import { getProcessedInputs } from '@/app/components/base/chat/chat/utils'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import ResizeHandle from '@/app/components/base/resize-handle'
+import { ResizeHandle } from '@/app/components/base/resize-handle'
 import { TestRunGuidanceCard } from '@/app/components/evaluation/test-run-guidance-card'
 import { useWorkflowInteractions } from '@/app/components/workflow/hooks/use-workflow-panel-interactions'
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
 import FormItem from '@/app/components/workflow/nodes/_base/components/before-run-form/form-item'
-import { getPreviewPanelMaxWidth } from '@/app/components/workflow/panel/panel-width'
+import { usePreviewPanelWidth } from '@/app/components/workflow/panel/panel-width'
 import { EmptyTracing } from '@/app/components/workflow/run/empty-tracing'
 import ResultPanel from '@/app/components/workflow/run/result-panel'
 import ResultText from '@/app/components/workflow/run/result-text'
@@ -78,21 +77,16 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
   const { checkInputsForm } = useCheckInputsForms()
   const workflowRunningData = useStore((s) => s.workflowRunningData)
   const showInputsPanel = useStore((s) => s.showInputsPanel)
-  const workflowCanvasWidth = useStore((s) => s.workflowCanvasWidth)
-  const panelWidth = useStore((s) => s.previewPanelWidth)
-  const setPreviewPanelWidth = useStore((s) => s.setPreviewPanelWidth)
-  const hasSelectedNode = useReactFlowStore((s) => s.getNodes().some((node) => node.data.selected))
+  const panelWidth = usePreviewPanelWidth()
   const evaluationGuidanceHref =
     workflowRunningData?.result.status === WorkflowRunningStatus.Succeeded
       ? evaluationHref
       : undefined
-  const maxPanelWidth = getPreviewPanelMaxWidth(workflowCanvasWidth, hasSelectedNode)
 
   const previewFields = buildPreviewFields(fields)
   const initialInputs = useMemo(() => buildInitialInputs(previewFields), [previewFields])
   const [inputOverrides, setInputOverrides] = useState<Record<string, unknown> | null>(null)
   const [selectedTab, setSelectedTab] = useState<string | null>(null)
-  const [isResizing, setIsResizing] = useState(false)
   const inputPanelRef = useRef<HTMLDivElement>(null)
   const isInitialMountRef = useRef(true)
 
@@ -128,34 +122,6 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
     })
   }
 
-  const startResizing = (e: React.MouseEvent) => {
-    e.preventDefault()
-    setIsResizing(true)
-  }
-
-  const stopResizing = useCallback(() => {
-    setIsResizing(false)
-  }, [])
-
-  const resize = useCallback(
-    (e: MouseEvent) => {
-      if (!isResizing) return
-
-      const newWidth = window.innerWidth - e.clientX
-      if (newWidth >= 400 && newWidth <= maxPanelWidth) setPreviewPanelWidth(newWidth)
-    },
-    [isResizing, setPreviewPanelWidth, maxPanelWidth],
-  )
-
-  useEffect(() => {
-    window.addEventListener('mousemove', resize)
-    window.addEventListener('mouseup', stopResizing)
-    return () => {
-      window.removeEventListener('mousemove', resize)
-      window.removeEventListener('mouseup', stopResizing)
-    }
-  }, [resize, stopResizing])
-
   useEffect(() => {
     if (!isInitialMountRef.current) return
     isInitialMountRef.current = false
@@ -169,19 +135,8 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
     <div
       id={panelId}
       className="relative flex h-full flex-col rounded-s-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-xl"
-      style={{ width: `${panelWidth}px` }}
+      style={{ width: `${panelWidth.value}px` }}
     >
-      <ResizeHandle
-        side="left"
-        value={panelWidth}
-        min={400}
-        max={maxPanelWidth}
-        controls={panelId}
-        label={t(($) => $['singleRun.testRun'], { ns: 'workflow' })}
-        onResize={setPreviewPanelWidth}
-        className="absolute inset-s-0.75 top-1/2 bottom-0 z-50 h-6 w-0.75 cursor-col-resize bg-state-base-handle"
-        onMouseDown={startResizing}
-      />
       <div className="flex items-center justify-between p-4 pb-1 text-base font-semibold text-text-primary">
         {`Test Run${formatWorkflowRunIdentifier(workflowRunningData?.result.finished_at, workflowRunningData?.result.status)}`}
         <IconButton
@@ -337,6 +292,12 @@ const SnippetRunPanel = ({ fields, evaluationHref }: SnippetRunPanelProps) => {
           </TabsPanel>
         </div>
       </Tabs>
+      <ResizeHandle
+        side="inline-start"
+        {...panelWidth}
+        aria-controls={panelId}
+        aria-label={t(($) => $['singleRun.testRun'], { ns: 'workflow' })}
+      />
     </div>
   )
 }
