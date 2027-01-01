@@ -812,7 +812,7 @@ class TestSaveMessage:
 
         saved = _saved(sqlite_session)
         assert saved.message == [{"role": "user", "text": "question", "files": []}]
-        assert saved.answer == "{name} hello"
+        assert saved.answer == "{{name}} hello"
         assert saved.message_tokens == 3
         assert saved.message_unit_price == Decimal("0.25")
         assert saved.message_price_unit == Decimal("0.01")
@@ -836,6 +836,19 @@ class TestSaveMessage:
             "reasoning": {},
         }
         assert responses[-1].files == []
+
+    def test_save_message_preserves_literal_template_text_in_answer(
+        self, sqlite_session: Session, stored_message: _StoreMessage
+    ) -> None:
+        """A streamed answer with literal {{...}} template text is stored exactly as generated."""
+        stored_message()
+        pipeline = _make_pipeline()
+        raw_answer = "Call me at {{baseUrl}}/api or see <h1>{{title}}</h1>"
+
+        _stream(pipeline, _end(raw_answer, usage=_USAGE.model_copy()))
+
+        # The stored answer must byte-match the streamed text, double braces included.
+        assert _saved(sqlite_session).answer == raw_answer
 
     @pytest.mark.parametrize(
         ("stopped_by", "prompt_tokens", "answer_tokens", "total_price"),
