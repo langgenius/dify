@@ -30,7 +30,6 @@ import { usePluginDependencies } from './plugin-dependency/hooks'
 import {
   getImportNotificationPayload,
   isImportCompleted,
-  normalizeWorkflowFeatures,
   validateDSLContent,
 } from './update-dsl-modal.helpers'
 import { initialEdges, initialNodes } from './utils/workflow-init'
@@ -78,7 +77,7 @@ function UpdateDSLModal({
         nodes: importedNodes,
         edges: importedEdges,
         viewport,
-        features: normalizeWorkflowFeatures(features),
+        features,
         hash,
         conversation_variables: conversation_variables || [],
         environment_variables: environment_variables || [],

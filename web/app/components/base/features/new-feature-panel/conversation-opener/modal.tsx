@@ -48,10 +48,10 @@ const OpeningSettingModal = ({
     data.suggested_questions || [],
   )
   const [notIncludeKeys, setNotIncludeKeys] = useState<string[]>([])
-  const isSaveDisabled = !tempValue.trim()
+  const isSaveDisabled =
+    !tempValue.trim() && !tempSuggestedQuestions.some((question) => question.trim())
 
   const handleSave = (ignoreVariablesCheck?: boolean) => {
-    // Prevent saving if opening statement is empty
     if (isSaveDisabled) return
 
     if (!ignoreVariablesCheck) {

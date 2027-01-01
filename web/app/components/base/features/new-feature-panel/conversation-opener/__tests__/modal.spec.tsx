@@ -81,19 +81,31 @@ describe('OpeningSettingModal', () => {
     })
   })
 
-  it.each(['', '   '])('prevents saving an empty opener (%j)', async (opening_statement) => {
+  it.each(['', '   '])(
+    'prevents saving an empty opener without questions (%j)',
+    async (opening_statement) => {
+      const user = userEvent.setup()
+      const onSave = vi.fn()
+      render(
+        <OpeningSettingModal
+          data={{ ...defaultData, opening_statement, suggested_questions: ['', '   '] }}
+          onSave={onSave}
+          onCancel={vi.fn()}
+        />,
+      )
+      expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeDisabled()
+      await save(user)
+      expect(onSave).not.toHaveBeenCalled()
+    },
+  )
+
+  it('saves suggested questions without an opener', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn()
-    render(
-      <OpeningSettingModal
-        data={{ ...defaultData, opening_statement }}
-        onSave={onSave}
-        onCancel={vi.fn()}
-      />,
-    )
-    expect(screen.getByRole('button', { name: 'common.operation.save' })).toBeDisabled()
+    const data = { ...defaultData, opening_statement: '' }
+    render(<OpeningSettingModal data={data} onSave={onSave} onCancel={vi.fn()} />)
     await save(user)
-    expect(onSave).not.toHaveBeenCalled()
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(data)
   })
 
   it.each([[], undefined])(
