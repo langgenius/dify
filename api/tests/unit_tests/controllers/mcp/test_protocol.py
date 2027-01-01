@@ -6,11 +6,15 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from controllers.mcp.mcp import (
+    CitationDict,
     ToolArgumentsDict,
     build_parameter_schema,
     convert_input_form_to_parameters,
+    extract_answer_and_citations,
     extract_answer_from_response,
+    extract_citations,
     extract_structured_output,
+    format_citation_sources,
     handle_call_tool,
     handle_initialize,
     handle_list_tools,
@@ -34,11 +38,9 @@ _QUERY_ONLY_SCHEMA: dict[str, JsonValue] = {
 }
 
 
-def _call_tool_request() -> types.ClientRequest:
+def _call_tool_request(query: str = "test question") -> types.ClientRequest:
     return types.ClientRequest(
-        root=types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
+        root=types.CallToolRequest(params=types.CallToolRequestParams(name="test_app", arguments={"query": query}))
     )
 
 
@@ -66,10 +68,16 @@ class TestHandleMCPRequest:
         self.end_user = EndUser()
 
     def _handle(
-        self, request: types.ClientRequest, *, request_id: int | str = 123
+        self,
+        request: types.ClientRequest,
+        *,
+        request_id: int | str = 123,
+        protocol_version: str = types.DEFAULT_NEGOTIATED_VERSION,
     ) -> types.JSONRPCResponse | types.JSONRPCError:
-        """Dispatch without naming a protocol version, so the default one applies."""
-        return handle_mcp_request(self.session, self.app, request, [], self.mcp_server, self.end_user, request_id)
+        """Dispatch with an explicit protocol version, or the default one when omitted."""
+        return handle_mcp_request(
+            self.session, self.app, request, [], self.mcp_server, self.end_user, request_id, protocol_version
+        )
 
     @pytest.mark.parametrize("request_id", [123, "req-2"])
     def test_ping_initialize_and_list_tools(self, request_id: int | str) -> None:
@@ -140,6 +148,67 @@ class TestHandleMCPRequest:
 
         # Verify AppGenerateService was called
         app_generation.generate.assert_called_once()
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_handle_call_tool_request_includes_retrieval_citations(self, application_services: Mock) -> None:
+        application_services.return_value.app_generation.generate.return_value = {
+            "answer": "Move your hand below the rearview mirror.",
+            "metadata": {
+                "retriever_resources": [
+                    {
+                        "position": 1,
+                        "dataset_name": "vehicle-manuals",
+                        "document_name": "vehicle-manual.pdf",
+                        "title": "Reading lights",
+                        "page": 272,
+                        "score": 0.7,
+                        "content": "Move your hand below the rearview mirror.",
+                        "dataset_id": "internal-dataset-id",
+                        "segment_id": "internal-segment-id",
+                    }
+                ]
+            },
+        }
+
+        result = self._handle(
+            _call_tool_request("How do I turn on the reading light?"), protocol_version="2025-06-18"
+        )
+
+        assert isinstance(result, types.JSONRPCResponse)
+        assert result.result["content"] == [
+            {"type": "text", "text": "Move your hand below the rearview mirror."},
+            {"type": "text", "text": "Sources:\n[1] vehicle-manual.pdf - Reading lights - page 272"},
+        ]
+        assert result.result["structuredContent"] == {
+            "answer": "Move your hand below the rearview mirror.",
+            "citations": [
+                {
+                    "position": 1,
+                    "dataset_name": "vehicle-manuals",
+                    "document_name": "vehicle-manual.pdf",
+                    "title": "Reading lights",
+                    "page": 272,
+                    "score": 0.7,
+                    "content": "Move your hand below the rearview mirror.",
+                }
+            ],
+        }
+
+    @patch("extensions.ext_application_services.application_services")
+    def test_handle_call_tool_request_legacy_client_receives_text_sources(self, application_services: Mock) -> None:
+        application_services.return_value.app_generation.generate.return_value = {
+            "answer": "test answer",
+            "metadata": {"retriever_resources": [{"document_name": "manual.pdf", "page": 10}]},
+        }
+
+        result = self._handle(_call_tool_request(), protocol_version="2024-11-05")
+
+        assert isinstance(result, types.JSONRPCResponse)
+        assert "structuredContent" not in result.result
+        assert result.result["content"] == [
+            {"type": "text", "text": "test answer"},
+            {"type": "text", "text": "Sources:\n[1] manual.pdf - page 10"},
+        ]
 
     @patch("extensions.ext_application_services.application_services")
     def test_handle_call_tool_returns_trigger_workflow_business_error(self, application_services: Mock) -> None:
@@ -388,6 +457,60 @@ class TestUtilityFunctions:
             response.close()
 
         assert result == "thinking...more thinking"
+
+    def test_extract_answer_and_citations_from_streaming_response(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        app = App(mode=AppMode.AGENT_CHAT)
+        events = [
+            'data: {"event": "agent_message", "answer": "answer"}',
+            'data: {"event": "message_end", "metadata": {"retriever_resources": '
+            '[{"document_name": "manual.pdf", "page": 10, "content": "source"}]}}',
+        ]
+
+        monkeypatch.setattr(RateLimit, "_instance_dict", {})
+        rate_limit = RateLimit(client_id="mcp-citation-stream-fixture", max_active_requests=0)
+        response = RateLimitGenerator(
+            rate_limit=rate_limit, generator=(item for item in events), request_id=rate_limit.enter()
+        )
+        try:
+            answer, citations = extract_answer_and_citations(app, response)
+        finally:
+            response.close()
+
+        assert answer == "answer"
+        assert citations == [{"document_name": "manual.pdf", "page": 10, "content": "source"}]
+
+    def test_extract_citations_deduplicates_and_excludes_internal_ids(self) -> None:
+        resource = {
+            "position": 1,
+            "dataset_name": "manuals",
+            "document_name": "manual.pdf",
+            "page": 10,
+            "content": "source",
+            "dataset_id": "private-dataset-id",
+            "segment_id": "private-segment-id",
+        }
+        response = {"metadata": {"retriever_resources": [resource, resource]}}
+
+        assert extract_citations(response) == [
+            {
+                "position": 1,
+                "dataset_name": "manuals",
+                "document_name": "manual.pdf",
+                "page": 10,
+                "content": "source",
+            }
+        ]
+
+    def test_format_citation_sources_falls_back_to_dataset_name(self) -> None:
+        assert format_citation_sources([{"dataset_name": "manuals"}]) == "Sources:\n[1] manuals"
+
+    def test_format_citation_sources_deduplicates_segments_from_the_same_document(self) -> None:
+        citations: list[CitationDict] = [
+            {"document_name": "manual.pdf", "content": "first segment"},
+            {"document_name": "manual.pdf", "content": "second segment"},
+        ]
+
+        assert format_citation_sources(citations) == "Sources:\n[1] manual.pdf"
 
     def test_extract_structured_output_workflow(self) -> None:
         """Workflow mode exposes the raw outputs mapping as structured content."""
