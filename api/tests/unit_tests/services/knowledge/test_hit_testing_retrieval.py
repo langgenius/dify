@@ -1,6 +1,7 @@
 """Real persistence boundaries before retrieval content, signing, and authorization."""
 
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import datetime
 from unittest.mock import create_autospec
 
@@ -13,7 +14,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.index_processor.constant.doc_type import DocType
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.models.document import Document as RetrievalDocument
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -264,6 +265,54 @@ def test_invalid_segment_and_child_owners_never_reach_response_or_authorization(
     assert [record.segment.content for record in records] == ["safe-segment"]
     assert records[0].score == 0.8
     assert [child.content for child in records[0].child_chunks] == (["safe-child"] if parent_child else [])
+
+
+# spec: classic-knowledge-retrieval/preserve-keyword-rank-in-an-economy-hit-test
+def test_economy_hit_test_preserves_unscored_keyword_rank(
+    gateway: DatasetHitTestingGateway,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Only the troubleshooting paragraph matches both terms in this deployment guide query.
+    ranked = [
+        ("common-issues", "common-issues-9"),
+        ("environments", "environments-52"),
+        ("environments", "environments-71"),
+    ]
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get_one(Dataset, REF.dataset_id)
+        dataset.indexing_technique = IndexTechniqueType.ECONOMY
+        session.add_all([_document("environments"), _document("common-issues")])
+        session.add_all(_segment(node_id, node_id, document_id) for document_id, node_id in ranked)
+
+    # Force a different row order without depending on SQLite's query plan.
+    snapshot = SQLAlchemySegmentRepository(session_factory=sqlite_session_factory).get_retrieval_snapshot(
+        REF, node_pairs=ranked, summary_pairs=(), attachment_pairs=()
+    )
+    by_node = {segment.index_node_id: segment for segment in snapshot.segments}
+    reversed_rows = tuple(by_node[node_id] for _, node_id in reversed(ranked))
+    monkeypatch.setattr(
+        SQLAlchemySegmentRepository,
+        "get_retrieval_snapshot",
+        create_autospec(
+            SQLAlchemySegmentRepository.get_retrieval_snapshot, return_value=replace(snapshot, segments=reversed_rows)
+        ),
+    )
+
+    hits = [
+        RetrievalDocument(
+            page_content=node_id,
+            metadata={"dataset_id": REF.dataset_id, "document_id": document_id, "doc_id": node_id},
+        )
+        for document_id, node_id in ranked
+    ]
+    monkeypatch.setattr(RetrievalService, "retrieve", create_autospec(RetrievalService.retrieve, return_value=hits))
+    request = HitTestingRequest("节点执行超时", {"search_method": "keyword_search", "top_k": 3}, None, None)
+    with bind_file_access_scope(_scope()):
+        response = HitTestingResponse.model_validate(gateway.retrieve(CONTEXT, REF, request).response)
+    records = [record for record in response.records if isinstance(record, HitTestingRecord)]
+    assert [record.segment.id for record in records] == [node_id for _, node_id in ranked]
+    assert [record.score for record in records] == [0.0, 0.0, 0.0]
 
 
 def test_top_k_is_applied_after_current_segment_filtering(
