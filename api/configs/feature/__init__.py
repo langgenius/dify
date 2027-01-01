@@ -2,7 +2,7 @@ import logging
 from datetime import datetime, timedelta
 from enum import StrEnum
 from functools import cache
-from typing import Final, Literal
+from typing import Final, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from pydantic import (
@@ -490,15 +490,28 @@ class FileAccessConfig(BaseSettings):
         " used for plugin daemon and internal service communication."
         " Explicit INTERNAL_FILES_URL takes precedence; otherwise SERVER_CONSOLE_API_URL is used,"
         " then FILES_URL.",
-        validation_alias=AliasChoices("INTERNAL_FILES_URL", "SERVER_CONSOLE_API_URL"),
-        alias_priority=1,
         default="",
+    )
+
+    SERVER_CONSOLE_API_URL: str = Field(
+        description="Internal console API base URL used as fallback when INTERNAL_FILES_URL is empty.",
+        default="",
+        exclude=True,
     )
 
     FILES_ACCESS_TIMEOUT: int = Field(
         description="Expiration time in seconds for file access URLs",
         default=300,
     )
+
+    @model_validator(mode="after")
+    def resolve_internal_files_url(self) -> Self:
+        internal_files_url = self.INTERNAL_FILES_URL.strip()
+        if not internal_files_url:
+            fallback = self.SERVER_CONSOLE_API_URL.strip()
+            if fallback:
+                object.__setattr__(self, "INTERNAL_FILES_URL", fallback)
+        return self
 
 
 class FileUploadConfig(BaseSettings):

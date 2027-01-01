@@ -662,6 +662,11 @@ services:
       - path: ./envs/infrastructure/ssrf-proxy.env
         required: false
       - ./envs/infrastructure/ssrf-proxy.defaults
+    environment:
+      INTERNAL_FILES_URL: ${INTERNAL_FILES_URL:-}
+      SERVER_CONSOLE_API_URL: ${SERVER_CONSOLE_API_URL:-}
+      FILES_URL: ${FILES_URL:-}
+      CONSOLE_API_URL: ${CONSOLE_API_URL:-}
     networks:
       # Needs to reach api and agent_backend as forward-proxy destinations.
       - default
