@@ -290,7 +290,12 @@ class DatasetHitTestingGateway:
             return HitTestingResult(
                 response={
                     "query": {"content": request.query},
-                    "records": self._format_records(ref, documents, top_k=top_k),
+                    "records": self._format_records(
+                        ref,
+                        documents,
+                        top_k=top_k,
+                        preserve_keyword_order=dataset.indexing_technique == IndexTechniqueType.ECONOMY,
+                    ),
                 },
                 # An empty metadata match has always skipped the query history write.
                 record_query=has_metadata_matches,
@@ -309,12 +314,13 @@ class DatasetHitTestingGateway:
             raise HitTestingInvocationError(error.description) from error
 
     def _format_records(
-        self, ref: DatasetRef, retrieved: list[Document], *, top_k: int
+        self, ref: DatasetRef, retrieved: list[Document], *, top_k: int, preserve_keyword_order: bool
     ) -> list[dict[str, Any] | ExternalHitTestingRecord]:
         """Reconcile provider hits with current rows and publish final access grants.
 
         Preconditions: candidates belong to the requested retrieval execution but remain untrusted until current
-        ownership is loaded. Postconditions: return at most ``top_k`` eligible records and grant access only to files
+        ownership is loaded. Postconditions: return at most ``top_k`` eligible records, preserving direct keyword
+        retrieval order for equal scores when ``preserve_keyword_order`` is true, and grant access only to files
         and segments present in those final records. Embedded links are signed only after persisted file access
         is checked for that selection; failures publish no new execution grants.
         """
@@ -442,7 +448,18 @@ class DatasetHitTestingGateway:
                     attachments,
                 )
             )
-        eligible_records.sort(key=itemgetter(0), reverse=True)
+        if preserve_keyword_order:
+            # Economy keyword search conveys relevance in its result order, not numeric scores.
+            # Persisted rows are unordered, so use the first hit rank as the score tie-breaker.
+            keyword_ranks = {pair: rank for rank, pair in enumerate(node_scores)}
+            eligible_records.sort(
+                key=lambda record: (
+                    -record[0],
+                    keyword_ranks.get((record[2].document_id, record[2].index_node_id or ""), len(keyword_ranks)),
+                )
+            )
+        else:
+            eligible_records.sort(key=itemgetter(0), reverse=True)
         selected_records = eligible_records[:top_k] if top_k else eligible_records
         included_segment_ids = [segment.id for _, _, segment, _ in selected_records]
         included_file_ids = [attachment.id for _, _, _, attachments in selected_records for attachment in attachments]

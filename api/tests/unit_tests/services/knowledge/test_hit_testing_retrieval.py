@@ -1,6 +1,7 @@
 """Real persistence boundaries before retrieval content, signing, and authorization."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from datetime import datetime
 from unittest.mock import create_autospec
 
@@ -13,7 +14,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.index_processor.constant.doc_type import DocType
-from core.rag.index_processor.constant.index_type import IndexStructureType
+from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.models.document import Document as RetrievalDocument
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -46,7 +47,7 @@ from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.hit_testing import adapters
 from services.knowledge.hit_testing.adapters import DatasetHitTestingGateway
 from services.knowledge.hit_testing.application import HitTestingApplicationService
-from services.knowledge.hit_testing.entities import HitTestingRequest
+from services.knowledge.hit_testing.entities import HitTestingRequest, RetrievalSnapshot
 
 REF = DatasetRef("tenant", "dataset")
 CONTEXT = RequestContext("request", None, "viewer", REF.tenant_id)
@@ -299,6 +300,67 @@ def test_top_k_is_applied_after_current_segment_filtering(
 
     records = [record for record in response.records if isinstance(record, HitTestingRecord)]
     assert [record.segment.id for record in records] == ["safe-segment"]
+
+
+# spec: classic-knowledge-retrieval/preserve-direct-economy-keyword-hit-order
+def test_economy_keyword_order_survives_reconciling_current_segments(
+    gateway: DatasetHitTestingGateway,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    disabled = _segment("disabled-segment", "disabled-node")
+    disabled.enabled = False
+    with sqlite_session_factory.begin() as session:
+        dataset = session.get(Dataset, REF.dataset_id)
+        assert dataset is not None
+        dataset.indexing_technique = IndexTechniqueType.ECONOMY
+        session.add_all(
+            [
+                _document("document"),
+                disabled,
+                _segment("weakest", "weakest-node"),
+                _segment("weaker", "weaker-node"),
+                _segment("strongest", "strongest-node"),
+            ]
+        )
+
+    hits = [_hit(node) for node in ("disabled-node", "strongest-node", "weaker-node", "weakest-node")]
+    for hit in hits:
+        hit.metadata.pop("score")
+    monkeypatch.setattr(
+        RetrievalService, "retrieve", create_autospec(RetrievalService.retrieve, spec_set=True, return_value=hits)
+    )
+
+    # A SQL IN lookup does not promise the provider's order. Make the opposite
+    # order deterministic while keeping real persistence and eligibility checks.
+    original_snapshot = SQLAlchemySegmentRepository.get_retrieval_snapshot
+
+    def unordered_snapshot(
+        self: SQLAlchemySegmentRepository,
+        ref: DatasetRef,
+        *,
+        node_pairs: Sequence[tuple[str, str]],
+        summary_pairs: Sequence[tuple[str, str, str]],
+        attachment_pairs: Sequence[tuple[str, str]],
+    ) -> RetrievalSnapshot:
+        snapshot = original_snapshot(
+            self, ref, node_pairs=node_pairs, summary_pairs=summary_pairs, attachment_pairs=attachment_pairs
+        )
+        order = {"weakest": 0, "weaker": 1, "strongest": 2}
+        return replace(snapshot, segments=tuple(sorted(snapshot.segments, key=lambda segment: order[segment.id])))
+
+    monkeypatch.setattr(SQLAlchemySegmentRepository, "get_retrieval_snapshot", unordered_snapshot)
+    for limit, expected in [(3, ["strongest", "weaker", "weakest"]), (1, ["strongest"])]:
+        with bind_file_access_scope(_scope()):
+            response = HitTestingResponse.model_validate(
+                gateway.retrieve(CONTEXT, REF, HitTestingRequest("query", {"top_k": limit}, None, None)).response
+            )
+            records = [record for record in response.records if isinstance(record, HitTestingRecord)]
+            assert [record.segment.id for record in records] == expected
+            assert [record.score for record in records] == [0.0] * len(expected)
+            scope = get_current_file_access_scope()
+            assert scope is not None
+            assert scope.granted_retriever_segment_ids == frozenset(expected)
 
 
 @pytest.mark.parametrize("broken", ["tenant_id", "dataset_id", "document_id", "segment_id", "file_tenant", "unbound"])
