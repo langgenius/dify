@@ -226,7 +226,7 @@ it('cancels removal without deleting, then confirms and refreshes the remaining 
   await waitFor(() =>
     expect(requests.remove).toHaveBeenCalledExactlyOnceWith({
       params: { provider: 'openai' },
-      body: { credential_id: 'cred-2' },
+      query: { credential_id: 'cred-2' },
     }),
   )
   await waitFor(() => expect(screen.queryByText('Other Key')).not.toBeInTheDocument())

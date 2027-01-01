@@ -101,7 +101,7 @@ export function ProviderCredentialForm({ payload }: { payload: ProviderCredentia
             isDeleting={deletion.isPending}
             onDelete={({ onSuccess }) =>
               deletion.mutate(
-                { params, body: { credential_id: credential.credential_id } },
+                { params, query: { credential_id: credential.credential_id } },
                 {
                   onSuccess: () => {
                     revealProviderModels(provider)

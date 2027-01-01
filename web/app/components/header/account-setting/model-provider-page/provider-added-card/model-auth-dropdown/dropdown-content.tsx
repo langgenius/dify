@@ -120,7 +120,7 @@ function DropdownContent({
                   deletion.mutate(
                     {
                       params: { provider: provider.provider },
-                      body: { credential_id: credential.credential_id },
+                      query: { credential_id: credential.credential_id },
                     },
                     {
                       onSuccess: () => {

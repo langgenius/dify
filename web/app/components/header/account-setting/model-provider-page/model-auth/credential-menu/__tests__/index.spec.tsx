@@ -187,7 +187,7 @@ it('allows cancel before deleting, holds the confirmation during the request, an
   expect(screen.getByRole('alertdialog')).toBeInTheDocument()
   expect(requests.remove).toHaveBeenCalledExactlyOnceWith({
     params: { provider: 'openai' },
-    body: { credential_id: 'cred-1' },
+    query: { credential_id: 'cred-1' },
   })
   await act(async () => pending.reject(new Error('Delete failed')))
   await waitFor(() => expect(confirm).not.toHaveAttribute('aria-disabled', 'true'))

@@ -77,8 +77,8 @@ import {
   zDeleteWorkspacesCurrentMembersByMemberIdPath,
   zDeleteWorkspacesCurrentMembersByMemberIdQuery,
   zDeleteWorkspacesCurrentMembersByMemberIdResponse,
-  zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsBody,
   zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsPath,
+  zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsQuery,
   zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsResponse,
   zDeleteWorkspacesCurrentModelProvidersByProviderModelsCredentialsPath,
   zDeleteWorkspacesCurrentModelProvidersByProviderModelsCredentialsQuery,
@@ -2420,8 +2420,8 @@ export const delete10 = oc
   })
   .input(
     z.object({
-      body: zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsBody,
       params: zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsPath,
+      query: zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsQuery,
     }),
   )
   .output(zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsResponse)

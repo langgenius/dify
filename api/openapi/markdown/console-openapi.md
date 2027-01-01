@@ -18599,13 +18599,8 @@ Recover the current account's active exports and undismissed results in its acti
 
 | Name | Located in | Description | Required | Schema |
 | ---- | ---------- | ----------- | -------- | ------ |
+| credential_id | query |  | Yes | string |
 | provider | path |  | Yes | string |
-
-#### Request Body
-
-| Required | Schema |
-| -------- | ------ |
-|  Yes | **application/json**: [ParserCredentialDelete](#parsercredentialdelete)<br> |
 
 #### Responses
 

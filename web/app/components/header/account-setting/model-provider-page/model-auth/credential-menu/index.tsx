@@ -48,8 +48,8 @@ export function CredentialMenu({
   const providerCredentialDeletion = useMutation(
     credentials.delete.mutationOptions({
       ...modelProviderWrite,
-      onSuccess: (_data, { body }) => {
-        onRemove?.(body.credential_id)
+      onSuccess: (_data, { query }) => {
+        onRemove?.(query.credential_id)
       },
     }),
   )
@@ -95,7 +95,7 @@ export function CredentialMenu({
         { params, query: { model: model.model, model_type: model.model_type, credential_id } },
         options,
       )
-    else providerCredentialDeletion.mutate({ params, body: { credential_id } }, options)
+    else providerCredentialDeletion.mutate({ params, query: { credential_id } }, options)
   }
 
   return (
