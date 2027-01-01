@@ -302,9 +302,11 @@ class SegmentIndexingGateway:
     @with_credit_usage_created_by(CreditUsageCreatedBy.KNOWLEDGE_INDEXING)
     def update_attachments(self, segment_ref: SegmentRef, attachment_ids: Sequence[str]) -> None:
         snapshot = self._segments.get_indexing_snapshot(segment_ref)
-        if snapshot.dataset.indexing_technique != "high_quality" or set(snapshot.attachment_ids) == set(attachment_ids):
+        if set(snapshot.attachment_ids) == set(attachment_ids):
             return
         self._segments.replace_attachments(segment_ref, attachment_ids)
+        if snapshot.dataset.indexing_technique != "high_quality" or not snapshot.dataset.is_multimodal:
+            return
         files = self._uploads.get_files(workspace_id=snapshot.dataset.tenant_id, file_ids=attachment_ids)
         # Attachment vectors use the physical attachment id as their
         # dataset-wide identity and may be shared by multiple bindings. An
@@ -312,7 +314,7 @@ class SegmentIndexingGateway:
         # writers, so it must not delete the physical vector. The current
         # binding graph filters removed attachments on reads; a whole-dataset
         # index cleanup owns physical vector reclamation.
-        if snapshot.dataset.is_multimodal and files:
+        if files:
             self._vector(snapshot).create_multimodal(
                 self._attachment_documents(snapshot, files.values()),
                 upload_file_keys={file_id: file.key for file_id, file in files.items()},
