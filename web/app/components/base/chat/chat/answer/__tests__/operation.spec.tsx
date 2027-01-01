@@ -490,4 +490,17 @@ describe('Operation', () => {
     )
     expect(mockPlayAudio).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps action buttons visible on touch-only devices (no hover)', () => {
+    renderOperation()
+
+    // The action bar should be visible by default (display: flex) so that
+    // touch-only devices can tap it. Hover-capable devices still hide it
+    // until the parent is hovered via the [@media(hover:hover)] media query.
+    const operationActions = screen.getByTestId('operation-actions')
+    expect(operationActions).toHaveClass('flex')
+    expect(operationActions).toHaveClass('[@media(hover:hover)]:hidden')
+    expect(operationActions).toHaveClass('[@media(hover:hover)]:group-hover:flex')
+    expect(operationActions).toHaveClass('[@media(hover:hover)]:group-has-data-popup-open:flex')
+  })
 })
