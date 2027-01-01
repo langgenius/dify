@@ -98,6 +98,9 @@ class MCPTool(Tool):
         # Extract usage metadata from MCP protocol's _meta field
         self._latest_usage = self._derive_usage_from_result(result)
 
+        if result.isError:
+            raise ToolInvokeError(f"MCP tool returned an error: {self._format_error_result(result)}")
+
         # handle dify tool output
         for content in result.content:
             match content:
@@ -128,6 +131,27 @@ class MCPTool(Tool):
                 yield self.create_variable_message(k, v)
         elif result.structuredContent:
             yield self.create_json_message(result.structuredContent)
+
+    @classmethod
+    def _format_error_result(cls, result: CallToolResult) -> str:
+        """Return the server-supplied error text for a failed MCP tool result.
+
+        Preconditions: result.isError is True.
+        Postconditions: returns non-empty text assembled from the result's text content blocks,
+        or a generic failure message when the result contains no non-blank text. Does not mutate
+        the result and raises no exception.
+        """
+        error_texts: list[str] = []
+        for content in result.content:
+            match content:
+                case TextContent() if content.text.strip():
+                    error_texts.append(content.text)
+                case EmbeddedResource() if isinstance(content.resource, TextResourceContents):
+                    if content.resource.text.strip():
+                        error_texts.append(content.resource.text)
+                case _:
+                    pass
+        return "\n".join(error_texts) if error_texts else "The MCP server did not provide error details."
 
     def _process_text_content(self, content: TextContent) -> Generator[ToolInvokeMessage]:
         """Process text content and yield appropriate messages."""

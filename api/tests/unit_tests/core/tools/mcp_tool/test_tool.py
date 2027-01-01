@@ -208,6 +208,32 @@ class TestMcpToolCases:
             with pytest.raises(ToolInvokeError, match="Unsupported embedded resource type"):
                 list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={}))
 
+    # spec: mcp-client/mcp-tool-error-result-fails-invocation-with-the-server-message
+    @staticmethod
+    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
+    def test_mcp_tool_invoke_raises_with_server_message_when_result_is_error(sqlite_session: Session) -> None:
+        tool = _build_mcp_tool()
+        result = CallToolResult(
+            content=[
+                TextContent(type="text", text="Error executing tool query_db: connection refused"),
+                ImageContent(
+                    type="image",
+                    data=base64.b64encode(b"img").decode(),
+                    mimeType="image/png",
+                ),
+            ],
+            isError=True,
+        )
+
+        with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=result):
+            with pytest.raises(ToolInvokeError, match="connection refused"):
+                list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={}))
+
+        no_text_result = CallToolResult(content=[], isError=True)
+        with patch.object(MCPTool, "invoke_remote_mcp_tool", return_value=no_text_result):
+            with pytest.raises(ToolInvokeError, match="MCP tool returned an error"):
+                list(tool.invoke(session=sqlite_session, user_id="user-1", tool_parameters={}))
+
     @staticmethod
     def test_mcp_tool_handle_none_parameter_filters_empty_values() -> None:
         tool = _build_mcp_tool()
