@@ -10,14 +10,14 @@ const CreateCard = () => {
   const { t } = useTranslation(['datasetPipeline'])
   const navigate = useNavigate()
 
-  const { mutateAsync: createEmptyDataset } = useMutation(
+  const { mutate: createEmptyDataset } = useMutation(
     consoleQuery.rag.pipeline.emptyDataset.post.mutationOptions({
       meta: { errorToast: false },
     }),
   )
 
-  const handleCreate = async () => {
-    await createEmptyDataset(undefined, {
+  const handleCreate = () => {
+    createEmptyDataset(undefined, {
       onSuccess: (data) => {
         if (data) {
           const { id } = data

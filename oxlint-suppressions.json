@@ -1366,11 +1366,6 @@
       "count": 1
     }
   },
-  "web/app/components/datasets/create-from-pipeline/list/create-card.tsx": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    }
-  },
   "web/app/components/datasets/create-from-pipeline/list/template-card/index.tsx": {
     "typescript/no-misused-promises": {
       "count": 3

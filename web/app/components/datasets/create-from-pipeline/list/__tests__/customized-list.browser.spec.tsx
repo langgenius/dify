@@ -1,12 +1,16 @@
 import type { PipelineTemplateListResponse } from '@dify/contracts/api/console/rag/types.gen'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useRef } from 'react'
-import { userEvent } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
+import { toast } from '@/app/notifications'
+import { AppToaster } from '@/app/notifications/app-toaster'
+import { createErrorToastCaches } from '@/app/query-error-toast'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { apiError, hold, setupFakeApi } from '@/test/fake-api'
+import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createTestNavigation } from '@/test/navigation'
 import List from '..'
 import Header from '../../header'
@@ -20,6 +24,7 @@ const original = {
   icon: { icon_type: 'emoji', icon: '📚', icon_background: '#FFF4ED' },
 } satisfies PipelineTemplateListResponse['pipeline_templates'][number]
 const other = { ...original, id: 'template-2', name: 'Invoices' }
+const created = createDatasetFixture({ runtime_mode: 'rag_pipeline', pipeline_id: 'pipeline-1' })
 let templates: (typeof original)[]
 // Marketplace availability is deployment-specific and unrelated to customized templates.
 const systemFeatures = createSystemFeaturesFixture({ enable_marketplace: false })
@@ -28,10 +33,16 @@ const fake = setupFakeApi({
     systemFeatures: { get: () => systemFeatures },
     rag: {
       pipeline: {
+        emptyDataset: { post: () => created },
         templates: { get: () => ({ pipeline_templates: templates }) },
         customized: {
           templates: {
             byTemplateId: {
+              patch: ({ params, body }) => {
+                templates = templates.map((template) =>
+                  template.id === params.template_id ? { ...template, name: body.name } : template,
+                )
+              },
               delete: ({ params }) => {
                 templates = templates.filter((template) => template.id !== params.template_id)
               },
@@ -59,14 +70,18 @@ function Fixture({ client }: { client: QueryClient }) {
 
 async function setup() {
   const client = new QueryClient({
+    ...createErrorToastCaches(),
     defaultOptions: {
       queries: { refetchOnWindowFocus: false, retry: false },
     },
   })
   client.setQueryData(systemFeaturesQueryOptions().queryKey, systemFeatures)
-  const { NavigationProvider } = createTestNavigation({ url: '/datasets/create-from-pipeline' })
+  const { NavigationProvider, router } = createTestNavigation({
+    url: '/datasets/create-from-pipeline',
+  })
   return {
     client,
+    router,
     screen: await render(<Fixture client={client} />, { wrapper: NavigationProvider }),
   }
 }
@@ -101,6 +116,55 @@ async function openDeletion(screen: Awaited<ReturnType<typeof render>>) {
 
 beforeEach(() => {
   templates = [original]
+})
+
+async function setupWithToasts() {
+  onTestFinished(() => toast.dismiss())
+  await render(<AppToaster timeout={0} />)
+  return setup()
+}
+
+it('opens the pipeline only after retrying a failed creation', async () => {
+  const create = fake.console.rag.pipeline.emptyDataset.post
+  create.mockRejectedValueOnce(apiError({ status: 500, message: 'Creation failed' }))
+  const { screen, router } = await setupWithToasts()
+  const button = screen.getByRole('button', {
+    name: /datasetPipeline\.creation\.createFromScratch\.title/,
+  })
+  await button.click()
+  await expect.element(page.getByText('Creation failed')).toBeVisible()
+  expect(router.push).not.toHaveBeenCalled()
+
+  await button.click()
+  await expect
+    .poll(() => router.push)
+    .toHaveBeenCalledExactlyOnceWith(`/datasets/${created.id}/pipeline`)
+  expect(create).toHaveBeenCalledTimes(2)
+})
+
+it('keeps the edited template name for a retry when saving fails', async () => {
+  const save = fake.console.rag.pipeline.customized.templates.byTemplateId.patch
+  save.mockRejectedValueOnce(apiError({ status: 500, message: 'Save failed' }))
+  const { screen } = await setupWithToasts()
+  await screen.getByText(original.name).hover()
+  await screen.getByRole('button', { name: 'common.operation.more' }).click()
+  await screen.getByRole('menuitem', { name: 'datasetPipeline.operations.editInfo' }).click()
+  const dialog = screen.getByRole('dialog', { name: 'datasetPipeline.editPipelineInfo' })
+  const name = dialog.getByRole('textbox', { name: 'datasetPipeline.pipelineNameAndIcon' })
+  const submit = dialog.getByRole('button', { name: 'common.operation.save' })
+  await name.fill('Revised template')
+  await submit.click()
+  await expect.element(page.getByText('Save failed')).toBeVisible()
+  await expect.element(name).toHaveValue('Revised template')
+
+  await submit.click()
+  await expect.element(dialog).not.toBeInTheDocument()
+  await expect.element(screen.getByText('Revised template')).toBeVisible()
+  const request = {
+    params: { template_id: original.id },
+    body: { name: 'Revised template', description: original.description, icon_info: original.icon },
+  }
+  expect(save.mock.calls).toEqual([[request], [request]])
 })
 
 it('keeps the chosen deletion target when a background refresh reorders the list', async () => {

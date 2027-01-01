@@ -52,11 +52,11 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
     setDescription(value)
   }
 
-  const { mutateAsync: updatePipeline } = useMutation(
+  const { mutate: updatePipeline } = useMutation(
     consoleQuery.rag.pipeline.customized.templates.byTemplateId.patch.mutationOptions(),
   )
 
-  const handleSave = async () => {
+  const handleSave = () => {
     if (!name) {
       toast.error(t(($) => $.editPipelineInfoNameRequired, { ns: 'datasetPipeline' }))
       return
@@ -71,7 +71,7 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
       },
       description,
     }
-    await updatePipeline(
+    updatePipeline(
       { params: { template_id: pipeline.id }, body },
       {
         onSuccess: () => {
@@ -86,7 +86,7 @@ const EditPipelineInfo = ({ onClose, pipeline }: EditPipelineInfoProps) => {
       className="contents"
       onSubmit={(event) => {
         event.preventDefault()
-        void handleSave()
+        handleSave()
       }}
     >
       <DialogHeader>
