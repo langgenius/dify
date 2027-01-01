@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import type { ToolActivity } from './tool-activity-item'
 import type { AgentResponsePart, ThoughtItem } from '@/app/components/base/chat/chat/type'
 import type { ChatItem } from '@/app/components/base/chat/types'
+import type { FileEntity } from '@/app/components/base/file-uploader/types'
 import type { Locale } from '@/i18n/locale'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
@@ -304,7 +305,12 @@ function AgentActivityItem({
       {!!thought.message_files?.length && (
         <FileList
           className="py-1"
-          files={thought.message_files}
+          // Defense in depth: message_files can still carry an unresolved id
+          // string momentarily; never pass one into FileList, which expects
+          // fully resolved FileEntity objects.
+          files={thought.message_files.filter(
+            (file): file is FileEntity => typeof file === 'object' && file !== null,
+          )}
           showDeleteAction={false}
           showDownloadAction
           canPreview

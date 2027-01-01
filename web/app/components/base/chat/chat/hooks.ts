@@ -114,7 +114,7 @@ function mergeStreamingThought(
 
   const filesById = new Map<string, FileEntity>()
   for (const file of currentFiles ?? []) {
-    if (file) filesById.set(file.id, file)
+    if (file && typeof file === 'object') filesById.set(file.id, file)
   }
   return {
     ...nextThought,
