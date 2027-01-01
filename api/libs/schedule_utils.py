@@ -3,6 +3,46 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from croniter import croniter
 
+_WEEKDAYS = ("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+_LAST_WEEKDAYS = {
+    **{f"{day}L": f"L{day}" for day in range(8)},
+    **{f"{name}L": f"L{day}" for day, name in enumerate(_WEEKDAYS)},
+}
+
+
+def _croniter_expressions(expression: str) -> tuple[str, ...]:
+    """Translate a five-field cron or macro into equivalent croniter schedules.
+
+    Reject invalid field counts and leave token validation to croniter. Only complete
+    last-weekday tokens in the fifth field change, preserving the stored expression.
+    """
+    parts = expression.split()
+    if len(parts) != 5:
+        if expression.startswith("@"):
+            return (expression,)
+        raise ValueError(
+            f"Cron expression must have exactly 5 fields or be a predefined expression "
+            f"(@daily, @weekly, etc.). Got {len(parts)} fields: '{expression}'"
+        )
+
+    if "L" not in parts[4].upper():
+        return (expression,)
+
+    # croniter spells 5L as L5 and cannot mix last and ordinary weekdays in one list.
+    last: list[str] = []
+    ordinary: list[str] = []
+    for token in parts[4].split(","):
+        weekday = _LAST_WEEKDAYS.get(token.upper())
+        if weekday is None:
+            ordinary.append(token)
+        else:
+            last.append(weekday)
+
+    if not last:
+        return (expression,)
+    prefix = " ".join(parts[:4])
+    return tuple(f"{prefix} {','.join(group)}" for group in (last, ordinary) if group)
+
 
 def calculate_next_run_at(
     cron_expression: str,
@@ -18,25 +58,20 @@ def calculate_next_run_at(
         base_time: Base time to calculate from (defaults to current UTC time)
 
     Returns:
-        Next run time in UTC
+        First matching time after the base time in UTC, without changing the schedule.
+
+    Raises:
+        ValueError: If the cron expression or timezone is invalid.
 
     Note:
         Supports enhanced cron syntax including:
         - Month abbreviations: JAN, FEB, MAR-JUN, JAN,JUN,DEC
         - Day abbreviations: MON, TUE, MON-FRI, SUN,WED,FRI
         - Predefined expressions: @daily, @weekly, @monthly, @yearly, @hourly
-        - Special characters: ? wildcard, L (last day), Sunday as 7
+        - Special characters: ? wildcard, L (last day), 5L or FRIL (last Friday), Sunday as 7
         - Standard 5-field format only (minute hour day month dayOfWeek)
     """
-    # Validate cron expression format to match frontend behavior
-    parts = cron_expression.strip().split()
-
-    # Support both 5-field format and predefined expressions (matching frontend)
-    if len(parts) != 5 and not cron_expression.startswith("@"):
-        raise ValueError(
-            f"Cron expression must have exactly 5 fields or be a predefined expression "
-            f"(@daily, @weekly, etc.). Got {len(parts)} fields: '{cron_expression}'"
-        )
+    expressions = _croniter_expressions(cron_expression)
 
     try:
         tz = ZoneInfo(timezone)
@@ -47,11 +82,7 @@ def calculate_next_run_at(
         base_time = datetime.now(UTC)
 
     base_time_tz = base_time.astimezone(tz)
-    cron = croniter(cron_expression, base_time_tz)
-    next_run_tz = cron.get_next(datetime)
-    next_run_utc = next_run_tz.astimezone(UTC)
-
-    return next_run_utc
+    return min(croniter(expr, base_time_tz).get_next(datetime).astimezone(UTC) for expr in expressions)
 
 
 def convert_12h_to_24h(time_str: str) -> tuple[int, int]:

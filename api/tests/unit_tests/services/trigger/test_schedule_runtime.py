@@ -140,22 +140,25 @@ def _service(
     )
 
 
+# spec: trigger-schedules/publishing-a-workflow-with-a-schedule-node-creates-or-updates-its-schedule-plan
 @pytest.mark.parametrize("commit", [True, False])
 def test_publication_schedule_joins_callers_transaction(
     sqlite_session_factory: sessionmaker[Session],
     repository: TriggerScheduleRepository,
     commit: bool,
 ) -> None:
+    """Publishing a last-Friday schedule keeps its original cron and commits only with the caller."""
     tenant_id, app_id = str(uuid4()), str(uuid4())
     with sqlite_session_factory() as session:
         service = SchedulePublicationService(
             sync_schedule=partial(repository.sync_publication, session=session), now=lambda: _NOW
         )
-        service.sync(tenant_id=tenant_id, app_id=app_id, graph=_graph())
+        service.sync(tenant_id=tenant_id, app_id=app_id, graph=_graph(cron="0 22 * * 5L"))
         plan = session.scalar(select(WorkflowSchedulePlan))
         assert plan is not None
+        assert plan.cron_expression == "0 22 * * 5L"
         assert plan.next_run_at is not None
-        assert ensure_naive_utc(plan.next_run_at) == ensure_naive_utc(_NOW.replace(hour=10, minute=30))
+        assert ensure_naive_utc(plan.next_run_at) == ensure_naive_utc(_NOW.replace(day=30, hour=22))
         assert session.in_transaction()
         if commit:
             session.commit()

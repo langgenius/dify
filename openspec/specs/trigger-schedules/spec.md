@@ -20,6 +20,16 @@ A schedule trigger node SHALL default to visual mode, daily frequency at `12:00 
 - **WHEN** a schedule node uses an unsupported mode or frequency, specifies cron mode without a cron expression, supplies a 6-field cron string without `@`, uses an invalid 12-hour time such as `"13:00 PM"`, or specifies an invalid timezone such as `"Mars/Phobos"`
 - **THEN** schedule evaluation fails before persisting a schedule plan or executing a schedule run
 
+### Requirement: Schedule the last occurrence of a weekday
+
+In the day-of-week field, a weekday number (`0`–`7`, with both `0` and `7` denoting Sunday) or three-letter weekday name followed by `L` SHALL select the last occurrence of that weekday in each matching month. A standalone `L` in the day-of-month field continues to select the last calendar day.
+
+#### Scenario: Last weekday schedules match the preview
+
+- **GIVEN** a schedule starting on December 26, 2026 in UTC
+- **WHEN** the cron expression is `0 22 * * 5L` or `0 22 * * FRIL`
+- **THEN** the next five runs are at 22:00 UTC on January 29, February 26, March 26, April 30, and May 28, 2027
+
 ### Requirement: Synchronize one schedule plan per published workflow app
 
 Publishing a workflow app SHALL extract the first schedule trigger node in the published graph (multiple schedule nodes in one workflow are not supported) and synchronize one active schedule plan for that app in the publication transaction, computing its initial next run time from publication time. Invalid schedule configuration SHALL fail and roll back publication; removing all schedule nodes SHALL delete the app's existing schedule plan.

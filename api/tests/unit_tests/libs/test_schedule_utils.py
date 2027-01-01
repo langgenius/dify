@@ -16,6 +16,36 @@ complete compatibility between frontend and backend cron processing.
 """
 
 
+# spec: trigger-schedules/last-weekday-schedules-match-the-preview
+@pytest.mark.parametrize("weekday", ["5L", "FRIL", "L5"])
+def test_last_friday_matches_preview(weekday: str) -> None:
+    """Starting after December's last Friday, each run advances to the next month's last Friday."""
+    base = datetime(2026, 12, 26, tzinfo=UTC)
+    for month, day in enumerate([29, 26, 26, 30, 28], start=1):
+        base = calculate_next_run_at(f"0 22 * * {weekday}", "UTC", base)
+        assert base == datetime(2027, month, day, 22, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("weekdays", "start_day", "day"),
+    [
+        ("1L", 1, 25),
+        ("0L", 1, 31),
+        ("7L", 1, 31),
+        ("sunL", 1, 31),
+        ("1L,FRIL", 1, 25),
+        ("1,5L", 1, 4),
+        ("1,5L", 27, 29),
+    ],
+)
+def test_last_weekdays_use_local_calendar(weekdays: str, start_day: int, day: int) -> None:
+    """A January run at 22:00 in New York falls on the following UTC day."""
+    base = datetime(2027, 1, start_day, tzinfo=UTC)
+    result = calculate_next_run_at(f"0 22 * * {weekdays}", "America/New_York", base)
+    assert result.tzinfo is UTC
+    assert result == datetime(2027, 1, day, 22, tzinfo=ZoneInfo("America/New_York")).astimezone(UTC)
+
+
 class TestCronCompatibility(unittest.TestCase):
     """Test enhanced cron syntax compatibility with frontend."""
 
@@ -31,6 +61,11 @@ class TestCronCompatibility(unittest.TestCase):
             "0 12 * * MONDAY",  # Full day name (not supported)
             "0 12 32 JAN *",  # Invalid day with valid month
             "15 10 1 * 8",  # Invalid day of week
+            "0 22 * * 8L",
+            "0 22 * * FUNDAYL",
+            "0 22 * * 5LL",
+            "0 22 * * 5L,8L",
+            "0 22 5L * *",  # Weekday suffix in the day-of-month field
             "15 10 1 INVALID *",  # Invalid month abbreviation
             "15 10 1 * INVALID",  # Invalid day abbreviation
             "@invalid",  # Invalid predefined expression
