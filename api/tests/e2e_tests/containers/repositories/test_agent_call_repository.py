@@ -38,6 +38,12 @@ from services.agent_calls.scheduling import DispatchLimits
 from services.agent_calls.service import AgentCallService
 from services.external_agents.runtime_contracts import RuntimeSettings
 from tests.e2e_tests.agent_calls import durable_postgres_probe as probe
+from tests.helpers.db_containers import skip_on_mysql
+
+pytestmark = skip_on_mysql(
+    "PostgreSQL-only coverage: the call_engine fixture asserts the postgresql dialect and the "
+    "thread workers rely on PostgreSQL connection options and lock semantics"
+)
 
 
 @pytest.fixture
