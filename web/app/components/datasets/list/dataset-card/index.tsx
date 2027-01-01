@@ -23,6 +23,7 @@ import {
   hasPermission,
 } from '@/utils/permission'
 import RenameDatasetModal from '../../rename-modal'
+import { isDatasetAvailable } from './availability'
 import DatasetCardFooter from './components/dataset-card-footer'
 import DatasetCardHeader from './components/dataset-card-header'
 import OperationsMenu from './components/operations-menu'
@@ -72,6 +73,8 @@ const DatasetCard = ({
     toast.warning(t(($) => $.noAccessResourcePermission, { ns: 'app' }))
   }
 
+  const available = isDatasetAvailable(dataset)
+
   const href = isExternalProvider
     ? datasetACLCapabilities.canRetrievalRecall
       ? `/datasets/${dataset.id}/hitTesting`
@@ -117,7 +120,7 @@ const DatasetCard = ({
     <ResourceCard
       ref={itemRef}
       interactive={!isPreviewOnly}
-      dimmed={!dataset.embedding_available}
+      dimmed={!available}
       className={isPreviewOnly ? 'opacity-60' : undefined}
       data-disable-nprogress={true}
       data-step-by-step-tour-target={stepByStepTourCardTarget}
@@ -131,7 +134,7 @@ const DatasetCard = ({
           {content}
         </ResourceCardLink>
       )}
-      {!dataset.embedding_available && (
+      {!available && (
         <ResourceCardStatus>
           {t(($) => $['cornerLabel.unavailable'], { ns: 'dataset' })}
         </ResourceCardStatus>

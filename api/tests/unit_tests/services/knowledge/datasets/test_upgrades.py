@@ -160,6 +160,7 @@ def _dataset_record(dataset_id: str, *, provider: str = "vendor") -> DatasetDeta
         embedding_model=None,
         embedding_model_provider=None,
         embedding_available=True,
+        reranking_available=True,
         retrieval_model_dict={},
         summary_index_setting=None,
         tags=[],
