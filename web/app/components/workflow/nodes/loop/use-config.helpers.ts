@@ -4,7 +4,7 @@ import { produce } from 'immer'
 import { v4 as uuid4 } from 'uuid'
 import { ValueType, VarType } from '../../types'
 import { LogicalOperator } from './types'
-import { getOperators } from './utils'
+import { getOperators, usesBooleanOperand } from './utils'
 
 export const canUseAsLoopInput = (variable: Var) => {
   const arrayVariableTypes: readonly VarType[] = [
@@ -45,7 +45,7 @@ export const addBreakCondition = ({
         variable.type,
         isVarFileAttribute ? { key: valueSelector.slice(-1)[0]! } : undefined,
       )[0],
-      value: variable.type === VarType.boolean ? false : '',
+      value: usesBooleanOperand(variable.type) ? false : '',
     })
   })
 

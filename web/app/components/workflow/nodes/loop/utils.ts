@@ -1,6 +1,9 @@
 import { VarType } from '@/app/components/workflow/types'
 import { ComparisonOperator } from './types'
 
+export const usesBooleanOperand = (type: VarType) =>
+  type === VarType.boolean || type === VarType.arrayBoolean
+
 export const isEmptyRelatedOperator = (operator: ComparisonOperator) => {
   const valueFreeOperators: readonly ComparisonOperator[] = [
     ComparisonOperator.empty,
@@ -135,6 +138,7 @@ export const getOperators = (type?: VarType, file?: { key: string }) => {
       return [ComparisonOperator.exists, ComparisonOperator.notExists]
     case VarType.arrayString:
     case VarType.arrayNumber:
+    case VarType.arrayBoolean:
       return [
         ComparisonOperator.contains,
         ComparisonOperator.notContains,
