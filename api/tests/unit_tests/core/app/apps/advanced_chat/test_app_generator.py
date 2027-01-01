@@ -46,6 +46,7 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.entities.queue_entities import QueueErrorEvent
 from core.app.file_access import DatabaseFileAccessController
+from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.app.task_pipeline import message_cycle_manager
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
@@ -673,6 +674,48 @@ class TestAdvancedChatAppGeneratorInternals:
         assert entity.single_loop_run.node_id == "node-2"
         assert entity.single_loop_run.inputs == {"foo": "bar"}
         assert entity.extras["trace_session_id"] == "session-1"
+
+    def test_single_iteration_generate_persists_pause_state(
+        self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session, sqlite_engine: _app_generator_Engine
+    ) -> None:
+        workflow = _app_generator_make_workflow()
+        recorder = _stub_single_step_dependencies(monkeypatch, engine=sqlite_engine, session=unbound_session)
+
+        _make_generator().single_iteration_generate(
+            app_model=_app_generator_make_app(),
+            workflow=workflow,
+            node_id="node-1",
+            user=_app_generator_make_account(),
+            args={"inputs": {"foo": "bar"}},
+            streaming=False,
+            session=unbound_session,
+        )
+
+        config = recorder.generate_kwargs["pause_state_config"]
+        assert isinstance(config, PauseStateLayerConfig)
+        assert config.state_owner_user_id == workflow.created_by
+        assert config.session_factory.kw["bind"] is sqlite_engine
+
+    def test_single_loop_generate_persists_pause_state(
+        self, monkeypatch: pytest.MonkeyPatch, unbound_session: Session, sqlite_engine: _app_generator_Engine
+    ) -> None:
+        workflow = _app_generator_make_workflow()
+        recorder = _stub_single_step_dependencies(monkeypatch, engine=sqlite_engine, session=unbound_session)
+
+        _make_generator().single_loop_generate(
+            app_model=_app_generator_make_app(),
+            workflow=workflow,
+            node_id="node-2",
+            user=_app_generator_make_account(),
+            args=SimpleNamespace(inputs={"foo": "bar"}),
+            streaming=False,
+            session=unbound_session,
+        )
+
+        config = recorder.generate_kwargs["pause_state_config"]
+        assert isinstance(config, PauseStateLayerConfig)
+        assert config.state_owner_user_id == workflow.created_by
+        assert config.session_factory.kw["bind"] is sqlite_engine
 
     def test_generate_internal_flow_initial_conversation_with_pause_layer(
         self, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, sqlite_engine: _app_generator_Engine

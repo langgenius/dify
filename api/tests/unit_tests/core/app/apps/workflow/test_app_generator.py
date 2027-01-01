@@ -1156,6 +1156,7 @@ class _DebugRun:
     workflow: Workflow
     user: EndUser
     executed_entity: WorkflowAppGenerateEntity | None = None
+    pause_state_config: PauseStateLayerConfig | None = None
     repository_session_makers: list[sessionmaker[Session]] = field(default_factory=list)
     draft_sessions: list[Session] = field(default_factory=list)
 
@@ -1628,9 +1629,13 @@ class TestAppGeneratorExtraCases:
             )
 
             def execute(
-                *, application_generate_entity: WorkflowAppGenerateEntity, **_kwargs: object
+                *,
+                application_generate_entity: WorkflowAppGenerateEntity,
+                pause_state_config: PauseStateLayerConfig | None = None,
+                **_kwargs: object,
             ) -> dict[str, bool]:
                 run.executed_entity = application_generate_entity
+                run.pause_state_config = pause_state_config
                 return {"ok": True}
 
             monkeypatch.setattr(generator, "_generate", execute)
@@ -1670,6 +1675,44 @@ class TestAppGeneratorExtraCases:
             )
 
             debug_run.assert_trace_session_and_database_sessions("session-1", sqlite_session)
+
+        @pytest.mark.usefixtures("unbound_session_factory")
+        def test_single_iteration_generate_persists_pause_state(
+            self, debug_run: _DebugRun, sqlite_session: Session
+        ) -> None:
+            debug_run.generator.single_iteration_generate(
+                app_model=debug_run.app,
+                workflow=debug_run.workflow,
+                node_id="node-1",
+                user=debug_run.user,
+                execution_identity=WorkflowExecutionIdentity(user_id=debug_run.user.id, user_from=UserFrom.END_USER),
+                args={"inputs": {"foo": "bar"}},
+                streaming=False,
+                session=sqlite_session,
+            )
+
+            config = debug_run.pause_state_config
+            assert isinstance(config, PauseStateLayerConfig)
+            assert config.state_owner_user_id == debug_run.workflow.created_by
+            assert config.session_factory.kw["bind"] is sqlite_session.get_bind()
+
+        @pytest.mark.usefixtures("unbound_session_factory")
+        def test_single_loop_generate_persists_pause_state(self, debug_run: _DebugRun, sqlite_session: Session) -> None:
+            debug_run.generator.single_loop_generate(
+                app_model=debug_run.app,
+                workflow=debug_run.workflow,
+                node_id="node-2",
+                user=debug_run.user,
+                execution_identity=WorkflowExecutionIdentity(user_id=debug_run.user.id, user_from=UserFrom.END_USER),
+                args=LoopNodeRunPayload(inputs={"foo": "bar"}),
+                streaming=False,
+                session=sqlite_session,
+            )
+
+            config = debug_run.pause_state_config
+            assert isinstance(config, PauseStateLayerConfig)
+            assert config.state_owner_user_id == debug_run.workflow.created_by
+            assert config.session_factory.kw["bind"] is sqlite_session.get_bind()
 
     class TestWorkflowAppGeneratorHandleResponse:
         def test_handle_response_closed_file_raises_stopped(self, monkeypatch: pytest.MonkeyPatch) -> None:
