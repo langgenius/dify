@@ -22,7 +22,10 @@ const renderConditionItem = (condition: Condition, onUpdateCondition = vi.fn()) 
           {
             nodeId: 'source',
             title: 'Source',
-            vars: [{ variable: 'flag', type: VarType.boolean }],
+            vars: [
+              { variable: 'flag', type: VarType.boolean },
+              { variable: 'flags', type: VarType.arrayBoolean },
+            ],
           },
         ]}
       />
@@ -57,6 +60,23 @@ describe('ConditionItem', () => {
       )
     },
   )
+
+  it('should store a boolean when selecting False for array membership', async () => {
+    const user = userEvent.setup()
+    const { onUpdateCondition } = renderConditionItem({
+      id: 'condition-1',
+      varType: VarType.arrayBoolean,
+      variable_selector: ['source', 'flags'],
+      comparison_operator: ComparisonOperator.contains,
+      value: true,
+    })
+
+    await user.click(screen.getByText('False'))
+    expect(onUpdateCondition).toHaveBeenCalledWith(
+      'condition-1',
+      expect.objectContaining({ value: false }),
+    )
+  })
 
   it('should reset the value to boolean false when selecting a boolean variable', async () => {
     const user = userEvent.setup()

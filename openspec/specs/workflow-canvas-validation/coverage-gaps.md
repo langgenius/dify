@@ -29,7 +29,7 @@ This baseline documents existing behavior. `untested` means that no test has yet
 | Check configured operations                                       | untested | Verify every operation row including zero and false.                                        |
 | Change a binary request to a text request                         | untested | Check the issue clears on mode change.                                                      |
 | Distinguish missing groups from empty groups                      | untested | Exercise all three aggregation states.                                                      |
-| Validate comparison operands                                      | untested | Contrast nested and direct Boolean comparisons.                                             |
+| Validate comparison operands                                      | partial  | Cover nested comparisons and the remaining direct comparisons.                              |
 | Check a loop boundary                                             | untested | Cover both endpoints and malformed counts.                                                  |
 | Distinguish a branch definition from a connection                 | untested | Remove ELSE metadata independently of the edge.                                             |
 | Configure structured output                                       | untested | Check import, visual and schema editor failures.                                            |

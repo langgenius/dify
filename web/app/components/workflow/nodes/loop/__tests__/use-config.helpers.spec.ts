@@ -3,6 +3,7 @@
 import type { LoopNodeType } from '../types'
 import { BlockEnum, ErrorHandleMode, ValueType, VarType } from '@/app/components/workflow/types'
 import { createUuidModuleMock } from '../../__tests__/use-config-test-utils'
+import nodeDefault from '../default'
 import { ComparisonOperator, LogicalOperator } from '../types'
 import {
   addBreakCondition,
@@ -20,6 +21,7 @@ import {
   updateLoopVariable,
   updateSubVariableCondition,
 } from '../use-config.helpers'
+import { getOperators } from '../utils'
 
 const mockUuid = vi.hoisted(() => vi.fn())
 
@@ -73,6 +75,36 @@ describe('loop use-config helpers', () => {
     expect(toggledBack.logical_operator).toBe(LogicalOperator.and)
     expect(inputs.error_handle_mode).toBe(ErrorHandleMode.Terminated)
     expect(inputs.loop_count).toBe(3)
+  })
+
+  // spec: workflow-canvas-validation/validate-comparison-operands
+  it('should accept false for both boolean array membership operators', () => {
+    mockUuid.mockReturnValueOnce('flags-condition')
+    const inputs = addBreakCondition({
+      inputs: createInputs(),
+      valueSelector: ['source', 'flags'],
+      variable: { type: VarType.arrayBoolean },
+      isVarFileAttribute: false,
+    })
+    const condition = inputs.break_conditions![0]!
+    expect(condition.comparison_operator).toBe(ComparisonOperator.contains)
+    expect(condition.value).toBe(false)
+    expect(getOperators(VarType.arrayBoolean)).toEqual([
+      ComparisonOperator.contains,
+      ComparisonOperator.notContains,
+      ComparisonOperator.empty,
+      ComparisonOperator.notEmpty,
+    ])
+
+    const t = () => 'required'
+    expect(nodeDefault.checkValid(inputs, t).isValid).toBe(true)
+    const negated = updateBreakCondition(inputs, condition.id, {
+      ...condition,
+      comparison_operator: ComparisonOperator.notContains,
+    })
+    expect(nodeDefault.checkValid(negated, t).isValid).toBe(true)
+    const missing = updateBreakCondition(inputs, condition.id, { ...condition, value: '' })
+    expect(nodeDefault.checkValid(missing, t).isValid).toBe(false)
   })
 
   it('should add, update and remove break conditions for regular and file attributes', () => {

@@ -78,11 +78,13 @@ const nodeDefault: NodeDefault<LoopNodeType> = {
               field: t(($) => $[`${i18nPrefix}.fields.variableValue`], { ns: 'workflow' }),
             })
         } else {
+          const isFalseArrayOperand =
+            condition.varType === VarType.arrayBoolean && condition.value === false
           if (
             !isEmptyRelatedOperator(condition.comparison_operator!) &&
             (condition.varType === VarType.boolean
               ? condition.value === undefined
-              : !condition.value)
+              : !condition.value && !isFalseArrayOperand)
           )
             errorMessages = t(($) => $[`${i18nPrefix}.fieldRequired`], {
               ns: 'workflow',
