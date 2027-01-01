@@ -1937,3 +1937,115 @@ def test_resume_emits_resumption_start_reason(mocker: MockerFixture) -> None:
     resumed_events = _run_with_optional_pause(resumed_state, pause_on=None)
     resume_start = next(event for event in resumed_events if isinstance(event, GraphRunStartedEvent))
     assert resume_start.reason == WorkflowStartReason.RESUMPTION
+
+
+@pytest.mark.parametrize(
+    ("is_account", "expected_user_from", "expected_source"),
+    [
+        (False, UserFrom.END_USER, ConversationFromSource.API),
+        (True, UserFrom.ACCOUNT, ConversationFromSource.CONSOLE),
+    ],
+)
+def test_openapi_generate_continues_conversation_for_end_user_and_account(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    sqlite_engine: _app_generator_Engine,
+    is_account: bool,
+    expected_user_from: UserFrom,
+    expected_source: ConversationFromSource,
+) -> None:
+    """OpenAPI chatflow runs persist ownership matching the authenticated actor
+    so both EndUser (e.g. Workspace Access Token / MCP) and Account callers can
+    continue their own conversation while remaining isolated from other callers."""
+    generator = _make_generator()
+    app_model = _app_generator_make_app()
+    workflow = _app_generator_make_workflow()
+    app_config = _build_app_config()
+
+    monkeypatch.setattr(
+        app_generator_module.AdvancedChatAppConfigManager, "get_app_config", lambda **kwargs: app_config
+    )
+    for factory_method in ("create_workflow_execution_repository", "create_workflow_node_execution_repository"):
+        monkeypatch.setattr(
+            app_generator_module.WorkflowRepositoryFactory, factory_method, lambda **kwargs: _UnusedRepository()
+        )
+    monkeypatch.setattr(app_generator_module.FileUploadConfigManager, "convert", lambda *args, **kwargs: None)
+    monkeypatch.setattr(generator, "_prepare_user_inputs", lambda **kwargs: kwargs["user_inputs"])
+    _record_trace_scope_requests(monkeypatch, _trace_scope())
+    _stub_advanced_chat_generate_pipeline(
+        monkeypatch, generator, sqlite_session=sqlite_session, sqlite_engine=sqlite_engine
+    )
+
+    caller: _app_generator_Account | EndUser = (
+        _app_generator_make_account(account_id="openapi-account")
+        if is_account
+        else _make_end_user(end_user_id="openapi-end-user", session_id="resource-token:tok-1")
+    )
+    other_caller: _app_generator_Account | EndUser = (
+        _make_end_user(end_user_id="openapi-other-end-user", session_id="resource-token:tok-2")
+        if is_account
+        else _make_end_user(end_user_id="openapi-other-end-user", session_id="resource-token:tok-2")
+    )
+
+    recorded_entities: list[AdvancedChatAppGenerateEntity] = []
+    orig_handle = generator._handle_advanced_chat_response
+
+    def capture_response(**kwargs: Any) -> Any:
+        recorded_entities.append(kwargs["application_generate_entity"])
+        return orig_handle(**kwargs)
+
+    monkeypatch.setattr(generator, "_handle_advanced_chat_response", capture_response)
+
+    # Turn 1: start a new conversation
+    generator.generate(
+        app_model=app_model,
+        workflow=workflow,
+        user=caller,
+        args={"query": "first turn", "inputs": {}},
+        invoke_from=InvokeFrom.OPENAPI,
+        workflow_run_id="run-1",
+        streaming=True,
+        session=sqlite_session,
+    )
+    assert len(recorded_entities) == 1
+    assert recorded_entities[0].user_from == expected_user_from
+    conversation_id = recorded_entities[0].conversation_id
+    assert conversation_id is not None
+
+    persisted_conv = sqlite_session.get(Conversation, conversation_id)
+    assert persisted_conv is not None
+    assert persisted_conv.from_source == expected_source
+    if is_account:
+        assert persisted_conv.from_account_id == caller.id
+        assert persisted_conv.from_end_user_id is None
+    else:
+        assert persisted_conv.from_end_user_id == caller.id
+        assert persisted_conv.from_account_id is None
+
+    # Turn 2: same caller continues the conversation using the returned conversation_id
+    generator.generate(
+        app_model=app_model,
+        workflow=workflow,
+        user=caller,
+        args={"query": "second turn", "inputs": {}, "conversation_id": conversation_id},
+        invoke_from=InvokeFrom.OPENAPI,
+        workflow_run_id="run-2",
+        streaming=True,
+        session=sqlite_session,
+    )
+    assert len(recorded_entities) == 2
+    assert recorded_entities[1].conversation_id == conversation_id
+    assert recorded_entities[1].is_new_conversation is False
+
+    # Another caller must still receive ConversationNotExistsError
+    with pytest.raises(ConversationNotExistsError):
+        generator.generate(
+            app_model=app_model,
+            workflow=workflow,
+            user=other_caller,
+            args={"query": "unauthorized turn", "inputs": {}, "conversation_id": conversation_id},
+            invoke_from=InvokeFrom.OPENAPI,
+            workflow_run_id="run-3",
+            streaming=True,
+            session=sqlite_session,
+        )

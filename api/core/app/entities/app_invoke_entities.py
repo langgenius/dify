@@ -210,7 +210,21 @@ class AppGenerateEntity(BaseModel):
     trace_scope: TraceScope | None = Field(default=None, exclude=True, repr=False)
 
 
-class EasyUIBasedAppGenerateEntity(AppGenerateEntity):
+class MessageBasedAppGenerateEntity(AppGenerateEntity):
+    """Base entity for message- and conversation-based app generation."""
+
+    # Explicit actor role for `user_id` when supplied by the generator.
+    # Optional for compatibility with legacy callers and paused snapshots.
+    user_from: UserFrom | None = None
+
+    def is_end_user(self) -> bool:
+        """Whether `user_id` belongs to an EndUser rather than a workspace Account."""
+        if self.user_from is not None:
+            return self.user_from == UserFrom.END_USER
+        return self.invoke_from in {InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API}
+
+
+class EasyUIBasedAppGenerateEntity(MessageBasedAppGenerateEntity):
     """
     Chat Application Generate Entity.
     """
@@ -225,7 +239,7 @@ class EasyUIBasedAppGenerateEntity(AppGenerateEntity):
     model_config = ConfigDict(protected_namespaces=())
 
 
-class ConversationAppGenerateEntity(AppGenerateEntity):
+class ConversationAppGenerateEntity(MessageBasedAppGenerateEntity):
     """
     Base entity for conversation-based app generation.
     """

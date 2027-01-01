@@ -183,6 +183,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
                 else UUID_NIL
             ),
             user_id=user.id,
+            user_from=UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER,
             stream=streaming,
             invoke_from=invoke_from,
             extras=extras,

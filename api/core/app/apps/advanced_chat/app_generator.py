@@ -33,7 +33,7 @@ from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.apps.workflow.active_workflow_tasks import active_workflow_task
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, UserFrom
 from core.app.entities.task_entities import (
     AdvancedChatPausedBlockingResponse,
     ChatbotAppBlockingResponse,
@@ -244,6 +244,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                     else UUID_NIL
                 ),
                 user_id=user.id,
+                user_from=UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER,
                 stream=streaming,
                 invoke_from=invoke_from,
                 extras=extras,
@@ -389,6 +390,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             query="",
             files=[],
             user_id=user.id,
+            user_from=UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER,
             stream=streaming,
             invoke_from=InvokeFrom.DEBUGGER,
             extras={
@@ -485,6 +487,7 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             query="",
             files=[],
             user_id=user.id,
+            user_from=UserFrom.ACCOUNT if isinstance(user, Account) else UserFrom.END_USER,
             stream=streaming,
             invoke_from=InvokeFrom.DEBUGGER,
             extras={
@@ -751,20 +754,15 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
                             workflow_run_id=application_generate_entity.workflow_run_id,
                         )
 
-                    # Determine system_user_id based on invocation source
-                    is_external_api_call = application_generate_entity.invoke_from in {
-                        InvokeFrom.WEB_APP,
-                        InvokeFrom.SERVICE_API,
-                    }
-
-                    if is_external_api_call:
-                        # For external API calls, use end user's session ID
+                    # Determine system_user_id based on caller actor type
+                    if application_generate_entity.is_end_user():
+                        # For end-user calls, use end user's session ID
                         end_user = session.scalar(
                             select(EndUser).where(EndUser.id == application_generate_entity.user_id)
                         )
                         system_user_id = end_user.session_id if end_user else ""
                     else:
-                        # For internal calls, use the original user ID
+                        # For workspace account calls, use the original user ID
                         system_user_id = application_generate_entity.user_id
 
                     app = session.scalar(select(App).where(App.id == application_generate_entity.app_config.app_id))

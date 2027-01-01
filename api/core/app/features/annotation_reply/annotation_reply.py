@@ -80,7 +80,9 @@ class AnnotationReplyFeature:
                 score = documents[0].metadata["score"]
                 annotation = AppAnnotationService.get_annotation_by_id(annotation_id, session=session)
                 if annotation:
-                    if invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.WEB_APP}:
+                    if message.from_source in {ConversationFromSource.API, ConversationFromSource.CONSOLE}:
+                        from_source = ConversationFromSource(message.from_source)
+                    elif invoke_from in {InvokeFrom.SERVICE_API, InvokeFrom.WEB_APP}:
                         from_source = ConversationFromSource.API
                     else:
                         from_source = ConversationFromSource.CONSOLE
