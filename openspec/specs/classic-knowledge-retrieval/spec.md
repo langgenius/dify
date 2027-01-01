@@ -84,6 +84,12 @@ Classic hit tests and workflow retrieval SHALL respect applicable metadata filte
 - **WHEN** a classic hit test formats its results
 - **THEN** the foreign segment and its attachments are omitted
 
+#### Scenario: Preserve direct Economy keyword hit order
+
+- **GIVEN** an Economy knowledge base returns an ordered list of direct keyword matches without numeric scores, including a match that is no longer eligible
+- **WHEN** a member tests the query with a result limit
+- **THEN** eligible matches retain their retrieval order before the result limit is applied, without promoting the ineligible match
+
 ### Requirement: Use a workspace external knowledge connection
 
 External retrieval SHALL use the selected connection and report provider failures separately from empty results. An authorized editor SHALL be able to confirm deletion after reviewing connection usage.
