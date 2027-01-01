@@ -16,6 +16,8 @@ from unittest.mock import create_autospec
 
 import pytest
 from flask import Flask
+from opentelemetry import trace
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from pydantic import BaseModel
 from redis import Connection, ConnectionPool, Redis
 from redis import exceptions as redis_errors
@@ -51,6 +53,13 @@ from core.app.layers.pause_state_persist_layer import (
     _WorkflowGenerateEntityWrapper,
 )
 from core.app.layers.trigger_post_layer import TriggerPostLayer
+from core.logging.context import (
+    IdentityContext,
+    LoggingContext,
+    get_logging_context,
+    task_logging_context,
+    use_logging_context,
+)
 from core.workflow.system_variables import build_system_variables
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
@@ -537,12 +546,40 @@ def test_app_runner_forwards_knowledge_retrieval_to_generator(
     assert generator.call_args.kwargs["knowledge_retrieval"] is knowledge_retrieval
 
 
+def test_delayed_workflow_publication_keeps_the_originating_request(
+    sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(ENABLE_OTEL=True)
+    with task_logging_context("stream-request"):
+        params = AppExecutionParams.new(
+            app_model=_make_app(),
+            workflow=_make_workflow(),
+            user=_make_account(),
+            args={"inputs": {"request_id": "untrusted"}},
+            invoke_from=InvokeFrom.EXPLORE,
+        )
+        payload = params.model_dump_json()
+
+    # No Flask context remains when the fallback timer dispatches the task.
+    monkeypatch.setattr(workflow_execute_task_module, "db", _DatabaseStub(engine=sqlite_engine))
+    with task_logging_context(None), TracerProvider().get_tracer(__name__).start_as_current_span("worker") as span:
+        workflow_execute_task_module.workflow_based_app_execution_task.run(payload)
+        assert get_logging_context().attributes() == {}
+    assert isinstance(span, ReadableSpan)
+    assert span.attributes is not None
+    assert span.attributes["dify.request_id"] == "stream-request"
+    assert span.attributes["dify.workflow_run_id"] == params.workflow_run_id
+
+
 def test_workflow_execution_task_runs_the_generator_with_the_payload(
+    config_overrides: Callable[..., None],
+    caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
 ) -> None:
+    config_overrides(ENABLE_OTEL=True)
     with sqlite_session_factory.begin() as session:
         session.add_all([_make_app(), _make_workflow(), _make_account()])
     exec_params = AppExecutionParams(
@@ -574,6 +611,14 @@ def test_workflow_execution_task_runs_the_generator_with_the_payload(
         workflow_run_id: str,
         **_kwargs: object,
     ) -> dict[str, object]:
+        context = get_logging_context()
+        assert context.identity == ("tenant-id", "account-id", "account")
+        assert context.execution_attributes() == {
+            "request_id": "from-api",
+            "app_id": "app-id",
+            "workflow_id": "workflow-id",
+            "workflow_run_id": "workflow-run-id",
+        }
         return {
             "knowledge_retrieval": generator._knowledge_retrieval,
             "app_id": app_model.id,
@@ -591,7 +636,21 @@ def test_workflow_execution_task_runs_the_generator_with_the_payload(
     monkeypatch.setattr(WorkflowAppGenerator, "generate", generate)
     monkeypatch.setattr(workflow_execute_task_module, "db", _DatabaseStub(engine=sqlite_engine))
 
-    result = workflow_execute_task_module.workflow_based_app_execution_task.run(exec_params.model_dump_json())
+    with (
+        task_logging_context("from-api"),
+        TracerProvider().get_tracer(__name__).start_as_current_span("worker") as span,
+        caplog.at_level(logging.INFO, logger=workflow_execute_task_module.__name__),
+    ):
+        result = workflow_execute_task_module.workflow_based_app_execution_task.run(exec_params.model_dump_json())
+        assert get_logging_context().attributes() == {"request_id": "from-api"}
+    assert isinstance(span, ReadableSpan)
+    assert span.attributes is not None
+    assert span.attributes["dify.request_id"] == "from-api"
+    assert span.attributes["dify.app_id"] == "app-id"
+    assert span.attributes["dify.workflow_run_id"] == "workflow-run-id"
+    assert span.attributes["dify.tenant_id"] == "tenant-id"
+    assert "workflow-run-id" in caplog.text
+    assert "foo" not in caplog.text
 
     assert result == {
         "knowledge_retrieval": knowledge_retrieval,
@@ -2003,3 +2062,73 @@ def test_rejected_connection_resume_finishes_run_and_publishes_failure(
     assert event["workflow_run_id"] == "run-id"
     _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=make_knowledge_retriever())
     assert response_publisher.empty()
+
+
+def test_task_restores_trusted_w3c_and_nested_lineage_on_worker_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_engine: Engine,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(ENABLE_OTEL=False)
+    monkeypatch.setenv("ENABLE_OTEL_FOR_INSTRUMENT", "true")
+    monkeypatch.setattr(workflow_execute_task_module, "db", _DatabaseStub(engine=sqlite_engine))
+    parent = trace.SpanContext(321, 123, False, trace.TraceFlags(1), trace.TraceState([("vendor", "one")]))
+    context = LoggingContext(
+        request_id="origin",
+        identity=IdentityContext("resource-tenant-id"),
+        app_id="caller",
+        workflow_id="outer",
+        workflow_run_id="outer-run",
+        node_id="tool",
+        node_execution_id="outer-node",
+        invocation_id="agent",
+        parent_invocation_id="parent",
+    )
+    with use_logging_context(context), trace.use_span(trace.NonRecordingSpan(parent)):
+        params = AppExecutionParams.new(
+            app_model=_make_app(),
+            workflow=_make_workflow(),
+            user=_make_account(),
+            args={"traceparent": "forged", "caller_workflow_id": "forged"},
+            invoke_from=InvokeFrom.SERVICE_API,
+        )
+        serialized = params.model_dump_json()
+    assert params.tracestate == "vendor=one"
+    assert params.traceparent == f"00-{321:032x}-{123:016x}-01"
+
+    def run(_runner: _AppRunner) -> None:
+        restored = trace.get_current_span().get_span_context()
+        assert restored.is_remote
+        assert restored.trace_state == parent.trace_state
+        assert restored.trace_id == parent.trace_id
+        with TracerProvider().get_tracer(__name__).start_as_current_span("child") as child:
+            assert isinstance(child, ReadableSpan)
+            assert child.parent == restored
+            snapshot = get_logging_context()
+            assert snapshot.request_id == "origin"
+            assert snapshot.workflow_id == "workflow-id"
+            assert snapshot.workflow_run_id == params.workflow_run_id
+            assert (snapshot.caller_workflow_id, snapshot.caller_node_execution_id) == ("outer", "outer-node")
+            assert (snapshot.invocation_id, snapshot.parent_invocation_id) == ("agent", "parent")
+            assert not snapshot.node_execution_id
+        raise RuntimeError("worker failure")
+
+    monkeypatch.setattr(_AppRunner, "run", run)
+    with task_logging_context(None), TracerProvider().get_tracer(__name__).start_as_current_span("unrelated") as worker:
+        with pytest.raises(RuntimeError, match="worker failure"):
+            workflow_execute_task_module.workflow_based_app_execution_task.run(serialized)
+        assert trace.get_current_span() is worker
+        assert not get_logging_context().execution_attributes()
+    with (
+        task_logging_context("origin", suppress_trace_correlation=True),
+        trace.use_span(trace.NonRecordingSpan(parent)),
+    ):
+        suppressed = AppExecutionParams.new(
+            app_model=_make_app(),
+            workflow=_make_workflow(),
+            user=_make_account(),
+            args={},
+            invoke_from=InvokeFrom.DEBUGGER,
+        )
+        assert not suppressed.traceparent
+        assert not suppressed.tracestate

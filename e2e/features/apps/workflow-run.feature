@@ -1,6 +1,7 @@
 @apps @authenticated @core @mode-matrix
 Feature: Workflow run
 
+  # spec: workflow-execution/run-a-minimal-workflow-draft
   Scenario: Run a minimal workflow app
     Given I am signed in as the default E2E admin
     And a "workflow" app has been created via API

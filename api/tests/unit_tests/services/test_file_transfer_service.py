@@ -94,6 +94,7 @@ def test_a_received_file_is_recorded_with_its_digest() -> None:
     )
 
 
+# spec: file-handling/enforce-owner-and-size-limits-when-staging-files-and-folders
 def test_a_folder_is_a_zip_unpacked_at_use() -> None:
     service, _, _, _ = _service(replace(_LIMITS, max_bytes=10_000))
     ticket = service.prepare("owner", folder=True)
@@ -136,6 +137,7 @@ def test_an_expired_transfer_reads_as_not_found() -> None:
         _load(service, "owner", ticket.transfer.id)
 
 
+# spec: file-handling/authorize-transient-transfers-with-an-unexpired-token
 def test_the_upload_link_ends_before_the_id_does() -> None:
     service, _, _, clock = _service()
     ticket = service.prepare("owner", folder=False)
@@ -149,6 +151,7 @@ def test_the_upload_link_ends_before_the_id_does() -> None:
     assert error.value.direction is TransferDirection.IN
 
 
+# spec: file-handling/authorize-transient-transfers-with-an-unexpired-token
 def test_the_download_link_ends_before_the_id_does() -> None:
     service, _, _, clock = _service()
     ticket = service.park("owner", name="out.zip", mime_type="application/zip", content=b"pkg")
@@ -182,6 +185,7 @@ def test_an_upload_cannot_be_downloaded_and_a_parked_file_cannot_receive() -> No
         service.receive(parked.transfer.id, parked.token, _PDF)
 
 
+# spec: file-handling/authorize-transient-transfers-with-an-unexpired-token
 def test_a_wrong_token_reads_as_not_found() -> None:
     service, _, _, _ = _service()
     ticket = service.prepare("owner", folder=False)
@@ -241,6 +245,7 @@ def test_missing_bytes_read_as_not_found() -> None:
         service.download(parked.transfer.id, parked.token)
 
 
+# spec: file-handling/enforce-owner-and-size-limits-when-staging-files-and-folders
 def test_a_file_at_the_limit_passes_and_one_byte_more_is_refused() -> None:
     service, _, _, _ = _service()
     at_limit = b"x" * _LIMITS.max_bytes
@@ -255,6 +260,7 @@ def test_a_file_at_the_limit_passes_and_one_byte_more_is_refused() -> None:
     assert error.value.limit == _LIMITS.max_bytes
 
 
+# spec: file-handling/enforce-owner-and-size-limits-when-staging-files-and-folders
 def test_a_folder_upload_that_is_not_a_zip_is_refused_at_receive() -> None:
     service, _, _, _ = _service()
     ticket = service.prepare("owner", folder=True)
@@ -275,6 +281,7 @@ def test_a_folder_upload_that_is_not_a_zip_is_refused_at_receive() -> None:
     ],
     ids=["bytes", "files"],
 )
+# spec: file-handling/enforce-owner-and-size-limits-when-staging-files-and-folders
 def test_a_zip_past_the_unpacked_limits_is_refused_at_load(
     members: dict[str, bytes], kind: ArchiveLimitKind, limit: int
 ) -> None:
@@ -342,6 +349,7 @@ def test_a_folder_unpacking_past_what_the_request_may_still_hold_is_refused_as_t
     assert service.load("owner", folder_id, may_hold=8, folder=True).held_bytes == 8
 
 
+# spec: file-handling/enforce-owner-and-size-limits-when-staging-files-and-folders
 def test_a_new_transfer_drops_the_owners_expired_ones_then_its_oldest() -> None:
     service, transfers, blobs, clock = _service()
     first = service.park("owner", name="1", mime_type="text/plain", content=b"1")
@@ -419,6 +427,7 @@ def test_a_failed_delete_of_bytes_leaves_the_ended_transfer_to_the_next_purge() 
     assert blobs.files == {}
 
 
+# spec: file-handling/purge-expired-transfers-and-orphaned-files
 def test_purge_removes_rows_and_bytes_of_expired_transfers_only() -> None:
     service, transfers, blobs, clock = _service()
     old = service.park("owner", name="old", mime_type="text/plain", content=b"old")
@@ -471,6 +480,7 @@ def test_purge_deletes_many_transfers_bytes_at_once() -> None:
     assert (transfers.rows, blobs.files) == ({}, {})
 
 
+# spec: file-handling/purge-expired-transfers-and-orphaned-files
 def test_the_sweep_deletes_stored_bytes_without_a_row_and_keeps_the_rest() -> None:
     service, _, blobs, clock = _service()
     ended = service.park("other", name="ended", mime_type="text/plain", content=b"ended")
@@ -499,6 +509,7 @@ def test_the_sweep_of_storage_that_never_held_a_transfer_deletes_nothing(monkeyp
     assert service.sweep_orphans(workers=_WORKERS) == 0
 
 
+# spec: file-handling/enforce-owner-and-size-limits-when-staging-files-and-folders
 def test_only_the_digest_of_the_token_reaches_the_repository() -> None:
     service, transfers, _, _ = _service()
 
@@ -508,6 +519,7 @@ def test_only_the_digest_of_the_token_reaches_the_repository() -> None:
     assert ticket.token not in transfers.digests.values()
 
 
+# spec: file-handling/enforce-owner-and-size-limits-when-staging-files-and-folders
 def test_slots_refuse_past_max_active_and_free_again() -> None:
     service, _, _, _ = _service()
 

@@ -1084,7 +1084,9 @@ class ExternalObservabilityRepository:
                     "byoa_duration",
                     2,
                     lambda start, end: (
-                        (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+                        (
+                            aware_utc(datetime.fromisoformat(end)) - aware_utc(datetime.fromisoformat(start))
+                        ).total_seconds()
                         if start and end
                         else None
                     ),

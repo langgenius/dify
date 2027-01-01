@@ -36,7 +36,7 @@ from models.dataset import Embedding
 PROVIDER = "openai"
 MODEL = "text-embedding-ada-002"
 LOGGER = "core.rag.embedding.cached_embedding"
-NAN_WARNING = (LOGGER, logging.WARNING, "Normalized embedding is nan: [nan, nan]")
+NAN_WARNING = (LOGGER, logging.WARNING, "Normalized embedding is nan")
 
 
 def _text_key(text: str) -> tuple[str, str, str]:
@@ -566,7 +566,7 @@ class TestEmbedQuery:
     @pytest.mark.parametrize(
         ("debug", "logged"),
         [
-            (True, [(LOGGER, logging.ERROR, "Failed to embed query text 'a longer q...(14 chars)'")]),
+            (True, [(LOGGER, logging.ERROR, "Failed to embed query text")]),
             (False, []),
         ],
     )
@@ -586,6 +586,7 @@ class TestEmbedQuery:
             CacheEmbedding(model_instance).embed_query(self.QUERY)
 
         assert caplog.record_tuples == logged
+        assert all(record.exc_info is None and vars(record)["attributes"]["error_class"] for record in caplog.records)
         assert query_cache.entries == {}
 
     @pytest.mark.parametrize(
@@ -594,7 +595,7 @@ class TestEmbedQuery:
             (
                 True,
                 RuntimeError("Redis Error"),
-                [(LOGGER, logging.ERROR, "Failed to add embedding to redis for the text 'a longer q...(14 chars)'")],
+                [(LOGGER, logging.ERROR, "Failed to cache embedding")],
             ),
             (False, ConnectionError("redis unavailable"), []),
         ],
@@ -618,6 +619,7 @@ class TestEmbedQuery:
 
         assert exc_info.value is redis_error
         assert caplog.record_tuples == logged
+        assert all(record.exc_info is None and vars(record)["attributes"]["error_class"] for record in caplog.records)
 
 
 class TestEmbedMultimodalQuery:
@@ -658,7 +660,7 @@ class TestEmbedMultimodalQuery:
     @pytest.mark.parametrize(
         ("debug", "logged"),
         [
-            (True, [(LOGGER, logging.ERROR, "Failed to embed multimodal document 'file-1'")]),
+            (True, [(LOGGER, logging.ERROR, "Failed to embed multimodal document")]),
             (False, []),
         ],
     )
@@ -678,12 +680,13 @@ class TestEmbedMultimodalQuery:
             CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
 
         assert caplog.record_tuples == logged
+        assert all(record.exc_info is None and vars(record)["attributes"]["error_class"] for record in caplog.records)
         assert query_cache.entries == {}
 
     @pytest.mark.parametrize(
         ("debug", "logged"),
         [
-            (True, [(LOGGER, logging.ERROR, "Failed to add embedding to redis for the multimodal document 'file-1'")]),
+            (True, [(LOGGER, logging.ERROR, "Failed to cache embedding")]),
             (False, []),
         ],
     )
@@ -704,3 +707,4 @@ class TestEmbedMultimodalQuery:
             CacheEmbedding(model_instance).embed_multimodal_query(self.DOCUMENT)
 
         assert caplog.record_tuples == logged
+        assert all(record.exc_info is None and vars(record)["attributes"]["error_class"] for record in caplog.records)

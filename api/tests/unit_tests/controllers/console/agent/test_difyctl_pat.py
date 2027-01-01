@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -100,6 +101,18 @@ class _Harness:
 
     def delete(self, agent_id: str) -> TestResponse:
         return self.client.delete(f"/console/api/agent/{agent_id}/difyctl-pat", headers=self.headers)
+
+
+def test_issue_does_not_log_caller_trace_header(harness: _Harness, caplog: pytest.LogCaptureFixture) -> None:
+    agent_id = harness.create_agent()
+    with caplog.at_level(logging.INFO, logger="services.personal_access_token_service"):
+        response = harness.client.post(
+            f"/console/api/agent/{agent_id}/difyctl-pat",
+            headers={**harness.headers, "X-Trace-Id": "untrusted-audit-value"},
+        )
+    assert response.status_code == HTTPStatus.OK
+    audit = next(record.getMessage() for record in caplog.records if record.getMessage().startswith("PAT created"))
+    assert audit.endswith("trace_id=None")
 
 
 @pytest.fixture(scope="module")

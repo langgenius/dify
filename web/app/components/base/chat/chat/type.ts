@@ -49,7 +49,7 @@ export type ThoughtItem = {
   message_files?: FileEntity[]
 }
 
-type AgentResponsePart =
+export type AgentResponsePart =
   | {
       type: 'thought'
       thought: ThoughtItem

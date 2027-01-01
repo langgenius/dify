@@ -85,9 +85,13 @@ describe('useAppFavicon', () => {
     })
   })
 
-  it('draws an Agent Face instead of printing its stored token', async () => {
+  it('draws an Agent Face with its selected color and gray surface instead of printing its stored token', async () => {
     renderHook(() =>
-      useAppFavicon({ icon_type: 'emoji', icon: 'face:f000', icon_background: '#41C4AF' }),
+      useAppFavicon({
+        icon_type: 'emoji',
+        icon: 'face:f000:teal',
+        icon_background: '#E9F4F1',
+      }),
     )
 
     await waitFor(() =>
@@ -99,16 +103,23 @@ describe('useAppFavicon', () => {
       'image/svg+xml',
     )
     expect(svg.querySelector('text')).toBeNull()
+    expect(svg.querySelector('rect[fill="#E9F4F1"]')).not.toBeNull()
     expect(svg.querySelector('path[fill="#41C4AF"]')).not.toBeNull()
   })
 
-  it('falls back to the default emoji for a face this version does not know', async () => {
-    renderHook(() => useAppFavicon({ icon_type: 'emoji', icon: 'face:unknown' }))
+  it('falls back to the default emoji and background for a face this version does not know', async () => {
+    renderHook(() =>
+      useAppFavicon({
+        icon_type: 'emoji',
+        icon: 'face:unknown',
+        icon_background: '#E9F4F1',
+      }),
+    )
 
     await waitFor(() => {
-      expect(
-        document.head.querySelector('link[data-dify-app-favicon]')?.getAttribute('href'),
-      ).toContain('🤖')
+      const href = document.head.querySelector('link[data-dify-app-favicon]')?.getAttribute('href')
+      expect(href).toContain('🤖')
+      expect(href).toContain('%23E9F4F1')
     })
   })
 

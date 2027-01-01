@@ -166,4 +166,4 @@ Docker Compose로 자체 인프라에서 Dify Community Edition을 실행할 수
 
 ## 라이선스
 
-[Dify 오픈 소스 라이선스](../../LICENSE)는 Apache 2.0을 기반으로 하며 별도의 추가 조건이 적용됩니다.
+[Apache License, Version 2.0](../../LICENSE)

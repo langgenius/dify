@@ -291,6 +291,87 @@ describe('Agent panel bindings', () => {
     )
   })
 
+  it.each([
+    { view: 'a previous version', state: { isRestoring: true } },
+    { view: 'run history', state: { historyWorkflowData: { id: 'run-1', status: 'succeeded' } } },
+  ])(
+    'inspects the linked agent in $view independently of the current workflow draft',
+    async ({ state }) => {
+      const user = userEvent.setup()
+      const env = environment()
+      const { store } = env.render()
+      act(() => store.setState(state))
+      await user.click(trigger())
+      const dialog = within(await screen.findByRole('dialog', { name: 'Nadia' }))
+      expect(await dialog.findByText('Read-only roster instructions')).toBeVisible()
+      expect(dialog.getByRole('textbox')).toHaveAttribute('contenteditable', 'false')
+      expect(dialog.getByRole('button', { name: `${rosterPrefix}.makeCopy` })).toBeDisabled()
+      expect(api.loadComposer).not.toHaveBeenCalled()
+    },
+  )
+
+  it('shows published instructions and calls without exposing pending edits in history', async () => {
+    const user = userEvent.setup()
+    const env = environment()
+    const snapshot = { id: 'version-1', version: 1 }
+    const input = { params: { agent_id: TEST_AGENT_ID } }
+    env.queryClient.setQueryData(consoleQuery.agent.byAgentId.composer.get.queryKey({ input }), {
+      ...rosterComposer,
+      active_config_is_published: false,
+      active_config_snapshot: snapshot,
+    })
+    env.queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.versions.byVersionId.get.queryKey({
+        input: { params: { ...input.params, version_id: snapshot.id } },
+      }),
+      { ...snapshot, config_snapshot: published.agent_soul },
+    )
+    env.queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({ input }),
+      {
+        items: [
+          {
+            target: { kind: child.kind, id: child.agent_id },
+            name: 'Researcher',
+            state: 'available',
+          },
+        ],
+      },
+    )
+    const { store } = env.render()
+    act(() => store.setState({ isRestoring: true }))
+    await user.click(trigger())
+    const dialog = within(await screen.findByRole('dialog', { name: 'Nadia' }))
+    expect(await dialog.findByText('Published instructions')).toBeVisible()
+    expect(dialog.queryByText('Read-only roster instructions')).not.toBeInTheDocument()
+    expect(await dialog.findByRole('button', { name: /Researcher/ })).toBeVisible()
+    expect(dialog.queryByRole('button', { name: `${calls}.add` })).not.toBeInTheDocument()
+    expect(api.loadComposer).not.toHaveBeenCalled()
+    expect(api.references).not.toHaveBeenCalled()
+  })
+
+  it('does not fall back to an unpublished draft when a historical version is inaccessible', async () => {
+    const user = userEvent.setup()
+    const env = environment()
+    const input = { params: { agent_id: TEST_AGENT_ID } }
+    env.queryClient.setQueryData(
+      consoleQuery.agent.byAgentId.get.queryKey({ input }),
+      createAgentFixture({ name: 'Nadia', permission_keys: ['agent.acl.preview'] }),
+    )
+    env.queryClient.setQueryData(consoleQuery.agent.byAgentId.composer.get.queryKey({ input }), {
+      ...rosterComposer,
+      active_config_is_published: false,
+      active_config_snapshot: { id: 'version-1', version: 1 },
+    })
+    const { store } = env.render()
+    act(() => store.setState({ isRestoring: true }))
+    await user.click(trigger())
+    const dialog = within(await screen.findByRole('dialog', { name: 'Nadia' }))
+    expect(await dialog.findByRole('alert')).toHaveTextContent(`${rosterPrefix}.unavailable`)
+    expect(dialog.queryByText('Read-only roster instructions')).not.toBeInTheDocument()
+    expect(api.loadComposer).not.toHaveBeenCalled()
+  })
+
   it('keeps inline Agent details and Retry readable without node editing controls in a read-only workflow', async () => {
     const user = userEvent.setup()
     const copy = createComposer({ agent_soul: published.agent_soul })
@@ -878,6 +959,122 @@ describe('Agent panel bindings', () => {
     expect(name).toHaveValue('Saved Agent')
     expect(env.getNodeData().agent_binding).toEqual(inlineBinding)
     expect(api.saveToRoster).toHaveBeenCalledOnce()
+  })
+
+  async function editInlineDraft() {
+    const user = userEvent.setup()
+    const original = createComposer({ config_revision: 'r1' })
+    const env = environment({
+      data: createData({ agent_binding: inlineBinding, _openInlineAgentPanel: true }),
+    })
+    seedInline(env, original)
+    api.loadComposer.mockResolvedValue(original)
+    env.render()
+    const textbox = await screen.findByRole('textbox', {
+      name: 'agentV2.agentDetail.configure.prompt.label',
+    })
+    await replacePromptEditorText(textbox, 'Local instructions')
+    return { user, textbox, router: env.router }
+  }
+
+  it('restores focus and keeps the draft after cancelling an offline discard', async () => {
+    const { user, textbox } = await editInlineDraft()
+    api.saveComposer.mockRejectedValueOnce(new TypeError('Offline'))
+    const close = screen.getByRole('button', { name: 'common.operation.close' })
+    await user.click(close)
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.keepEditing' }))
+    await waitFor(() => expect(close).toHaveFocus())
+    expect(textbox).toHaveTextContent('Local instructions')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+
+    api.saveComposer.mockResolvedValueOnce(
+      createComposer({ agent_soul: { prompt: { system_prompt: 'Local instructions' } } }),
+    )
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(textbox).not.toBeInTheDocument())
+    expect(api.saveComposer).toHaveBeenCalledTimes(2)
+  })
+
+  it('allows explicit discard when an inline save fails offline', async () => {
+    const { user, textbox } = await editInlineDraft()
+    api.saveComposer.mockRejectedValueOnce(new TypeError('Offline'))
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+    expect(textbox).toHaveTextContent('Local instructions')
+    expect(screen.queryByText('workflow.draftConflict.unsaved')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'permission.discard.confirm' }))
+    await waitFor(() => expect(textbox).not.toBeInTheDocument())
+    expect(api.saveComposer).toHaveBeenCalledOnce()
+  })
+
+  async function openConflictingDraft() {
+    const { user, textbox, router } = await editInlineDraft()
+    api.saveComposer.mockRejectedValueOnce(createHttpError(new Response(null, { status: 409 })))
+    api.loadComposer.mockResolvedValue(
+      createComposer({
+        config_revision: 'r2',
+        agent_soul: { prompt: { system_prompt: 'Someone else edited' } },
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+    await screen.findByText('workflow.draftConflict.unsaved')
+    expect(textbox).toHaveTextContent('Local instructions')
+    return { user, textbox, router }
+  }
+
+  it('blocks Back after an inline save conflict until the user discards the draft', async () => {
+    const { user, textbox, router } = await openConflictingDraft()
+
+    await act(() => router.navigate(-1))
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.keepEditing' }))
+    expect(router.state.location.pathname).toBe('/app/app-1/workflow')
+    expect(textbox).toHaveTextContent('Local instructions')
+    expect(screen.getByText('workflow.draftConflict.unsaved')).toBeVisible()
+
+    await act(() => router.navigate(-1))
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.confirm' }))
+    expect(await screen.findByRole('heading', { name: 'Apps' })).toBeVisible()
+    expect(api.saveComposer).toHaveBeenCalledOnce()
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+  })
+
+  it('keeps a conflicting inline draft until the editor confirms discarding it', async () => {
+    const { user, textbox } = await openConflictingDraft()
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.keepEditing' }))
+    expect(textbox).toHaveTextContent('Local instructions')
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+    await user.click(await screen.findByRole('button', { name: 'permission.discard.confirm' }))
+    await waitFor(() => expect(textbox).not.toBeInTheDocument())
+    expect(api.saveComposer).toHaveBeenCalledOnce()
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+  })
+
+  it('reloads the latest inline draft only after confirmation and resumes saving at its revision', async () => {
+    const { user } = await openConflictingDraft()
+    api.loadComposer.mockResolvedValue(
+      createComposer({
+        config_revision: 'r3',
+        agent_soul: { prompt: { system_prompt: 'Most recent instructions' } },
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: 'workflow.draftConflict.resolve' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'workflow.draftConflict.confirmReload' }),
+    )
+    await screen.findByText('Most recent instructions')
+    expect(screen.queryByText('workflow.draftConflict.unsaved')).not.toBeInTheDocument()
+    const textbox = screen.getByRole('textbox', {
+      name: 'agentV2.agentDetail.configure.prompt.label',
+    })
+    await replacePromptEditorText(textbox, 'Change after reload')
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
+    await waitFor(() => expect(api.saveComposer).toHaveBeenCalledTimes(2))
+    expect(api.saveComposer.mock.lastCall?.[0].body).toMatchObject({
+      expected_config_revision: 'r3',
+      agent_soul: { prompt: { system_prompt: 'Change after reload' } },
+    })
   })
 
   it('updates the graph snapshot when the real inline workspace saves a changed prompt', async () => {

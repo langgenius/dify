@@ -3,6 +3,12 @@ import type { NodeTracing } from '@/types/workflow'
 export const isActiveRunStatus = (status: string | undefined) =>
   status === 'running' || status === 'paused' || status === 'stop_unconfirmed'
 
+// Partial success is a run-level outcome. Nodes with their own exceptions keep those statuses.
+export function terminalNodeStatus(status: string) {
+  if (status === 'partial-succeeded') return 'succeeded'
+  return status === 'succeeded' || status === 'failed' ? status : undefined
+}
+
 export function settleActiveTraces(tracing: NodeTracing[] | undefined, confirmed: boolean) {
   for (const trace of tracing ?? []) {
     if (

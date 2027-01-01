@@ -9,7 +9,6 @@ on:
         type: boolean
 
 permissions:
-  actions: read
   contents: read
 
 jobs:
@@ -24,9 +23,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Test Web build synchronization
-        run: node --test .github/actions/wait-e2e-web-build/*.test.cjs
 
       - name: Setup web dependencies
         uses: ./.github/actions/setup-web
@@ -63,13 +59,15 @@ jobs:
       - name: Upload Web build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: core-e2e-web-build-${{ github.run_attempt }}
+          name: core-e2e-web-build
           path: e2e-web-build.tar
           if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
   chromium-full:
     name: Chromium Full (${{ matrix.shard }}/3)
+    needs: core-build
     if: ${{ !inputs.run-external-runtime }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
@@ -121,12 +119,20 @@ jobs:
       - name: Wait for API dependencies
         wait: install-api-dependencies
 
-      # The runner prepares the backend while waiting for and downloading the build.
+      - name: Download Web build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: core-e2e-web-build
+          path: /tmp/dify-e2e-web-build
+
+      - name: Extract Web build
+        run: |
+          tar -xf /tmp/dify-e2e-web-build/e2e-web-build.tar -C web
+          rm -rf /tmp/dify-e2e-web-build
+
       - name: Run Chromium full shard
         working-directory: ./e2e
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: vp run e2e:full --download-web-build -- --shard ${{ matrix.shard }}/3
+        run: vp run e2e:full -- --shard ${{ matrix.shard }}/3
 
       - name: Upload Cucumber report
         if: ${{ !cancelled() }}
@@ -150,6 +156,7 @@ jobs:
 
   webkit-smoke:
     name: WebKit Browser Smoke
+    needs: core-build
     if: ${{ !inputs.run-external-runtime }}
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
@@ -198,12 +205,20 @@ jobs:
       - name: Wait for API dependencies
         wait: install-api-dependencies
 
-      # Keep the same overlap and teardown ownership for the WebKit smoke lane.
+      - name: Download Web build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: core-e2e-web-build
+          path: /tmp/dify-e2e-web-build
+
+      - name: Extract Web build
+        run: |
+          tar -xf /tmp/dify-e2e-web-build/e2e-web-build.tar -C web
+          rm -rf /tmp/dify-e2e-web-build
+
       - name: Run WebKit browser smoke
         working-directory: ./e2e
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: vp run e2e:full --download-web-build -- --tags '@browser-smoke'
+        run: vp run e2e:full -- --tags '@browser-smoke'
 
       - name: Upload Cucumber report
         if: ${{ !cancelled() }}

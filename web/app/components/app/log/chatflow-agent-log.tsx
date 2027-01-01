@@ -2,7 +2,7 @@ import type { ChatItem } from '@/app/components/base/chat/types'
 import type { CallLogSource } from '@/app/components/workflow/run/subagent-calls/use-call-logs'
 import { Button } from '@langgenius/dify-ui/button'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { Suspense } from 'react'
+import { Fragment, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentRosterResponseContent } from '@/app/components/base/chat/chat/answer/agent-roster-response-content'
 import BasicContent from '@/app/components/base/chat/chat/answer/basic-content'
@@ -59,9 +59,14 @@ export function ChatflowAgentLog({ appId, item }: { appId: string; item: ChatIte
       },
     ),
   )
+  // The lightweight index excludes tool-only turns. Only probe for tools up front
+  // when we cannot otherwise offer a Thinking disclosure.
+  const [openedRunId, setOpenedRunId] = useState<string>()
+  const discoverTools = callIndex.isError || (callIndex.isSuccess && !callIndex.data.size)
   const toolIndex = useQuery(
     consoleQuery.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get.queryOptions({
       input: visible && runId ? { params: { app_id: appId, run_id: runId } } : skipToken,
+      enabled: discoverTools || openedRunId === runId,
       select: ({ data }) =>
         new Map(
           data
@@ -88,8 +93,7 @@ export function ChatflowAgentLog({ appId, item }: { appId: string; item: ChatIte
       const hasCalls = callNodes?.has(id)
       if (!tools?.length && !hasCalls) return []
       return [
-        // Activity translations load on first expansion. Keep the conversation visible.
-        <Suspense key={id} fallback={<CallLogLoading />}>
+        <Fragment key={id}>
           {!!tools?.length && <WorkflowToolActivity activities={tools} showNodeTitle={false} />}
           {hasCalls && (
             <RecordedCalls
@@ -99,7 +103,7 @@ export function ChatflowAgentLog({ appId, item }: { appId: string; item: ChatIte
               }}
             />
           )}
-        </Suspense>,
+        </Fragment>,
       ]
     })
   return (
@@ -117,8 +121,13 @@ export function ChatflowAgentLog({ appId, item }: { appId: string; item: ChatIte
         <AgentRosterResponseContent
           item={item}
           showThoughts
+          onThinkingOpen={() => setOpenedRunId(runId)}
           content={item.content}
-          additionalActivity={activity?.length ? activity : undefined}
+          additionalActivity={
+            activity?.length ? (
+              <Suspense fallback={<CallLogLoading announce />}>{activity}</Suspense>
+            ) : undefined
+          }
         />
       ) : (
         <BasicContent item={item} />

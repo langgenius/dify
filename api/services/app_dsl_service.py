@@ -63,6 +63,7 @@ from services.agent.dependency_service import extract_agent_soul_dependencies, e
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,
     AgentPackage,
+    AgentPackageMetadata,
     make_agent_yaml_dsl,
     parse_agent_node_graph,
 )
@@ -777,7 +778,11 @@ class AppDslService:
         preserve_agent_bindings: bool = False,
         draft_hash: str | None = None,
     ) -> App:
-        """Create a new app or update an existing one."""
+        """Stage the requested App in the caller's transaction.
+
+        For Agent imports validate the package and effective App identity
+        before locking uploads or staging either record, including caller overrides.
+        """
         app_data = data.get("app", {})
         app_mode = app_data.get("mode")
         if not app_mode:
@@ -791,8 +796,17 @@ class AppDslService:
         # Check the draft before any write so a refused import leaves the app and its cached dependencies alone.
         locked_draft = self._lock_draft_matching(app=app, draft_hash=draft_hash) if draft_hash is not None else None
         site_data = SiteDsl.model_validate(data["site"]) if data.get("site") is not None else None
+        agent_package = None
         if app_mode == AppMode.AGENT:
             self._ensure_agent_import_permission(account, app=app)
+            agent_data = data.get("agent")
+            raw_agent_packages = data.get("agent_packages")
+            if not isinstance(agent_data, Mapping) or not isinstance(raw_agent_packages, Mapping):
+                raise ValueError("Missing Agent package data")
+            package_ref = agent_data.get("package_ref")
+            if not isinstance(package_ref, str) or package_ref not in raw_agent_packages:
+                raise ValueError("Agent package_ref is missing or invalid")
+            agent_package = AgentPackage.model_validate(raw_agent_packages[package_ref])
 
         target_tenant_id = app.tenant_id if app is not None else account.current_tenant_id
         if target_tenant_id is None:
@@ -834,6 +848,15 @@ class AppDslService:
                 previous_image_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
             if current_image_icon_id == previous_image_icon_id:
                 current_image_icon_id = None
+
+        resolved_name = name or app_data.get("name", app.name if app is not None else "")
+        resolved_background = icon_background or app_data.get(
+            "icon_background", app.icon_background if app is not None else "#FFFFFF"
+        )
+        if agent_package is not None:
+            AgentPackageMetadata(
+                name=resolved_name or agent_package.metadata.name, icon=icon, icon_background=resolved_background
+            )
         if current_image_icon_id is not None:
             lock_and_validate_owned_upload_files_in_session(
                 self._session,
@@ -843,11 +866,11 @@ class AppDslService:
 
         if app:
             # Update existing app
-            app.name = name or app_data.get("name", app.name)
+            app.name = resolved_name
             app.description = description or app_data.get("description", app.description)
             app.icon_type = resolved_icon_type
             app.icon = icon
-            app.icon_background = icon_background or app_data.get("icon_background", app.icon_background)
+            app.icon_background = resolved_background
             app.updated_by = account.id
             app.updated_at = naive_utc_now()
         else:
@@ -856,11 +879,11 @@ class AppDslService:
             app.id = import_app_id or str(uuid4())
             app.tenant_id = target_tenant_id
             app.mode = app_mode
-            app.name = name or app_data.get("name", "")
+            app.name = resolved_name
             app.description = description or app_data.get("description", "")
             app.icon_type = resolved_icon_type
             app.icon = icon
-            app.icon_background = icon_background or app_data.get("icon_background", "#FFFFFF")
+            app.icon_background = resolved_background
             app.enable_site = app_mode != AppMode.AGENT
             app.enable_api = app_mode != AppMode.AGENT
             app.use_icon_as_answer_icon = app_data.get("use_icon_as_answer_icon", False)
@@ -1033,14 +1056,7 @@ class AppDslService:
             case AppMode.AGENT:
                 if app.app_model_config_with_session(session=self._session) is not None:
                     raise ValueError("Agent DSL import only supports creating a new Agent App")
-                agent_data = data.get("agent")
-                raw_agent_packages = data.get("agent_packages")
-                if not isinstance(agent_data, Mapping) or not isinstance(raw_agent_packages, Mapping):
-                    raise ValueError("Missing Agent package data")
-                package_ref = agent_data.get("package_ref")
-                if not isinstance(package_ref, str) or package_ref not in raw_agent_packages:
-                    raise ValueError("Agent package_ref is missing or invalid")
-                package = AgentPackage.model_validate(raw_agent_packages[package_ref])
+                assert agent_package is not None
                 imported = import_agent_app_yaml_package(
                     store=SQLAlchemyAgentAppYamlImportStore(
                         session=self._session,
@@ -1048,7 +1064,7 @@ class AppDslService:
                         account_id=account.id,
                     ),
                     tenant_id=app.tenant_id,
-                    package=package,
+                    package=agent_package,
                 )
                 self._warnings.extend(imported.warnings)
             case _:

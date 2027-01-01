@@ -16,6 +16,9 @@ class SpanHandler:
     exceptions. Handlers can override the wrapper method to customize behavior.
     """
 
+    # Only handlers that own non-tracing context need to run with a no-op tracer.
+    wrap_when_disabled = False
+
     _signature_cache: dict[Callable[..., object], inspect.Signature] = {}
 
     def _build_span_name[**P, R](self, wrapped: Callable[P, R]) -> str:

@@ -1,11 +1,17 @@
 import json
-from collections.abc import Callable, Iterator
+import logging
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, field
 from typing import Literal
 from unittest.mock import patch
 
 import httpx
 import pytest
+from flask import Flask
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import BaseModel
 
 from configs import dify_config
@@ -17,10 +23,19 @@ from core.entities.provider_entities import (
     QuotaUnit,
     SystemConfiguration,
 )
+from core.logging.context import (
+    IdentityContext,
+    LoggingContext,
+    get_logging_context,
+    task_logging_context,
+    use_logging_context,
+)
+from core.logging.filters import TraceContextFilter
+from core.logging.structured_formatter import LogDict, StructuredJSONFormatter
 from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance
 from core.plugin.backwards_invocation.model import PluginModelBackwardsInvocation
-from core.plugin.entities.plugin_daemon import TTSAudioChunk
+from core.plugin.entities.plugin_daemon import PluginDaemonInnerError, TTSAudioChunk
 from core.plugin.entities.request import (
     InvokableModelTokenLimits,
     RequestInvokeLLM,
@@ -31,11 +46,12 @@ from core.plugin.entities.request import (
     RequestInvokeTTS,
     RequestListModels,
 )
+from core.plugin.impl.agent import PluginAgentClient
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from enums import DeploymentEdition
 from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import (
     AIModelEntity,
@@ -610,3 +626,388 @@ def test_model_invocation_preserves_billing_origin(
     assert reserve["amount"] == commit["actual_amount"] == 3
     assert reserve["meta"] == expected_metadata
     assert commit["meta"] == {**expected_metadata, "request_id": reserve["request_id"]}
+
+
+@pytest.fixture
+def plugin_telemetry(
+    config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> Iterator[InMemorySpanExporter]:
+    config_overrides(ENABLE_OTEL=True, LOG_OUTPUT_FORMAT="json", PLUGIN_DAEMON_KEY="secret-bridge-key")
+    provider = TracerProvider()
+    exporter = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(trace, "get_tracer", provider.get_tracer)
+    monkeypatch.setattr(caplog.handler, "filters", [TraceContextFilter()])
+    caplog.set_level(logging.INFO, logger="core.plugin.impl.base")
+    with task_logging_context("callback-request"), trace.use_span(trace.INVALID_SPAN):
+        yield exporter
+    provider.shutdown()
+
+
+def _plugin_events(caplog: pytest.LogCaptureFixture) -> list[LogDict]:
+    formatter = StructuredJSONFormatter()
+    return [
+        json.loads(formatter.format(record))
+        for record in caplog.records
+        if record.getMessage() in {"plugin.model.callback", "plugin.agent.dispatch"}
+    ]
+
+
+def _callback_model(monkeypatch: pytest.MonkeyPatch, model_type: ModelType) -> ModelInstance:
+    model = ModelInstance(
+        provider_model_bundle=_hosted_bundle(model_type, "tenant-1", "user-1"), model="chosen", credentials={}
+    )
+    monkeypatch.setattr(PluginModelBackwardsInvocation, "_get_bound_model_instance", lambda **_kwargs: model)
+    return model
+
+
+def test_agent_dispatch_propagates_parent_to_llm_and_embedding(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    plugin_telemetry: InMemorySpanExporter,
+) -> None:
+    caller = LoggingContext(
+        request_id="original",
+        identity=IdentityContext("tenant-1", "user-1"),
+        app_id="app",
+        workflow_id="workflow",
+        workflow_run_id="run",
+        node_id="agent",
+        node_execution_id="execution",
+    )
+    sent: dict[str, str] = {}
+
+    def daemon(request: httpx.Request) -> httpx.Response:
+        assert request.headers["X-Dify-Node-Execution-Id"] == "execution"
+        assert request.headers["X-Dify-Workflow-Run-Id"] == "run"
+        assert request.headers["X-Dify-Request-Id"] == "original"
+        sent.update(request.headers)
+        return httpx.Response(
+            200, content=b'data: {"code":0,"message":"","data":{"type":"text","message":{"text":"secret-result"}}}'
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(daemon)) as client, use_logging_context(caller):
+        stream = PluginAgentClient(httpx_client=client).invoke(
+            "tenant-1",
+            "user-1",
+            "org/plugin/provider",
+            "strategy",
+            {"prompt": "secret-prompt"},
+            conversation_id="conversation",
+            message_id="message",
+        )
+        next(stream)
+        assert get_logging_context() is caller
+        assert trace.get_current_span() is trace.INVALID_SPAN
+        # A trace-aware daemon can return only the W3C headers. No shared process state is available.
+        headers = {
+            "traceparent": sent["traceparent"],
+            "tracestate": sent["tracestate"],
+            "X-Inner-Api-Key": dify_config.INNER_API_KEY_FOR_PLUGIN,
+            "X-Session-Id": "session",
+        }
+        with (
+            task_logging_context("callback", suppress_trace_correlation=True),
+            app.test_request_context(headers=headers),
+        ):
+            model = _callback_model(monkeypatch, ModelType.LLM)
+            response = LLMResult(
+                model="chosen", message=AssistantPromptMessage(content="secret-reply"), usage=LLMUsage.empty_usage()
+            )
+            monkeypatch.setattr(model, "invoke_llm", lambda **_kwargs: response)
+            parts = PluginModelBackwardsInvocation.invoke_llm(
+                "user-1", _tenant(), RequestInvokeLLM(provider="vendor/plugin/provider", model="chosen", mode="chat")
+            )
+            assert isinstance(parts, Generator)
+            assert list(parts)[0].delta.message.content == "secret-reply"
+            model = _callback_model(monkeypatch, ModelType.TEXT_EMBEDDING)
+            monkeypatch.setattr(model, "invoke_text_embedding", lambda **_kwargs: [1.0])
+            assert PluginModelBackwardsInvocation.invoke_text_embedding(
+                "user-1",
+                _tenant(),
+                RequestInvokeTextEmbedding(provider="provider", model="chosen", texts=["secret-text"]),
+            ) == [1.0]
+            assert get_logging_context().execution_attributes() == {"request_id": "callback"}
+        assert list(stream) == []
+        assert get_logging_context() is caller
+
+    events = _plugin_events(caplog)
+    assert len(events) == 6
+    dispatch, *children, terminal = [event["attributes"] for event in events]
+    assert dispatch["invocation_id"] == sent["x-dify-invocation-id"] == terminal["invocation_id"]
+    assert dispatch["conversation_id"] == "conversation"
+    assert dispatch["message_id"] == "message"
+    assert terminal["status"] == "succeeded"
+    assert {child["parent_invocation_id"] for child in children} == {dispatch["invocation_id"]}
+    assert {child["session_id"] for child in children} == {"session"}
+    assert len({child["callback_attempt_id"] for child in children}) == 2
+    spans = plugin_telemetry.get_finished_spans()
+    assert len(spans) == 3
+    dispatch_context = spans[-1].context
+    assert dispatch_context is not None
+    assert all(span.parent and span.parent.span_id == dispatch_context.span_id for span in spans[:2])
+    assert all(event["trace_id"] == f"{dispatch_context.trace_id:032x}" for event in events)
+    assert all((span.attributes or {})["dify.parent_invocation_id"] == dispatch["invocation_id"] for span in spans[:2])
+    assert "secret-" not in json.dumps(events) + "".join(span.to_json() for span in spans)
+
+
+@pytest.mark.parametrize("outcome", ["succeeded", "cancelled", "failed", "unstarted"])
+def test_callback_stream_closes_one_span_and_restores_the_consumer(
+    outcome: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    plugin_telemetry: InMemorySpanExporter,
+) -> None:
+    model = _callback_model(monkeypatch, ModelType.LLM)
+    seen: list[LoggingContext] = []
+
+    def chunks(**_kwargs: object) -> Generator[LLMResultChunk]:
+        try:
+            seen.append(get_logging_context())
+            yield LLMResultChunk(
+                model="chosen",
+                prompt_messages=[UserPromptMessage(content="secret-prompt")],
+                delta=LLMResultChunkDelta(index=0, message=AssistantPromptMessage(content="secret-reply")),
+            )
+            if outcome == "failed":
+                raise RuntimeError("secret-token https://secret-site/?token=secret-token")
+        finally:
+            seen.append(get_logging_context())
+
+    monkeypatch.setattr(model, "invoke_llm", chunks)
+    original = get_logging_context()
+    response = PluginModelBackwardsInvocation.invoke_llm(
+        "user-1",
+        _tenant(),
+        RequestInvokeLLM(
+            provider="provider", model="https://secret-site/?token=secret-token", mode="chat", stream=True
+        ),
+    )
+    assert isinstance(response, Generator)
+    if outcome != "unstarted":
+        assert next(response).prompt_messages == []
+        assert get_logging_context() is original
+        assert trace.get_current_span() is trace.INVALID_SPAN
+    if outcome == "failed":
+        with pytest.raises(RuntimeError, match="secret-token"):
+            next(response)
+    elif outcome == "succeeded":
+        assert list(response) == []
+    response.close()
+    response.close()
+    assert get_logging_context() is original
+    assert trace.get_current_span() is trace.INVALID_SPAN
+    started, finished = _plugin_events(caplog)
+    attempt_id = started["attributes"]["callback_attempt_id"]
+    assert all(item.callback_attempt_id == attempt_id for item in seen)
+    assert len(seen) == (0 if outcome == "unstarted" else 2)
+    assert finished["attributes"]["parent_invocation_id"] == "unknown"
+    assert finished["attributes"]["callback_attempt_id"] == attempt_id
+    assert finished["attributes"]["status"] == ("cancelled" if outcome == "unstarted" else outcome)
+    assert finished["attributes"]["duration_ms"] >= 0
+    (span,) = plugin_telemetry.get_finished_spans()
+    assert (span.attributes or {})["dify.callback_attempt_id"] == attempt_id
+    assert (span.attributes or {})["dify.status"] == finished["attributes"]["status"]
+    assert "secret-" not in span.to_json() + json.dumps([started, finished])
+
+
+def test_callback_retry_rejects_foreign_or_unauthenticated_parent(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    plugin_telemetry: InMemorySpanExporter,
+    config_overrides: Callable[..., None],
+) -> None:
+    config_overrides(ENABLE_OTEL=False)
+    monkeypatch.delenv("ENABLE_OTEL_FOR_INSTRUMENT", raising=False)
+    model = _callback_model(monkeypatch, ModelType.TEXT_EMBEDDING)
+    payload = RequestInvokeTextEmbedding(provider="provider", model="chosen", texts=["secret-prompt"])
+    attempts: list[str] = []
+
+    def embed(**_kwargs: object) -> list[float]:
+        attempts.append(get_logging_context().callback_attempt_id)
+        if len(attempts) == 1:
+            raise ValueError("secret-error")
+        return [1.0]
+
+    monkeypatch.setattr(model, "invoke_text_embedding", embed)
+    with (
+        app.test_request_context(headers={"X-Dify-Invocation-Id": "forged", "X-Session-Id": "forged"}),
+        use_logging_context(
+            LoggingContext(identity=IdentityContext("foreign"), invocation_id="foreign", node_id="foreign")
+        ),
+    ):
+        with pytest.raises(ValueError, match="secret-error"):
+            PluginModelBackwardsInvocation.invoke_text_embedding("user-1", _tenant(), payload)
+        assert PluginModelBackwardsInvocation.invoke_text_embedding("user-1", _tenant(), payload) == [1.0]
+    events = _plugin_events(caplog)
+    assert [event["attributes"]["status"] for event in events] == ["started", "failed", "started", "succeeded"]
+    assert events[1]["attributes"]["error_class"] == "ValueError"
+    assert len(set(attempts)) == 2
+    assert all(event["attributes"]["parent_invocation_id"] == "unknown" for event in events)
+    assert all(word not in json.dumps(events) for word in ("secret-", "forged", "foreign"))
+    assert not plugin_telemetry.get_finished_spans()
+
+
+def test_daemon_cannot_reuse_signed_parent_across_tenants(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    plugin_telemetry: InMemorySpanExporter,
+) -> None:
+    headers: dict[str, str] = {}
+
+    def dispatch(request: httpx.Request) -> httpx.Response:
+        for key in ("traceparent", "tracestate", "X-Dify-Invocation-Id", "X-Dify-Node-Execution-Id"):
+            if key in request.headers:
+                headers[key] = request.headers[key]
+        return httpx.Response(200, content=b"")
+
+    with httpx.Client(transport=httpx.MockTransport(dispatch)) as client:
+        assert (
+            list(
+                PluginAgentClient(httpx_client=client).invoke("other", "user-1", "org/plugin/provider", "strategy", {})
+            )
+            == []
+        )
+    assert "X-Dify-Node-Execution-Id" not in headers
+    headers["X-Inner-Api-Key"] = dify_config.INNER_API_KEY_FOR_PLUGIN
+    headers["X-Dify-Node-Execution-Id"] = "foreign-node"
+    headers["X-Dify-Request-Id"] = "foreign-request"
+    with app.test_request_context(headers=headers), task_logging_context("callback", suppress_trace_correlation=True):
+        model = _callback_model(monkeypatch, ModelType.TEXT_EMBEDDING)
+        monkeypatch.setattr(model, "invoke_text_embedding", lambda **_kwargs: [])
+        PluginModelBackwardsInvocation.invoke_text_embedding(
+            "user-1", _tenant(), RequestInvokeTextEmbedding(provider="provider", model="chosen", texts=["input"])
+        )
+    events = _plugin_events(caplog)
+    assert "workflow_run_id" not in events[0]["attributes"]
+    assert events[-1]["attributes"]["parent_invocation_id"] == "unknown"
+    assert "node_execution_id" not in events[-1]["attributes"]
+    assert "trace_id" not in events[-1]
+    spans = plugin_telemetry.get_finished_spans()
+    assert len(spans) == 2
+    assert spans[-1].parent is None
+    assert "parent_request_id" not in events[-1]["attributes"]
+    assert "dify.parent_request_id" not in (spans[-1].attributes or {})
+    assert "foreign-request" not in json.dumps(events) + spans[-1].to_json()
+
+
+def test_dispatch_error_and_cancellation_are_sanitized(
+    caplog: pytest.LogCaptureFixture, plugin_telemetry: InMemorySpanExporter
+) -> None:
+    def dispatch(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("https://secret-bridge/?token=secret-value", request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(dispatch)) as client:
+        agent = PluginAgentClient(httpx_client=client)
+        first = agent.invoke("tenant-1", "user-1", "org/plugin/provider", "strategy", {})
+        first.close()
+        second = agent.invoke("tenant-1", "user-1", "org/plugin/provider", "strategy", {})
+        with pytest.raises(PluginDaemonInnerError):
+            next(second)
+    events = _plugin_events(caplog)
+    assert [event["attributes"]["status"] for event in events] == ["started", "cancelled", "started", "failed"]
+    assert events[0]["attributes"]["invocation_id"] != events[2]["attributes"]["invocation_id"]
+    spans = plugin_telemetry.get_finished_spans()
+    assert len(spans) == 2
+    assert "secret-" not in caplog.text + json.dumps(events) + "".join(span.to_json() for span in spans)
+
+
+_SAMPLED_PARENT = f"00-{123:032x}-{456:016x}-01"
+
+
+@pytest.mark.parametrize(
+    ("traceparent", "tracestate"),
+    [
+        (None, f"difyagent=missing.{'a' * 64}"),
+        ("invalid", f"vendor=one, difyagent=bad.{'b' * 64}"),
+        (_SAMPLED_PARENT, "vendor=one, difyagent=forged=bad"),
+        (_SAMPLED_PARENT, "difyagent="),
+        (_SAMPLED_PARENT, "difyagent=bad\x01value"),
+        (_SAMPLED_PARENT, "difyagent=a.b,difyagent=c.d"),
+        (f"00-{123:032x}-{456:016x}-00", f"difyagent=invalid.{'c' * 64}"),
+    ],
+)
+def test_rejected_agent_state_never_falls_back_to_unsigned_ids(
+    traceparent: str | None,
+    tracestate: str,
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    plugin_telemetry: InMemorySpanExporter,
+) -> None:
+    headers = {
+        "X-Inner-Api-Key": dify_config.INNER_API_KEY_FOR_PLUGIN,
+        "tracestate": tracestate,
+        "X-Dify-Invocation-Id": "spoofed-invocation",
+        "X-Dify-Request-Id": "spoofed-request",
+        "X-Dify-Workflow-Run-Id": "spoofed-run",
+        "X-Dify-Node-Execution-Id": "spoofed-node",
+        "X-Dify-App-Id": "spoofed-app",
+    }
+    if traceparent:
+        headers["traceparent"] = traceparent
+    model = _callback_model(monkeypatch, ModelType.TEXT_EMBEDDING)
+
+    def embed(**_kwargs: object) -> list[float]:
+        assert trace.get_current_span().get_span_context().trace_id != 123
+        return []
+
+    monkeypatch.setattr(model, "invoke_text_embedding", embed)
+    ambient = trace.NonRecordingSpan(trace.SpanContext(123, 789, False, trace.TraceFlags(1)))
+    with (
+        app.test_request_context(headers=headers),
+        trace.use_span(ambient),
+        task_logging_context("callback", suppress_trace_correlation=True),
+    ):
+        PluginModelBackwardsInvocation.invoke_text_embedding(
+            "user-1", _tenant(), RequestInvokeTextEmbedding(provider="provider", model="chosen", texts=["input"])
+        )
+        assert trace.get_current_span() is ambient
+    events = _plugin_events(caplog)
+    assert len(events) == 2
+    for event in events:
+        assert event["attributes"]["parent_invocation_id"] == "unknown"
+        assert "parent_request_id" not in event["attributes"]
+        assert "trace_id" not in event
+    spans = plugin_telemetry.get_finished_spans()
+    if traceparent and traceparent.endswith("-00"):
+        assert not spans
+    else:
+        (span,) = spans
+        assert span.parent is None
+        assert span.context
+        assert span.context.trace_id != 123
+    assert "spoofed-" not in json.dumps(events) + "".join(span.to_json() for span in spans)
+    assert "difyagent=" not in caplog.text
+
+
+def test_authenticated_daemon_without_signed_claim_can_supply_parent_ids(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    plugin_telemetry: InMemorySpanExporter,
+) -> None:
+    headers = {
+        "X-Inner-Api-Key": dify_config.INNER_API_KEY_FOR_PLUGIN,
+        "traceparent": _SAMPLED_PARENT,
+        "tracestate": "vendor=difyagent",
+        "X-Dify-Invocation-Id": "accepted",
+        "X-Dify-Request-Id": "upstream",
+    }
+    model = _callback_model(monkeypatch, ModelType.TEXT_EMBEDDING)
+    monkeypatch.setattr(model, "invoke_text_embedding", lambda **_kwargs: [])
+    with app.test_request_context(headers=headers):
+        PluginModelBackwardsInvocation.invoke_text_embedding(
+            "user-1", _tenant(), RequestInvokeTextEmbedding(provider="provider", model="chosen", texts=["input"])
+        )
+    started, finished = _plugin_events(caplog)
+    for event in (started, finished):
+        assert event["attributes"]["parent_invocation_id"] == "accepted"
+        assert event["attributes"]["parent_request_id"] == "upstream"
+    (span,) = plugin_telemetry.get_finished_spans()
+    assert span.parent is not None
+    assert span.parent.span_id == 456
+    assert (span.attributes or {})["dify.parent_request_id"] == "upstream"

@@ -1,14 +1,13 @@
 import { render } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { ControlMode } from '../types'
 import { CommentCursor } from './cursor'
 
 const mockState: {
-  controlMode: ControlMode
+  isCommentMode: boolean
   isCommentPlacing: boolean
   mousePosition: { elementX: number; elementY: number }
 } = {
-  controlMode: ControlMode.Pointer,
+  isCommentMode: false,
   isCommentPlacing: false,
   mousePosition: {
     elementX: 10,
@@ -22,13 +21,13 @@ vi.mock('../store/workflow', () => ({
 
 describe('CommentCursor', () => {
   beforeEach(() => {
-    mockState.controlMode = ControlMode.Pointer
+    mockState.isCommentMode = false
     mockState.isCommentPlacing = false
     mockState.mousePosition = { elementX: 10, elementY: 20 }
   })
 
   it('renders nothing when not in comment mode', () => {
-    mockState.controlMode = ControlMode.Pointer
+    mockState.isCommentMode = false
 
     const { container } = render(<CommentCursor />)
 
@@ -36,7 +35,7 @@ describe('CommentCursor', () => {
   })
 
   it('renders at current mouse position when in comment mode', () => {
-    mockState.controlMode = ControlMode.Comment
+    mockState.isCommentMode = true
     mockState.isCommentPlacing = false
 
     const { container } = render(<CommentCursor />)
@@ -45,7 +44,7 @@ describe('CommentCursor', () => {
   })
 
   it('renders nothing when comment is in placing mode', () => {
-    mockState.controlMode = ControlMode.Comment
+    mockState.isCommentMode = true
     mockState.isCommentPlacing = true
 
     const { container } = render(<CommentCursor />)

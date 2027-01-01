@@ -58,7 +58,7 @@ export function AgentLogDetailPanel({
     'conversation_id' | 'is_sub_agent' | 'source' | 'title' | 'caller_agent_name'
   >
   targetMessageId?: string
-  linkedPage?: { log?: AgentLogConversationItemResponse; timezone?: string }
+  linkedPage?: { log?: AgentLogConversationItemResponse; timezone?: string; ready: boolean }
 }) {
   const { t } = useTranslation(['agentV2', 'appLog', 'common'])
   const { t: tAgentV2 } = useTranslation(['agentV2', 'agentRoster'])
@@ -101,6 +101,7 @@ export function AgentLogDetailPanel({
     invalid ? undefined : params,
     log.source ? [log.source.id] : linked ? ['webapp'] : undefined,
     targetMessageId,
+    linkedPage?.timezone,
   )
   // The location identifies an Agent App message, but not its invocation source.
   // Only try Preview after an exhaustive, successful regular lookup. The message
@@ -126,6 +127,7 @@ export function AgentLogDetailPanel({
     hasPreviewHandoff ? params : undefined,
     ['debugger'],
     targetMessageId,
+    linkedPage?.timezone,
   )
   const { messagesQuery, messages, targetMessage, found, searching } = hasPreviewHandoff
     ? preview
@@ -152,7 +154,7 @@ export function AgentLogDetailPanel({
   const lookup = useLinkedAgentLog(
     verified ? response?.target_execution : undefined,
     targetMessage?.created_at,
-    linkedPage?.log ? undefined : linkedPage?.timezone,
+    linkedPage?.ready && !linkedPage.log ? linkedPage.timezone : undefined,
   )
   const checkTarget = linked && !!callerMessageId
   const pending =
@@ -196,7 +198,7 @@ export function AgentLogDetailPanel({
   }
 
   const metadata = linkedPage?.log ?? lookup.row ?? log
-  const canLinkCaller = verified && (!linked || (linkedPage && !lookup.unavailable))
+  const canLinkCaller = verified && (!linked || (linkedPage?.ready && !lookup.unavailable))
   const panelTitle =
     getAgentLogTitle(metadata, tAgentV2) ||
     (!checkPreview && log.conversation_id) ||
@@ -248,6 +250,16 @@ export function AgentLogDetailPanel({
         )}
         {chatList.length > 0 && (
           <div ref={linked ? observeConversation : undefined} className="mb-4 pt-4">
+            {!checkPreview && messagesQuery.hasPreviousPage && (
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={messagesQuery.isFetchingPreviousPage}
+                onClick={() => void messagesQuery.fetchPreviousPage()}
+              >
+                {t(($) => $['pagination.previous'], { ns: 'common' })}
+              </Button>
+            )}
             <Chat
               config={
                 {

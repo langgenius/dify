@@ -1,8 +1,6 @@
 import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import type { AppIconProps } from '@/app/components/base/app-icon'
 
-// The deployed call projection includes display fields ahead of the generated client.
-// Narrow them here so older calls can still use their existing presentation.
 export function readTextField(value: unknown, key: string) {
   if (!value || typeof value !== 'object' || !(key in value)) return undefined
   const field = (value as Record<string, unknown>)[key]
@@ -24,16 +22,16 @@ export function retainedPath(value?: string | null) {
 }
 
 export function callIcon(call: ConsoleCallLogDetail): AppIconProps['icon'] {
-  if (!('target_icon' in call)) return undefined
   const value = call.target_icon
-  const icon = readTextField(value, 'icon')
-  switch (readTextField(value, 'icon_type')) {
+  switch (value?.icon_type) {
     case 'emoji':
-      return { icon_type: 'emoji', icon, icon_background: readTextField(value, 'icon_background') }
+      return { icon_type: 'emoji', icon: value.icon, icon_background: value.icon_background }
     case 'image':
-      return { icon_type: 'image', icon_url: readTextField(value, 'icon_url') }
-    case 'link':
-      return { icon_type: 'link', icon: retainedPath(icon) }
+      return { icon_type: 'image', icon_url: value.icon_url }
+    case 'link': {
+      const icon = retainedPath(value.icon)
+      return icon ? { icon_type: 'link', icon } : undefined
+    }
     default:
       return undefined
   }

@@ -7,6 +7,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from core.db.session_factory import session_factory
+from core.logging import security_audit
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.ext_redis import redis_client
@@ -23,6 +24,7 @@ from services.knowledge.indexing.locks import (
     KnowledgeIndexingLockBusyError,
     document_index_lock_name,
 )
+from tasks.document_indexing_task import document_indexing_context
 from tasks.generate_summary_index_task import generate_summary_index_task
 from tasks.indexing_task_retry import (
     is_terminal_failure,
@@ -67,9 +69,7 @@ def document_indexing_update_task(self: Task, dataset_id: str, document_id: str)
             _run_document_indexing_update_task(dataset_id, document_id, lease=lease)
     except Exception as error:
         if is_terminal_failure(self, error, retryable=_RETRYABLE_ERRORS, max_retries=self.max_retries):
-            logger.exception(
-                "Document update indexing failed terminally: dataset_id=%s document_id=%s", dataset_id, document_id
-            )
+            security_audit.failure(logger, "rag.update_failed", error, dataset_id=dataset_id, document_id=document_id)
             _fail_unstarted_update(document_id, error)
         raise
 
@@ -153,8 +153,8 @@ def _run_document_indexing_update_task(
             except KnowledgeIndexingLeaseLostError:
                 session.rollback()
                 raise
-            except Exception:
-                logger.exception("Failed to clean document index during update, document_id: %s", document_id)
+            except Exception as exc:
+                security_audit.failure(logger, "rag.index_cleanup_failed", exc, document_id=document_id)
                 session.rollback()
                 document = session.scalar(
                     select(Document)
@@ -174,19 +174,21 @@ def _run_document_indexing_update_task(
 
             indexing_service = build_document_indexing_service(session_factory=session_factory.get_session_maker())
             document_refs = [DatasetRef(document.tenant_id, document.dataset_id).document(document.id)]
+            batch_id = document.batch
             session.commit()
             lease.assert_owned()
-            indexing_service.run(document_refs, owned_leases={document.id: lease})
+            with document_indexing_context(document_refs[0], batch_id):
+                indexing_service.run(document_refs, owned_leases={document.id: lease})
 
             end_at = time.perf_counter()
             logger.info(click.style(f"update document: {document.id} latency: {end_at - start_at}", fg="green"))
     except DocumentIsPausedError as ex:
-        logger.info(click.style(str(ex), fg="yellow"))
+        security_audit.failure(logger, "rag.indexing_paused", ex, level=logging.INFO, document_id=document_id)
         has_error = True
     except KnowledgeIndexingLeaseLostError:
         raise
-    except Exception:
-        logger.exception("document_indexing_update_task failed, document_id: %s", document_id)
+    except Exception as exc:
+        security_audit.failure(logger, "rag.update_failed", exc, document_id=document_id)
         has_error = True
 
     if has_error:
@@ -226,8 +228,5 @@ def _run_document_indexing_update_task(
                             document.id,
                             dataset.id,
                         )
-                    except Exception:
-                        logger.exception(
-                            "Failed to queue summary index generation task for document %s after update",
-                            document.id,
-                        )
+                    except Exception as exc:
+                        security_audit.failure(logger, "rag.summary_queue_failed", exc, document_id=document_id)

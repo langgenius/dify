@@ -11,7 +11,6 @@ import { TEST_APP_ID } from '@/test/console/ids'
 import { apiError, hold, networkError } from '@/test/fake-api'
 import { normalizeId } from '../../hooks/preview-call-status'
 import { recordAgentTraceLog } from '../../hooks/use-workflow-run-event/use-workflow-agent-log'
-import { updateDraftCallCache } from '../subagent-calls/use-call-logs'
 import TracingPanel from '../tracing-panel'
 import { expectDownload, renderTracing, setupSubagentCallsApi } from './subagent-calls-test-utils'
 import {
@@ -431,15 +430,6 @@ it('keeps a confirmed draft stop when expanding a call returns older detail', as
     stop_confirmed_at: '2026-12-14T02:00:04Z',
     terminal_at: '2026-12-14T02:00:04Z',
   }
-  updateDraftCallCache(
-    screen.queryClient,
-    TEST_APP_ID,
-    agent,
-    new Map([[normalizeId(pending.call_id), confirmed]]),
-  )
-  const row = screen.getByRole('button', { name: /Schedule analyst.*Stopped/i })
-  await expect.element(row).toBeVisible()
-
   await screen.rerender(
     <TracingPanel
       workflowDraftAppId={TEST_APP_ID}
@@ -451,6 +441,11 @@ it('keeps a confirmed draft stop when expanding a call returns older detail', as
       ]}
     />,
   )
+  const row = screen.getByRole('button', { name: /Schedule analyst.*Stopped/i })
+  await expect.element(row).toBeVisible()
+  const toggle = screen.getByRole('button', { name: /Subagent calls\s*1/i })
+  await toggle.click()
+  await toggle.click()
   await row.click()
   await expect.element(screen.getByRole('code').nth(1)).toMatchTextContent(/Stock\s+confirmed/)
   await expect.element(row).toHaveAttribute('aria-expanded', 'true')

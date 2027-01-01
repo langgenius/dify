@@ -1,6 +1,7 @@
 ## Frontend Workflow
 
 - Web is a pure Vite + React Router v8 SPA served in production by a lightweight Hono server (`web/server/`). With a local backend, start the API separately and use `./dev/start-web` or `pnpm -C web dev` for the frontend only; the Dev Container `start-web` alias also starts only the frontend. For a remote backend, use root `pnpm dev` to start the Vite dev server and the API proxy. The local API and proxy both default to port 5001, so do not start both on that port.
+- React Compiler (`react({ compiler: true })` in `web/vite.config.ts`) automatically memoizes components, values, and functions at build time. Rely on the compiler instead of writing manual `useMemo`, `useCallback`, or `React.memo`—use them only as an escape hatch when precise control is needed (for example, Effect dependencies)—and follow the Rules of React so the compiler can safely optimize your code.
 - Read `docs/test.md` only for frontend test work and `docs/lint.md` only when running or changing static checks.
 - Use the repo-local `how-to-write-component` skill when implementation requires component ownership, state, data-flow, effect, or interaction-boundary decisions. Do not load it for test-only, copy-only, or styling-only changes.
 - Use the repo-local `frontend-data-fetching` skill when writing, migrating, or reviewing API calls, TanStack Query hooks, cache policies, invalidation, prefetching, or SSE streaming.

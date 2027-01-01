@@ -166,4 +166,4 @@ docker compose ps --all
 
 ## 授權條款
 
-[Dify 開源授權條款](../../LICENSE) 以 Apache 2.0 為基礎，另訂有附加條件。
+[Apache License, Version 2.0](../../LICENSE)

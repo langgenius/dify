@@ -148,6 +148,7 @@ function createStorageArea(getStorage: () => Storage) {
 export const createLocalStorageItem = createStorageArea(() => window.localStorage)
 
 /** For work in progress. Belongs to one tab and ends with it. */
+// oxlint-disable-next-line no-restricted-properties -- This module is the storage boundary.
 export const createSessionStorageItem = createStorageArea(() => window.sessionStorage)
 
 /** Items whose key depends on an id. The same id always returns the same item. */

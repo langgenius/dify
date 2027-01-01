@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.engine import Row
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.trigger import TRIGGER_NODE_TYPES
@@ -51,7 +51,7 @@ from repositories.agent.agent_app_queries import (
     find_published_agent_soul,
     is_agent_app_access_ready,
 )
-from repositories.agent.agent_runtime_app import sync_backing_agent_identity
+from repositories.agent.agent_runtime_app import raise_for_agent_identity_truncation, sync_backing_agent_identity
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.audio import draft_speech_settings, speech_source
 from repositories.app.response import app_record, app_summary
@@ -1194,6 +1194,11 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         agent_app = app.mode == AppMode.AGENT
         try:
             session.commit()
+        except DataError as exc:
+            session.rollback()
+            if agent_app:
+                raise_for_agent_identity_truncation(exc)
+            raise
         except IntegrityError as exc:
             session.rollback()
             if agent_app:
@@ -1320,7 +1325,7 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             account_id=account_id,
             updated_at=app.updated_at,
         )
-        session.commit()
+        cls._commit_app_identity_update(app, session=session)
 
         return app
 

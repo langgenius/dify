@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
 from controllers.service_api.app import annotation as annotation_module
-from core.logging.context import clear_request_context
+from core.logging.context import clear_request_context, start_http_request
 from core.logging.filters import IdentityContextFilter
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
@@ -569,12 +569,21 @@ def test_reply_enable_and_disable_require_the_payload(
     _error(harness.request("reply", action=action, payload=payload), status=422, code="unprocessable_entity")
 
 
-@pytest.mark.parametrize("otel_enabled", [False, True])
-@pytest.mark.parametrize("authenticated", [False, True])
+@pytest.mark.parametrize(
+    ("otel_enabled", "auto_instrumented", "authenticated"),
+    [(False, False, False), (True, False, False), (False, False, True), (True, False, True), (False, True, True)],
+)
 def test_admission_preserves_logging_and_trace_identity(
-    harness: _Harness, config_overrides: Callable[..., None], otel_enabled: bool, authenticated: bool
+    harness: _Harness,
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    otel_enabled: bool,
+    auto_instrumented: bool,
+    authenticated: bool,
 ) -> None:
     config_overrides(ENABLE_OTEL=otel_enabled)
+    monkeypatch.setenv("ENABLE_OTEL_FOR_INSTRUMENT", str(auto_instrumented).lower())
+    start_http_request("annotation-request")
     output = StringIO()
     handler = logging.StreamHandler(output)
     handler.addFilter(IdentityContextFilter())
@@ -598,8 +607,15 @@ def test_admission_preserves_logging_and_trace_identity(
         assert output.getvalue().strip() == expected_log
         [span] = exporter.get_finished_spans()
         assert span.attributes == (
-            {DifySpanAttributes.TENANT_ID: harness.target.tenant_id, GenAIAttributes.USER_ID: harness.account.id}
-            if otel_enabled and authenticated
+            {
+                DifySpanAttributes.TENANT_ID: harness.target.tenant_id,
+                DifySpanAttributes.APP_ID: harness.target.id,
+                DifySpanAttributes.USER_ID: harness.account.id,
+                DifySpanAttributes.USER_TYPE: "account",
+                DifySpanAttributes.REQUEST_ID: "annotation-request",
+                GenAIAttributes.USER_ID: harness.account.id,
+            }
+            if authenticated and (otel_enabled or auto_instrumented)
             else {}
         )
     finally:

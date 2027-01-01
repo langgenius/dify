@@ -11,7 +11,11 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { use, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import AppIcon from '@/app/components/base/app-icon'
+import {
+  CallAgentAvatar,
+  ExternalCallAgentBadge,
+} from '@/app/components/base/chat/call-agent-identity'
+import { isActiveCall, isRunningCall } from '@/app/components/base/chat/call-status'
 import { callIcon } from '@/app/components/base/chat/chat/answer/agent-call-presentation'
 import { getHttpErrorStatus } from '@/service/http-error'
 import { mergeCallStatus, normalizeId } from '../../hooks/preview-call-status'
@@ -39,13 +43,11 @@ function CallStatus({
   const { t, i18n } = useTranslation(['workflow', 'agentV2', 'agentRoster'])
   const status =
     stopRequested &&
-    (call.status === 'queued' ||
-      call.status === 'dispatching' ||
-      call.status === 'running' ||
+    (isActiveCall(call.status) ||
       (preview && call.status === 'stopped' && !call.status_details.stop_confirmed_at))
       ? 'stop_unconfirmed'
       : call.status
-  const running = status === 'dispatching' || status === 'running'
+  const running = isRunningCall(status)
   const iconStatus = running
     ? 'running'
     : status === 'queued' || status === 'succeeded' || status === 'failed'
@@ -167,7 +169,7 @@ function SubagentCallRow({
   const agent = useCallAgent(forbidden || (targetName && targetIcon) ? undefined : call)
   const loadingDetail = detailPages.isPending || detailPages.isRefetching
   const checking = Boolean(source && loadingDetail && !detail)
-  const fallback = parentFallback ?? (checking ? <CallLogLoading /> : null)
+  const fallback = parentFallback ?? (checking ? <CallLogLoading announce /> : null)
   const taskName =
     savedDetail?.task_name?.trim() ||
     call.task_name?.trim() ||
@@ -186,16 +188,11 @@ function SubagentCallRow({
     kind === 'temporary' ? (
       <span aria-hidden className="i-ri-robot-2-line size-5 shrink-0 text-text-tertiary" />
     ) : (
-      <AppIcon
+      <CallAgentAvatar
+        kind={kind}
         icon={targetIcon ?? agent}
-        shape="circle"
         size="xs"
-        className="size-5 shrink-0 text-sm"
-        fallback={
-          kind === 'external'
-            ? { content: '🔗', background: 'var(--color-components-icon-bg-midnight-soft)' }
-            : { content: '🤖', background: 'var(--color-components-icon-bg-violet-soft)' }
-        }
+        className="size-5 text-sm"
       />
     )
 
@@ -224,13 +221,7 @@ function SubagentCallRow({
           >
             {agentName}
           </span>
-          {kind === 'external' && (
-            <Badge>
-              <span className="uppercase">
-                {t(($) => $['roster.nodeSelector.source.external'], { ns: 'agentRoster' })}
-              </span>
-            </Badge>
-          )}
+          {kind === 'external' && <ExternalCallAgentBadge />}
         </span>
         <CallStatus
           call={displayedCall}

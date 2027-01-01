@@ -2,6 +2,7 @@ import { page, userEvent } from 'vite-plus/test/browser'
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { createDeferred } from '@/test/deferred'
 import { hold, networkError } from '@/test/fake-api'
+import { connectExternalAgent } from '../../../__tests__/external-agent-connection'
 import {
   candidates,
   deletedAgent,
@@ -151,6 +152,86 @@ it.each([
   await userEvent.keyboard('{Escape}')
   await vi.advanceTimersByTimeAsync(300)
   await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+})
+
+it('keeps the selected source and search term when loading the next page of agents', async () => {
+  useDebounceClock()
+  const { add, picker, onAdd } = await setup()
+  await add.click()
+  await picker.getByRole('tab', { name: 'Dify' }).click()
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+  const next = {
+    ...publishedAgent,
+    target: { ...publishedAgent.target, id: '11111111-1111-4111-8111-111111111114' },
+    name: 'Market research',
+  }
+  const list = fake.console.agent.byAgentId.composer.callAgents.get
+  list.mockImplementation(({ query }) => ({
+    items: query?.page === 2 ? [next] : [publishedAgent],
+    has_more: query?.keyword === 'research' && query.page === 1,
+    can_connect_external: true,
+  }))
+  const search = picker.getByRole('searchbox')
+  await search.fill('research')
+  await vi.advanceTimersByTimeAsync(300)
+  await picker.getByRole('button', { name: 'Load more' }).click()
+  await expect.element(picker.getByText(next.name)).toBeVisible()
+  expect(list).toHaveBeenLastCalledWith({
+    params: { agent_id: TEST_AGENT_ID },
+    query: { page: 2, limit: 10, keyword: 'research', kind: 'dify' },
+  })
+  await expect.element(search).toHaveValue('research')
+  await expect
+    .element(picker.getByRole('tab', { name: 'Dify' }))
+    .toHaveAttribute('aria-selected', 'true')
+  await expect.element(picker.getByText(publishedAgent.name)).toBeVisible()
+  await expect.element(picker.getByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+  await picker.getByText(next.name).click()
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(next.target)
+})
+
+it('shares a roster read across rows and resolves renamed agents by ID outside its first page', async () => {
+  const other = {
+    ...publishedAgent,
+    name: 'Earlier name',
+    target: { ...publishedAgent.target, id: '11111111-1111-4111-8111-111111111114' },
+  }
+  const { agent } = fake.console
+  agent.byAgentId.composer.callAgents.get.mockReturnValue({
+    items: [publishedAgent, other],
+    has_more: false,
+    can_connect_external: false,
+  })
+  agent.inviteOptions.get.mockReturnValue({
+    data: [
+      {
+        id: publishedAgent.target.id,
+        name: 'Renamed research agent',
+        role: publishedAgentRole,
+        icon_type: 'emoji',
+        icon: '🦊',
+        description: '',
+        agent_kind: 'dify_agent',
+        scope: 'roster',
+        source: 'workflow',
+        status: 'active',
+      },
+    ],
+    has_more: true,
+    page: 1,
+    limit: 1,
+    total: 2,
+  })
+  const { add, picker } = await setup(candidates)
+  await expect.element(page.getByRole('listitem').getByText('🦊')).toBeVisible()
+  await add.click()
+  await expect.element(picker.getByText('🦊')).toBeVisible()
+  await expect.element(picker.getByText('Planning')).toBeVisible()
+  expect(agent.inviteOptions.get).toHaveBeenCalledOnce()
+  expect(agent.inviteOptions.get.mock.calls[0]?.[0]?.query?.keyword).toBeUndefined()
+  expect(agent.byAgentId.get).toHaveBeenCalledExactlyOnceWith({
+    params: { agent_id: other.target.id },
+  })
 })
 
 it('centers a name without a role and keeps the External badge below its name', async () => {
@@ -333,6 +414,34 @@ it('does not infer permission to connect from the workspace capability', async (
   next.resolve({ items: [externalAgent], has_more: false, can_connect_external: false })
   await expect.element(picker.getByText(externalAgent.name)).toBeVisible()
   await expect.element(connect).not.toBeInTheDocument()
+})
+
+it('adds the new external agent after connecting from Add agent', async () => {
+  fake.console.agent.byAgentId.composer.callAgents.get.mockReturnValueOnce({
+    items: [publishedAgent],
+    has_more: false,
+    can_connect_external: true,
+  })
+  const { add, picker, onAdd, onReplace } = await setup()
+  await add.click()
+  await connectExternalAgent(picker)
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(externalAgent.target)
+  expect(onReplace).not.toHaveBeenCalled()
+})
+
+it('replaces only the chosen agent after connecting from Select agent', async () => {
+  fake.console.agent.byAgentId.composer.callAgents.get.mockReturnValueOnce({
+    items: [publishedAgent],
+    has_more: false,
+    can_connect_external: true,
+  })
+  const { picker, onAdd, onReplace } = await setup(candidates)
+  const row = page.getByRole('listitem').filter({ hasText: publishedAgent.name })
+  await row.hover()
+  await row.getByRole('button', { name: 'Select agent', exact: true }).click()
+  await connectExternalAgent(picker)
+  expect(onReplace).toHaveBeenCalledExactlyOnceWith(candidates[0], externalAgent.target)
+  expect(onAdd).not.toHaveBeenCalled()
 })
 
 it('opens the connection dialog from the picker and restores its anchor when the dialog closes', async () => {

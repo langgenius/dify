@@ -2,7 +2,6 @@ import type { AgentCallCandidateRef } from '@dify/contracts/api/console/agent/ty
 import type { QueryClient } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
 import { zBadRequestError } from '@dify/contracts/api/console/agent/zod.gen'
-import { zCallAgentChecklistResponse } from '@dify/contracts/api/console/apps/zod.gen'
 import { ORPCError } from '@orpc/client'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
@@ -60,12 +59,19 @@ export async function checkPromptAgentReferences({
   return issues
 }
 
-export function getCallAgentPublishIssues(error: unknown, prompt: string): PublishIssue[] {
+export async function getCallAgentPublishIssues(
+  error: unknown,
+  prompt: string,
+): Promise<PublishIssue[]> {
   if (!(error instanceof ORPCError) || error.code !== 'bad_request') return []
   const details = zBadRequestError.safeParse(error.data).data?.details
   if (details?.reason !== 'invalid_call_agent_references') return []
 
-  const report = zCallAgentChecklistResponse.safeParse(details).data
+  // If the optional checklist chunk cannot load, still report the original publication error.
+  const checklist = await import('@dify/contracts/api/console/apps/zod.gen')
+    .then(({ zCallAgentChecklistResponse }) => zCallAgentChecklistResponse)
+    .catch(() => undefined)
+  const report = checklist?.safeParse(details).data
   if (report?.status !== 'invalid') return []
 
   const labels = getPromptAgentReferences(prompt)

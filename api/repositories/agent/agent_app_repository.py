@@ -88,6 +88,7 @@ from repositories.agent.agent_runtime_app import (
     create_backing_agent_for_app,
     ensure_workflow_agent_backing_app,
     find_existing_agent_runtime_app,
+    flush_agent_identity,
     resolve_agent_runtime_app,
 )
 from repositories.agent.agent_skill_bindings import copy_agent_bindings, publish_agent_bindings
@@ -330,6 +331,7 @@ class AgentAppRepository:
                     agent.icon_type = AgentIconType(metadata.icon_type)
                     agent.icon = metadata.icon
                     agent.icon_background = metadata.icon_background
+                    flush_agent_identity(session)
                 snapshot = session.get(AgentConfigSnapshot, agent.active_config_snapshot_id)
                 if snapshot is None:
                     raise RuntimeError("Imported Agent snapshot was not created")
@@ -471,9 +473,10 @@ class AgentAppRepository:
                 )
             )
         )
+        fallback_suffix = f" copy {int(naive_utc_now().timestamp())}"
         return next(
             (name for name in candidates if name not in existing),
-            f"{base_name[:245]} copy {int(naive_utc_now().timestamp())}",
+            base_name[: 255 - len(fallback_suffix)] + fallback_suffix,
         )
 
     @staticmethod

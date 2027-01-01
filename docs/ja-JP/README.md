@@ -166,4 +166,4 @@ Docker Compose を使えば、自分の環境で Dify Community Edition を実�
 
 ## ライセンス
 
-[Dify オープンソースライセンス](../../LICENSE)は、Apache 2.0 に独自の条件を追加したものです。
+[Apache License, Version 2.0](../../LICENSE)

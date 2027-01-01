@@ -1,12 +1,11 @@
 import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import { useTranslation } from 'react-i18next'
-import { readTextField } from './agent-call-presentation'
 
 export function useAgentCallStatusMessage(call: ConsoleCallLogDetail, visibleName?: string) {
   const { t } = useTranslation(['agentV2'])
   if (call.status === 'succeeded') return undefined
 
-  const message = readTextField(call, 'status_message')?.trim()
+  const message = call.status_message?.trim()
   if (call.status !== 'not_executed')
     return message || (call.status === 'failed' ? call.error_message : undefined)
 

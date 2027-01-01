@@ -966,6 +966,8 @@ export const stylingContractRules = {
   ],
 } satisfies NonNullable<OxlintConfig['rules']>
 
+const hasVariantPattern = '(?:^|:)(?:(?:not|group|peer)-)*has-\\S*'
+
 const tailwindCanonicalClassesOverride = {
   files: [
     'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
@@ -977,7 +979,31 @@ const tailwindCanonicalClassesOverride = {
       'warn',
       {
         collapse: false,
+        // The canonical `*:` and `**:` forms are what `tailwindHasVariantOverride` forbids.
+        ignore: [`${hasVariantPattern}:\\[&[>_]`],
         logical: false,
+      },
+    ],
+  },
+} satisfies OxlintOverride
+
+const tailwindHasVariantOverride = {
+  files: [
+    'web/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+    'packages/dify-ui-docs/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
+  ],
+  rules: {
+    'better-tailwindcss/no-restricted-classes': [
+      'error',
+      {
+        restrict: [
+          {
+            pattern: `${hasVariantPattern}:\\*{1,2}:`,
+            message:
+              'Do not chain `*:` or `**:` after a `has-*` variant. It compiles to a universal selector that can make Chromium restyle the whole page. Name the target instead, for example `has-[>input:disabled]:[&>[data-align]]:opacity-50`.',
+          },
+        ],
       },
     ],
   },
@@ -1013,5 +1039,6 @@ const tailwindLogicalPropertiesOverride = {
 /** Tailwind CSS overrides applied to Web, Dify UI, and its docs. */
 export const tailwindOverrides = [
   ...(enableTailwindCanonicalClasses ? [tailwindCanonicalClassesOverride] : []),
+  tailwindHasVariantOverride,
   tailwindLogicalPropertiesOverride,
 ] satisfies OxlintOverride[]

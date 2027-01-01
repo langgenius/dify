@@ -29,18 +29,18 @@ jobs:
     outputs:
       knowledge-fs: ${{ steps.changes.outputs.knowledge-fs }}
     steps:
-      # Pull request files come from the API; other events diff the Git history.
       - name: Checkout code
-        if: github.event_name != 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 1 || 0 }}
 
       - name: Detect KnowledgeFS changes
         id: changes
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
+          # Use local git diff instead of the GitHub PR files REST API to avoid
+          # exhausting the repository's GITHUB_TOKEN installation rate limit.
+          token: ''
           filters: |
             knowledge-fs:
               - 'api/knowledge-fs-contract/**'

@@ -20,6 +20,7 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
+from core.logging.context import get_request_id, is_trace_correlation_suppressed, task_logging_context
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
@@ -101,17 +102,20 @@ class AppGenerateService:
         """
         started = False
         lock = threading.Lock()
+        request_id = get_request_id()
+        suppress_trace = is_trace_correlation_suppressed()
 
         def _try_start() -> bool:
             nonlocal started
             with lock:
                 if started:
                     return True
-                try:
-                    start_task()
-                except Exception:
-                    logger.exception("Failed to enqueue streaming task")
-                    return False
+                with task_logging_context(request_id, suppress_trace_correlation=suppress_trace):
+                    try:
+                        start_task()
+                    except Exception:
+                        logger.exception("Failed to enqueue streaming task")
+                        return False
                 started = True
                 return True
 

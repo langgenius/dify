@@ -34,7 +34,7 @@ export function linkedLogRange(createdAt: number, timezone: string) {
 }
 
 // Only the list returns visibility-filtered caller names. For a bookmark outside
-// the displayed page, search the target message's minute, not the entire history.
+// the displayed page, search the smallest local range containing the message.
 export function useLinkedAgentLog(
   target: ConsoleCallLogsResponse['target_execution'],
   createdAt?: number | null,

@@ -15,6 +15,7 @@ from constants import HEADER_NAME_APP_CODE
 from core.db.session_factory import session_factory
 from core.logging.context import set_identity_context
 from dify_app import DifyApp
+from extensions.otel.instrumentation import bind_authenticated_context
 from libs.passport import PassportService
 from libs.token import (
     extract_access_token,
@@ -201,7 +202,7 @@ def _load_user_from_request(request_from_flask_login: Request, session: Session)
 @user_logged_in.connect
 @user_loaded_from_request.connect
 def on_user_logged_in(_sender: object, user: LoginUser) -> None:
-    """Snapshot authenticated identity into the side-effect-free logging context.
+    """Snapshot resolved identity into logging and the recording span without affecting authentication.
 
     Note: AccountIdentityGateway.load_user will populate user.current_tenant_id
     through the load_user method, which calls account.set_tenant_id_with_session().
@@ -210,9 +211,11 @@ def on_user_logged_in(_sender: object, user: LoginUser) -> None:
     try:
         match user:
             case Account():
-                set_identity_context(tenant_id=user.current_tenant_id, user_id=user.id, user_type="account")
+                bind_authenticated_context(tenant_id=user.current_tenant_id, user_id=user.id, user_type="account")
             case EndUser():
-                set_identity_context(tenant_id=user.tenant_id, user_id=user.id, user_type=user.type or "end_user")
+                bind_authenticated_context(
+                    tenant_id=user.tenant_id, user_id=user.id, user_type="enduser", app_id=user.app_id
+                )
             case _ as unreachable:
                 assert_never(unreachable)
     except Exception:

@@ -5,6 +5,7 @@ import type {
 import type { Namespace } from '@/i18n/resources'
 import { createInstance } from 'i18next'
 import resourcesToBackend from 'i18next-resources-to-backend'
+import { useQueryStates } from 'nuqs'
 import { Suspense } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { page } from 'vite-plus/test/browser'
@@ -13,16 +14,21 @@ import {
   chatItem,
   renderChatOwner,
 } from '@/app/components/base/chat/chat/__tests__/chat-owner-preset'
-import { WorkflowCallerSheet } from '@/features/logs/workflow-caller-sheet'
+import { Component as LogsRoute } from '@/app/routes/console/app-detail/logs.route'
+import { workflowCallParsers } from '@/features/logs/agent-log-location'
 import { loadI18nResource } from '@/i18n/load-resource'
 import { getInitOptions } from '@/i18n/settings'
+import { emulateReducedMotion } from '@/test/browser-media-emulation'
 import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
 import { createDeferred } from '@/test/deferred'
 import { apiError, networkError, setupFakeApi } from '@/test/fake-api'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createChatThoughtFixture } from '@/test/fixtures/chat'
+import { createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ChatflowAgentLog } from '../chatflow-agent-log'
+import { logListHandlers } from './log-list-fixtures'
 
 vi.unmock('react-i18next')
 // boundary: the fake API answers every `fetch`, including those for static translation files.
@@ -99,6 +105,52 @@ const fake = setupFakeApi({
     agent: { byAgentId: { get: () => analyst } },
     apps: {
       byAppId: {
+        ...logListHandlers,
+        get: () =>
+          createAppDetailFixture({
+            id: TEST_APP_ID,
+            mode: 'advanced-chat',
+            name: 'Support Assistant',
+          }),
+        chatConversations: {
+          ...logListHandlers.chatConversations,
+          byConversationId: {
+            get: ({ params }) => ({
+              id: params.conversation_id,
+              from_source: 'api',
+              status: 'normal',
+              annotated: false,
+              message_count: 1,
+            }),
+          },
+        },
+        chatMessages: {
+          get: ({ query }) => ({
+            data: [
+              {
+                id: '019a0000-0000-7000-8000-000000000010',
+                conversation_id: query.conversation_id,
+                inputs: {},
+                query: 'Can we ship PO-2048 within six weeks?',
+                answer: answer.content,
+                answer_tokens: 60,
+                message_tokens: 20,
+                message: [],
+                message_files: [],
+                agent_thoughts: [],
+                feedbacks: [],
+                metadata: {},
+                from_source: 'api',
+                provider_response_latency: 18,
+                status: 'normal',
+                workflow_run_id: workflowRunId,
+                created_at: 1794951000,
+              },
+            ],
+            limit: 10,
+            has_more: false,
+          }),
+        },
         workflowRuns: {
           byRunId: {
             nodeExecutions: {
@@ -156,7 +208,50 @@ async function renderAnswer(item = answer) {
   }
 }
 
-it('keeps the answer and Thinking trigger visible while activity translations load on first open', async () => {
+// spec: agent-v2-conversation-runtime/read-calls-for-one-published-chatflow-turn
+it('opens Thinking from the Chatflow logs route and shows calls for the selected turn', async () => {
+  await page.viewport(1260, 690)
+  const { NavigationProvider } = createTestNavigation({
+    url: `/app/${TEST_APP_ID}/logs`,
+    params: { appId: TEST_APP_ID },
+  })
+  const { wrapper: UrlState } = createNuqsTestWrapper({ hasMemory: true })
+  await renderChatOwner(
+    <NavigationProvider>
+      <UrlState>
+        <div className="h-dvh overflow-hidden">
+          <LogsRoute />
+        </div>
+      </UrlState>
+    </NavigationProvider>,
+  )
+  await page
+    .getByRole('row', { name: /Conversation 1\b/ })
+    .getByRole('button')
+    .click()
+  const dialog = page.getByRole('dialog')
+  await expect.element(dialog.getByText(answer.content)).toBeVisible()
+  const thinking = dialog.getByRole('button', { name: /Thinking/ })
+  await expect.element(thinking).toBeVisible()
+  const tools = fake.console.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get
+  expect(tools).not.toHaveBeenCalled()
+  await thinking.click()
+  await expect.element(dialog.getByRole('button', { name: 'Inventory lookup' })).toBeVisible()
+  await dialog.getByRole('button', { name: /Delivery analyst/ }).click()
+  await expect.element(dialog.getByText(task)).toBeVisible()
+  await expect.element(dialog.getByText(result)).toBeVisible()
+  expect(tools).toHaveBeenCalledExactlyOnceWith({
+    params: { app_id: TEST_APP_ID, run_id: workflowRunId },
+  })
+})
+
+it('announces loading once for two nodes and keeps the answer and Thinking trigger visible', async () => {
+  getRunLog().agentCallNodeExecutions.get.mockImplementationOnce(() => ({
+    data: [
+      { node_execution_id: executionId, node_id: 'planner', title: 'Planner' },
+      { node_execution_id: otherRunId, node_id: 'auditor', title: 'Auditor' },
+    ],
+  }))
   const roster = createDeferred()
   const i18n = createInstance()
   await i18n
@@ -184,7 +279,9 @@ it('keeps the answer and Thinking trigger visible while activity translations lo
   } finally {
     roster.resolve()
   }
-  await expect.element(page.getByRole('button', { name: /Delivery analyst/ })).toBeVisible()
+  await expect
+    .poll(() => page.getByRole('button', { name: /Delivery analyst/ }).all().length)
+    .toBe(2)
   await expect.element(page.getByText(answer.content)).toBeVisible()
 })
 
@@ -221,6 +318,15 @@ it('expands the recorded tool and delegated task while keeping the final Chatflo
   await expect.element(page.getByText(answer.content)).toBeVisible()
 })
 
+it('still discovers a tools-only turn when the delegated call index is empty', async () => {
+  getRunLog().agentCallNodeExecutions.get.mockImplementationOnce(() => ({ data: [] }))
+  const { thinking, agent } = await renderAnswer()
+  await thinking.click()
+  await expect.element(page.getByRole('button', { name: 'Inventory lookup' })).toBeVisible()
+  await expect.element(agent).not.toBeInTheDocument()
+  expect(getRunLog().nodeExecutions.byNodeExecutionId.agentCalls.get).not.toHaveBeenCalled()
+})
+
 it.each(['calls', 'tools', 'both'])(
   'retries only the failed activity indexes for %s without hiding the answer',
   async (failed) => {
@@ -237,12 +343,13 @@ it.each(['calls', 'tools', 'both'])(
       })
     }
     const { thinking, agent } = await renderAnswer()
+    if (failed === 'tools') await thinking.click()
     const retry = page.getByRole('button', { name: 'Retry' })
     await expect.element(retry).toBeVisible()
     await expect.element(page.getByText(answer.content)).toBeVisible()
     await retry.click()
     await expect.element(retry).not.toBeInTheDocument()
-    await thinking.click()
+    if (failed !== 'tools') await thinking.click()
     await expect.element(agent).toBeVisible()
     await expect.element(page.getByRole('button', { name: 'Inventory lookup' })).toBeVisible()
     await expect.element(page.getByText(answer.content)).toBeVisible()
@@ -287,21 +394,50 @@ it('keeps a later answer without recorded activity free of the previous run’s 
   await expect.element(agent).not.toBeInTheDocument()
 })
 
-// spec: agent-v2-conversation-runtime/return-to-the-immediate-caller
-it('opens the exact caller exchange without reading the full workflow run', async () => {
-  const { wrapper: Location } = createNuqsTestWrapper({
-    searchParams: {
-      workflow_run_id: workflowRunId,
-      node_execution_id: executionId,
-      call_id: call.call_id,
-    },
-    hasMemory: true,
-  })
-  await renderChatOwner(
-    <Location>
-      <WorkflowCallerSheet appId={TEST_APP_ID} />
-    </Location>,
+function OpenCaller() {
+  const [location, setLocation] = useQueryStates(workflowCallParsers)
+  return (
+    <button
+      type="button"
+      aria-expanded={location.call_id !== null}
+      onClick={() =>
+        void setLocation({
+          workflow_run_id: workflowRunId,
+          node_execution_id: executionId,
+          call_id: call.call_id,
+        })
+      }
+    >
+      Open caller
+    </button>
   )
+}
+
+// spec: agent-v2-conversation-runtime/return-to-the-immediate-caller
+it('opens just the caller exchange and restores focus after its sheet closes', async () => {
+  vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  await emulateReducedMotion(false)
+  const { NavigationProvider } = createTestNavigation({
+    url: `/app/${TEST_APP_ID}/logs`,
+    params: { appId: TEST_APP_ID },
+  })
+  const { wrapper: Location, onUrlUpdate } = createNuqsTestWrapper({ hasMemory: true })
+  await renderChatOwner(
+    <NavigationProvider>
+      <Location>
+        <OpenCaller />
+        <LogsRoute />
+      </Location>
+    </NavigationProvider>,
+  )
+  const opener = page.getByRole('button', { name: 'Open caller' })
+  expect(getRunLog().nodeExecutions.byNodeExecutionId.agentCalls.get).not.toHaveBeenCalled()
+  await opener.click()
+  const dialog = page.getByRole('dialog', { name: 'Subagent calls' })
+  await expect.element(dialog).toBeVisible()
   await expect.element(page.getByText(task)).toBeVisible()
   await expect.element(page.getByText(result)).toBeVisible()
   expect(getRunLog().nodeExecutions.byNodeExecutionId.agentCalls.get).toHaveBeenCalledWith({
@@ -309,6 +445,15 @@ it('opens the exact caller exchange without reading the full workflow run', asyn
     query: expect.objectContaining({ call_id: call.call_id, view: 'handoff' }),
   })
   expect(fake.console.apps.byAppId.workflowRuns.byRunId.nodeExecutions.get).not.toHaveBeenCalled()
-  await page.getByRole('button', { name: 'Close' }).click()
-  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument()
+  const popup = dialog.element()
+  await expect.poll(() => popup.getAnimations().length).toBe(0)
+  const exitFrames: string[] = []
+  popup.addEventListener('transitionrun', (event) => {
+    if (event.target === popup) exitFrames.push(popup.textContent ?? '')
+  })
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect.poll(() => popup.isConnected).toBe(false)
+  expect(exitFrames).toContainEqual(expect.stringContaining(task))
+  await expect.element(opener).toHaveFocus()
+  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.toString()).toBe('')
 })

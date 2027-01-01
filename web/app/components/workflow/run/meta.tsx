@@ -39,7 +39,7 @@ const MetaData = ({
   children,
   preserveUnknownTokens = false,
 }: Props) => {
-  const { t } = useTranslation(['appLog', 'runLog', 'workflow'])
+  const { t } = useTranslation(['appLog', 'runLog', 'workflow', 'agentV2'])
   const { formatTime } = useTimestamp()
 
   return (
@@ -64,6 +64,9 @@ const MetaData = ({
           )}
           {status === 'failed' && <span>{t(($) => $['status.failed'], { ns: 'appLog' })}</span>}
           {status === 'stopped' && <span>{t(($) => $['status.stopped'], { ns: 'appLog' })}</span>}
+          {status === 'stop_unconfirmed' && (
+            <span>{t(($) => $['toolCalls.stopUnconfirmed'], { ns: 'agentV2' })}</span>
+          )}
           {status === 'paused' && <span>{t(($) => $['status.paused'], { ns: 'appLog' })}</span>}
         </MetaDataRow>
         <MetaDataRow label={t(($) => $['meta.executor'], { ns: 'runLog' })}>

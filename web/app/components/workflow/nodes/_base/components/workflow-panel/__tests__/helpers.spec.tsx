@@ -4,13 +4,10 @@ import type { Node, ToolWithProvider } from '@/app/components/workflow/types'
 import { createDatasourceProvider } from '@/app/components/rag-pipeline/__tests__/datasource-fixtures'
 import { BlockEnum } from '@/app/components/workflow/types'
 import {
-  clampNodePanelWidth,
-  getCompressedNodePanelWidth,
   getCurrentDataSource,
   getCurrentToolCollection,
   getCurrentTriggerPlugin,
   getCustomRunForm,
-  getMaxNodePanelWidth,
 } from '../helpers'
 
 describe('workflow-panel helpers', () => {
@@ -32,23 +29,6 @@ describe('workflow-panel helpers', () => {
     onSuccess: vi.fn(),
     onCancel: vi.fn(),
     appendNodeInspectVars: vi.fn(),
-  })
-
-  describe('panel width helpers', () => {
-    it('should use the default max width when canvas width is unavailable', () => {
-      expect(getMaxNodePanelWidth(undefined, 120)).toBe(720)
-    })
-
-    it('should clamp width into the supported panel range', () => {
-      expect(clampNodePanelWidth(320, 800)).toBe(400)
-      expect(clampNodePanelWidth(960, 800)).toBe(800)
-      expect(clampNodePanelWidth(640, 800)).toBe(640)
-    })
-
-    it('should return a compressed width only when the canvas overflows', () => {
-      expect(getCompressedNodePanelWidth(500, 1500, 300)).toBeUndefined()
-      expect(getCompressedNodePanelWidth(900, 1200, 200)).toBe(600)
-    })
   })
 
   describe('tool and provider lookup', () => {

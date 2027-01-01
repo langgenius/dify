@@ -1254,6 +1254,37 @@ describe('useChat', () => {
       expect(result.current.chatList.at(-1)?.errorMessage).toBeUndefined()
     })
 
+    it('disconnects the previous Chatflow on unmount before a rejected stop request settles', async () => {
+      const receipt = createDeferred<void>()
+      const stop = vi.fn(() => receipt.promise)
+      const { result, unmount } = renderHookWithConsoleQuery(() =>
+        useChat(undefined, undefined, undefined, stop),
+      )
+      act(() => {
+        void result.current.handleSend(
+          streams.sender('chat-messages'),
+          { query: 'translate' },
+          { isPublicAPI: true },
+        )
+      })
+      const callbacks = ssePost.mock.calls[0]![2] as HookCallbacks
+      const controller = new AbortController()
+      act(() => {
+        callbacks.getAbortController(controller)
+        callbacks.onWorkflowStarted({
+          workflow_run_id: 'run',
+          task_id: 'task',
+          message_id: 'answer',
+        })
+        void result.current.handleStop()
+      })
+      expect(stop).toHaveBeenCalledWith('task')
+      unmount()
+      expect(controller.signal.aborted).toBe(true)
+      await act(async () => receipt.reject(new Error('Stop rejected')))
+      expect(toast.error).not.toHaveBeenCalled()
+    })
+
     it('keeps the WebApp stream and task id available when a Chatflow stop fails', async () => {
       const stop = vi
         .fn()
@@ -1300,9 +1331,13 @@ describe('useChat', () => {
       expect(result.current.chatList.at(-1)?.workflowProcess?.status).toBe('stopped')
     })
 
-    it.each([false, true])(
-      'retains Chatflow output and traces until the server confirms a stop (replay=%s)',
-      async (replay) => {
+    it.each([
+      { replay: false, status: 'stopped', nodeStatus: 'stopped' },
+      { replay: true, status: 'stopped', nodeStatus: 'stopped' },
+      { replay: true, status: 'partial-succeeded', nodeStatus: 'succeeded' },
+    ])(
+      'retains Chatflow output and traces until the server reports $status (replay=$replay)',
+      async ({ replay, status, nodeStatus }) => {
         vi.useFakeTimers()
         try {
           const stop = vi.fn().mockResolvedValue({ result: 'success' })
@@ -1359,7 +1394,11 @@ describe('useChat', () => {
           await act(async () => {
             terminal.onWorkflowFinished({
               workflow_run_id: 'run',
-              data: { id: 'run', status: 'stopped', error: 'User requested stop' },
+              data: {
+                id: 'run',
+                status,
+                error: status === 'stopped' ? 'User requested stop' : undefined,
+              },
             })
             if (!replay) await callbacks.onCompleted()
             await vi.advanceTimersByTimeAsync(5000)
@@ -1369,13 +1408,64 @@ describe('useChat', () => {
           expect(result.current.chatList.at(-1)).toMatchObject({
             content: 'Partial',
             workflowProcess: {
-              status: 'stopped',
-              tracing: [{ id: 'execution', status: 'stopped' }],
+              status,
+              tracing: [{ id: 'execution', status: nodeStatus }],
             },
           })
         } finally {
           vi.useRealTimers()
         }
+      },
+    )
+
+    it.each(['send', 'resume', 'history'])(
+      'does not suggest questions once the server confirms a stop via %s',
+      async (source) => {
+        const onGetSuggestedQuestions = vi.fn().mockResolvedValue({ data: ['Try again?'] })
+        const onConversationComplete = vi.fn()
+        const history = source === 'resume' ? createPausedChatTree() : undefined
+        const { result } = renderHookWithConsoleQuery(() =>
+          useChat(
+            { suggested_questions_after_answer: { enabled: true } } as ChatConfig,
+            undefined,
+            history,
+          ),
+        )
+        const options = { onGetSuggestedQuestions, onConversationComplete, isPublicAPI: true }
+        act(() => {
+          if (source === 'resume') {
+            void result.current.handleResume('m-1', 'wr-1', options)
+          } else {
+            void result.current.handleSend(
+              streams.sender('chat-messages'),
+              { query: 'translate' },
+              {
+                ...options,
+                onGetConversationMessages:
+                  source === 'history'
+                    ? async () => ({
+                        data: [{ id: 'm-1', answer: 'Partial', status: 'stopped' }],
+                      })
+                    : undefined,
+              },
+            )
+          }
+        })
+        const stream = source === 'resume' ? sseGet : ssePost
+        const callbacks = vi.mocked(stream).mock.calls[0]![2] as HookCallbacks
+        await act(async () => {
+          callbacks.onWorkflowStarted({
+            workflow_run_id: 'wr-1',
+            task_id: 't-1',
+            message_id: 'm-1',
+          })
+          callbacks.onData('Partial', true, { messageId: 'm-1', conversationId: 'c-1' })
+          if (source !== 'history') callbacks.onWorkflowFinished({ data: { status: 'stopped' } })
+          await callbacks.onCompleted()
+        })
+        expect(onConversationComplete).toHaveBeenCalledOnce()
+        expect(onGetSuggestedQuestions).not.toHaveBeenCalled()
+        expect(result.current.suggestedQuestions).toEqual([])
       },
     )
 

@@ -3,7 +3,7 @@ import { produce } from 'immer'
 import { getFilesInLogs } from '@/app/components/base/file-uploader/utils'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
-import { isActiveRunStatus } from '@/utils/workflow-run-status'
+import { isActiveRunStatus, terminalNodeStatus } from '@/utils/workflow-run-status'
 import { useWorkflowStopped } from './use-workflow-stopped'
 
 export const useWorkflowFinished = () => {
@@ -20,11 +20,7 @@ export const useWorkflowFinished = () => {
     if (stopped) handleWorkflowStopped(true)
     const { workflowRunningData, setWorkflowRunningData } = workflowStore.getState()
 
-    const nodeStatus =
-      data.status === WorkflowRunningStatus.Failed ||
-      data.status === WorkflowRunningStatus.Succeeded
-        ? data.status
-        : undefined
+    const nodeStatus = terminalNodeStatus(data.status)
     const settleRemaining =
       nodeStatus && workflowRunningData?.tracing?.some((trace) => isActiveRunStatus(trace.status))
 

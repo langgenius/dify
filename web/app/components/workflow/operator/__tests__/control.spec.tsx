@@ -5,7 +5,7 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNode } from '../../__tests__/fixtures'
 import { baseRunningData, renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
 import { CUSTOM_NOTE_NODE } from '../../note-node/constants'
-import { ControlMode, WorkflowRunningStatus } from '../../types'
+import { WorkflowRunningStatus } from '../../types'
 import Control from '../control'
 
 vi.mock('../../hooks/use-nodes-sync-draft', async (importOriginal) => {
@@ -41,10 +41,7 @@ const renderControl = ({
     queryClient,
     resource: { kind: 'app', appId: 'app-1', mode: 'workflow', collaborationEnabled },
     nodes: [createNode({ id: 'node-1' })],
-    initialStoreState: {
-      controlMode: ControlMode.Pointer,
-      ...initialStoreState,
-    },
+    initialStoreState,
   })
 }
 
@@ -54,21 +51,19 @@ const getModeButton = (mode: 'pointerMode' | 'handMode' | 'commentMode') =>
 describe('Control', () => {
   it('switches the canvas between pointer, hand, and comment modes', async () => {
     const user = userEvent.setup()
-    const { store } = renderControl()
+    renderControl()
 
     expect(getModeButton('pointerMode')).toHaveAttribute('aria-pressed', 'true')
 
     await user.click(getModeButton('handMode'))
-    expect(store.getState().controlMode).toBe(ControlMode.Hand)
     expect(getModeButton('handMode')).toHaveAttribute('aria-pressed', 'true')
     expect(getModeButton('pointerMode')).toHaveAttribute('aria-pressed', 'false')
 
     await user.click(getModeButton('commentMode'))
-    expect(store.getState().controlMode).toBe(ControlMode.Comment)
     expect(getModeButton('commentMode')).toHaveAttribute('aria-pressed', 'true')
 
     await user.click(getModeButton('pointerMode'))
-    expect(store.getState().controlMode).toBe(ControlMode.Pointer)
+    expect(getModeButton('pointerMode')).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('creates a note candidate attributed to the current user', async () => {
@@ -104,36 +99,33 @@ describe('Control', () => {
     await user.click(getModeButton('handMode'))
     await user.click(screen.getByRole('button', { name: 'workflow.panel.organizeBlocks' }))
 
-    expect(store.getState()).toMatchObject({
-      candidateNode: undefined,
-      controlMode: ControlMode.Pointer,
-      nodeAnimation: false,
-    })
+    expect(getModeButton('pointerMode')).toHaveAttribute('aria-pressed', 'true')
+    expect(store.getState()).toMatchObject({ candidateNode: undefined, nodeAnimation: false })
   })
 
   it('allows hand mode while viewport navigation remains interactive on a locked canvas', async () => {
     const user = userEvent.setup()
-    const { store } = renderControl({
+    renderControl({
       initialStoreState: { canvasReadOnly: true, viewportInteractiveWhileReadOnly: true },
     })
 
     await user.click(getModeButton('handMode'))
 
-    expect(store.getState().controlMode).toBe(ControlMode.Hand)
+    expect(getModeButton('handMode')).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('still allows comment mode on a read-only canvas', async () => {
     const user = userEvent.setup()
-    const { store } = renderControl({ initialStoreState: { canvasReadOnly: true } })
+    renderControl({ initialStoreState: { canvasReadOnly: true } })
 
     await user.click(getModeButton('commentMode'))
 
-    expect(store.getState().controlMode).toBe(ControlMode.Comment)
+    expect(getModeButton('commentMode')).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('blocks comment mode while a workflow run is in progress', async () => {
     const user = userEvent.setup()
-    const { store } = renderControl({
+    renderControl({
       initialStoreState: {
         workflowRunningData: baseRunningData({
           result: { status: WorkflowRunningStatus.Running },
@@ -145,7 +137,7 @@ describe('Control', () => {
     expect(commentButton).toHaveAttribute('aria-disabled', 'true')
     await user.click(commentButton)
 
-    expect(store.getState().controlMode).toBe(ControlMode.Pointer)
+    expect(getModeButton('pointerMode')).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('hides comment mode when collaboration is unavailable', () => {

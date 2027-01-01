@@ -39,8 +39,10 @@ export async function reloadIntoNewBuild(): Promise<boolean> {
     const servedBuild = await fetchServedBuild()
     if (!currentBuild || !servedBuild || servedBuild === currentBuild) return false
 
+    // oxlint-disable-next-line no-restricted-globals -- The reload guard must fail when the write is refused, or the page could reload forever.
     const leftBuilds = (sessionStorage.getItem(LEFT_BUILDS_KEY) ?? '').split(' ')
     if (leftBuilds.includes(currentBuild)) return false
+    // oxlint-disable-next-line no-restricted-globals -- The reload guard must fail when the write is refused, or the page could reload forever.
     sessionStorage.setItem(LEFT_BUILDS_KEY, [...leftBuilds, currentBuild].join(' ').trim())
   } catch {
     return false

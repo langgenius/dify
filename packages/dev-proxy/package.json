@@ -10,19 +10,24 @@
     "src"
   ],
   "type": "module",
-  "types": "./dist/index.d.mts",
   "exports": {
-    ".": {
-      "types": "./dist/index.d.mts",
-      "import": "./dist/index.mjs"
-    }
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "types": "./dist/index.d.mts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.mts",
+        "import": "./dist/index.mjs"
+      }
+    },
+    "access": "public"
   },
   "scripts": {
     "build": "vp pack",
-    "prepare": "pnpm run build",
-    "test": "vp test",
-    "type-check": "tsrs --noEmit",
-    "prepublish": "pnpm run build"
+    "prepack": "pnpm run build",
+    "test": "vp run --cache build && vp test",
+    "type-check": "tsrs --noEmit"
   },
   "dependencies": {
     "@hono/node-server": "catalog:",

@@ -7,7 +7,7 @@ import { getRestrictedIterationPosition } from '../nodes/iteration/use-interacti
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { getRestrictedLoopPosition } from '../nodes/loop/use-interactions.helpers'
 import { useWorkflowStore } from '../store/workflow'
-import { BlockEnum, ControlMode } from '../types'
+import { BlockEnum } from '../types'
 import { getKeyboardMovement } from '../utils/keyboard-movement'
 import { useCollaborativeWorkflow } from './use-collaborative-workflow'
 import { useNodesSyncDraft } from './use-nodes-sync-draft'
@@ -39,7 +39,7 @@ export function useNodeKeyboardInteractions(onSelect: (id: string, cancel?: bool
     event.preventDefault()
     event.stopPropagation()
     if (event.altKey || event.ctrlKey || event.metaKey) return
-    if (workflowStore.getState().controlMode === ControlMode.Comment) return
+    if (workflowStore.getState().isCommentMode) return
     const { nodes, setNodes } = workflow.getState()
     const focusedNode = isNode ? nodes.find((node) => node.id === target.dataset.id) : undefined
     if (isNode && !focusedNode) return

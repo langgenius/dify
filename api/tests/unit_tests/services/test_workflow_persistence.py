@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import logging
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -15,6 +17,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
+from core.logging.context import get_logging_context, task_logging_context
+from core.logging.filters import TraceContextFilter
+from core.logging.structured_formatter import StructuredJSONFormatter
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
@@ -75,6 +80,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 from services import workflow_persistence as persistence_mod
 from services.file_adapters import build_file_service
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
+from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
 from tests.workflow_test_utils import build_test_graph_init_params
 
@@ -1258,3 +1264,82 @@ class TestPersistenceLayerCases:
             layer, _, _, _ = _make_layer()
             with pytest.raises(ValueError, match="Node execution not found"):
                 layer._get_node_execution("missing")
+
+
+@pytest.mark.parametrize("aborted", [False, True])
+def test_log_nested_retry_and_terminal_outcome_without_content(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    aborted: bool,
+) -> None:
+    apply_config_overrides(monkeypatch, LOG_OUTPUT_FORMAT="json", ENABLE_OTEL=False)
+    monkeypatch.setattr(caplog.handler, "filters", [TraceContextFilter()])
+    caplog.set_level(logging.INFO, logger=persistence_mod.__name__)
+    layer = _make_sql_layer(sqlite_session_factory, node_run_indices={"child-exec": 1})
+    listen = layer.create_workflow_tool_event_listener(_tool_source(), "outer-workflow", "caller-node")
+    start = _naive_utc_now()
+    result = NodeRunResult(inputs={"prompt": "secret-input"}, outputs={"text": "secret-reply"})
+    with task_logging_context("workflow-request"):
+        layer.on_event(GraphRunStartedEvent())
+        listen(
+            NodeRunStartedEvent(
+                id="child-exec",
+                node_id="child",
+                node_title="secret-title",
+                node_type=BuiltinNodeTypes.LLM,
+                start_at=start,
+            )
+        )
+        listen(
+            NodeRunRetryEvent(
+                id="child-exec",
+                node_id="child",
+                node_title="secret-title",
+                node_type=BuiltinNodeTypes.LLM,
+                start_at=start,
+                retry_index=1,
+                error="secret-error",
+                node_run_result=result,
+            )
+        )
+        if aborted:
+            layer.on_event(GraphRunAbortedEvent(reason="secret-abort"))
+        else:
+            listen(
+                NodeRunFailedEvent(
+                    id="child-exec",
+                    node_id="child",
+                    node_type=BuiltinNodeTypes.LLM,
+                    retry_index=1,
+                    start_at=start,
+                    error="secret-failure",
+                    node_run_result=result,
+                )
+            )
+            layer.on_event(GraphRunFailedEvent(error="secret-error"))
+        assert get_logging_context().execution_attributes() == {"request_id": "workflow-request"}
+
+    events = [
+        json.loads(StructuredJSONFormatter().format(record))
+        for record in caplog.records
+        if record.name == persistence_mod.__name__
+    ]
+    assert "secret-" not in json.dumps(events)
+    assert all(event["identity"]["tenant_id"] == "tenant" for event in events)
+    assert all(event["attributes"]["workflow_run_id"] == "run-id" for event in events)
+    started, running, retry, failed, finished = [event["attributes"] for event in events]
+    assert started["status"] == "running"
+    assert finished["status"] == ("stopped" if aborted else "failed")
+    assert finished["duration_ms"] >= 0
+    assert retry["status"] == "retry"
+    assert retry["retry_index"] == 1
+    assert failed["status"] == "failed"
+    assert failed["error_class"] == ("GraphRunAbortedEvent" if aborted else "NodeRunFailedEvent")
+    for item in (running, retry, failed):
+        assert item["app_id"] == "source-app"
+        assert item["workflow_id"] == "source-workflow"
+        assert item["node_id"] == "child"
+        assert item["node_execution_id"] == "child-exec"
+        assert item["caller_workflow_id"] == "outer-workflow"
+        assert item["caller_node_execution_id"] == "caller-node"

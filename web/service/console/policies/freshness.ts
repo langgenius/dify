@@ -1,7 +1,7 @@
 import type { ConsolePolicies } from './types'
 
-// Recheck access before restoring recorded exchanges and their authorized log links.
-const logPages = { infiniteOptions: { staleTime: 0, gcTime: 0 } }
+// Recheck access on reopen without refetching every expanded page on tab focus.
+const logPages = { infiniteOptions: { staleTime: 0, gcTime: 0, refetchOnWindowFocus: false } }
 
 /**
  * Read freshness that differs from the QueryClient default (`staleTime` five

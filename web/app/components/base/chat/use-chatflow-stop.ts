@@ -7,7 +7,7 @@ import { produce } from 'immer'
 import { useCallback, useEffect, useRef } from 'react'
 import { abortStoppedStream, streamEvents } from '@/service/event-stream'
 import { workflowRunEventsRequest } from '@/service/workflow-events'
-import { settleActiveTraces } from '@/utils/workflow-run-status'
+import { settleActiveTraces, terminalNodeStatus } from '@/utils/workflow-run-status'
 
 // Without a terminal event the client only knows that a stop has been requested.
 export function settleChatflow(
@@ -24,9 +24,11 @@ export function settleChatflow(
     process.pauseReasons = undefined
     if (status === 'stopped' || status === 'stop_unconfirmed')
       settleActiveTraces(process.tracing, status === 'stopped')
-    else if (status === 'failed' || status === 'succeeded') {
+    else {
+      const nodeStatus = terminalNodeStatus(status)
+      if (!nodeStatus) return
       for (const trace of process.tracing) {
-        if (trace.status === 'stop_unconfirmed') trace.status = status
+        if (trace.status === 'stop_unconfirmed') trace.status = nodeStatus
       }
     }
   })

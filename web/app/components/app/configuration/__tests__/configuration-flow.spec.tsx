@@ -4,12 +4,10 @@ import { zAppProviderAgentToolResponse } from '@dify/contracts/api/console/apps/
 import { zProviderWithModelsResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import Cookies from 'js-cookie'
 import * as reactI18next from 'react-i18next'
 import { onTestFinished } from 'vite-plus/test'
 import ErrorBoundary from '@/app/components/base/error-boundary'
 import { replacePromptEditorText } from '@/app/components/base/prompt-editor/plugins/__tests__/test-helpers'
-import { DETAIL_SIDEBAR_COOKIE_NAME } from '@/app/components/detail-sidebar/cookie'
 import { PermissionType } from '@/app/components/plugins/types'
 import { useStore as usePluginDependenciesStore } from '@/app/components/workflow/plugin-dependency/store'
 import { toast } from '@/app/notifications'
@@ -251,7 +249,6 @@ beforeEach(() => {
   flags.agentV2 = false
   usePluginDependenciesStore.setState({ dependencies: [] })
   for (const mock of Object.values(api)) mock.mockReset()
-  Cookies.remove(DETAIL_SIDEBAR_COOKIE_NAME)
   api.app.mockResolvedValue(createApp())
   api.publish.mockResolvedValue({ result: 'success' })
   api.tools.mockResolvedValue([])
@@ -426,7 +423,6 @@ it('keeps comparison mode when restoring the published prompt', async () => {
   const addModel = await screen.findByRole('button', {
     name: /modelProvider.modelProvider.addModel/,
   })
-  expect(Cookies.get(DETAIL_SIDEBAR_COOKIE_NAME)).toBe('collapse')
   await user.type(prompt(), ' Draft.')
   await openPublisher(user)
   await user.click(screen.getByRole('button', { name: 'workflow.common.restore' }))

@@ -166,4 +166,4 @@ Melden Sie Sicherheitslücken vertraulich über GitHub Security Advisories. Beac
 
 ## Lizenz
 
-Die [Dify Open Source License](../../LICENSE) basiert auf Apache 2.0 und enthält zusätzliche Bedingungen.
+[Apache License, Version 2.0](../../LICENSE)

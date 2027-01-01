@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
-import { COUNT_DOWN_TIME_MS, countdownLeftTimeStorage } from '@/app/components/signin/storage'
+import { startVerificationCodeCountdown } from '@/app/components/signin/storage'
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { emailRegex } from '@/config'
@@ -53,7 +53,7 @@ export default function MailAndCodeAuth({ email, onEmailChange }: MailAndCodeAut
         body: { email, language: locale },
       })
       if (ret.result === 'success') {
-        countdownLeftTimeStorage.set(COUNT_DOWN_TIME_MS)
+        startVerificationCodeCountdown()
         const params = new URLSearchParams(searchParams)
         params.set('email', encodeURIComponent(email))
         params.set('token', encodeURIComponent(ret.data))

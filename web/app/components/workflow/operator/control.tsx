@@ -11,11 +11,11 @@ import {
   collaborationUpgradeDialogAtom,
   collaborationUpgradeOpenedAtom,
 } from '../collaboration/upgrade-state'
+import { useControlMode } from '../hooks/use-control-mode'
 import { useNodesReadOnly } from '../hooks/use-workflow'
 import { useWorkflowOrganize } from '../hooks/use-workflow-organize'
 import { useWorkflowMoveMode } from '../hooks/use-workflow-panel-interactions'
 import { PointAndTalkToolbarContext } from '../point-and-talk/toolbar'
-import { useStore } from '../store/workflow'
 import { ControlMode } from '../types'
 import AddBlock from './add-block'
 import { ExportImage } from './export-image'
@@ -29,7 +29,7 @@ const Control = () => {
   const aiLabel = t(($) => $['pointAndTalk.label'], { ns: 'workflow' })
   const upgradeDialog = useAtomValue(collaborationUpgradeDialogAtom)
   const upgradeOpened = useSetAtom(collaborationUpgradeOpenedAtom)
-  const controlMode = useStore((s) => s.controlMode)
+  const controlMode = useControlMode()
   const {
     handleModePointer,
     handleModeHand,
