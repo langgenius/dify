@@ -13,7 +13,7 @@ from models import ToolFile, UploadFile
 from services.entities.file_access import FileAccessScopeView
 
 from .protocols import FileAccessControllerProtocol
-from .scope import get_current_file_access_scope
+from .scope import get_current_file_access_scope, get_effective_granted_upload_file_ids
 
 
 def require_scoped_upload_file_access(upload_file_id: str, controller: FileAccessControllerProtocol) -> None:
@@ -69,13 +69,14 @@ class DatabaseFileAccessController(FileAccessControllerProtocol):
             UploadFile.created_by_role == CreatorUserRole.END_USER,
             UploadFile.created_by == resolved_scope.user_id,
         )
-        if not resolved_scope.granted_upload_file_ids:
+        granted_upload_file_ids = get_effective_granted_upload_file_ids(resolved_scope)
+        if not granted_upload_file_ids:
             return scoped_stmt.where(user_owned_filter)
 
         return scoped_stmt.where(
             or_(
                 user_owned_filter,
-                UploadFile.id.in_(resolved_scope.granted_upload_file_ids),
+                UploadFile.id.in_(granted_upload_file_ids),
             )
         )
 

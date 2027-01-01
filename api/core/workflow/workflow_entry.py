@@ -27,6 +27,7 @@ from core.credit_usage import CreditUsageAppType
 from core.logging.context import IdentityContext, get_logging_context, use_logging_context, validate_request_id
 from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
+from core.workflow.file_access_runtime import attach_file_access_run_grants
 from core.workflow.node_factory import (
     DifyGraphInitContext,
     DifyNodeFactory,
@@ -247,6 +248,7 @@ class WorkflowEntry:
         self.workflow_tool_sources: dict[str, WorkflowToolSource] = {}
         self.workflow_tool_event_listener_factory: WorkflowToolEventListenerFactory | None = None
         self._response_stream_filter = response_stream_filter or ResponseStreamFilter()
+        attach_file_access_run_grants(graph_runtime_state)
         file_runtime = create_dify_workflow_file_runtime()
         execution_context_layer = ExecutionContextLayer()
         limits_layer = ExecutionLimitsLayer(
@@ -395,6 +397,7 @@ class WorkflowEntry:
             start_at=time.perf_counter(),
             workflow_id=workflow.id,
         )
+        attach_file_access_run_grants(graph_runtime_state)
 
         if is_start_node_type(node_type):
             add_node_inputs_to_pool(variable_pool, node_id=node_id, inputs=user_inputs)
@@ -611,6 +614,7 @@ class WorkflowEntry:
             start_at=time.perf_counter(),
             workflow_id="",
         )
+        attach_file_access_run_grants(graph_runtime_state)
 
         # init workflow run state
         try:
