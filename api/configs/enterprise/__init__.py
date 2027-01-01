@@ -42,7 +42,7 @@ class EnterpriseFeatureConfig(BaseSettings):
 
     RBAC_APP_AUTO_INCLUDE_WORKSPACE_MEMBERS: bool = Field(
         description="Whether newly created apps automatically include all workspace members in RBAC resource access.",
-        default=True,
+        default=False,
     )
 
     RBAC_DATASET_AUTO_INCLUDE_WORKSPACE_MEMBERS: bool = Field(

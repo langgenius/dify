@@ -242,6 +242,11 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
 
     @override
     def initialize_created_app(self, context: RequestContext, app_id: str) -> None:
+        """Initialize RBAC access for a newly created app.
+
+        By default, new apps do not automatically include workspace members, the same as datasets.
+        Other members can be added from Resource Access.
+        """
         if not dify_config.RBAC_ENABLED:
             return
         auto_include = dify_config.RBAC_APP_AUTO_INCLUDE_WORKSPACE_MEMBERS
@@ -256,6 +261,8 @@ class EnterpriseConsoleAppAccess(ConsoleAppAccess):
                 context.active_workspace_id, context.account_id, app_id=app_id
             )
         else:
+            # Keep the creator's access. AppService syncs the creator for most modes, but
+            # agent apps only initialize the backing agent there.
             rbac_service.try_sync_creator_access_policy_member_bindings(
                 context.active_workspace_id,
                 context.account_id,
