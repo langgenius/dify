@@ -33,7 +33,7 @@ import { VarType } from '@/app/components/workflow/types'
 import { ComparisonOperator } from '../../types'
 import ConditionNumberInput from '../condition-number-input'
 import { FILE_TYPE_OPTIONS, SUB_VARIABLES, TRANSFER_METHOD } from './../../default'
-import { comparisonOperatorNotRequireValue, getOperators } from './../../utils'
+import { comparisonOperatorNotRequireValue, getOperators, usesBooleanOperand } from './../../utils'
 import ConditionInput from './condition-input'
 import ConditionOperator from './condition-operator'
 import ConditionVarSelector from './condition-var-selector'
@@ -220,7 +220,7 @@ const ConditionItem = ({
       const newCondition = produce(condition, (draft) => {
         draft.variable_selector = valueSelector
         draft.varType = varItem.type
-        draft.value = varItem.type === VarType.boolean ? false : ''
+        draft.value = usesBooleanOperand(varItem.type) ? false : ''
         draft.comparison_operator = getOperators(varItem.type)[0]
         delete draft.key
         delete draft.sub_variable_condition
@@ -331,7 +331,7 @@ const ConditionItem = ({
         {!comparisonOperatorNotRequireValue(condition.comparison_operator) &&
           !isNotInput &&
           condition.varType !== VarType.number &&
-          condition.varType !== VarType.boolean && (
+          !usesBooleanOperand(condition.varType) && (
             <div className="max-h-25 overflow-y-auto border-t border-t-divider-subtle px-2 py-1">
               <ConditionInput
                 disabled={disabled}
@@ -342,7 +342,7 @@ const ConditionItem = ({
             </div>
           )}
         {!comparisonOperatorNotRequireValue(condition.comparison_operator) &&
-          condition.varType === VarType.boolean && (
+          usesBooleanOperand(condition.varType) && (
             <div className="p-1">
               <BoolValue
                 value={condition.value === true || condition.value === 'true'}
