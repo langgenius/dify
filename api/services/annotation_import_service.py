@@ -117,6 +117,13 @@ def parse_annotation_csv(stream: IO[bytes], *, min_records: int, max_records: in
         raise AnnotationImportValidationError(
             "Invalid CSV format. The file must contain at least 2 columns (question and answer)."
         )
+    # An over-wide first data row makes pandas infer an implicit index and shifts the columns,
+    # so answers and surplus fields would be imported as new questions.
+    if not isinstance(dataframe.index, pd.RangeIndex):
+        raise AnnotationImportValidationError(
+            "The first data row has more fields than the CSV header. "
+            "Check for extra delimiters or missing column names."
+        )
     records: list[AnnotationImportRecord] = []
     for index, row in dataframe.iterrows():
         if len(records) >= max_records:
