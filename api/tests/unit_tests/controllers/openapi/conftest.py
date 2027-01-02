@@ -14,8 +14,10 @@ from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
+from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.spec import EndpointSpec
+from controllers.openapi.auth.subjects import AccountSubject
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from models import Account, App, Tenant, TenantAccountJoin
@@ -29,6 +31,7 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     openapi_verifier,
     verifying_with,
 )
+from tests.helpers.unit.model_factories import make_account, make_tenant
 
 # The bearer `admitted_bearer` seeds, fixed so tests that build their own Authorization header can name it.
 ADMITTED_TOKEN: Final = "dfoa_admitted"
@@ -56,6 +59,25 @@ def openapi_endpoint_spec(view: Callable[..., object]) -> EndpointSpec:
     spec = view.__spec__
     assert isinstance(spec, EndpointSpec)
     return spec
+
+
+def openapi_context(session: Session) -> Context:
+    """Build the caller context shared by the OpenAPI provider unit tests."""
+    subject = AccountSubject(
+        AuthContext(
+            subject_email="caller@example.com",
+            subject_issuer="dify:account",
+            account_id=uuid.uuid4(),
+            client_id="difyctl",
+            token_id=uuid.uuid4(),
+            token_type=TokenType.OAUTH_ACCOUNT,
+            expires_at=None,
+        )
+    )
+    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
+    ctx._workspace = make_tenant(tenant_id="ws")
+    ctx._caller = make_account(interface_language="en-US")
+    return ctx
 
 
 @pytest.fixture(scope="session")

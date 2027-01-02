@@ -1,4 +1,3 @@
-import uuid
 from collections.abc import Callable
 
 import pytest
@@ -7,14 +6,10 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest
 
-from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi import tool_providers
 from controllers.openapi._errors import CredentialNotFound
 from controllers.openapi._models import PageQuery, ToolListQuery, ToolListResponse
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.tool_providers import ToolProviderCredentialApi, _credential_write_errors, tool_rows
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool import ToolParameter
@@ -27,7 +22,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from tests.unit_tests.controllers.openapi.conftest import openapi_context as _context
 
 
 @pytest.mark.parametrize(
@@ -180,24 +175,6 @@ def test_unknown_provider_type_is_rejected() -> None:
 
 
 _PROVIDER = "langgenius/tavily/tavily"
-
-
-def _context(session: Session) -> Context:
-    subject = AccountSubject(
-        AuthContext(
-            subject_email="caller@example.com",
-            subject_issuer="dify:account",
-            account_id=uuid.uuid4(),
-            client_id="difyctl",
-            token_id=uuid.uuid4(),
-            token_type=TokenType.OAUTH_ACCOUNT,
-            expires_at=None,
-        )
-    )
-    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
-    ctx._workspace = make_tenant(tenant_id="ws")
-    ctx._caller = make_account(interface_language="en-US")
-    return ctx
 
 
 def _credential(credential_id: str) -> ToolProviderCredentialApiEntity:
