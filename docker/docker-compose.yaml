@@ -720,6 +720,32 @@ services:
         condition: service_healthy
         required: false
 
+  # Dify Agent backend service.
+  agent_backend:
+    image: langgenius/dify-agent-backend:1.21.1
+    restart: always
+    env_file:
+      - path: ./envs/security.env
+        required: false
+      - path: ./envs/databases/redis.env
+        required: false
+      - path: ./envs/core-services/dify-agent.env
+        required: false
+      - ./.env
+      - ./envs/core-services/dify-agent.defaults
+    environment:
+      DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN: ${DIFY_AGENT_LOCAL_SANDBOX_AUTH_TOKEN:-${DIFY_AGENT_SHELLCTL_AUTH_TOKEN:-}}
+    depends_on:
+      redis:
+        condition: service_started
+      plugin_daemon:
+        condition: service_started
+    networks:
+      - default
+      # Shared internal network with local_sandbox so agent_backend can reach it
+      # on port 5004 (shellctl entrypoint) while local_sandbox stays off `default`.
+      - agent_sandbox_network
+
   # Dedicated SSRF proxy for local_sandbox.
   agent_ssrf_proxy:
     image: ubuntu/squid:latest
