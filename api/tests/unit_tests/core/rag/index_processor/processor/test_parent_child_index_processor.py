@@ -1,4 +1,6 @@
+from datetime import UTC, datetime
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, select
@@ -9,16 +11,36 @@ from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.processor.parent_child_index_processor import ParentChildIndexProcessor
 from core.rag.models.document import AttachmentDocument, ChildDocument, Document
+from extensions.storage.storage_type import StorageType
 from graphon.file import File, FileTransferMethod, FileType
 from models.account import Account
 from models.dataset import ChildChunk, Dataset, DatasetProcessRule, DocumentCreatedFrom, DocumentSegment
 from models.dataset import Document as DatasetDocument
-from models.enums import DataSourceType, ProcessRuleMode
+from models.enums import CreatorUserRole, DataSourceType, ProcessRuleMode
+from models.model import UploadFile
 from tests.helpers.unit.config_override import config_overrides_context
 
 
 def _ignore_created_file(file_id: str) -> None:
     del file_id
+
+
+def _make_upload(*, name: str, tenant_id: str = "tenant-1") -> UploadFile:
+    upload = UploadFile(
+        tenant_id=tenant_id,
+        storage_type=StorageType.LOCAL,
+        key=f"uploads/{name}",
+        name=name,
+        size=4,
+        extension="png",
+        mime_type="image/png",
+        created_by_role=CreatorUserRole.ACCOUNT,
+        created_by=str(uuid4()),
+        created_at=datetime.now(UTC),
+        used=True,
+    )
+    upload.id = str(uuid4())
+    return upload
 
 
 class TestParentChildIndexProcessor:
@@ -202,6 +224,98 @@ class TestParentChildIndexProcessor:
         assert result[0].attachments == [AttachmentDocument(page_content="image", metadata={})]
         assert result[0].metadata["doc_hash"] == "3b21173d8825062b45a62bf01827a5dcb9036fe4f03b159783b751d3c2cdf778"
         assert get_content_files.call_args.kwargs["on_upload_file_created"] is on_file_created
+
+    def test_transform_full_doc_forwards_current_user_for_markdown_images(
+        self, processor: ParentChildIndexProcessor
+    ) -> None:
+        tool_file_id = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+        remote_url = "https://example.com/remote.png"
+        docs = [
+            Document(
+                page_content=f"![tool](/files/tools/{tool_file_id}.png) ![remote]({remote_url})",
+                metadata={"dataset_id": "dataset-1", "document_id": "doc-1"},
+            )
+        ]
+        current_user = Account(name="User", email="user@example.com")
+        current_user.id = str(uuid4())
+        tool_upload = _make_upload(name="tool.png")
+        remote_upload = _make_upload(name="remote.png")
+        created_file_ids: list[str] = []
+
+        with (
+            patch.object(processor, "_download_tool_file", return_value=tool_upload) as mock_tool_download,
+            patch.object(processor, "_download_image", return_value=remote_upload) as mock_image_download,
+        ):
+            result = processor.transform(
+                docs,
+                current_user=current_user,
+                process_rule=self._process_rule("full-doc"),
+                preview=False,
+                tenant_id="tenant-1",
+                session=self.session,
+                on_upload_file_created=created_file_ids.append,
+            )
+
+        mock_tool_download.assert_called_once_with(
+            tool_file_id,
+            current_user,
+            tenant_id="tenant-1",
+            session=self.session,
+        )
+        mock_image_download.assert_called_once_with(remote_url, current_user, tenant_id="tenant-1")
+        assert created_file_ids == [tool_upload.id, remote_upload.id]
+        assert result[0].attachments == [
+            AttachmentDocument(
+                page_content="tool.png",
+                metadata={
+                    "doc_id": tool_upload.id,
+                    "doc_hash": "",
+                    "document_id": "doc-1",
+                    "dataset_id": "dataset-1",
+                    "doc_type": DocType.IMAGE,
+                },
+            ),
+            AttachmentDocument(
+                page_content="remote.png",
+                metadata={
+                    "doc_id": remote_upload.id,
+                    "doc_hash": "",
+                    "document_id": "doc-1",
+                    "dataset_id": "dataset-1",
+                    "doc_type": DocType.IMAGE,
+                },
+            ),
+        ]
+
+    def test_transform_full_doc_skips_downloads_without_current_user(
+        self, processor: ParentChildIndexProcessor
+    ) -> None:
+        docs = [
+            Document(
+                page_content="![tool](/files/tools/cccccccc-cccc-cccc-cccc-cccccccccccc.png) ![remote](https://example.com/remote.png)",
+                metadata={"dataset_id": "dataset-1", "document_id": "doc-1"},
+            )
+        ]
+        created_file_ids: list[str] = []
+
+        with (
+            patch.object(processor, "_download_tool_file") as mock_tool_download,
+            patch.object(processor, "_download_image") as mock_image_download,
+        ):
+            result = processor.transform(
+                docs,
+                current_user=None,
+                process_rule=self._process_rule("full-doc"),
+                preview=False,
+                tenant_id="tenant-1",
+                session=self.session,
+                on_upload_file_created=created_file_ids.append,
+            )
+
+        mock_tool_download.assert_not_called()
+        mock_image_download.assert_not_called()
+        assert created_file_ids == []
+        assert result[0].attachments is None
 
     def test_load_creates_vectors_for_child_docs(self, processor: ParentChildIndexProcessor, dataset: Dataset) -> None:
         parent_doc = Document(

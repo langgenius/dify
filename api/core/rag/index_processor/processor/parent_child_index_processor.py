@@ -118,6 +118,7 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
             document = Document(page_content=page_content, metadata=documents[0].metadata)
             multimodel_documents = self._get_content_files(
                 document,
+                current_user,
                 tenant_id=tenant_id,
                 session=session,
                 on_upload_file_created=on_upload_file_created,
