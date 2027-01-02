@@ -3,6 +3,7 @@
 import csv
 from typing import Any, override
 
+import numpy as np
 import pandas as pd
 
 from core.rag.extractor.extractor_base import BaseExtractor
@@ -57,6 +58,7 @@ class CSVExtractor(BaseExtractor):
         return docs
 
     def _read_from_file(self, csvfile) -> list[Document]:
+        """Read CSV rows without coercing parsed column scalars or index labels."""
         docs = []
         try:
             # load csv file into pandas dataframe
@@ -66,11 +68,17 @@ class CSVExtractor(BaseExtractor):
             if self.source_column and self.source_column not in df.columns:
                 raise ValueError(f"Source column '{self.source_column}' not found in CSV file.")
 
-            # create document objects
-
-            for i, row in df.iterrows():
+            # Read scalars from the original columns: iterrows can promote integers to floats.
+            columns = [column.array for _, column in df.items()]
+            for position, i in enumerate(df.index):
+                row = pd.Series([column[position] for column in columns], index=df.columns, dtype=object)
                 content = ";".join(f"{str(col).strip()}: {str(row[col]).strip()}" for col in df.columns)
                 source = row[self.source_column] if self.source_column else ""
+                # Keep native numerical, boolean and nullable source values JSON-serializable.
+                if isinstance(source, (np.integer, np.floating, np.bool_)):
+                    source = source.item()
+                elif source is pd.NA:
+                    source = None
                 metadata = {"source": source, "row": i}
                 doc = Document(page_content=content, metadata=metadata)
                 docs.append(doc)

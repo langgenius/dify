@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 from pathlib import Path
 from types import SimpleNamespace, TracebackType
 from typing import Self, override
@@ -64,8 +65,130 @@ class TestCSVExtractor:
 
         docs = CSVExtractor(str(file_path), encoding="utf-8", csv_args=csv_args).extract()
 
-        assert docs[0].page_content == "value: 123.0;body: nan"
+        assert docs[0].page_content == "value: 123;body: nan"
         assert csv_args == {"sep": ";", "dtype": {"value": int}, "keep_default_na": True}
+
+    def test_extract_preserves_distinct_integer_ids_and_row_labels(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "numeric.csv"
+        file_path.write_text(
+            "group,label,id,score\na,row-a,9007199254740992,0.5\na,row-b,9007199254740993,0.5\n",
+            encoding="utf-8",
+        )
+        docs = CSVExtractor(
+            str(file_path),
+            encoding="utf-8",
+            source_column="id",
+            csv_args={"index_col": ["group", "label"], "dtype": {"id": "int64", "score": "float64"}},
+        ).extract()
+
+        assert [doc.page_content for doc in docs] == [
+            "id: 9007199254740992;score: 0.5",
+            "id: 9007199254740993;score: 0.5",
+        ]
+        assert [doc.metadata for doc in docs] == [
+            {"source": 9007199254740992, "row": ("a", "row-a")},
+            {"source": 9007199254740993, "row": ("a", "row-b")},
+        ]
+        assert [json.loads(doc.model_dump_json())["metadata"] for doc in docs] == [
+            {"source": 9007199254740992, "row": ["a", "row-a"]},
+            {"source": 9007199254740993, "row": ["a", "row-b"]},
+        ]
+
+    def test_extract_preserves_rows_with_index_only(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "index_only.csv"
+        file_path.write_text("label\nrow-a\nrow-b\n", encoding="utf-8")
+
+        docs = CSVExtractor(str(file_path), encoding="utf-8", csv_args={"index_col": "label"}).extract()
+
+        assert [doc.page_content for doc in docs] == ["", ""]
+        assert [doc.metadata for doc in docs] == [{"source": "", "row": "row-a"}, {"source": "", "row": "row-b"}]
+
+    def test_extract_preserves_float32_rendering(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "float.csv"
+        file_path.write_text("score\n0.1\n", encoding="utf-8")
+
+        docs = CSVExtractor(str(file_path), encoding="utf-8", csv_args={"dtype": "float32"}).extract()
+
+        assert docs[0].page_content == "score: 0.1"
+        assert docs[0].metadata == {"source": "", "row": 0}
+
+    @pytest.mark.parametrize(
+        ("csv_text", "dtypes", "source_column", "expected_source", "expected_content"),
+        [
+            (
+                "score,value\n0.1,7\n",
+                {"score": "float32", "value": "int64"},
+                "score",
+                0.10000000149011612,
+                "score: 0.1;value: 7",
+            ),
+            (
+                "score,value\n0.1,text\n",
+                {"score": "float32", "value": str},
+                "score",
+                0.10000000149011612,
+                "score: 0.1;value: text",
+            ),
+            (
+                "flag,value\nTrue,text\n",
+                {"flag": bool, "value": str},
+                "flag",
+                True,
+                "flag: True;value: text",
+            ),
+            (
+                "score,value\n0.125,7\n",
+                {"score": "float64", "value": "int64"},
+                "score",
+                0.125,
+                "score: 0.125;value: 7",
+            ),
+        ],
+    )
+    def test_extract_preserves_numeric_and_boolean_source_json(
+        self,
+        tmp_path: Path,
+        csv_text: str,
+        dtypes: dict[str, str | type],
+        source_column: str,
+        expected_source: float | bool,
+        expected_content: str,
+    ) -> None:
+        file_path = tmp_path / "source.csv"
+        file_path.write_text(csv_text, encoding="utf-8")
+        doc = CSVExtractor(
+            str(file_path), encoding="utf-8", source_column=source_column, csv_args={"dtype": dtypes}
+        ).extract()[0]
+
+        source = json.loads(doc.model_dump_json())["metadata"]["source"]
+        assert type(source) is type(expected_source)
+        assert source == expected_source
+        assert doc.page_content == expected_content
+
+    def test_extract_preserves_nullable_dtypes_and_missing_values(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "nullable.csv"
+        file_path.write_text("id,score\n42,NA\nNA,0.25\n", encoding="utf-8")
+        docs = CSVExtractor(
+            str(file_path),
+            encoding="utf-8",
+            csv_args={"dtype": {"id": "Int64", "score": "Float64"}, "keep_default_na": True},
+        ).extract()
+
+        assert [doc.page_content for doc in docs] == ["id: 42;score: <NA>", "id: <NA>;score: 0.25"]
+
+    @pytest.mark.parametrize("dtype", ["Float32", "Float64", "Int32", "Int64", "UInt64", "boolean", "string"])
+    def test_extract_preserves_missing_nullable_source_json(self, tmp_path: Path, dtype: str) -> None:
+        file_path = tmp_path / "missing.csv"
+        file_path.write_text("label,id,body\nrow-a,NA,text\n", encoding="utf-8")
+        doc = CSVExtractor(
+            str(file_path),
+            encoding="utf-8",
+            source_column="id",
+            csv_args={"index_col": "label", "dtype": {"id": dtype, "body": str}, "keep_default_na": True},
+        ).extract()[0]
+
+        assert json.loads(doc.model_dump_json())["metadata"] == {"source": None, "row": "row-a"}
+        assert doc.page_content == "id: <NA>;body: text"
 
     def test_extract_success_with_source_column(self, tmp_path: Path) -> None:
         file_path = tmp_path / "data.csv"
