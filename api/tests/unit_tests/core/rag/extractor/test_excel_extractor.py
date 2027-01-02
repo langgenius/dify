@@ -268,7 +268,7 @@ class TestExcelExtractor:
         class FakeExcelFile:
             sheet_names = ["Sheet1"]
 
-            def parse(self, sheet_name: str) -> pd.DataFrame:
+            def parse(self, sheet_name: str, *, dtype_backend: str) -> pd.DataFrame:
                 assert sheet_name == "Sheet1"
                 return pd.DataFrame([{"A": "x", "B": 1}, {"A": None, "B": None}])
 
@@ -281,11 +281,28 @@ class TestExcelExtractor:
         assert docs[0].page_content == '"A":"x";"B":"1.0"'
         assert docs[0].metadata == {"source": "/tmp/sample.xls"}
 
+    def test_extract_xls_keeps_integer_ids_when_the_id_column_has_blanks(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        workbook, sheet = _workbook_with_rows([("item id", "price")])
+        sheet.append((12345, 2.5))
+        sheet.append((None, 3.25))
+        sheet.append((23456, None))
+        buffer = BytesIO()
+        workbook.save(buffer)
+        with pd.ExcelFile(buffer, engine="openpyxl") as excel_file:
+            monkeypatch.setattr(pd, "ExcelFile", lambda path, engine: excel_file)
+            documents = ExcelExtractor("items.xls").extract()
+
+        assert [document.page_content for document in documents] == [
+            '"item id":"12345";"price":"2.5"',
+            '"price":"3.25"',
+            '"item id":"23456"',
+        ]
+
     def test_extract_xls_escapes_double_quotes_like_xlsx(self, monkeypatch: pytest.MonkeyPatch) -> None:
         class FakeExcelFile:
             sheet_names = ["Sheet1"]
 
-            def parse(self, sheet_name: str) -> pd.DataFrame:
+            def parse(self, sheet_name: str, *, dtype_backend: str) -> pd.DataFrame:
                 return pd.DataFrame([{"note": 'he said "hi"', "plain": "text"}])
 
         monkeypatch.setattr(pd, "ExcelFile", lambda path, engine=None: FakeExcelFile())
