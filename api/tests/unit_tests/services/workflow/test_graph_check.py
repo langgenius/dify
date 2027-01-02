@@ -419,6 +419,126 @@ def test_exclusive_outputs_stay_accepted_when_upstream_joins_exceed_the_tracked_
     assert _output_issues(nodes, edges) == []
 
 
-def test_output_names_are_compared_only_within_one_scope() -> None:
+def _loop(node_id: str, start_node_id: str) -> dict[str, object]:
+    return _node(
+        node_id,
+        {
+            "type": "loop",
+            "title": node_id,
+            "start_node_id": start_node_id,
+            "loop_count": 3,
+            "logical_operator": "and",
+        },
+    )
+
+
+def _loop_start(node_id: str, parent: str) -> dict[str, object]:
+    return {"id": node_id, "parentId": parent, "data": {"type": "loop-start", "title": node_id}}
+
+
+def _iteration(node_id: str, start_node_id: str) -> dict[str, object]:
+    return _node(
+        node_id,
+        {
+            "type": "iteration",
+            "title": node_id,
+            "start_node_id": start_node_id,
+            "iterator_selector": ["start", "items"],
+            "output_selector": [start_node_id, "item"],
+        },
+    )
+
+
+def _iteration_start(node_id: str, parent: str) -> dict[str, object]:
+    return {"id": node_id, "parentId": parent, "data": {"type": "iteration-start", "title": node_id}}
+
+
+def test_output_names_collide_between_loop_and_following_end_node() -> None:
+    nodes = [START, _loop("loop", "loop-start"), _loop_start("loop-start", "loop"), _end("a"), _end("b", parent="loop")]
+    edges = [_edge("start", "loop"), _edge("loop", "a"), _edge("loop-start", "b")]
+    assert _output_issues(nodes, edges) == [
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "a"),
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "b"),
+    ]
+
+
+def test_output_names_collide_between_iteration_and_following_end_node() -> None:
+    nodes = [
+        START,
+        _iteration("iter", "iter-start"),
+        _iteration_start("iter-start", "iter"),
+        _end("a"),
+        _end("b", parent="iter"),
+    ]
+    edges = [_edge("start", "iter"), _edge("iter", "a"), _edge("iter-start", "b")]
+    assert _output_issues(nodes, edges) == [
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "a"),
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "b"),
+    ]
+
+
+def test_output_names_on_opposite_branches_inside_a_loop_still_collide_across_rounds() -> None:
+    branch = {**_if_else("inner"), "parentId": "loop"}
+    nodes = [
+        START,
+        _loop("loop", "loop-start"),
+        _loop_start("loop-start", "loop"),
+        branch,
+        _end("a", parent="loop"),
+        _end("b", parent="loop"),
+    ]
+    edges = [
+        _edge("start", "loop"),
+        _edge("loop-start", "inner"),
+        _edge("inner", "a", "true"),
+        _edge("inner", "b", "false"),
+    ]
+    assert _output_issues(nodes, edges) == [
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "a"),
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "b"),
+    ]
+
+
+def test_output_names_in_loop_and_top_level_are_exclusive_behind_opposite_top_level_branches() -> None:
+    nodes = [
+        START,
+        _if_else("branch"),
+        _loop("loop", "loop-start"),
+        _loop_start("loop-start", "loop"),
+        _end("a", "string", parent="loop"),
+        _end("b", "string"),
+    ]
+    edges = [
+        _edge("start", "branch"),
+        _edge("branch", "loop", "true"),
+        _edge("branch", "b", "false"),
+        _edge("loop-start", "a"),
+    ]
+    assert _output_issues(nodes, edges) == []
+
+    clashing_nodes = [*nodes[:-1], _end("b", "object")]
+    assert _output_issues(clashing_nodes, edges) == [
+        (IssueCode.OUTPUT_TYPE_CONFLICT, "a"),
+        (IssueCode.OUTPUT_TYPE_CONFLICT, "b"),
+    ]
+
+
+def test_output_names_with_missing_parent_container_report_duplicate() -> None:
     nodes = [START, _end("a"), _end("b", parent="iteration")]
-    assert _output_issues(nodes, [_edge("start", "a")]) == []
+    assert _output_issues(nodes, [_edge("start", "a")]) == [
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "a"),
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "b"),
+    ]
+
+
+def test_invalid_node_with_unhashable_type_does_not_crash_output_conflict_check() -> None:
+    invalid = _node("bad", {"type": [], "title": "Bad"})
+    issues = check_graph(
+        {"nodes": [START, invalid, _end("a"), _end("b")], "edges": [_edge("start", "a"), _edge("start", "b")]},
+        mode=AppMode.WORKFLOW,
+    )
+    assert (IssueCode.UNKNOWN_NODE_TYPE, "bad") in [(i.code, i.node_id) for i in issues]
+    assert sorted((i.code, i.node_id) for i in issues if i.code in _OUTPUT_CODES) == [
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "a"),
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "b"),
+    ]

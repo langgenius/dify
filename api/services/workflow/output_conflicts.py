@@ -13,20 +13,27 @@ Reusing a name across mutually exclusive branches with a matching type is legiti
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Final
+from typing import Final
 
 from constants.trigger import TRIGGER_NODE_TYPES
 from graphon.enums import BuiltinNodeTypes
-from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch_handles
+from services.workflow_variable_reference_validator import SOURCE_HANDLE
 
 # Upper bound on the branch combinations tracked per node; past it, exclusivity is judged only from the branch
 # choices every path to a node must make (see ``_required_choices``).
 MAX_PATH_CONDITIONS: Final = 64
 _ENTRY_BRANCH_ID: Final = "__entry__"
-_ENTRY_NODE_TYPES: Final = frozenset({BuiltinNodeTypes.START, *TRIGGER_NODE_TYPES})
+_ENTRY_NODE_TYPES: Final = frozenset(
+    {
+        BuiltinNodeTypes.START,
+        BuiltinNodeTypes.ITERATION_START,
+        BuiltinNodeTypes.LOOP_START,
+        *TRIGGER_NODE_TYPES,
+    }
+)
 _ANY_TYPE: Final = "any"
 
 # Branch node id -> handle taken.
@@ -36,6 +43,30 @@ _Condition = dict[str, str]
 class ConflictKind(StrEnum):
     DUPLICATE_NAME = "duplicateName"
     CONFLICTING_TYPES = "conflictingTypes"
+
+
+@dataclass(frozen=True)
+class OutputDecl:
+    index: int
+    variable: str
+    value_type: str | None = None
+
+
+@dataclass(frozen=True)
+class OutputAnalysisNode:
+    id: str
+    node_type: str
+    parent_id: str = ""
+    selects_one_branch: bool = False
+    outputs: tuple[OutputDecl, ...] = ()
+
+
+@dataclass(frozen=True)
+class OutputAnalysisEdge:
+    source: str
+    target: str
+    source_handle: str = SOURCE_HANDLE
+    is_temp: bool = False
 
 
 @dataclass(frozen=True)
@@ -58,29 +89,30 @@ def _key(condition: Mapping[str, str]) -> str:
     return "&".join(sorted(f"{branch}={handle}" for branch, handle in condition.items()))
 
 
-def _build_scope(nodes: Mapping[str, Mapping[str, Any]], edges: Iterable[Mapping[str, Any]]) -> _Scope:
+def _build_scope(
+    nodes: Mapping[str, OutputAnalysisNode],
+    edges: Sequence[OutputAnalysisEdge],
+) -> _Scope:
     outgoing: dict[str, list[tuple[str, str]]] = {node_id: [] for node_id in nodes}
     incoming = dict.fromkeys(nodes, 0)
     for edge in edges:
-        data = edge.get("data")
         # Temporary edges are injected by the editor while highlighting variable dependencies.
-        if isinstance(data, Mapping) and data.get("_isTemp"):
+        if edge.is_temp:
             continue
-        source, target = str(edge.get("source")), str(edge.get("target"))
-        if source not in nodes or target not in nodes:
+        if edge.source not in nodes or edge.target not in nodes:
             continue
-        outgoing[source].append((str(edge.get("sourceHandle") or SOURCE_HANDLE), target))
-        incoming[target] += 1
+        outgoing[edge.source].append((edge.source_handle or SOURCE_HANDLE, edge.target))
+        incoming[edge.target] += 1
     # Only nodes that choose one handle per run branch; every other node follows all of its edges.
     branch_ids = frozenset(
         node_id
-        for node_id, data in nodes.items()
-        if branch_handles(data) is not None and len({handle for handle, _ in outgoing[node_id]}) > 1
+        for node_id, node in nodes.items()
+        if node.selects_one_branch and len({handle for handle, _ in outgoing[node_id]}) > 1
     )
-    typed = tuple(node_id for node_id, data in nodes.items() if data.get("type") in _ENTRY_NODE_TYPES)
-    # Nested scopes have no Start node: fall back to their roots. An End node is never an entry point.
+    typed = tuple(node_id for node_id, node in nodes.items() if node.node_type in _ENTRY_NODE_TYPES)
+    # Scopes without a typed entry node (e.g. pipelines) fall back to their roots. An End node is never an entry.
     roots = tuple(
-        node_id for node_id, data in nodes.items() if data.get("type") != BuiltinNodeTypes.END and not incoming[node_id]
+        node_id for node_id, node in nodes.items() if node.node_type != BuiltinNodeTypes.END and not incoming[node_id]
     )
     return _Scope(typed or roots, outgoing, branch_ids)
 
@@ -217,61 +249,107 @@ class _ScopeAnalysis:
         return any(_compatible(x, y) for x in a.conditions.values() for y in b.conditions.values())
 
 
+def _ancestors(node_id: str, nodes_by_id: Mapping[str, OutputAnalysisNode]) -> tuple[str, ...] | None:
+    """Outer-to-inner chain ending at ``node_id`` rooted at top-level (``parent_id == ""``).
+    Returns None if any parent is missing from ``nodes_by_id`` or forms a cycle."""
+    chain: list[str] = []
+    seen: set[str] = set()
+    current = node_id
+    while True:
+        if current in seen or current not in nodes_by_id:
+            return None
+        seen.add(current)
+        chain.append(current)
+        parent = nodes_by_id[current].parent_id
+        if not parent:
+            chain.reverse()
+            return tuple(chain)
+        current = parent
+
+
 def output_conflicts(
-    nodes: Mapping[str, Mapping[str, Any]],
-    edges: Sequence[Mapping[str, Any]],
-    parents: Mapping[str, str],
+    nodes: Sequence[OutputAnalysisNode],
+    edges: Sequence[OutputAnalysisEdge],
 ) -> list[OutputConflict]:
-    """Clashing End node outputs. ``nodes`` maps node id to node data; ``parents`` maps node id to its container
-    (Iteration / Loop) id, or "" at the top level, and End nodes are compared only within their own scope."""
-    conflicts: list[OutputConflict] = []
-    ends = [node_id for node_id, data in nodes.items() if data.get("type") == BuiltinNodeTypes.END]
-    for scope_id in dict.fromkeys(parents.get(node_id, "") for node_id in ends):
-        occurrences: dict[str, list[tuple[str, int, str | None]]] = {}
-        for node_id in ends:
-            if parents.get(node_id, "") != scope_id:
-                continue
-            outputs = nodes[node_id].get("outputs")
-            for index, output in enumerate(outputs if isinstance(outputs, list) else []):
-                if not isinstance(output, Mapping):
-                    continue
-                variable = str(output.get("variable") or "").strip()
-                if variable:
-                    value_type = output.get("value_type")
-                    occurrences.setdefault(variable, []).append(
-                        (node_id, index, str(value_type) if value_type else None)
-                    )
-        if not any(len(found) > 1 for found in occurrences.values()):
+    """Clashing End node outputs across the entire workflow, including Loop/Iteration containers whose
+    child End outputs merge into the parent workflow response."""
+    nodes_by_id = {node.id: node for node in nodes}
+    occurrences: dict[str, list[tuple[str, int, str | None]]] = {}
+    for node in nodes:
+        if node.node_type != BuiltinNodeTypes.END:
             continue
+        for output in node.outputs:
+            variable = output.variable.strip()
+            if variable:
+                occurrences.setdefault(variable, []).append((node.id, output.index, output.value_type))
 
-        analysis = _ScopeAnalysis(
-            _build_scope({k: v for k, v in nodes.items() if parents.get(k, "") == scope_id}, edges)
-        )
+    if not any(len(found) > 1 for found in occurrences.values()):
+        return []
 
-        for variable, found in occurrences.items():
-            node_ids = list(dict.fromkeys(node_id for node_id, _, _ in found))
-            for node_id in node_ids:
-                own = [entry for entry in found if entry[0] == node_id]
-                duplicate = len(own) > 1
-                clashing: set[str] = set()
-                for other_id in node_ids:
-                    if other_id == node_id:
-                        continue
-                    if analysis.run_together(node_id, other_id):
-                        duplicate = True
-                        continue
-                    for _, _, other_type in (entry for entry in found if entry[0] == other_id):
-                        for _, _, my_type in own:
-                            if not _types_compatible(my_type, other_type):
-                                clashing.update(t for t in (my_type, other_type) if t)
-                if not duplicate and not clashing:
+    nodes_by_scope: dict[str, dict[str, OutputAnalysisNode]] = {}
+    for node in nodes:
+        nodes_by_scope.setdefault(node.parent_id, {})[node.id] = node
+
+    scope_analyses: dict[str, _ScopeAnalysis] = {}
+    ancestor_cache: dict[str, tuple[str, ...] | None] = {}
+
+    def scope_analysis(scope_id: str) -> _ScopeAnalysis:
+        analysis = scope_analyses.get(scope_id)
+        if analysis is None:
+            analysis = _ScopeAnalysis(_build_scope(nodes_by_scope.get(scope_id, {}), edges))
+            scope_analyses[scope_id] = analysis
+        return analysis
+
+    def ancestors(node_id: str) -> tuple[str, ...] | None:
+        if node_id not in ancestor_cache:
+            ancestor_cache[node_id] = _ancestors(node_id, nodes_by_id)
+        return ancestor_cache[node_id]
+
+    def can_run_together(a_id: str, b_id: str) -> bool:
+        chain_a = ancestors(a_id)
+        chain_b = ancestors(b_id)
+        if chain_a is None or chain_b is None:
+            return True
+        depth = 0
+        limit = min(len(chain_a), len(chain_b))
+        while depth < limit and chain_a[depth] == chain_b[depth]:
+            # A Loop executes its body across rounds and merges every successful round's child response
+            # outputs into the parent, so two End nodes inside the same Loop can both write.
+            if nodes_by_id[chain_a[depth]].node_type == BuiltinNodeTypes.LOOP:
+                return True
+            depth += 1
+        if depth == limit:
+            return True
+        common_scope_id = chain_a[depth - 1] if depth > 0 else ""
+        return scope_analysis(common_scope_id).run_together(chain_a[depth], chain_b[depth])
+
+    conflicts: list[OutputConflict] = []
+    for variable, found in occurrences.items():
+        if len(found) < 2:
+            continue
+        node_ids = list(dict.fromkeys(node_id for node_id, _, _ in found))
+        for node_id in node_ids:
+            own = [entry for entry in found if entry[0] == node_id]
+            duplicate = len(own) > 1
+            clashing: set[str] = set()
+            for other_id in node_ids:
+                if other_id == node_id:
                     continue
-                for _, index, _ in own:
-                    conflicts.append(
-                        OutputConflict(node_id, index, variable, ConflictKind.DUPLICATE_NAME)
-                        if duplicate
-                        else OutputConflict(
-                            node_id, index, variable, ConflictKind.CONFLICTING_TYPES, tuple(sorted(clashing))
-                        )
+                if can_run_together(node_id, other_id):
+                    duplicate = True
+                    continue
+                for _, _, other_type in (entry for entry in found if entry[0] == other_id):
+                    for _, _, my_type in own:
+                        if not _types_compatible(my_type, other_type):
+                            clashing.update(t for t in (my_type, other_type) if t)
+            if not duplicate and not clashing:
+                continue
+            for _, index, _ in own:
+                conflicts.append(
+                    OutputConflict(node_id, index, variable, ConflictKind.DUPLICATE_NAME)
+                    if duplicate
+                    else OutputConflict(
+                        node_id, index, variable, ConflictKind.CONFLICTING_TYPES, tuple(sorted(clashing))
                     )
+                )
     return conflicts

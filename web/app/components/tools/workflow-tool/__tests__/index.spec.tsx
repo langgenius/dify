@@ -302,7 +302,7 @@ describe('WorkflowToolSheetContent', () => {
       <WorkflowToolSheet
         isAdd
         payload={createPayload({ outputParameters })}
-        outputTypeConflicts={{ result: ['object', 'string'] }}
+        outputTypeConflicts={new Map([['result', ['object', 'string']]])}
         onCreate={vi.fn()}
       />,
     )
@@ -322,6 +322,31 @@ describe('WorkflowToolSheetContent', () => {
         within(dialog).queryByText(/workflow\.errorMsg\.duplicateOutputVariable/),
       ),
     ).toBe(false)
+  })
+
+  it('renders a valid unique output named after an Object.prototype property without crashing', () => {
+    render(
+      <WorkflowToolSheet
+        isAdd
+        payload={createPayload({
+          outputParameters: [
+            { name: 'constructor', description: 'Unique constructor output' },
+            { name: 'toString', description: 'Unique toString output' },
+          ],
+        })}
+        outputTypeConflicts={new Map()}
+        onCreate={vi.fn()}
+      />,
+    )
+
+    expect(
+      screen.getByRole('row', { name: /constructor.*Unique constructor output/ }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('row', { name: /toString.*Unique toString output/ }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'constructor' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'toString' })).not.toBeInTheDocument()
   })
 
   it('should combine reserved-name and duplicate-name issues into one warning per user output', async () => {

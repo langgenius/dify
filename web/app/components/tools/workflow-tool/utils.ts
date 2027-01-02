@@ -62,7 +62,6 @@ export const getNonConflictingWorkflowOutputNames = (
 ) => {
   const conflicts = getEndOutputConflicts(nodes, edges)
   const occurrences = new Map<string, string[]>()
-  const scopes = new Map(nodes.map((node) => [node.id, node.parentId ?? '']))
   nodes.forEach((node) => {
     if (node.data.type !== BlockEnum.End) return
     const outputs = (node.data as { outputs?: { variable?: string }[] }).outputs ?? []
@@ -76,11 +75,7 @@ export const getNonConflictingWorkflowOutputNames = (
     .filter(
       ([name, nodeIds]) =>
         nodeIds.length > 1 &&
-        nodeIds.every(
-          (id) =>
-            scopes.get(id) === scopes.get(nodeIds[0]!) &&
-            !conflicts.get(id)?.some((conflict) => conflict.variable === name),
-        ),
+        nodeIds.every((id) => !conflicts.get(id)?.some((conflict) => conflict.variable === name)),
     )
     .map(([name]) => name)
 }
@@ -93,19 +88,19 @@ export const getNonConflictingWorkflowOutputNames = (
 export const getWorkflowOutputTypeConflicts = (
   nodes: Node[],
   edges: readonly EndOutputConflictEdge[],
-) => {
-  const result: Record<string, string[]> = {}
+): Map<string, string[]> => {
+  const result = new Map<string, string[]>()
   const allConflicts = getEndOutputConflicts(nodes, edges)
   allConflicts.forEach((conflicts) => {
     conflicts.forEach(({ variable, kind, types }) => {
       if (kind !== 'conflictingTypes') return
-      result[variable] = [...new Set([...(result[variable] ?? []), ...(types ?? [])])].sort()
+      result.set(variable, [...new Set([...(result.get(variable) ?? []), ...(types ?? [])])].sort())
     })
   })
   // A name that also loses a value somewhere is a plain duplicate; that message takes precedence.
   allConflicts.forEach((conflicts) => {
     conflicts.forEach(({ variable, kind }) => {
-      if (kind === 'duplicateName') delete result[variable]
+      if (kind === 'duplicateName') result.delete(variable)
     })
   })
   return result

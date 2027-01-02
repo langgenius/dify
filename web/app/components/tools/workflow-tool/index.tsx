@@ -66,7 +66,7 @@ type WorkflowToolSheetContentProps = {
   /** Names verified safe by the workflow graph. Absent outside the workflow editor. */
   nonConflictingOutputNames?: string[]
   /** Names reused on exclusive branches with clashing types, mapped to those types. Editor only. */
-  outputTypeConflicts?: Record<string, string[]>
+  outputTypeConflicts?: ReadonlyMap<string, string[]>
   isSaving?: boolean
   onDeleted?: () => void
   onCreate?: (payload: WorkflowToolProviderRequest & { workflow_app_id: string }) => void
@@ -493,9 +493,9 @@ export function WorkflowToolForm({
                     >
                       <td className="max-w-39 p-2 ps-3">
                         <WorkflowToolOutputName
-                          conflictingTypes={
-                            outputTypeConflicts?.[normalizeWorkflowOutputName(item.name)]
-                          }
+                          conflictingTypes={outputTypeConflicts?.get(
+                            normalizeWorkflowOutputName(item.name),
+                          )}
                           duplicateSources={duplicateOutputSourceGroups.get(
                             normalizeWorkflowOutputName(item.name),
                           )}

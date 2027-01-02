@@ -409,10 +409,15 @@ describe('getEndOutputConflicts', () => {
     })
   })
 
-  it('should compare Output nodes only within their own scope', () => {
+  it('should report a collision between an Output inside a Loop and an Output after the Loop', () => {
     const nodes = [
       start(),
       createNode({ id: 'loop', data: { type: BlockEnum.Loop, title: 'Loop' } }),
+      createNode({
+        id: 'loop-start',
+        parentId: 'loop',
+        data: { type: BlockEnum.LoopStart, title: 'Loop Start' },
+      }),
       end('end-1', ['result']),
       createNode({
         id: 'end-2',
@@ -424,9 +429,150 @@ describe('getEndOutputConflicts', () => {
         },
       }),
     ]
-    const edges = [link('start', 'loop'), link('loop', 'end-1')]
+    const edges = [link('start', 'loop'), link('loop', 'end-1'), link('loop-start', 'end-2')]
+
+    expect(conflictsOf(nodes, edges)).toEqual({
+      'end-1': ['result'],
+      'end-2': ['result'],
+    })
+  })
+
+  it('should report a collision between an Output inside an Iteration and an Output after it', () => {
+    const nodes = [
+      start(),
+      createNode({ id: 'iter', data: { type: BlockEnum.Iteration, title: 'Iteration' } }),
+      createNode({
+        id: 'iter-start',
+        parentId: 'iter',
+        data: { type: BlockEnum.IterationStart, title: 'Iteration Start' },
+      }),
+      end('end-1', ['result']),
+      createNode({
+        id: 'end-2',
+        parentId: 'iter',
+        data: {
+          type: BlockEnum.End,
+          title: 'end-2',
+          outputs: [{ variable: 'result', value_selector: ['sys', 'result'] }],
+        },
+      }),
+    ]
+    const edges = [link('start', 'iter'), link('iter', 'end-1'), link('iter-start', 'end-2')]
+
+    expect(conflictsOf(nodes, edges)).toEqual({
+      'end-1': ['result'],
+      'end-2': ['result'],
+    })
+  })
+
+  it('should report a collision for opposite branches inside a Loop because rounds merge outputs', () => {
+    const nodes = [
+      start(),
+      createNode({ id: 'loop', data: { type: BlockEnum.Loop, title: 'Loop' } }),
+      createNode({
+        id: 'loop-start',
+        parentId: 'loop',
+        data: { type: BlockEnum.LoopStart, title: 'Loop Start' },
+      }),
+      createNode({
+        id: 'inner',
+        parentId: 'loop',
+        data: { type: BlockEnum.IfElse, title: 'Inner If' },
+      }),
+      { ...end('end-1', ['result']), parentId: 'loop' },
+      { ...end('end-2', ['result']), parentId: 'loop' },
+    ]
+    const edges = [
+      link('start', 'loop'),
+      link('loop-start', 'inner'),
+      link('inner', 'end-1', 'true'),
+      link('inner', 'end-2', 'false'),
+    ]
+
+    expect(conflictsOf(nodes, edges)).toEqual({
+      'end-1': ['result'],
+      'end-2': ['result'],
+    })
+  })
+
+  it('should allow opposite branches inside an Iteration when their types match', () => {
+    const nodes = [
+      start(),
+      createNode({ id: 'iter', data: { type: BlockEnum.Iteration, title: 'Iteration' } }),
+      createNode({
+        id: 'iter-start',
+        parentId: 'iter',
+        data: { type: BlockEnum.IterationStart, title: 'Iteration Start' },
+      }),
+      createNode({
+        id: 'inner',
+        parentId: 'iter',
+        data: { type: BlockEnum.IfElse, title: 'Inner If' },
+      }),
+      { ...typedEnd('end-1', [['result', VarType.string]]), parentId: 'iter' },
+      { ...typedEnd('end-2', [['result', VarType.string]]), parentId: 'iter' },
+    ]
+    const edges = [
+      link('start', 'iter'),
+      link('iter-start', 'inner'),
+      link('inner', 'end-1', 'true'),
+      link('inner', 'end-2', 'false'),
+    ]
 
     expect(conflictsOf(nodes, edges)).toEqual({})
+  })
+
+  it('should treat an Output inside a Loop and a top-level Output on opposite branches as exclusive', () => {
+    const nodes = [
+      start(),
+      ifElse('branch'),
+      createNode({ id: 'loop', data: { type: BlockEnum.Loop, title: 'Loop' } }),
+      createNode({
+        id: 'loop-start',
+        parentId: 'loop',
+        data: { type: BlockEnum.LoopStart, title: 'Loop Start' },
+      }),
+      { ...typedEnd('end-in-loop', [['result', VarType.string]]), parentId: 'loop' },
+      typedEnd('end-top', [['result', VarType.string]]),
+    ]
+    const edges = [
+      link('start', 'branch'),
+      link('branch', 'loop', 'true'),
+      link('branch', 'end-top', 'false'),
+      link('loop-start', 'end-in-loop'),
+    ]
+
+    expect(detailedConflictsOf(nodes, edges)).toEqual({})
+
+    const clashingNodes = [...nodes.slice(0, -1), typedEnd('end-top', [['result', VarType.object]])]
+    expect(detailedConflictsOf(clashingNodes, edges)).toEqual({
+      'end-in-loop': [
+        { variable: 'result', kind: 'conflictingTypes', types: ['object', 'string'] },
+      ],
+      'end-top': [{ variable: 'result', kind: 'conflictingTypes', types: ['object', 'string'] }],
+    })
+  })
+
+  it('should conservatively report a conflict when parentId references a missing or cyclic container', () => {
+    const orphanNodes = [
+      start(),
+      end('end-1', ['result']),
+      { ...end('end-2', ['result']), parentId: 'missing' },
+    ]
+    expect(conflictsOf(orphanNodes, [link('start', 'end-1')])).toEqual({
+      'end-1': ['result'],
+      'end-2': ['result'],
+    })
+
+    const cyclicNodes = [
+      start(),
+      { ...end('end-1', ['result']), parentId: 'end-2' },
+      { ...end('end-2', ['result']), parentId: 'end-1' },
+    ]
+    expect(conflictsOf(cyclicNodes, [])).toEqual({
+      'end-1': ['result'],
+      'end-2': ['result'],
+    })
   })
 
   it('should still prove exclusive Output nodes when upstream joins exceed the tracked path conditions', () => {

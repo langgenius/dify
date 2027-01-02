@@ -19,10 +19,17 @@ from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
+from graphon.nodes.end.entities import EndNodeData
 from graphon.variables import VariableBase
 from models import AppMode
 from services.workflow.node_defaults import complete_sub_models, editor_defaults, node_data_type
-from services.workflow.output_conflicts import ConflictKind, output_conflicts
+from services.workflow.output_conflicts import (
+    ConflictKind,
+    OutputAnalysisEdge,
+    OutputAnalysisNode,
+    OutputDecl,
+    output_conflicts,
+)
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow_service import WorkflowService
 from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch_handles
@@ -117,6 +124,7 @@ class _Node:
     data: Mapping[str, Any]
     issues: tuple[GraphIssue, ...] = ()
     references: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    outputs: tuple[OutputDecl, ...] = ()
 
     @property
     def type(self) -> str:
@@ -147,14 +155,28 @@ def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type
     model = node_data_type(node_class.node_type, node_class)
     config = adapt_node_config_for_graph({"id": node_id, "data": data})
     try:
-        model.model_validate(config["data"])
+        validated = model.model_validate(config["data"])
     except ValidationError as error:
         problems = error.errors(include_url=False, include_input=False, include_context=False)
         issues = tuple(
             GraphIssue(IssueCode.NODE_DATA_INVALID, p["msg"], node_id, _data_loc(node_id, *p["loc"])) for p in problems
         )
         return _Node(node_id, data, issues)
-    return _Node(node_id, complete_sub_models(model, data), references=_references(node_class, config))
+    outputs = (
+        tuple(
+            OutputDecl(index=index, variable=variable, value_type=output.value_type.value)
+            for index, output in enumerate(validated.outputs)
+            if (variable := output.variable.strip())
+        )
+        if isinstance(validated, EndNodeData)
+        else ()
+    )
+    return _Node(
+        node_id,
+        complete_sub_models(model, data),
+        references=_references(node_class, config),
+        outputs=outputs,
+    )
 
 
 def _read_node(node_id: str, raw: Mapping[str, Any]) -> _Node:
@@ -249,8 +271,34 @@ def _unconnected_branch_issues(graph: _Graph) -> Iterable[GraphIssue]:
 def _output_name_issues(graph: _Graph) -> Iterable[GraphIssue]:
     """End nodes share one set of workflow outputs. Like the editor, a name may repeat only on End nodes that never
     run together (mutually exclusive branches), and then only with one declared type."""
-    data = {node_id: node.data for node_id, node in graph.nodes.items()}
-    for conflict in output_conflicts(data, graph.edges, graph.parents):
+    admitted_nodes = [
+        OutputAnalysisNode(
+            id=node.id,
+            node_type=node.type,
+            parent_id=graph.parents.get(node.id, ""),
+            selects_one_branch=branch_handles(node.data) is not None,
+            outputs=node.outputs,
+        )
+        for node in graph.nodes.values()
+        if not node.issues
+    ]
+    admitted_edges: list[OutputAnalysisEdge] = []
+    for edge in graph.edges:
+        source = edge.get("source")
+        target = edge.get("target")
+        if not isinstance(source, str) or not isinstance(target, str):
+            continue
+        source_handle = edge.get("sourceHandle")
+        edge_data = edge.get("data")
+        admitted_edges.append(
+            OutputAnalysisEdge(
+                source=source,
+                target=target,
+                source_handle=source_handle if isinstance(source_handle, str) and source_handle else SOURCE_HANDLE,
+                is_temp=bool(isinstance(edge_data, Mapping) and edge_data.get("_isTemp")),
+            )
+        )
+    for conflict in output_conflicts(admitted_nodes, admitted_edges):
         loc = _data_loc(conflict.node_id, "outputs", conflict.output_index, "variable")
         if conflict.kind is ConflictKind.DUPLICATE_NAME:
             yield GraphIssue(

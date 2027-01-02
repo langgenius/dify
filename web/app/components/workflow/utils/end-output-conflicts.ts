@@ -51,6 +51,8 @@ const selectsOneBranch = (node: Node) =>
 
 const ENTRY_NODE_TYPES: BlockEnum[] = [
   BlockEnum.Start,
+  BlockEnum.IterationStart,
+  BlockEnum.LoopStart,
   BlockEnum.TriggerSchedule,
   BlockEnum.TriggerWebhook,
   BlockEnum.TriggerPlugin,
@@ -329,83 +331,151 @@ const areOutputTypesCompatible = (a?: VarType, b?: VarType) => {
 }
 
 /**
- * Returns the clashing output variables per Output node id. See `EndOutputConflict` for the two kinds.
+ * Outer-to-inner container chain ending at `nodeId`, rooted at top-level (`parentId` absent).
+ * Returns `undefined` when any parent is missing from `nodesById` or forms a cycle.
+ */
+const getAncestors = (nodeId: string, nodesById: Map<string, Node>) => {
+  const chain: string[] = []
+  const seen = new Set<string>()
+  let current = nodeId
+  while (true) {
+    if (seen.has(current)) return undefined
+    const node = nodesById.get(current)
+    if (!node) return undefined
+    seen.add(current)
+    chain.push(current)
+    const parent = getScopeId(node)
+    if (!parent) {
+      chain.reverse()
+      return chain
+    }
+    current = parent
+  }
+}
+
+type ScopeAnalysis = {
+  reachability: Map<string, NodeReachability>
+  required: () => Map<string, PathCondition>
+}
+
+/**
+ * Returns the clashing output variables per Output node id across the whole workflow, including
+ * Loop/Iteration containers whose child Output nodes merge into the parent workflow response.
+ * See `EndOutputConflict` for the two kinds.
  */
 export const getEndOutputConflicts = (nodes: Node[], edges: readonly EndOutputConflictEdge[]) => {
   const conflicts = new Map<string, EndOutputConflict[]>()
   const endNodes = nodes.filter((node) => node.data.type === BlockEnum.End)
   if (endNodes.length === 0) return conflicts
 
-  const scopeIds = new Set(endNodes.map(getScopeId))
+  const occurrences = new Map<string, OutputOccurrence[]>()
+  endNodes.forEach((node) => {
+    const outputs = (node.data as { outputs?: EndOutput[] }).outputs || []
+    outputs.forEach((output) => {
+      // Same normalization the workflow tool config uses to group outputs (#41517).
+      const variable = normalizeWorkflowOutputName(output.variable)
+      if (!variable) return
 
-  scopeIds.forEach((scopeId) => {
-    const occurrences = new Map<string, OutputOccurrence[]>()
+      const entries = occurrences.get(variable) ?? []
+      entries.push({ nodeId: node.id, valueType: output.value_type })
+      occurrences.set(variable, entries)
+    })
+  })
 
-    endNodes
-      .filter((node) => getScopeId(node) === scopeId)
-      .forEach((node) => {
-        const outputs = (node.data as { outputs?: EndOutput[] }).outputs || []
-        outputs.forEach((output) => {
-          // Same normalization the workflow tool config uses to group outputs (#41517).
-          const variable = normalizeWorkflowOutputName(output.variable)
-          if (!variable) return
+  const repeated = [...occurrences.values()].some((entries) => entries.length > 1)
+  // Keep the common case free of graph analysis: no repeated name means nothing to reconcile.
+  if (!repeated) return conflicts
 
-          const entries = occurrences.get(variable) ?? []
-          entries.push({ nodeId: node.id, valueType: output.value_type })
-          occurrences.set(variable, entries)
-        })
-      })
+  const nodesById = new Map(nodes.map((node) => [node.id, node]))
+  const nodesByScope = new Map<string, Node[]>()
+  nodes.forEach((node) => {
+    const scopeId = getScopeId(node)
+    const scoped = nodesByScope.get(scopeId) ?? []
+    scoped.push(node)
+    nodesByScope.set(scopeId, scoped)
+  })
 
-    const repeated = [...occurrences.values()].some((entries) => entries.length > 1)
-    // Keep the common case free of graph analysis: no repeated name means nothing to reconcile.
-    if (!repeated) return
+  const scopeAnalyses = new Map<string, ScopeAnalysis>()
+  const ancestorCache = new Map<string, string[] | undefined>()
 
-    const graph = buildScopeGraph(
-      nodes.filter((node) => getScopeId(node) === scopeId),
-      edges,
-    )
-    const reachability = getReachability(graph)
-    let requiredChoices: Map<string, PathCondition> | undefined
-    const required = () => (requiredChoices ??= getRequiredChoices(graph))
+  const getScopeAnalysis = (scopeId: string) => {
+    let analysis = scopeAnalyses.get(scopeId)
+    if (!analysis) {
+      const graph = buildScopeGraph(nodesByScope.get(scopeId) ?? [], edges)
+      const reachability = getReachability(graph)
+      let requiredChoices: Map<string, PathCondition> | undefined
+      analysis = {
+        reachability,
+        required: () => (requiredChoices ??= getRequiredChoices(graph)),
+      }
+      scopeAnalyses.set(scopeId, analysis)
+    }
+    return analysis
+  }
 
-    occurrences.forEach((entries, variable) => {
-      const nodeIds = [...new Set(entries.map((entry) => entry.nodeId))]
+  const getCachedAncestors = (nodeId: string) => {
+    if (!ancestorCache.has(nodeId)) ancestorCache.set(nodeId, getAncestors(nodeId, nodesById))
+    return ancestorCache.get(nodeId)
+  }
 
-      nodeIds.forEach((nodeId) => {
-        const own = entries.filter((entry) => entry.nodeId === nodeId)
-        // The same Output node declaring a name twice always collides with itself.
-        let duplicateName = own.length > 1
-        const clashingTypes = new Set<VarType>()
+  const canNodesRunTogether = (aId: string, bId: string) => {
+    const chainA = getCachedAncestors(aId)
+    const chainB = getCachedAncestors(bId)
+    if (!chainA || !chainB) return true
 
-        nodeIds.forEach((otherId) => {
-          if (otherId === nodeId) return
+    let depth = 0
+    const limit = Math.min(chainA.length, chainB.length)
+    while (depth < limit && chainA[depth] === chainB[depth]) {
+      // A Loop runs across rounds and merges each successful round's child response outputs into
+      // the parent, so two Output nodes inside the same Loop can both write.
+      if (nodesById.get(chainA[depth]!)?.data.type === BlockEnum.Loop) return true
+      depth += 1
+    }
+    if (depth === limit) return true
 
-          if (canRunTogether(reachability, required, nodeId, otherId)) {
-            duplicateName = true
-            return
-          }
+    const commonScopeId = depth > 0 ? chainA[depth - 1]! : ''
+    const { reachability, required } = getScopeAnalysis(commonScopeId)
+    return canRunTogether(reachability, required, chainA[depth]!, chainB[depth]!)
+  }
 
-          entries
-            .filter((entry) => entry.nodeId === otherId)
-            .forEach((other) => {
-              own.forEach((mine) => {
-                if (areOutputTypesCompatible(mine.valueType, other.valueType)) return
-                clashingTypes.add(mine.valueType!)
-                clashingTypes.add(other.valueType!)
-              })
+  occurrences.forEach((entries, variable) => {
+    if (entries.length < 2) return
+    const nodeIds = [...new Set(entries.map((entry) => entry.nodeId))]
+
+    nodeIds.forEach((nodeId) => {
+      const own = entries.filter((entry) => entry.nodeId === nodeId)
+      // The same Output node declaring a name twice always collides with itself.
+      let duplicateName = own.length > 1
+      const clashingTypes = new Set<VarType>()
+
+      nodeIds.forEach((otherId) => {
+        if (otherId === nodeId) return
+
+        if (canNodesRunTogether(nodeId, otherId)) {
+          duplicateName = true
+          return
+        }
+
+        entries
+          .filter((entry) => entry.nodeId === otherId)
+          .forEach((other) => {
+            own.forEach((mine) => {
+              if (areOutputTypesCompatible(mine.valueType, other.valueType)) return
+              clashingTypes.add(mine.valueType!)
+              clashingTypes.add(other.valueType!)
             })
-        })
-
-        // A lost value is the more serious problem, so it wins when both apply.
-        const conflict: EndOutputConflict | undefined = duplicateName
-          ? { variable, kind: 'duplicateName' }
-          : clashingTypes.size
-            ? { variable, kind: 'conflictingTypes', types: [...clashingTypes].sort() }
-            : undefined
-        if (!conflict) return
-
-        conflicts.set(nodeId, [...(conflicts.get(nodeId) ?? []), conflict])
+          })
       })
+
+      // A lost value is the more serious problem, so it wins when both apply.
+      const conflict: EndOutputConflict | undefined = duplicateName
+        ? { variable, kind: 'duplicateName' }
+        : clashingTypes.size
+          ? { variable, kind: 'conflictingTypes', types: [...clashingTypes].sort() }
+          : undefined
+      if (!conflict) return
+
+      conflicts.set(nodeId, [...(conflicts.get(nodeId) ?? []), conflict])
     })
   })
 
