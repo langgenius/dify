@@ -37,7 +37,6 @@ project-excludes = [
   "core/workflow/nodes/human_input/test_entities.py",
   "core/workflow/nodes/knowledge_retrieval/test_knowledge_retrieval_node.py",
   "../e2e_tests/contracts/core/workflow/nodes/llm/test_node.py",
-  "../e2e_tests/contracts/core/workflow/nodes/test_document_extractor_node.py",
   "../e2e_tests/contracts/core/workflow/nodes/tool/test_tool_node.py",
   "core/workflow/test_workflow_entry.py",
   "enterprise/telemetry/test_enterprise_trace.py",
