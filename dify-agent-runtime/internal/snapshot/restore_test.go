@@ -249,3 +249,104 @@ func TestRestoreReadOnlyDirectory(t *testing.T) {
 		t.Logf("cleanup chmod: %v", err)
 	}
 }
+
+func TestRestoreHomeReplacesExistingSymlinkWithoutClobberingTarget(t *testing.T) {
+	home := t.TempDir()
+	target := filepath.Join(home, "target.txt")
+	if err := os.WriteFile(target, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("target.txt", filepath.Join(home, "entry")); err != nil {
+		t.Fatal(err)
+	}
+
+	data := craftArchive(t, func(tw *tar.Writer) {
+		regEntry(tw, "entry", "replacement")
+	})
+	if _, err := RestoreHome(context.Background(), bytes.NewReader(data), home); err != nil {
+		t.Fatalf("RestoreHome: %v", err)
+	}
+
+	gotTarget, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatalf("read target.txt: %v", err)
+	}
+	if string(gotTarget) != "original" {
+		t.Fatalf("symlink target was clobbered: got %q, want %q", gotTarget, "original")
+	}
+	targetInfo, err := os.Stat(target)
+	if err != nil {
+		t.Fatalf("stat target.txt: %v", err)
+	}
+	if targetInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("symlink target mode changed: got %o, want 0600", targetInfo.Mode().Perm())
+	}
+
+	entryPath := filepath.Join(home, "entry")
+	fi, err := os.Lstat(entryPath)
+	if err != nil {
+		t.Fatalf("lstat entry: %v", err)
+	}
+	if !fi.Mode().IsRegular() {
+		t.Fatalf("entry must be a regular file, got mode %v", fi.Mode())
+	}
+	gotEntry, err := os.ReadFile(entryPath)
+	if err != nil || string(gotEntry) != "replacement" {
+		t.Fatalf("entry content = %q, err=%v; want %q", gotEntry, err, "replacement")
+	}
+}
+
+func TestRestoreHomeReplacesExistingHardlinkWithoutMutatingPeer(t *testing.T) {
+	home := t.TempDir()
+	peer := filepath.Join(home, "peer.txt")
+	if err := os.WriteFile(peer, []byte("peer-original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(peer, filepath.Join(home, "entry")); err != nil {
+		t.Fatal(err)
+	}
+
+	data := craftArchive(t, func(tw *tar.Writer) {
+		regEntry(tw, "entry", "new-content")
+	})
+	if _, err := RestoreHome(context.Background(), bytes.NewReader(data), home); err != nil {
+		t.Fatalf("RestoreHome: %v", err)
+	}
+
+	gotPeer, err := os.ReadFile(peer)
+	if err != nil || string(gotPeer) != "peer-original" {
+		t.Fatalf("hardlink peer was mutated: got %q (err=%v), want %q", gotPeer, err, "peer-original")
+	}
+	gotEntry, err := os.ReadFile(filepath.Join(home, "entry"))
+	if err != nil || string(gotEntry) != "new-content" {
+		t.Fatalf("entry content = %q (err=%v), want %q", gotEntry, err, "new-content")
+	}
+}
+
+func TestRestoreHomeOverwritesExistingReadOnlyFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses read-only file permission checks")
+	}
+	home := t.TempDir()
+	roPath := filepath.Join(home, "secret.key")
+	if err := os.WriteFile(roPath, []byte("old-key"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+
+	data := craftArchive(t, func(tw *tar.Writer) {
+		_ = tw.WriteHeader(&tar.Header{Name: "secret.key", Typeflag: tar.TypeReg, Mode: 0o400, Size: int64(len("new-key"))})
+		_, _ = io.WriteString(tw, "new-key")
+	})
+	if _, err := RestoreHome(context.Background(), bytes.NewReader(data), home); err != nil {
+		t.Fatalf("RestoreHome over read-only file failed: %v", err)
+	}
+
+	got, err := os.ReadFile(roPath)
+	if err != nil || string(got) != "new-key" {
+		t.Fatalf("secret.key = %q (err=%v), want %q", got, err, "new-key")
+	}
+	fi, err := os.Stat(roPath)
+	if err != nil || fi.Mode().Perm() != 0o400 {
+		t.Fatalf("secret.key mode = %o (err=%v), want 0400", fi.Mode().Perm(), err)
+	}
+}

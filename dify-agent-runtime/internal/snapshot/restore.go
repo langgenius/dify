@@ -220,7 +220,10 @@ func ensureParent(root *os.Root, name string) error {
 }
 
 func extractFile(root *os.Root, name string, mode fs.FileMode, r io.Reader) (int64, error) {
-	f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, err
+	}
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_EXCL, mode)
 	if err != nil {
 		return 0, err
 	}
