@@ -1,5 +1,3 @@
-'use client'
-
 import { WebAppAmplitudeProvider } from '@/app/components/base/amplitude/WebAppAmplitudeProvider'
 import { CookieYesConsentBridge } from './cookieyes-consent-bridge'
 

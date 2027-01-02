@@ -3,8 +3,8 @@ from datetime import datetime
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.enums import EndUserType
-from models.model import EndUser
-from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
+from models.model import App, AppMode, EndUser
+from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo, EndUserRunAccess
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.entities.app_scoped_end_user_entities import AppScopedEndUserRecord, NewAppScopedEndUser
 
@@ -54,6 +54,32 @@ def test_find_by_id_returns_detached_read_contract(
         session_id="session-1",
         created_at=datetime(2026, 1, 1),
         updated_at=datetime(2026, 1, 1),
+    )
+
+
+def test_runtime_access_rereads_the_app_api_switch_without_changing_end_user_identity(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    app = App(id=_APP_ID, tenant_id=_TENANT_ID, name="Agent", mode=AppMode.AGENT, enable_site=False, enable_api=True)
+    sqlite_session.add(app)
+    _persist_end_user(sqlite_session)
+    repository = AppScopedEndUserRepo(session_factory=sqlite_session_factory)
+
+    assert repository.get_run_access(
+        tenant_id=_TENANT_ID, app_id=_APP_ID, end_user_id=_END_USER_ID
+    ) == EndUserRunAccess(True, None, False)
+
+    app.enable_api = False
+    sqlite_session.commit()
+
+    assert repository.get_run_access(
+        tenant_id=_TENANT_ID, app_id=_APP_ID, end_user_id=_END_USER_ID
+    ) == EndUserRunAccess(False, None, False)
+    assert (
+        repository.get_run_access(
+            tenant_id="44444444-4444-4444-4444-444444444444", app_id=_APP_ID, end_user_id=_END_USER_ID
+        )
+        is None
     )
 
 

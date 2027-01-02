@@ -1,5 +1,3 @@
-'use client'
-
 import { noop } from 'es-toolkit/function'
 import {
   PdfHighlighter,

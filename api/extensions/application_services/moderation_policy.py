@@ -10,8 +10,9 @@ from core.app.entities.app_invoke_entities import (
     AppGenerateEntity,
     EasyUIBasedAppGenerateEntity,
 )
-from core.entities.provider_entities import ProviderQuotaType, QuotaUnit
+from core.entities.provider_entities import QuotaUnit
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.provider import ProviderType
 

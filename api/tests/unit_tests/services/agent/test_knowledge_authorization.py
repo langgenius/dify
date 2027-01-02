@@ -22,10 +22,12 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceVisibility,
 )
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
+from repositories.agent.tool_catalog import AgentToolCatalogRepository
 from services.agent.build_config_gateway import AgentBuildConfigGateway
 from services.agent.build_session_store import AgentBuildInvalidConfigError
 from services.agent.errors import InvalidComposerConfigError
 from services.agent.knowledge_spaces import AgentKnowledgeAuthorization
+from services.agent.tool_catalog_gateway import AgentToolCatalog
 from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
@@ -203,7 +205,9 @@ def test_build_apply_checks_missing_datasets_before_enterprise_permissions(
             ]
         )
     soul = _soul(space_id, [valid_id, foreign_id, "malformed"])
-    gateway = AgentBuildConfigGateway(knowledge=authorization)
+    gateway = AgentBuildConfigGateway(
+        knowledge=authorization, tool_catalog=AgentToolCatalog(AgentToolCatalogRepository(sqlite_session_factory))
+    )
     context = RequestContext(request_id="request", trace_id=None, account_id=_ACCOUNT, active_workspace_id=_TENANT)
 
     # Build Draft saves may keep incomplete dataset references; Apply may not.

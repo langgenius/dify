@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { NodeRunningStatus } from '../../types'
 import { getEdgeColor } from '../edge'
 

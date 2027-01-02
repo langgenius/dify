@@ -9,7 +9,6 @@ import { createEdge, createNode } from '../../__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '../../__tests__/workflow-test-env'
 import Record from '../record'
 
-const WorkflowEventProvider = EventEmitterContext.Provider
 let latestGetResultCallback: ((res: WorkflowRunDetailResponse) => void) | undefined
 
 vi.mock('@/app/components/workflow/run', () => ({
@@ -136,9 +135,9 @@ describe('Record', () => {
       return <Record />
     }
     renderWorkflowFlowComponent(
-      <WorkflowEventProvider value={{ eventEmitter }}>
+      <EventEmitterContext value={{ eventEmitter }}>
         <RunRecord />
-      </WorkflowEventProvider>,
+      </EventEmitterContext>,
       {
         initialStoreState: { historyWorkflowData: { id: 'run-1', status: 'succeeded' } },
         reactFlowProps: { fitView: false, defaultViewport: { x: 40, y: 50, zoom: 0.5 } },

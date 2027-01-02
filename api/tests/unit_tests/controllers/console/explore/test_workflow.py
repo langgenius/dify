@@ -10,7 +10,6 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.console.explore.workflow as workflow_module
-import services.app_task_service as app_task_module
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
@@ -137,7 +136,6 @@ def runtime(
         app_tasks=AppTaskControlService(redis_client=stop_redis),
     )
     monkeypatch.setattr(workflow_module, "application_services", lambda: services)
-    monkeypatch.setattr(type(app_task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
     harness.api.add_resource(
         workflow_module.InstalledAppWorkflowRunApi,
         "/installed-apps/<uuid:installed_app_id>/workflows/run",

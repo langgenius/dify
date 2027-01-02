@@ -1,5 +1,3 @@
-'use client'
-
 import type { IntegrationSection } from './routes'
 import { useTranslation } from 'react-i18next'
 import MenuDialog from '@/app/components/header/account-setting/menu-dialog'

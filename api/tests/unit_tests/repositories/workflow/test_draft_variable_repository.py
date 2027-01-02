@@ -12,6 +12,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import DatabaseFileAccessController
+from core.helper import encrypter
 from domain.workflow.draft_variables import DraftVariableGroup
 from enums import WorkflowKind
 from enums.creator import CreatorUserRole
@@ -628,6 +629,48 @@ def test_environment_variables_are_listed_in_the_inspector_shape(database: _Data
     )
     assert variable.selector == ("env", "region")
     assert (variable.edited, variable.visible, variable.editable) == (False, True, True)
+
+
+def test_secret_environment_variables_are_masked_without_decrypting_ciphertext(
+    database: _Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def forbid_decrypt(*, tenant_id: str, token: str) -> str:
+        raise AssertionError(f"unexpected secret decryption for {tenant_id}: {token}")
+
+    monkeypatch.setattr(encrypter, "decrypt_token", forbid_decrypt)
+    workflow = make_workflow(tenant_id=SCOPE.workspace_id, app_id=SCOPE.owner_id, graph=_GRAPH)
+    workflow.set_environment_variables(
+        [
+            variable_factory.build_environment_variable_from_mapping(
+                {"id": "environment-1", "name": "api_key", "value_type": "secret", "value": "hunter2"}
+            ),
+            variable_factory.build_environment_variable_from_mapping(
+                {"id": "environment-2", "name": "region", "value_type": "string", "value": "eu"}
+            ),
+        ],
+        encrypt_secret=lambda token: f"ciphertext:{token}",
+    )
+    with database.session_factory.begin() as session:
+        session.add(workflow)
+        session.flush()
+        workflow_id = workflow.id
+
+    secret_var, string_var = database.store.environment_variables(
+        workspace_id=SCOPE.workspace_id, workflow_id=workflow_id, stored_number_types=False
+    )
+
+    assert (secret_var.id, secret_var.name, secret_var.value_type, secret_var.value) == (
+        "environment-1",
+        "api_key",
+        "secret",
+        encrypter.full_mask_token(),
+    )
+    assert (string_var.id, string_var.name, string_var.value_type, string_var.value) == (
+        "environment-2",
+        "region",
+        "string",
+        "eu",
+    )
 
 
 def test_numeric_environment_variables_report_number_unless_stored_types_are_asked_for(database: _Database) -> None:

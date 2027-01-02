@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import * as amplitude from '@amplitude/analytics-browser'
 import { sessionReplayPlugin } from '@amplitude/plugin-session-replay-browser'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'

@@ -1,6 +1,4 @@
-'use client'
 import type { ReactNode } from 'react'
-import { memo } from 'react'
 import s from './style.module.css'
 
 type IWarningMaskProps = {
@@ -39,4 +37,4 @@ const WarningMask = ({ title, description, footer }: IWarningMaskProps) => {
     </div>
   )
 }
-export default memo(WarningMask)
+export default WarningMask

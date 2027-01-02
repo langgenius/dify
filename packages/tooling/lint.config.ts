@@ -92,6 +92,24 @@ export const lintConfig = {
       cwd: path.resolve(repositoryRoot, 'web'),
       entryPoint: 'app/styles/globals.css',
       rootFontSize: 16,
+      // The defaults only match exact names such as `className`; also check prefixed ones
+      // such as `triggerClassName`. `handleClassName` stays physical because React Flow
+      // places node handles by physical side in both directions.
+      selectors: {
+        extends: [
+          {
+            kind: 'variable',
+            name: '^\\w+ClassNames?$',
+            match: [{ type: 'strings' }, { type: 'objectValues' }],
+          },
+          { kind: 'attribute', name: '^(?!handleClassName$)\\w+ClassNames?$' },
+          {
+            kind: 'attribute',
+            name: '^(?!handleClassName$)\\w+ClassNames?$',
+            match: [{ type: 'strings' }],
+          },
+        ],
+      },
     },
     'react-x': {
       additionalStateHooks: '/^use\\w*State(?:s)?|useAtom$/u',

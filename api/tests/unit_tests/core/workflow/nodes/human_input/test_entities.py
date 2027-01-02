@@ -4,24 +4,20 @@ Unit tests for human input node entities.
 
 from __future__ import annotations
 
-import datetime as _human_input_form_filled_event_datetime
 import json
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, timedelta
-from datetime import datetime as _dify_owned_contracts_datetime
-from datetime import datetime as _entities_datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
@@ -64,6 +60,7 @@ from core.workflow.human_input_adapter import (
     MemberRecipient,
     WebAppDeliveryMethod,
     _WebAppDeliveryConfig,
+    parse_human_input_delivery_methods,
 )
 from core.workflow.node_runtime import DifyHumanInputNodeRuntime
 from core.workflow.nodes.human_input._exc import ExtensionsNotSetErrorValueError
@@ -80,15 +77,7 @@ from core.workflow.nodes.human_input.entities import (
     StringSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import (
-    ButtonStyle,
-    FormInputType,
-    HumanInputFormStatus,
-    TimeoutUnit,
-    ValueSourceType,
-)
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
-from core.workflow.nodes.human_input.session_binding import SessionBinding
+from core.workflow.nodes.human_input.enums import HumanInputFormStatus, TimeoutUnit, ValueSourceType
 from core.workflow.system_variables import build_system_variables
 from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
 from graphon.engine import Engine
@@ -101,10 +90,10 @@ from graphon.engine_events import (
     NodeRunHumanInputFormFilledEvent,
 )
 from graphon.entities import WorkflowStartReason
-from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionMetadataKey
+from graphon.enums import WorkflowNodeExecutionMetadataKey
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.graph import Graph
-from graphon.node_events import PauseRequestedEvent
+from graphon.node_events import NodeRunResult, PauseRequestedEvent
 from graphon.node_events.node import StreamCompletedEvent
 from graphon.nodes.answer.answer_node import AnswerNode
 from graphon.nodes.answer.entities import AnswerNodeData
@@ -121,120 +110,34 @@ from libs.datetime_utils import naive_utc_now
 from libs.helper import compact_generate_response
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.enums import ConversationFromSource, MessageStatus
-from models.human_input import HumanInputForm
+from models.human_input import EmailMemberRecipientPayload, HumanInputDelivery, HumanInputForm, RecipientType
 from models.model import AppMode
 from tests.helpers.unit.model_factories import make_account, make_message, make_tenant
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
-def test_session_binding_identity_mapping() -> None:
-    binding = SessionBinding()
-
-    assert binding.issue_session_id_for_form(node_version="1", form_id="form-1") == "form-1"
-    assert binding.resolve_form_id_from_session_id(session_id="form-1") == ("1", "form-1")
-
-
-def test_human_input_node_contracts_accept_legacy_json_payload() -> None:
-    payload = {
-        "form_content": "Please confirm",
-        "inputs": [
-            {
-                "type": "paragraph",
-                "output_variable_name": "name",
-                "default": {
-                    "type": "constant",
-                    "selector": [],
-                    "value": "Alice",
-                },
-            },
-            {
-                "type": "select",
-                "output_variable_name": "decision",
-                "option_source": {
-                    "type": "constant",
-                    "selector": [],
-                    "value": ["approve", "reject"],
-                },
-            },
-        ],
-        "user_actions": [
-            {
-                "id": "approve",
-                "title": "Approve",
-                "button_style": "primary",
-            }
-        ],
-        "rendered_content": "Please confirm",
-        "expiration_time": "2024-01-01T00:00:00Z",
-        "default_values": {"name": "Alice"},
-        "node_title": "Human Input",
-        "display_in_ui": True,
-    }
-
-    restored = TypeAdapter(FormDefinition).validate_json(json.dumps(payload))
-
-    assert isinstance(restored.inputs[0], ParagraphInputConfig)
-    assert isinstance(restored.inputs[1], SelectInputConfig)
-    assert restored.inputs[0].default is not None
-    assert restored.inputs[0].default.type == ValueSourceType.CONSTANT
-    assert restored.inputs[0].default.value == "Alice"
-    assert restored.inputs[1].option_source.type == ValueSourceType.CONSTANT
-    assert restored.inputs[1].option_source.value == ["approve", "reject"]
-    assert restored.user_actions == [UserActionConfig(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY)]
-
-
-def test_human_input_required_pause_reason_keeps_legacy_payload_shape() -> None:
-    payload = {
-        "TYPE": "human_input_required",
-        "form_id": "form-1",
-        "form_content": "Please confirm",
-        "inputs": [
-            {
-                "type": "paragraph",
-                "output_variable_name": "name",
-                "default": {
-                    "type": "constant",
-                    "selector": [],
-                    "value": "Alice",
-                },
-            }
-        ],
-        "actions": [
-            {
-                "id": "approve",
-                "title": "Approve",
-                "button_style": "primary",
-            }
-        ],
-        "node_id": "node-1",
-        "node_title": "Human Input",
-        "resolved_default_values": {"name": "Alice"},
-    }
-
-    restored = TypeAdapter(HumanInputRequired).validate_json(json.dumps(payload))
-
-    assert restored.TYPE.value == "human_input_required"
-    assert restored.actions[0].button_style == ButtonStyle.PRIMARY
-    assert restored.model_dump(mode="json")["TYPE"] == "human_input_required"
-
-
 def test_form_definition_dump_keeps_public_json_shape() -> None:
     definition = FormDefinition(
         form_content="Please confirm",
-        inputs=[ParagraphInputConfig(type=FormInputType.PARAGRAPH, output_variable_name="name")],
+        inputs=[ParagraphInputConfig(output_variable_name="name")],
         user_actions=[UserActionConfig(id="approve", title="Approve")],
         rendered_content="rendered",
-        expiration_time=_dify_owned_contracts_datetime(2024, 1, 1, tzinfo=UTC),
+        expiration_time=datetime(2024, 1, 1, tzinfo=UTC),
         default_values={"name": "Alice"},
         node_title="Ask Name",
         display_in_ui=True,
     )
 
-    payload = definition.model_dump(mode="json")
-
-    assert payload["expiration_time"] == "2024-01-01T00:00:00Z"
-    assert payload["user_actions"][0]["id"] == "approve"
-    assert payload["inputs"][0]["type"] == "paragraph"
+    assert definition.model_dump(mode="json") == {
+        "form_content": "Please confirm",
+        "inputs": [{"type": "paragraph", "output_variable_name": "name", "default": None}],
+        "user_actions": [{"id": "approve", "title": "Approve", "button_style": "default"}],
+        "rendered_content": "rendered",
+        "expiration_time": "2024-01-01T00:00:00Z",
+        "default_values": {"name": "Alice"},
+        "node_title": "Ask Name",
+        "display_in_ui": True,
+    }
 
 
 def test_custom_file_input_requires_extensions() -> None:
@@ -255,8 +158,8 @@ class _InMemoryFormEntity(HumanInputFormEntity):
     data: Mapping[str, Any] | None = None
     is_submitted: bool = False
     status_value: HumanInputFormStatus = HumanInputFormStatus.WAITING
-    created: _entities_datetime = field(default_factory=naive_utc_now)
-    expiration: _entities_datetime = field(default_factory=lambda: naive_utc_now() + timedelta(days=1))
+    created: datetime = field(default_factory=naive_utc_now)
+    expiration: datetime = field(default_factory=lambda: naive_utc_now() + timedelta(days=1))
 
     @property
     def id(self) -> str:
@@ -279,7 +182,7 @@ class _InMemoryFormEntity(HumanInputFormEntity):
         return self.action_id
 
     @property
-    def created_at(self) -> _entities_datetime:
+    def created_at(self) -> datetime:
         return self.created
 
     @property
@@ -295,7 +198,7 @@ class _InMemoryFormEntity(HumanInputFormEntity):
         return self.status_value
 
     @property
-    def expiration_time(self) -> _entities_datetime:
+    def expiration_time(self) -> datetime:
         return self.expiration
 
 
@@ -303,15 +206,11 @@ class InMemoryHumanInputFormRepository(HumanInputFormRepository):
     """Minimal in-memory repository for Dify-owned HumanInputNode behavior tests."""
 
     def __init__(self) -> None:
-        self._form_counter = 0
-        self.created_params: list[FormCreateParams] = []
         self.created_forms: list[_InMemoryFormEntity] = []
         self._forms_by_node_id: dict[str, _InMemoryFormEntity] = {}
 
     def create_form(self, params: FormCreateParams) -> HumanInputFormEntity:
-        self.created_params.append(params)
-        self._form_counter += 1
-        form_id = f"form-{self._form_counter}"
+        form_id = f"form-{len(self.created_forms) + 1}"
         entity = _InMemoryFormEntity(
             form_id=form_id,
             rendered=params.rendered_content,
@@ -337,7 +236,7 @@ class InMemoryHumanInputFormRepository(HumanInputFormRepository):
         entity.status_value = HumanInputFormStatus.SUBMITTED
 
 
-class _EntitiesTestfilereferencefactory(FileReferenceFactoryProtocol):
+class _TestFileReferenceFactory(FileReferenceFactoryProtocol):
     """Build graph-layer file objects without touching Dify persistence in unit tests."""
 
     def build_from_mapping(self, *, mapping: Mapping[str, Any]) -> File:
@@ -354,118 +253,61 @@ class _EntitiesTestfilereferencefactory(FileReferenceFactoryProtocol):
         )
 
 
-def _build_human_input_node(
+def _build_runtime_state() -> RuntimeState:
+    return RuntimeState(
+        workflow_id="workflow",
+        variable_pool=VariablePool.from_bootstrap(
+            system_variables=build_system_variables(app_id="app", workflow_execution_id="run-1"),
+        ),
+        start_at=0.0,
+    )
+
+
+def _build_init_params(
+    invoke_from: InvokeFrom, *, user_id: str = "user", user_from: UserFrom = UserFrom.ACCOUNT
+) -> InitParams:
+    return InitParams(
+        workflow_id="workflow",
+        graph_config={"nodes": [], "edges": []},
+        run_context={
+            DIFY_RUN_CONTEXT_KEY: {
+                "tenant_id": "tenant",
+                "app_id": "app",
+                "user_id": user_id,
+                "user_from": user_from,
+                "invoke_from": invoke_from,
+            }
+        },
+        call_depth=0,
+    )
+
+
+def _build_runtime_node(
+    node_data: HumanInputNodeData,
     *,
-    node_id: str,
-    node_data: HumanInputNodeData | Mapping[str, Any],
     init_params: InitParams,
     runtime_state: RuntimeState,
     runtime: DifyHumanInputNodeRuntime,
 ) -> HumanInputNode:
-    typed_node_data = (
-        node_data if isinstance(node_data, HumanInputNodeData) else HumanInputNodeData.model_validate(node_data)
-    )
-    runtime._file_reference_factory = _EntitiesTestfilereferencefactory()  # type: ignore[attr-defined]
+    """Build a node with the runtime's delivery and display decisions."""
     callback = DifyHITLCallback(
         form_repository=runtime.build_form_repository(),
-        node_data=typed_node_data,
-        delivery_methods=runtime._resolve_delivery_methods(node_data=typed_node_data),
-        display_in_ui=runtime._display_in_ui(node_data=typed_node_data),
-        file_reference_factory=_EntitiesTestfilereferencefactory(),
+        node_data=node_data,
+        delivery_methods=runtime._resolve_delivery_methods(node_data=node_data),
+        display_in_ui=runtime._display_in_ui(node_data=node_data),
+        file_reference_factory=_TestFileReferenceFactory(),
     )
     return HumanInputNode(
-        node_id=node_id,
-        data=typed_node_data,
+        node_id="human",
+        data=node_data,
         init_params=init_params,
         runtime_state=runtime_state,
         hitl_callback=callback,
     )
 
 
-class TestDeliveryMethod:
-    """Test DeliveryMethod entity."""
-
-    def test_webapp_delivery_method(self):
-        """Test webapp delivery method creation."""
-        delivery_method = WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig())
-
-        assert delivery_method.type == DeliveryMethodType.WEBAPP
-        assert delivery_method.enabled is True
-        assert isinstance(delivery_method.config, _WebAppDeliveryConfig)
-
-    def test_email_delivery_method(self):
-        """Test email delivery method creation."""
-        recipients = EmailRecipients(
-            include_bound_group=False,
-            items=[
-                MemberRecipient(type=EmailRecipientType.MEMBER, reference_id="test-user-123"),
-                ExternalRecipient(type=EmailRecipientType.EXTERNAL, email="test@example.com"),
-            ],
-        )
-
-        config = EmailDeliveryConfig(
-            recipients=recipients, subject="Test Subject", body="Test body with {{#url#}} placeholder"
-        )
-
-        delivery_method = EmailDeliveryMethod(enabled=True, config=config)
-
-        assert delivery_method.type == DeliveryMethodType.EMAIL
-        assert delivery_method.enabled is True
-        assert isinstance(delivery_method.config, EmailDeliveryConfig)
-        assert delivery_method.config.subject == "Test Subject"
-        assert len(delivery_method.config.recipients.items) == 2
-
-
-class TestParagraphInputConfig:
-    """Test ParagraphInputConfig entity."""
-
-    def test_paragraph_input_with_constant_default(self):
-        """Test paragraph input with constant default value."""
-        default = StringSource(type=ValueSourceType.CONSTANT, value="Enter your response here...")
-
-        form_input = ParagraphInputConfig(output_variable_name="user_input", default=default)
-
-        assert form_input.type == FormInputType.PARAGRAPH
-        assert form_input.output_variable_name == "user_input"
-        assert form_input.default is not None
-        assert form_input.default.type == ValueSourceType.CONSTANT
-        assert form_input.default.value == "Enter your response here..."
-
-    def test_paragraph_input_with_variable_default(self):
-        """Test paragraph input with variable default value."""
-        default = StringSource(type=ValueSourceType.VARIABLE, selector=["node_123", "output_var"])
-
-        form_input = ParagraphInputConfig(output_variable_name="user_input", default=default)
-
-        assert form_input.default is not None
-        assert form_input.default.type == ValueSourceType.VARIABLE
-        assert form_input.default.selector == ["node_123", "output_var"]
-
-    def test_form_input_without_default(self):
-        """Test form input without default value."""
-        form_input = ParagraphInputConfig(output_variable_name="description")
-
-        assert form_input.type == FormInputType.PARAGRAPH
-        assert form_input.output_variable_name == "description"
-        assert form_input.default is None
-
-
 class TestUserAction:
     """Test UserActionConfig entity."""
-
-    def test_user_action_creation(self):
-        """Test user action creation."""
-        action = UserActionConfig(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY)
-
-        assert action.id == "approve"
-        assert action.title == "Approve"
-        assert action.button_style == ButtonStyle.PRIMARY
-
-    def test_user_action_default_button_style(self):
-        """Test user action with default button style."""
-        action = UserActionConfig(id="cancel", title="Cancel")
-
-        assert action.button_style == ButtonStyle.DEFAULT
 
     def test_user_action_length_boundaries(self):
         """Test user action id and title length boundaries."""
@@ -496,58 +338,34 @@ class TestUserAction:
 class TestHumanInputNodeData:
     """Test HumanInputNodeData entity."""
 
-    def test_valid_node_data_creation(self):
-        """Test creating valid human input node data."""
-        delivery_methods = [WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig())]
+    @pytest.mark.parametrize(
+        ("timeout", "timeout_unit", "expected"),
+        [
+            (24, TimeoutUnit.HOUR, datetime(2025, 1, 2)),
+            (1, TimeoutUnit.DAY, datetime(2025, 1, 2)),
+            (3, TimeoutUnit.DAY, datetime(2025, 1, 4)),
+        ],
+    )
+    def test_expiration_time_uses_configured_timeout(self, timeout: int, timeout_unit: TimeoutUnit, expected: datetime):
+        node_data = HumanInputNodeData(title="Test Node", timeout=timeout, timeout_unit=timeout_unit)
 
-        inputs = [
-            ParagraphInputConfig(
-                output_variable_name="content",
-                default=StringSource(type=ValueSourceType.CONSTANT, value="Enter content..."),
-            )
-        ]
-
-        user_actions = [UserActionConfig(id="submit", title="Submit", button_style=ButtonStyle.PRIMARY)]
-
-        node_data = HumanInputNodeData(
-            title="Human Input Test",
-            desc="Test node description",
-            delivery_methods=delivery_methods,
-            form_content="# Test Form\n\nPlease provide input:\n\n{{#$output.content#}}",
-            inputs=inputs,
-            user_actions=user_actions,
-            timeout=24,
-            timeout_unit=TimeoutUnit.HOUR,
-        )
-
-        assert node_data.title == "Human Input Test"
-        assert node_data.desc == "Test node description"
-        assert len(node_data.delivery_methods) == 1
-        assert node_data.form_content.startswith("# Test Form")
-        assert len(node_data.inputs) == 1
-        assert len(node_data.user_actions) == 1
-        assert node_data.timeout == 24
-        assert node_data.timeout_unit == TimeoutUnit.HOUR
+        assert node_data.expiration_time(datetime(2025, 1, 1)) == expected
 
     def test_node_data_with_multiple_delivery_methods(self):
-        """Test node data with multiple delivery methods."""
+        """Node data does not declare delivery methods, but must carry all of them, including disabled ones."""
         delivery_methods = [
             WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig()),
             EmailDeliveryMethod(
-                enabled=False,  # Disabled method should be fine
+                enabled=False,
                 config=EmailDeliveryConfig(
                     subject="Hi there", body="", recipients=EmailRecipients(include_bound_group=True)
                 ),
             ),
         ]
 
-        node_data = HumanInputNodeData(
-            title="Test Node", delivery_methods=delivery_methods, timeout=1, timeout_unit=TimeoutUnit.DAY
-        )
+        node_data = HumanInputNodeData(title="Test Node", delivery_methods=delivery_methods)
 
-        assert len(node_data.delivery_methods) == 2
-        assert node_data.timeout == 1
-        assert node_data.timeout_unit == TimeoutUnit.DAY
+        assert parse_human_input_delivery_methods(node_data) == delivery_methods
 
     def test_node_data_defaults(self):
         """Test node data with default values."""
@@ -602,44 +420,25 @@ class TestHumanInputNodeData:
 class TestRecipients:
     """Test email recipient entities."""
 
-    def test_member_recipient(self):
-        """Test member recipient creation."""
-        recipient = MemberRecipient(type=EmailRecipientType.MEMBER, reference_id="user-123")
-
-        assert recipient.type == EmailRecipientType.MEMBER
-        assert recipient.reference_id == "user-123"
-
-    def test_external_recipient(self):
-        """Test external recipient creation."""
-        recipient = ExternalRecipient(type=EmailRecipientType.EXTERNAL, email="test@example.com")
-
-        assert recipient.type == EmailRecipientType.EXTERNAL
-        assert recipient.email == "test@example.com"
-
-    def test_email_recipients_bound_group(self):
-        """Test email recipients with the bound group enabled."""
+    @pytest.mark.parametrize("include_bound_group", [True, False])
+    def test_email_recipients_keep_items_with_or_without_bound_group(self, include_bound_group: bool):
         recipients = EmailRecipients(
-            include_bound_group=True,
-            items=[MemberRecipient(type=EmailRecipientType.MEMBER, reference_id="user-123")],
-        )
-
-        assert recipients.include_bound_group is True
-        assert len(recipients.items) == 1  # Items are preserved even when include_bound_group is True
-
-    def test_email_recipients_specific_users(self):
-        """Test email recipients with specific users."""
-        recipients = EmailRecipients(
-            include_bound_group=False,
+            include_bound_group=include_bound_group,
             items=[
-                MemberRecipient(type=EmailRecipientType.MEMBER, reference_id="user-123"),
-                ExternalRecipient(type=EmailRecipientType.EXTERNAL, email="external@example.com"),
+                MemberRecipient(reference_id="test-user-123"),
+                ExternalRecipient(email="external@example.com"),
+                ExternalRecipient(email="test@example.com"),
             ],
         )
 
-        assert recipients.include_bound_group is False
-        assert len(recipients.items) == 2
-        assert recipients.items[0].reference_id == "user-123"
-        assert recipients.items[1].email == "external@example.com"
+        assert recipients.model_dump(mode="json") == {
+            "include_bound_group": include_bound_group,
+            "items": [
+                {"type": "member", "reference_id": "test-user-123"},
+                {"type": "external", "email": "external@example.com"},
+                {"type": "external", "email": "test@example.com"},
+            ],
+        }
 
     def test_legacy_recipient_keys_are_rejected(self):
         with pytest.raises(ValidationError):
@@ -651,14 +450,10 @@ class TestRecipients:
 
 
 class TestHumanInputNodeVariableResolution:
-    """Tests for resolving variable-based defaults in HumanInputNode."""
+    """Tests for the form that HumanInputNode requests when it pauses."""
 
     @pytest.fixture(autouse=True)
-    def _bind_repository(self, sqlite_session_factory: sessionmaker[Session], mocker: MockerFixture) -> None:
-        mocker.patch(
-            "core.repositories.human_input_repository.session_factory.create_session",
-            side_effect=sqlite_session_factory,
-        )
+    def _workspace_member(self, sqlite_session_factory: sessionmaker[Session]) -> None:
         with sqlite_session_factory.begin() as session:
             session.add_all(
                 [
@@ -668,34 +463,44 @@ class TestHumanInputNodeVariableResolution:
                 ]
             )
 
-    def test_resolves_variable_defaults(self, mocker: MockerFixture):
-        variable_pool = VariablePool.from_bootstrap(
-            system_variables=build_system_variables(
-                user_id="user",
-                app_id="app",
-                workflow_id="workflow",
-                workflow_execution_id="exec-1",
-            ),
-            user_inputs={},
-            conversation_variables=[],
-        )
-        variable_pool.add(("start", "name"), "Jane Doe")
-        runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=0.0)
-        graph_init_params = InitParams(
-            workflow_id="workflow",
-            graph_config={"nodes": [], "edges": []},
-            run_context={
-                DIFY_RUN_CONTEXT_KEY: {
-                    "tenant_id": "tenant",
-                    "app_id": "app",
-                    "user_id": "user",
-                    "user_from": "account",
-                    "invoke_from": "debugger",
-                }
-            },
-            call_depth=0,
+    @staticmethod
+    def _request_form(
+        sessions: sessionmaker[Session],
+        node_data: HumanInputNodeData,
+        *,
+        init_params: InitParams,
+        runtime_state: RuntimeState | None = None,
+    ) -> tuple[FormDefinition, list[HumanInputDelivery]]:
+        """Run the node until it pauses and return the stored form with its configured deliveries."""
+        node = _build_runtime_node(
+            node_data,
+            init_params=init_params,
+            runtime_state=runtime_state or _build_runtime_state(),
+            runtime=DifyHumanInputNodeRuntime(init_params.run_context, workflow_execution_id_getter=lambda: "run-1"),
         )
 
+        pause_event = next(node._run())
+
+        with sessions() as session:
+            form = session.scalars(select(HumanInputForm)).one()
+            deliveries = session.scalars(
+                select(HumanInputDelivery)
+                .where(HumanInputDelivery.form_id == form.id, HumanInputDelivery.delivery_config_id.is_not(None))
+                .options(selectinload(HumanInputDelivery.recipients))
+            ).all()
+        assert isinstance(pause_event, PauseRequestedEvent)
+        # The engine-level pause reason must not carry a submission token.
+        assert pause_event.reason.model_dump(mode="json") == {
+            "TYPE": "hitl_required",
+            "session_id": form.id,
+            "node_id": "human",
+            "node_title": "Human Input",
+        }
+        return FormDefinition.model_validate_json(form.form_definition), list(deliveries)
+
+    def test_resolves_variable_defaults(self, sqlite_session_factory: sessionmaker[Session]):
+        runtime_state = _build_runtime_state()
+        runtime_state.variable_pool.add(("start", "name"), "Jane Doe")
         node_data = HumanInputNodeData(
             title="Human Input",
             form_content="Provide your name",
@@ -711,178 +516,55 @@ class TestHumanInputNodeVariableResolution:
             ],
             user_actions=[UserActionConfig(id="submit", title="Submit")],
         )
-        config = {"id": "human", "data": node_data.model_dump()}
 
-        runtime = DifyHumanInputNodeRuntime(
-            graph_init_params.run_context,
-            workflow_execution_id_getter=lambda: "exec-1",
-        )
-        repository = runtime.build_form_repository()
-        create = mocker.spy(repository, "create_form")
-        runtime = runtime.with_form_repository(repository)
-        node = _build_human_input_node(
-            node_id=config["id"],
-            node_data=config["data"],
-            init_params=graph_init_params,
+        definition, _ = self._request_form(
+            sqlite_session_factory,
+            node_data,
+            init_params=_build_init_params(InvokeFrom.DEBUGGER),
             runtime_state=runtime_state,
-            runtime=runtime,
         )
 
-        run_result = node._run()
-        pause_event = next(run_result)
+        assert definition.default_values == {"user_name": "Jane Doe"}
 
-        assert isinstance(pause_event, PauseRequestedEvent)
-        expected_values = {"user_name": "Jane Doe"}
-        create_params = create.call_args.args[0]
-        assert create_params.resolved_default_values == expected_values
-
-        params = create.call_args.args[0]
-        assert params.resolved_default_values == expected_values
-
-    def test_debugger_falls_back_to_recipient_token_when_webapp_disabled(self, mocker: MockerFixture):
-        variable_pool = VariablePool.from_bootstrap(
-            system_variables=build_system_variables(
-                user_id="user",
-                app_id="app",
-                workflow_id="workflow",
-                workflow_execution_id="exec-2",
-            ),
-            user_inputs={},
-            conversation_variables=[],
-        )
-        runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=0.0)
-        graph_init_params = InitParams(
-            workflow_id="workflow",
-            graph_config={"nodes": [], "edges": []},
-            run_context={
-                DIFY_RUN_CONTEXT_KEY: {
-                    "tenant_id": "tenant",
-                    "app_id": "app",
-                    "user_id": "user",
-                    "user_from": "account",
-                    "invoke_from": "debugger",
-                }
-            },
-            call_depth=0,
-        )
-
+    def test_debugger_shows_form_in_ui_without_webapp_delivery(self, sqlite_session_factory: sessionmaker[Session]):
         node_data = HumanInputNodeData(
             title="Human Input",
             form_content="Provide your name",
             inputs=[],
             user_actions=[UserActionConfig(id="submit", title="Submit")],
         )
-        config = {"id": "human", "data": node_data.model_dump()}
 
-        runtime = DifyHumanInputNodeRuntime(
-            graph_init_params.run_context,
-            workflow_execution_id_getter=lambda: "exec-2",
-        )
-        repository = runtime.build_form_repository()
-        mocker.spy(repository, "create_form")
-        runtime = runtime.with_form_repository(repository)
-        node = _build_human_input_node(
-            node_id=config["id"],
-            node_data=config["data"],
-            init_params=graph_init_params,
-            runtime_state=runtime_state,
-            runtime=runtime,
+        definition, deliveries = self._request_form(
+            sqlite_session_factory, node_data, init_params=_build_init_params(InvokeFrom.DEBUGGER)
         )
 
-        run_result = node._run()
-        pause_event = next(run_result)
+        assert definition.display_in_ui is True
+        assert deliveries == []
 
-        assert isinstance(pause_event, PauseRequestedEvent)
-        assert not hasattr(pause_event.reason, "form_token")
-
-    def test_webapp_runtime_keeps_form_visible_in_ui_when_webapp_delivery_is_enabled(self, mocker: MockerFixture):
-        variable_pool = VariablePool.from_bootstrap(
-            system_variables=build_system_variables(
-                user_id="user",
-                app_id="app",
-                workflow_id="workflow",
-                workflow_execution_id="exec-4",
-            ),
-            user_inputs={},
-            conversation_variables=[],
-        )
-        runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=0.0)
-        graph_init_params = InitParams(
-            workflow_id="workflow",
-            graph_config={"nodes": [], "edges": []},
-            run_context={
-                DIFY_RUN_CONTEXT_KEY: {
-                    "tenant_id": "tenant",
-                    "app_id": "app",
-                    "user_id": "end-user-1",
-                    "user_from": "end-user",
-                    "invoke_from": "web-app",
+    def test_webapp_runtime_keeps_form_visible_in_ui_when_webapp_delivery_is_enabled(
+        self, sqlite_session_factory: sessionmaker[Session]
+    ):
+        definition, deliveries = self._request_form(
+            sqlite_session_factory,
+            HumanInputNodeData.model_validate(
+                {
+                    "type": "human-input",
+                    "title": "Human Input",
+                    "form_content": "Provide your name",
+                    "inputs": [],
+                    "user_actions": [{"id": "submit", "title": "Submit"}],
+                    "delivery_methods": [{"enabled": True, "type": "webapp", "config": {}}],
                 }
-            },
-            call_depth=0,
-        )
-
-        config = {
-            "id": "human",
-            "data": {
-                "type": "human-input",
-                "title": "Human Input",
-                "form_content": "Provide your name",
-                "inputs": [],
-                "user_actions": [{"id": "submit", "title": "Submit"}],
-                "delivery_methods": [{"enabled": True, "type": "webapp", "config": {}}],
-            },
-        }
-
-        runtime = DifyHumanInputNodeRuntime(
-            graph_init_params.run_context,
-            workflow_execution_id_getter=lambda: "exec-4",
-        )
-        repository = runtime.build_form_repository()
-        create = mocker.spy(repository, "create_form")
-        runtime = runtime.with_form_repository(repository)
-        node = _build_human_input_node(
-            node_id=config["id"],
-            node_data=config["data"],
-            init_params=graph_init_params,
-            runtime_state=runtime_state,
-            runtime=runtime,
-        )
-
-        run_result = node._run()
-        pause_event = next(run_result)
-
-        assert isinstance(pause_event, PauseRequestedEvent)
-        params = create.call_args.args[0]
-        assert params.display_in_ui is True
-
-    def test_debugger_debug_mode_overrides_email_recipients(self, mocker: MockerFixture):
-        variable_pool = VariablePool.from_bootstrap(
-            system_variables=build_system_variables(
-                user_id="user-123",
-                app_id="app",
-                workflow_id="workflow",
-                workflow_execution_id="exec-3",
             ),
-            user_inputs={},
-            conversation_variables=[],
-        )
-        runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=0.0)
-        graph_init_params = InitParams(
-            workflow_id="workflow",
-            graph_config={"nodes": [], "edges": []},
-            run_context={
-                DIFY_RUN_CONTEXT_KEY: {
-                    "tenant_id": "tenant",
-                    "app_id": "app",
-                    "user_id": "user-123",
-                    "user_from": "account",
-                    "invoke_from": "debugger",
-                }
-            },
-            call_depth=0,
+            init_params=_build_init_params(InvokeFrom.WEB_APP, user_id="end-user-1", user_from=UserFrom.END_USER),
         )
 
+        assert definition.display_in_ui is True
+        [delivery] = deliveries
+        assert delivery.delivery_method_type == DeliveryMethodType.WEBAPP
+        assert [recipient.recipient_type for recipient in delivery.recipients] == [RecipientType.STANDALONE_WEB_APP]
+
+    def test_debugger_debug_mode_overrides_email_recipients(self, sqlite_session_factory: sessionmaker[Session]):
         node_data = HumanInputNodeData(
             title="Human Input",
             form_content="Provide your name",
@@ -903,162 +585,73 @@ class TestHumanInputNodeVariableResolution:
                 )
             ],
         )
-        config = {"id": "human", "data": node_data.model_dump()}
 
-        runtime = DifyHumanInputNodeRuntime(
-            graph_init_params.run_context,
-            workflow_execution_id_getter=lambda: "exec-3",
-        )
-        repository = runtime.build_form_repository()
-        create = mocker.spy(repository, "create_form")
-        runtime = runtime.with_form_repository(repository)
-        node = _build_human_input_node(
-            node_id=config["id"],
-            node_data=config["data"],
-            init_params=graph_init_params,
-            runtime_state=runtime_state,
-            runtime=runtime,
+        _, deliveries = self._request_form(
+            sqlite_session_factory,
+            node_data,
+            init_params=_build_init_params(InvokeFrom.DEBUGGER, user_id="user-123"),
         )
 
-        run_result = node._run()
-        pause_event = next(run_result)
-        assert isinstance(pause_event, PauseRequestedEvent)
-
-        params = create.call_args.args[0]
-        assert len(params.delivery_methods) == 1
-        method = params.delivery_methods[0]
-        assert isinstance(method, EmailDeliveryMethod)
-        assert method.config.debug_mode is True
-        assert method.config.recipients.include_bound_group is False
-        assert len(method.config.recipients.items) == 1
-        recipient = method.config.recipients.items[0]
-        assert isinstance(recipient, MemberRecipient)
-        assert recipient.reference_id == "user-123"
-
-
-class TestValidation:
-    """Test validation scenarios."""
-
-    def test_invalid_form_input_type(self):
-        """Test validation with invalid form input type."""
-        with pytest.raises(ValidationError):
-            ParagraphInputConfig.model_validate(
-                {
-                    "type": "invalid-type",
-                    "output_variable_name": "test",
-                }
-            )
-
-    def test_invalid_button_style(self):
-        """Test validation with invalid button style."""
-        with pytest.raises(ValidationError):
-            UserActionConfig(
-                id="test",
-                title="Test",
-                button_style="invalid-style",  # Invalid style
-            )
-
-    def test_invalid_timeout_unit(self):
-        """Test validation with invalid timeout unit."""
-        with pytest.raises(ValidationError):
-            HumanInputNodeData(
-                title="Test",
-                timeout_unit="invalid-unit",  # Invalid unit
-            )
+        [delivery] = deliveries
+        method = EmailDeliveryMethod.model_validate_json(delivery.channel_payload)
+        assert method.config.model_dump(mode="json") == {
+            "recipients": {
+                "include_bound_group": False,
+                "items": [{"type": "member", "reference_id": "user-123"}],
+            },
+            "subject": "Subject",
+            "body": "Body",
+            "debug_mode": True,
+        }
+        [recipient] = delivery.recipients
+        member = EmailMemberRecipientPayload.model_validate_json(recipient.recipient_payload)
+        assert member == EmailMemberRecipientPayload(user_id="user-123", email="test@example.com")
 
 
 class TestHumanInputNodeRenderedContent:
     """Tests for rendering submitted content."""
 
-    def test_replaces_outputs_placeholders_after_submission(self):
-        variable_pool = VariablePool.from_bootstrap(
-            system_variables=build_system_variables(
-                user_id="user",
-                app_id="app",
-                workflow_id="workflow",
-                workflow_execution_id="exec-1",
-            ),
-            user_inputs={},
-            conversation_variables=[],
+    @staticmethod
+    def _pause_and_submit(
+        node_data: HumanInputNodeData, *, action_id: str, form_data: Mapping[str, Any]
+    ) -> NodeRunResult:
+        """Run one node instance twice: until it pauses, then again after the form is submitted."""
+        form_repository = InMemoryHumanInputFormRepository()
+        init_params = _build_init_params(InvokeFrom.DEBUGGER)
+        node = _build_runtime_node(
+            node_data,
+            init_params=init_params,
+            runtime_state=_build_runtime_state(),
+            runtime=DifyHumanInputNodeRuntime(init_params.run_context, form_repository=form_repository),
         )
-        runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=0.0)
-        graph_init_params = InitParams(
-            workflow_id="workflow",
-            graph_config={"nodes": [], "edges": []},
-            run_context={
-                DIFY_RUN_CONTEXT_KEY: {
-                    "tenant_id": "tenant",
-                    "app_id": "app",
-                    "user_id": "user",
-                    "user_from": "account",
-                    "invoke_from": "debugger",
-                }
-            },
-            call_depth=0,
-        )
+        [pause_event] = node._run()
+        assert isinstance(pause_event, PauseRequestedEvent)
 
+        form_repository.set_submission(action_id=action_id, form_data=form_data)
+
+        [completed_event] = node._run()
+        assert isinstance(completed_event, StreamCompletedEvent)
+        return completed_event.node_run_result
+
+    def test_replaces_outputs_placeholders_after_submission(self):
         node_data = HumanInputNodeData(
             title="Human Input",
             form_content="Name: {{#$output.name#}}",
             inputs=[ParagraphInputConfig(output_variable_name="name")],
             user_actions=[UserActionConfig(id="approve", title="Approve")],
         )
-        config = {"id": "human", "data": node_data.model_dump()}
 
-        form_repository = InMemoryHumanInputFormRepository()
-        runtime = DifyHumanInputNodeRuntime(graph_init_params.run_context)
-        runtime._build_form_repository = MagicMock(return_value=form_repository)  # type: ignore[attr-defined]
-        node = _build_human_input_node(
-            node_id=config["id"],
-            node_data=config["data"],
-            init_params=graph_init_params,
-            runtime_state=runtime_state,
-            runtime=runtime,
-        )
+        node_run_result = self._pause_and_submit(node_data, action_id="approve", form_data={"name": "Alice"})
 
-        pause_gen = node._run()
-        pause_event = next(pause_gen)
-        assert isinstance(pause_event, PauseRequestedEvent)
-        with pytest.raises(StopIteration):
-            next(pause_gen)
-
-        form_repository.set_submission(action_id="approve", form_data={"name": "Alice"})
-
-        events = list(node._run())
-        last_event = events[-1]
-        assert isinstance(last_event, StreamCompletedEvent)
-        node_run_result = last_event.node_run_result
-        assert node_run_result.outputs["name"] == StringSegment(value="Alice")
-        assert node_run_result.outputs["__action_id"] == StringSegment(value="approve")
-        assert node_run_result.outputs["__rendered_content"] == StringSegment(value="Name: Alice")
+        assert node_run_result.edge_source_handle == "approve"
+        assert node_run_result.outputs == {
+            "name": StringSegment(value="Alice"),
+            "__action_id": StringSegment(value="approve"),
+            "__action_value": StringSegment(value="Approve"),
+            "__rendered_content": StringSegment(value="Name: Alice"),
+        }
 
     def test_resume_restores_file_outputs_as_runtime_segments(self):
-        variable_pool = VariablePool.from_bootstrap(
-            system_variables=build_system_variables(
-                user_id="user",
-                app_id="app",
-                workflow_id="workflow",
-                workflow_execution_id="run",
-            ),
-            user_inputs={},
-            conversation_variables=[],
-        )
-        runtime_state = RuntimeState(workflow_id="test-workflow", variable_pool=variable_pool, start_at=0.0)
-        graph_init_params = InitParams(
-            workflow_id="workflow",
-            graph_config={"nodes": [], "edges": []},
-            run_context={
-                DIFY_RUN_CONTEXT_KEY: {
-                    "tenant_id": "tenant",
-                    "app_id": "app",
-                    "user_id": "user",
-                    "user_from": "account",
-                    "invoke_from": "debugger",
-                }
-            },
-            call_depth=0,
-        )
-
         node_data = HumanInputNodeData(
             title="Human Input",
             form_content=(
@@ -1076,62 +669,20 @@ class TestHumanInputNodeRenderedContent:
             ],
             user_actions=[UserActionConfig(id="approve", title="Approve")],
         )
-        config = {"id": "human", "data": node_data.model_dump()}
 
-        form_repository = InMemoryHumanInputFormRepository()
-        runtime = DifyHumanInputNodeRuntime(graph_init_params.run_context)
-        runtime._build_form_repository = MagicMock(return_value=form_repository)  # type: ignore[attr-defined]
-        node = _build_human_input_node(
-            node_id=config["id"],
-            node_data=config["data"],
-            init_params=graph_init_params,
-            runtime_state=runtime_state,
-            runtime=runtime,
-        )
-
-        pause_gen = node._run()
-        pause_event = next(pause_gen)
-        assert isinstance(pause_event, PauseRequestedEvent)
-        with pytest.raises(StopIteration):
-            next(pause_gen)
-
-        form_repository.set_submission(
+        node_run_result = self._pause_and_submit(
+            node_data,
             action_id="approve",
             form_data={
                 "decision": "approve",
-                "attachment": {
-                    "type": "document",
-                    "transfer_method": "remote_url",
-                    "remote_url": "https://example.com/resume.pdf",
-                    "filename": "resume.pdf",
-                    "extension": ".pdf",
-                    "mime_type": "application/pdf",
-                },
+                "attachment": _remote_file("document", "resume.pdf", ".pdf", "application/pdf"),
                 "attachments": [
-                    {
-                        "type": "image",
-                        "transfer_method": "remote_url",
-                        "remote_url": "https://example.com/a.png",
-                        "filename": "a.png",
-                        "extension": ".png",
-                        "mime_type": "image/png",
-                    },
-                    {
-                        "type": "image",
-                        "transfer_method": "remote_url",
-                        "remote_url": "https://example.com/b.png",
-                        "filename": "b.png",
-                        "extension": ".png",
-                        "mime_type": "image/png",
-                    },
+                    _remote_file("image", "a.png", ".png", "image/png"),
+                    _remote_file("image", "b.png", ".png", "image/png"),
                 ],
             },
         )
 
-        events = list(node._run())
-        last_event = events[-1]
-        assert isinstance(last_event, StreamCompletedEvent)
-        node_run_result = last_event.node_run_result
         assert node_run_result.outputs["decision"] == StringSegment(value="approve")
         assert node_run_result.outputs["__rendered_content"] == StringSegment(
             value="Decision: approve\nAttachment: [file]\nAttachments: [2 files]"
@@ -1142,13 +693,24 @@ class TestHumanInputNodeRenderedContent:
         assert [file.filename for file in node_run_result.outputs["attachments"].value] == ["a.png", "b.png"]
 
 
+def _remote_file(file_type: str, filename: str, extension: str, mime_type: str) -> dict[str, str]:
+    return {
+        "type": file_type,
+        "transfer_method": "remote_url",
+        "remote_url": f"https://example.com/{filename}",
+        "filename": filename,
+        "extension": extension,
+        "mime_type": mime_type,
+    }
+
+
 def _persist_form(
     sessions: sessionmaker[Session],
     *,
     form_id: str,
     app_id: str,
     node_id: str,
-    expiration_time: _human_input_form_filled_event_datetime.datetime,
+    expiration_time: datetime,
     status: HumanInputFormStatus,
 ) -> None:
     definition = FormDefinition(form_content="content", rendered_content="content", expiration_time=expiration_time)
@@ -1168,7 +730,7 @@ def _persist_form(
 
 
 class _FakeFormRepository:
-    def __init__(self, form):
+    def __init__(self, form: _InMemoryFormEntity) -> None:
         self._form = form
 
     def get_form(self, *_args, **_kwargs):
@@ -1176,48 +738,21 @@ class _FakeFormRepository:
 
     def mark_timeout(self, _node_id: str, *, form_id: str):
         assert form_id == self._form.id
-        self._form.status = HumanInputFormStatus.TIMEOUT
+        self._form.status_value = HumanInputFormStatus.TIMEOUT
         return self._form
 
 
-class _HumanInputFormFilledEventTestfilereferencefactory(FileReferenceFactoryProtocol):
-    def build_from_mapping(self, *, mapping: Mapping[str, Any]):
-        return File(
-            file_id=mapping.get("id"),
-            file_type=FileType(mapping["type"]),
-            transfer_method=FileTransferMethod(mapping["transfer_method"]),
-            remote_url=mapping.get("remote_url") or mapping.get("url"),
-            related_id=mapping.get("related_id") or mapping.get("upload_file_id"),
-            filename=mapping.get("filename"),
-            extension=mapping.get("extension"),
-            mime_type=mapping.get("mime_type"),
-            size=mapping.get("size", -1),
-        )
-
-
-def _create_human_input_node(
-    *,
-    config: dict,
-    init_params: InitParams,
-    runtime_state: RuntimeState,
-    repo: _FakeFormRepository,
-) -> HumanInputNode:
-    node_data = (
-        config["data"]
-        if isinstance(config["data"], HumanInputNodeData)
-        else HumanInputNodeData.model_validate(config["data"])
-    )
-    callback = DifyHITLCallback(
-        form_repository=repo,
-        node_data=node_data,
-        file_reference_factory=_HumanInputFormFilledEventTestfilereferencefactory(),
-    )
+def _build_node_with_form(node_id: str, node_data: HumanInputNodeData, form: _InMemoryFormEntity) -> HumanInputNode:
     node = HumanInputNode(
-        node_id=config["id"],
+        node_id=node_id,
         data=node_data,
-        init_params=init_params,
-        runtime_state=runtime_state,
-        hitl_callback=callback,
+        init_params=_build_init_params(InvokeFrom.SERVICE_API),
+        runtime_state=_build_runtime_state(),
+        hitl_callback=DifyHITLCallback(
+            form_repository=_FakeFormRepository(form),
+            node_data=node_data,
+            file_reference_factory=_TestFileReferenceFactory(),
+        ),
     )
     node.bind_execution_id("00000000-0000-4000-8000-000000000001")
     return node
@@ -1234,154 +769,60 @@ def _build_node(
     with_inputs: bool = True,
     node_id: str = "node-1",
 ) -> HumanInputNode:
-    system_variables = build_system_variables(app_id="app", workflow_execution_id="run-1")
-    graph_runtime_state = RuntimeState(
-        workflow_id="workflow",
-        variable_pool=VariablePool.from_bootstrap(
-            system_variables=system_variables,
-            user_inputs={},
-            environment_variables=[],
+    inputs = [
+        ParagraphInputConfig(output_variable_name="name"),
+        SelectInputConfig(
+            output_variable_name="decision",
+            option_source=StringListSource(type="constant", value=["approve", "reject"]),
         ),
-        start_at=0.0,
-    )
-    graph_init_params = InitParams(
-        workflow_id="workflow",
-        graph_config={"nodes": [], "edges": []},
-        run_context={
-            DIFY_RUN_CONTEXT_KEY: {
-                "tenant_id": "tenant",
-                "app_id": "app",
-                "user_id": "user",
-                "user_from": UserFrom.ACCOUNT,
-                "invoke_from": InvokeFrom.SERVICE_API,
-            }
-        },
-        call_depth=0,
-    )
-
-    config = {
-        "id": node_id,
-        "type": BuiltinNodeTypes.HUMAN_INPUT,
-        "data": {
-            "title": "Human Input",
-            "form_content": form_content,
-            "inputs": [
-                ParagraphInputConfig(output_variable_name="name").model_dump(mode="json"),
-                SelectInputConfig(
-                    output_variable_name="decision",
-                    option_source=StringListSource(type="constant", value=["approve", "reject"]),
-                ).model_dump(mode="json"),
-                FileInputConfig(output_variable_name="attachment").model_dump(mode="json"),
-                FileListInputConfig(output_variable_name="attachments", number_limits=2).model_dump(mode="json"),
-            ],
-            "user_actions": [UserActionConfig(id="Accept", title="Approve").model_dump(mode="json")],
-        },
+        FileInputConfig(output_variable_name="attachment"),
+        FileListInputConfig(output_variable_name="attachments", number_limits=2),
+    ]
+    submitted_data = {
+        "name": "Alice",
+        "decision": "approve",
+        "attachment": _remote_file("document", "resume.pdf", ".pdf", "application/pdf"),
+        "attachments": [_remote_file("image", "a.png", ".png", "image/png")],
     }
-
-    fake_form = SimpleNamespace(
-        id="form-1",
-        rendered_content=form_content,
-        submitted=True,
-        selected_action_id="Accept",
-        submitted_data={
-            "name": "Alice",
-            "decision": "approve",
-            "attachment": {
-                "type": "document",
-                "transfer_method": "remote_url",
-                "remote_url": "https://example.com/resume.pdf",
-                "filename": "resume.pdf",
-                "extension": ".pdf",
-                "mime_type": "application/pdf",
-            },
-            "attachments": [
-                {
-                    "type": "image",
-                    "transfer_method": "remote_url",
-                    "remote_url": "https://example.com/a.png",
-                    "filename": "a.png",
-                    "extension": ".png",
-                    "mime_type": "image/png",
-                }
-            ],
-        },
-        status=HumanInputFormStatus.SUBMITTED,
-        expiration_time=naive_utc_now() + _human_input_form_filled_event_datetime.timedelta(days=1),
-    )
-
-    if not with_inputs:
-        config["data"]["inputs"] = []
-        fake_form.submitted_data = {}
-
-    repo = _FakeFormRepository(fake_form)
-    return _create_human_input_node(
-        config=config,
-        init_params=graph_init_params,
-        runtime_state=graph_runtime_state,
-        repo=repo,
+    return _build_node_with_form(
+        node_id,
+        HumanInputNodeData(
+            title="Human Input",
+            form_content=form_content,
+            inputs=inputs if with_inputs else [],
+            user_actions=[UserActionConfig(id="Accept", title="Approve")],
+        ),
+        _InMemoryFormEntity(
+            form_id="form-1",
+            rendered=form_content,
+            action_id="Accept",
+            data=submitted_data if with_inputs else {},
+            is_submitted=True,
+            status_value=HumanInputFormStatus.SUBMITTED,
+        ),
     )
 
 
 def _build_timeout_node(
-    expiration_time: _human_input_form_filled_event_datetime.datetime | None = None,
+    expiration_time: datetime | None = None,
     *,
     status: HumanInputFormStatus = HumanInputFormStatus.TIMEOUT,
     node_id: str = "node-1",
 ) -> HumanInputNode:
-    system_variables = build_system_variables(app_id="app", workflow_execution_id="run-1")
-    graph_runtime_state = RuntimeState(
-        workflow_id="workflow",
-        variable_pool=VariablePool.from_bootstrap(
-            system_variables=system_variables,
-            user_inputs={},
-            environment_variables=[],
+    return _build_node_with_form(
+        node_id,
+        HumanInputNodeData(
+            title="Human Input",
+            form_content="Please enter your name:\n\n{{#$output.name#}}",
+            inputs=[ParagraphInputConfig(output_variable_name="name")],
+            user_actions=[UserActionConfig(id="Accept", title="Approve")],
         ),
-        start_at=0.0,
-    )
-    graph_init_params = InitParams(
-        workflow_id="workflow",
-        graph_config={"nodes": [], "edges": []},
-        run_context={
-            DIFY_RUN_CONTEXT_KEY: {
-                "tenant_id": "tenant",
-                "app_id": "app",
-                "user_id": "user",
-                "user_from": UserFrom.ACCOUNT,
-                "invoke_from": InvokeFrom.SERVICE_API,
-            }
-        },
-        call_depth=0,
-    )
-
-    config = {
-        "id": node_id,
-        "type": BuiltinNodeTypes.HUMAN_INPUT,
-        "data": {
-            "title": "Human Input",
-            "form_content": "Please enter your name:\n\n{{#$output.name#}}",
-            "inputs": [ParagraphInputConfig(output_variable_name="name").model_dump(mode="json")],
-            "user_actions": [UserActionConfig(id="Accept", title="Approve").model_dump(mode="json")],
-        },
-    }
-
-    fake_form = SimpleNamespace(
-        id="form-1",
-        rendered_content="content",
-        submitted=False,
-        selected_action_id=None,
-        submitted_data=None,
-        status=status,
-        created_at=naive_utc_now(),
-        expiration_time=expiration_time
-        or naive_utc_now() - _human_input_form_filled_event_datetime.timedelta(minutes=1),
-    )
-
-    repo = _FakeFormRepository(fake_form)
-    return _create_human_input_node(
-        config=config,
-        init_params=graph_init_params,
-        runtime_state=graph_runtime_state,
-        repo=repo,
+        _InMemoryFormEntity(
+            form_id="form-1",
+            rendered="content",
+            status_value=status,
+            expiration=expiration_time or naive_utc_now() - timedelta(minutes=1),
+        ),
     )
 
 
@@ -1562,7 +1003,7 @@ def _sse_payloads(
                     form_id=event.form_id,
                     app_id="app",
                     node_id=event.node_id,
-                    expiration_time=naive_utc_now() + _human_input_form_filled_event_datetime.timedelta(days=1),
+                    expiration_time=naive_utc_now() + timedelta(days=1),
                     status=HumanInputFormStatus.SUBMITTED,
                 )
     pipeline = AdvancedChatAppGenerateTaskPipeline(
@@ -1652,9 +1093,9 @@ def test_button_only_human_input_reaches_response_stream(app: Flask, sqlite_sess
 def test_timed_out_human_input_reaches_response_stream(
     status: HumanInputFormStatus, sqlite_session_factory: sessionmaker[Session], app: Flask
 ):
-    expiration_time = _human_input_form_filled_event_datetime.datetime(2025, 1, 1)
+    expiration_time = datetime(2025, 1, 1)
     for form_id, expiration in (
-        ("previous-execution", _human_input_form_filled_event_datetime.datetime(2024, 1, 1)),
+        ("previous-execution", datetime(2024, 1, 1)),
         ("00000000-0000-4000-8000-000000000001", expiration_time),
     ):
         _persist_form(
@@ -1687,7 +1128,7 @@ def test_timed_out_human_input_reaches_response_stream(
 def test_human_input_completion_and_referenced_answer_reach_response_stream(
     timed_out: bool, terminal: str, mocker: MockerFixture, app: Flask, sqlite_session_factory: sessionmaker[Session]
 ):
-    expiration_time = _human_input_form_filled_event_datetime.datetime(2025, 1, 1)
+    expiration_time = datetime(2025, 1, 1)
     node = (
         _build_timeout_node(expiration_time, node_id="human")
         if timed_out
@@ -1778,7 +1219,7 @@ def test_timeout_rejects_missing_or_unrelated_form(
             form_id="00000000-0000-4000-8000-000000000001",
             app_id=app_id,
             node_id=node_id,
-            expiration_time=_human_input_form_filled_event_datetime.datetime(2025, 1, 1),
+            expiration_time=datetime(2025, 1, 1),
             status=HumanInputFormStatus.TIMEOUT,
         )
 

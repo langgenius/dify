@@ -1,7 +1,7 @@
 import type { DocPathMap } from './i18n'
 import type { DocPathWithoutLang } from '@/types/doc-paths'
 import { useLocale } from '#i18n'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { defaultDocBaseUrl, enterpriseDocBaseUrl, useDocLink } from './i18n'
 
 const mockDeploymentEdition = vi.hoisted(() => ({
@@ -168,6 +168,15 @@ describe('useDocLink', () => {
       const { result } = renderHook(() => useDocLink())
       const url = result.current()
       expect(url).toBe(`${defaultDocBaseUrl}/en/home`)
+    })
+
+    it('should route permission reference docs to Cloud docs on Cloud', () => {
+      mockDeploymentEdition.value = 'CLOUD'
+
+      const { result } = renderHook(() => useDocLink())
+      expect(result.current('/use-dify/workspace/permission-reference')).toBe(
+        `${defaultDocBaseUrl}/en/cloud/use-dify/workspace/permission-reference`,
+      )
     })
 
     it('should route self-host-only deploy docs to self-host on Cloud', () => {

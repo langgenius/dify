@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { NodeWithVar, VarInInspect } from '@/types/workflow'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import { VarInInspectType } from '@/types/workflow'

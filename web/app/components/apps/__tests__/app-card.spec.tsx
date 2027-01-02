@@ -11,17 +11,24 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 import { toast } from '@/app/notifications'
-import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { captureDownloads } from '@/test/download'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import { AppCard } from '../app-card'
 import { AppListDialogs } from '../app-list-dialogs'
 import { StarredAppCard } from '../starred-app-card'
+
+const testNavigation = createTestNavigation()
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const api = vi.hoisted(() => ({
   appDetail: vi.fn<typeof import('@/service/console').consoleClient.apps.byAppId.get>(),
@@ -72,11 +79,10 @@ vi.mock('@/service/base', async (importOriginal) => ({
   request: api.installedRequest,
 }))
 const onDelete = vi.fn<ComponentProps<typeof AppCard>['onDelete']>()
-const mockPush = vi.fn()
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }))
 
 let mockWebappAuthEnabled = false
 let mockRbacEnabled = true
+let mockDeploymentEdition: 'COMMUNITY' | 'ENTERPRISE' | 'CLOUD' = 'ENTERPRISE'
 const mockConsoleState = {
   userProfile: { id: 'user-1' },
   workspacePermissionKeys: ['app.create_and_management'] as string[],
@@ -100,6 +106,7 @@ const render = (ui: ReactElement) =>
       systemFeatures: {
         webapp_auth: { enabled: mockWebappAuthEnabled },
         rbac_enabled: mockRbacEnabled,
+        deployment_edition: mockDeploymentEdition,
       },
     },
   )
@@ -209,6 +216,7 @@ describe('AppCard', () => {
     api.access.mockReset().mockResolvedValue({ result: true })
     mockWebappAuthEnabled = false
     mockRbacEnabled = true
+    mockDeploymentEdition = 'ENTERPRISE'
     mockConsoleState.userProfile = { id: 'user-1' }
     mockConsoleState.workspacePermissionKeys = ['app.create_and_management']
   })
@@ -332,7 +340,7 @@ describe('AppCard', () => {
         params: { app_id: mockApp.id },
       })
     })
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
   })
 
   it('should unstar the app from the filled star action', async () => {
@@ -732,6 +740,25 @@ describe('AppCard', () => {
     expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
   })
 
+  it('should hide resource access option on Cloud even when RBAC is enabled', async () => {
+    mockWebappAuthEnabled = true
+    const user = userEvent.setup()
+    mockDeploymentEdition = 'CLOUD'
+    const appWithAccessConfigPermission = createMockApp({
+      created_by: 'another-user',
+      maintainer: 'another-user',
+      permission_keys: [AppACLPermission.AccessConfig, AppACLPermission.Delete],
+    })
+    render(<AppCard dialogs={dialogs} onDelete={onDelete} app={appWithAccessConfigPermission} />)
+
+    await user.click(getOperationsTrigger())
+
+    await waitFor(() => {
+      expect(screen.getByText('common.operation.delete')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('navigation.settings.resourceAccess')).not.toBeInTheDocument()
+  })
+
   it('should navigate to app access config when resource access is clicked', async () => {
     mockWebappAuthEnabled = true
     const user = userEvent.setup()
@@ -745,7 +772,7 @@ describe('AppCard', () => {
     await user.click(getOperationsTrigger())
     await user.click(await screen.findByText('navigation.settings.resourceAccess'))
 
-    expect(mockPush).toHaveBeenCalledWith('/app/test-app-id/access-config')
+    expect(testNavigation.router.push).toHaveBeenCalledWith('/app/test-app-id/access-config')
   })
 
   it.each([
@@ -770,7 +797,7 @@ describe('AppCard', () => {
       expect(api.bind.mock.calls[0]![0]).toEqual({
         body: { tag_ids: ['tag1'], target_id: 'test-app-id', type: 'app' },
       })
-      expect(mockPush).not.toHaveBeenCalled()
+      expect(testNavigation.router.push).not.toHaveBeenCalled()
     },
   )
 
@@ -888,7 +915,9 @@ describe('AppCard', () => {
     await user.clear(name)
     await user.type(name, 'Copied App')
     await user.click(within(dialog).getByRole('button', { name: /app\.duplicate/ }))
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/new-app-id/configuration'))
+    await waitFor(() =>
+      expect(testNavigation.router.push).toHaveBeenCalledWith('/app/new-app-id/configuration'),
+    )
     expect(api.copy).toHaveBeenCalledWith({
       params: { app_id: mockApp.id },
       body: { name: 'Copied App', icon_type: 'emoji', icon: '🤖', icon_background: '#FFEAD5' },
@@ -904,7 +933,7 @@ describe('AppCard', () => {
     const dialog = await screen.findByRole('dialog', { name: 'app.duplicateTitle' })
     await user.click(within(dialog).getByRole('button', { name: /app\.duplicate/ }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Copy failed')
-    expect(mockPush).not.toHaveBeenCalled()
+    expect(testNavigation.router.push).not.toHaveBeenCalled()
   })
 
   it.each(['chat', 'completion'] as const)(
@@ -918,7 +947,9 @@ describe('AppCard', () => {
       await user.clear(name)
       await user.type(name, 'Converted App')
       await user.click(within(dialog).getByRole('button', { name: 'app.switchStart' }))
-      await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/app/converted-app/workflow'))
+      await waitFor(() =>
+        expect(testNavigation.router.push).toHaveBeenCalledWith('/app/converted-app/workflow'),
+      )
       expect(api.convert).toHaveBeenCalledWith({
         params: { app_id: mockApp.id },
         body: { name: 'Converted App', icon_type: 'emoji', icon: '🤖', icon_background: '#FFEAD5' },
@@ -1165,7 +1196,7 @@ describe('AppCard', () => {
       try {
         fireEvent.focus(starredLink)
         await act(async () => {
-          await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
+          await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
         })
         expect(api.appDetail).toHaveBeenCalledTimes(1)
         expect(queryClient.getQueryData(expectedKey)).toMatchObject({ id: starredApp.id })

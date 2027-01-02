@@ -16,7 +16,7 @@ import {
 } from '@/test/console/external-agents'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import {
   ConnectExternalAgent,
   ConnectExternalAgentTrigger,

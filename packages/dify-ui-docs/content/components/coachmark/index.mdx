@@ -15,12 +15,12 @@ import { CoachmarkHighlightSelectorsDemo } from './demos/highlight-selectors'
 
 - Use `Coachmark` to walk users through controls that already exist on the page. Use `Popover` for explanatory content anchored to a trigger, and `Dialog` for a task that does not point at a page element.
 - The caller owns the tour. Control `open`, pass the current `target` as an element or a selector that matches one element, and advance the step in your own state. Coachmark has no Trigger: a tour starts from product logic or from a button that sets the step.
-- Pass the step data as `payload` and read it from the render-function child. While the next target mounts, scrolls or animates, Coachmark keeps the previous payload in place and marks the popup `data-pending` and `aria-busy`; it also keeps the last payload through the close transition. Pass `payload={undefined}` when closed or when the next step is not ready, instead of a fallback value or unmounting `Coachmark`.
+- Pass the step data as `payload` and read it from the render-function child. The previous step stays on screen until the next target is ready, and the last one through the closing animation. Pass `payload={undefined}` when the next step is not ready, instead of a fallback value or unmounting `Coachmark`.
 - `onOpenChange` reports only the close part and `Escape`. Clicking the dimmed page never dismisses a coachmark, so every step needs a `CoachmarkClose`, which also keeps focus trapped in the popup with the default `modal`.
 - `onStepShown` runs each time a step becomes visible, including when the tour returns after stepping aside for another modal. Use it for step analytics or for marking a tour as seen.
 - Name the popup with `CoachmarkTitle`. Put `CoachmarkStepLabel` inside the title so the progress is part of the dialog's name, and keep the copy in `CoachmarkDescription`.
-- Point `initialFocus` at the primary action on walkthrough steps. Leave it out on a step the user completes on the target, so the popup takes focus and its copy is read before the user tabs to the target. When focus stays on the same action across steps, Coachmark announces the new copy through a polite live region.
-- `CoachmarkPositioner` accepts logical sides only: `top`, `bottom`, `inline-start` and `inline-end`. The spotlight, the page blocker and the popup are fixed to the viewport, so they follow a target inside a scroll container; when the target scrolls away, the popup stays reachable so the close action remains available.
+- Point `initialFocus` at the primary action on walkthrough steps. Leave it out on a step the user completes on the target, so the popup takes focus and its copy is read before the user tabs to the target.
+- `CoachmarkPositioner` accepts logical sides only: `top`, `bottom`, `inline-start` and `inline-end`. The popup follows its target while the page scrolls, and stays reachable when the target scrolls away.
 - When another modal covers the coachmark, it steps aside and comes back once its target is reachable again.
 
 ## Anatomy
@@ -61,7 +61,7 @@ import {
 </Coachmark>
 ```
 
-`CoachmarkSpotlight` dims the page around the target. `CoachmarkPositioner` also renders the layer that blocks the rest of the page, so the page stays blocked without a spotlight.
+`CoachmarkSpotlight` only dims the page around the target. The rest of the page is blocked with or without it.
 
 ## Examples
 

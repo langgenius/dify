@@ -22,6 +22,10 @@ const RosterReferenceBlockComponent = ({ text }: RosterReferenceBlockComponentPr
   const isKnowledge = token.kind === 'knowledge'
   const customIcon = rosterReferenceBlock?.renderIcon?.(token)
   const warning = rosterReferenceBlock?.getWarning?.(token)
+  const warningBorder =
+    token.kind === 'agent'
+      ? 'border-state-warning-active'
+      : 'border-components-badge-status-light-warning-halo'
   const defaultIcon =
     token.kind === 'file' ? (
       <FileTreeIcon type={getRosterReferenceFileIconType(token.label)} className="size-4" />
@@ -41,9 +45,9 @@ const RosterReferenceBlockComponent = ({ text }: RosterReferenceBlockComponentPr
       data-roster-reference-id={token.id}
       data-roster-reference-warning={warning ? true : undefined}
       className={cn(
-        'inline-flex min-w-4.5 items-center gap-0.5 overflow-hidden rounded-[5px] border py-px ps-px pe-1 align-middle shadow-xs shadow-shadow-shadow-3',
+        'inline-flex h-5 min-w-4.5 items-center gap-0.5 overflow-hidden rounded-[5px] border py-px ps-px pe-1 align-middle shadow-xs shadow-shadow-shadow-3',
         warning
-          ? 'border-components-badge-status-light-warning-halo bg-state-warning-hover'
+          ? ['bg-state-warning-hover', warningBorder]
           : 'border-state-accent-hover-alt bg-state-accent-hover',
       )}
     >

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { LayoutResult } from '../../utils/elk-layout'
 import { createNode as createWorkflowNode } from '../../__tests__/fixtures'
 import { BlockEnum } from '../../types'

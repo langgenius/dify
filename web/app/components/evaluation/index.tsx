@@ -1,5 +1,3 @@
-'use client'
-
 import type { EvaluationResourceProps } from './types'
 import { useEffect } from 'react'
 import EvaluationLayout from './components/layout/evaluation-layout'

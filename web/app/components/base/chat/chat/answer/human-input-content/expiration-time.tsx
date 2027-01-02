@@ -1,4 +1,3 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'

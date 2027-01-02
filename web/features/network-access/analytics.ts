@@ -9,6 +9,7 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import { isDefinedError, ORPCError } from '@orpc/client'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
+import { isAbortError, isUnansweredRequest } from '@/service/client-error'
 
 type NetworkAccessPoint = AppNetworkAccessGroupResponse['available_access_points'][number]
 
@@ -164,9 +165,7 @@ function isNetworkFailure(error: unknown) {
   const status = readStatus(error)
   return (
     (status !== undefined && [408, 502, 503, 504].includes(status)) ||
-    (status === undefined &&
-      error instanceof Error &&
-      ['TypeError', 'TimeoutError', 'AbortError'].includes(error.name))
+    (status === undefined && (isUnansweredRequest(error) || isAbortError(error)))
   )
 }
 

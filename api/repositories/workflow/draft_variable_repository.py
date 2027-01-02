@@ -13,6 +13,8 @@ from sqlalchemy import ColumnElement, delete, func, orm, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.file_access import FileAccessControllerProtocol
+from core.helper import encrypter
+from core.workflow.environment_variables import load_environment_variables
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, environment_variable_value_type
 from domain.workflow.draft_variables import DraftVariableGroup
 from enums import WorkflowKind
@@ -21,7 +23,7 @@ from factories.file_factory import build_from_mapping, build_from_mappings
 from factories.variable_factory import TypeMismatchError, UnsupportedSegmentTypeError, build_segment_with_type
 from graphon.file import File
 from graphon.nodes import BuiltinNodeTypes
-from graphon.variables import VariableBase
+from graphon.variables import SecretVariable, VariableBase
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment
 from graphon.variables.types import SegmentType
 from libs.datetime_utils import naive_utc_now
@@ -203,24 +205,46 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
     def environment_variables(
         self, *, workspace_id: str, workflow_id: str, stored_number_types: bool
     ) -> tuple[EnvironmentVariableView, ...]:
+        """List the draft's environment variables with secret values masked without decrypting ciphertexts.
+
+        Preconditions: ``workspace_id`` and ``workflow_id`` address a workflow row in the workspace.
+        Postconditions: closes the read session before parsing variables, validates every stored
+        environment variable mapping, masks every ``SecretVariable`` value with
+        ``encrypter.full_mask_token()`` without invoking tenant key decryption, and raises
+        ``DraftWorkflowMissingError`` if no matching workflow row exists.
+        """
         with self._session_factory() as session:
-            workflow = _require_workflow(session, tenant_id=workspace_id, workflow_id=workflow_id)
-            return tuple(
-                EnvironmentVariableView(
-                    id=variable.id,
-                    type=_ENVIRONMENT_VARIABLE_TYPE,
-                    name=variable.name,
-                    description=variable.description,
-                    selector=tuple(variable.selector),
-                    value_type=_environment_value_type(variable, stored_number_types=stored_number_types),
-                    value=variable.value,
-                    # Environment variables are definitions of the draft, not tracked debug values.
-                    edited=False,
-                    visible=True,
-                    editable=True,
+            row = session.execute(
+                select(Workflow._environment_variables).where(
+                    Workflow.id == workflow_id,
+                    Workflow.tenant_id == workspace_id,
                 )
-                for variable in workflow.environment_variables
+            ).one_or_none()
+            if row is None:
+                raise DraftWorkflowMissingError
+            serialized_variables: str | None = row[0]
+
+        variables = load_environment_variables(
+            tenant_id=workspace_id,
+            serialized_variables=serialized_variables,
+            decrypt_token=_mask_secret_token,
+        )
+        return tuple(
+            EnvironmentVariableView(
+                id=variable.id,
+                type=_ENVIRONMENT_VARIABLE_TYPE,
+                name=variable.name,
+                description=variable.description,
+                selector=tuple(variable.selector),
+                value_type=_environment_value_type(variable, stored_number_types=stored_number_types),
+                value=_environment_variable_value(variable),
+                # Environment variables are definitions of the draft, not tracked debug values.
+                edited=False,
+                visible=True,
+                editable=True,
             )
+            for variable in variables
+        )
 
     def _parse(self, tenant_id: str, value_type: SegmentType, raw: object) -> Segment:
         """Build the typed value a member submitted for a variable of ``value_type``."""
@@ -316,6 +340,19 @@ def _scope_criteria(scope: DraftVariableScope) -> list[ColumnElement[bool]]:
     if hidden_node_ids:
         criteria.append(WorkflowDraftVariable.node_id.notin_(hidden_node_ids))
     return criteria
+
+
+def _mask_secret_token(*, tenant_id: str, token: str) -> str:
+    """Substitute the fixed mask for stored secret ciphertext without decrypting it."""
+    del tenant_id, token
+    return encrypter.full_mask_token()
+
+
+def _environment_variable_value(variable: VariableBase) -> object:
+    """Return the exposed value of an environment variable, keeping secrets masked."""
+    if isinstance(variable, SecretVariable):
+        return encrypter.full_mask_token()
+    return variable.value
 
 
 def _environment_value_type(variable: VariableBase, *, stored_number_types: bool) -> str:

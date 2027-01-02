@@ -1,6 +1,6 @@
 import type { MutationMeta } from '@tanstack/react-query'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 
@@ -44,24 +44,21 @@ export const useEmbeddingStatus = ({
 
   const hasDocumentTarget = Boolean(datasetId && documentId)
 
-  const statusQueryOptions = useMemo(
-    () =>
-      consoleQuery.datasets.byDatasetId.documents.byDocumentId.indexingStatus.get.queryOptions({
-        input: hasDocumentTarget
-          ? { params: { dataset_id: datasetId!, document_id: documentId! } }
-          : skipToken,
-        enabled: enabled && hasDocumentTarget,
-        refetchInterval: (query) => {
-          const status = query.state.data?.indexing_status
-          if (isTerminalStatus(status)) {
-            return false
-          }
-          return 2500
-        },
-        refetchOnWindowFocus: false,
-      }),
-    [datasetId, documentId, enabled, hasDocumentTarget],
-  )
+  const statusQueryOptions =
+    consoleQuery.datasets.byDatasetId.documents.byDocumentId.indexingStatus.get.queryOptions({
+      input: hasDocumentTarget
+        ? { params: { dataset_id: datasetId!, document_id: documentId! } }
+        : skipToken,
+      enabled: enabled && hasDocumentTarget,
+      refetchInterval: (query) => {
+        const status = query.state.data?.indexing_status
+        if (isTerminalStatus(status)) {
+          return false
+        }
+        return 2500
+      },
+      refetchOnWindowFocus: false,
+    })
 
   const query = useQuery(statusQueryOptions)
 
@@ -86,9 +83,9 @@ export const useEmbeddingStatus = ({
     }
   }, [status, isEmbedding])
 
-  const invalidate = useCallback(() => {
+  const invalidate = () => {
     void invalidateQueryKeys(queryClient, [statusQueryOptions.queryKey])
-  }, [queryClient, statusQueryOptions.queryKey])
+  }
 
   const resetStatus = useCallback(() => {
     void queryClient.resetQueries({ queryKey: statusQueryOptions.queryKey, exact: true })
@@ -130,14 +127,10 @@ const useDocumentProcessingMutation = (
     }),
   )
   const { mutate: triggerMutate, mutateAsync: triggerMutateAsync } = mutation
-  const mutate = useCallback(
-    () => triggerMutate({ params: { dataset_id: datasetId!, document_id: documentId! } }),
-    [datasetId, documentId, triggerMutate],
-  )
-  const mutateAsync = useCallback(
-    () => triggerMutateAsync({ params: { dataset_id: datasetId!, document_id: documentId! } }),
-    [datasetId, documentId, triggerMutateAsync],
-  )
+  const mutate = () =>
+    triggerMutate({ params: { dataset_id: datasetId!, document_id: documentId! } })
+  const mutateAsync = () =>
+    triggerMutateAsync({ params: { dataset_id: datasetId!, document_id: documentId! } })
 
   return {
     ...mutation,

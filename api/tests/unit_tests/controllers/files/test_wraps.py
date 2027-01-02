@@ -110,40 +110,29 @@ def test_content_token_audience_is_not_accepted_as_a_grant(app: Flask) -> None:
         _call(app, f"Bearer {content_token}")
 
 
-def test_expired_grant_is_rejected(app: Flask) -> None:
-    expired = jwt.encode(
+@pytest.mark.parametrize(
+    ("signing_key", "expires_in"),
+    [
+        pytest.param(SECRET_KEY, -1, id="expired"),
+        pytest.param("some-other-secret-long-enough-for-hs256-signing", 600, id="signed-with-another-key"),
+    ],
+)
+def test_expired_or_forged_grant_is_rejected(app: Flask, signing_key: str, expires_in: int) -> None:
+    token = jwt.encode(
         {
             "aud": FILE_GRANT_AUDIENCE,
             "sub": END_USER_ID,
             "tenant_id": TENANT_ID,
             "app_id": APP_ID,
             "scopes": ["upload"],
-            "exp": int(time.time()) - 1,
+            "exp": int(time.time()) + expires_in,
         },
-        SECRET_KEY,
+        signing_key,
         algorithm="HS256",
     )
 
     with pytest.raises(FileGrantInvalidError):
-        _call(app, f"Bearer {expired}")
-
-
-def test_grant_signed_with_another_key_is_rejected(app: Flask) -> None:
-    forged = jwt.encode(
-        {
-            "aud": FILE_GRANT_AUDIENCE,
-            "sub": END_USER_ID,
-            "tenant_id": TENANT_ID,
-            "app_id": APP_ID,
-            "scopes": ["upload"],
-            "exp": int(time.time()) + 600,
-        },
-        "some-other-secret-long-enough-for-hs256-signing",
-        algorithm="HS256",
-    )
-
-    with pytest.raises(FileGrantInvalidError):
-        _call(app, f"Bearer {forged}")
+        _call(app, f"Bearer {token}")
 
 
 def test_grant_without_the_required_scope_is_denied(app: Flask) -> None:

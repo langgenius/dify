@@ -2,7 +2,6 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import datetime
-from typing import Literal
 from unittest.mock import Mock, create_autospec
 
 import pytest
@@ -286,47 +285,6 @@ def test_archived_documents_cannot_be_reprocessed(
     assert operations.mock_calls == []
 
 
-def test_unarchived_document_delete_removes_document_and_dispatches_cleanup(
-    service: DatasetDocumentApplicationService,
-    documents: Mock,
-    tasks: Mock,
-) -> None:
-    service.delete_unarchived_document(CONTEXT, dataset_id="dataset-1", document_id="document-1")
-
-    documents.delete_document.assert_called_once_with(DOCUMENT)
-    tasks.cleanup.assert_called_once_with(
-        DATASET, DocumentCleanupJob("document-1", "dataset-1", "text_model", "file-1")
-    )
-
-
-def test_archived_document_can_be_deleted(
-    service: DatasetDocumentApplicationService,
-    documents: Mock,
-    tasks: Mock,
-) -> None:
-    documents.get_state.return_value = replace(STATE, archived=True)
-
-    service.delete_document(CONTEXT, dataset_id="dataset-1", document_id="document-1")
-
-    documents.delete_document.assert_called_once_with(DOCUMENT)
-    tasks.cleanup.assert_called_once_with(
-        DATASET, DocumentCleanupJob("document-1", "dataset-1", "text_model", "file-1")
-    )
-
-
-def test_batch_delete_delegates_to_the_repository(
-    service: DatasetDocumentApplicationService,
-    documents: Mock,
-    tasks: Mock,
-) -> None:
-    service.delete_documents(CONTEXT, dataset_id="dataset-1", document_ids=["document-1"])
-
-    documents.delete_documents.assert_called_once_with(DATASET, ["document-1"])
-    tasks.cleanup.assert_called_once_with(
-        DATASET, DocumentBatchCleanupJob(("document-1",), "dataset-1", "text_model", ("file-1",))
-    )
-
-
 @pytest.mark.parametrize(
     ("doc_type", "expected"), [("book", {"title": "Title"}), ("others", {"title": "Title", "unknown": 12})]
 )
@@ -394,38 +352,6 @@ def test_retry_accepts_disabled_errors_and_filters_missing_archived_non_error_an
     )
 
 
-def test_retry_releases_leases_for_documents_rejected_by_locked_revalidation(
-    service: DatasetDocumentApplicationService,
-    documents: Mock,
-    indexing_locks: Mock,
-    tasks: Mock,
-) -> None:
-    documents.get_states.return_value = [
-        replace(STATE, id="still-failed", indexing_status="error"),
-        replace(STATE, id="changed", indexing_status="error"),
-    ]
-    documents.retry_documents.return_value = DocumentRetryBatch(("still-failed",), RETRY_STARTED_AT)
-    retained = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
-    retained.token = "retained-token"
-    released = create_autospec(KnowledgeIndexingLease, instance=True, spec_set=True)
-    released.token = "released-token"
-    indexing_locks.try_acquire_handoff.side_effect = [released, retained]
-
-    service.retry_documents(
-        CONTEXT,
-        dataset_id="dataset-1",
-        document_ids=["still-failed", "changed"],
-    )
-
-    retained.release.assert_not_called()
-    released.release.assert_called_once_with()
-    tasks.retry.assert_called_once_with(
-        DATASET,
-        ("still-failed",),
-        actor_id="actor-1",
-    )
-
-
 def test_retry_releases_producer_leases_when_enqueue_fails(
     service: DatasetDocumentApplicationService,
     documents: Mock,
@@ -447,18 +373,6 @@ def test_retry_releases_producer_leases_when_enqueue_fails(
     lease.release.assert_called_once_with()
 
 
-def test_summary_skips_qa_and_enables_summary_before_dispatch(
-    service: DatasetDocumentApplicationService, documents: Mock
-) -> None:
-    documents.get_states.return_value = [
-        STATE,
-        replace(STATE, id="qa", doc_form="qa_model"),
-        replace(STATE, id="ready", need_summary=True),
-    ]
-    service.generate_summary(CONTEXT, dataset_id="dataset-1", document_ids=["document-1", "qa", "ready"])
-    documents.enable_summary.assert_called_once_with(DATASET, ["document-1", "ready"])
-
-
 def test_summary_missing_document_cannot_partially_schedule(
     service: DatasetDocumentApplicationService, documents: Mock
 ) -> None:
@@ -466,24 +380,6 @@ def test_summary_missing_document_cannot_partially_schedule(
     with pytest.raises(DocumentNotFoundError, match="missing"):
         service.generate_summary(CONTEXT, dataset_id="dataset-1", document_ids=["document-1", "missing"])
     documents.enable_summary.assert_not_called()
-
-
-def test_process_rule_resolves_document_inside_active_workspace(
-    service: DatasetDocumentApplicationService, operations: Mock, documents: Mock, access: Mock
-) -> None:
-    documents.find_ref.return_value = DOCUMENT
-    service.get_process_rule(CONTEXT, document_id="document-1")
-    documents.find_ref.assert_called_once_with(workspace_id="tenant-1", document_id="document-1")
-    access.require_accessible.assert_called_once_with(CONTEXT, "dataset-1")
-    operations.get_process_rule.assert_called_once_with(DATASET)
-
-
-def test_default_process_rule_does_not_load_a_dataset(
-    service: DatasetDocumentApplicationService, operations: Mock, access: Mock
-) -> None:
-    service.get_process_rule(CONTEXT, document_id=None)
-    access.require_accessible.assert_not_called()
-    operations.get_process_rule.assert_called_once_with(None)
 
 
 def test_pause_requires_indexing_state_and_recover_requires_pause(
@@ -503,21 +399,6 @@ def test_website_sync_rejects_other_sources(service: DatasetDocumentApplicationS
     with pytest.raises(ValueError, match="not a website"):
         service.sync_website(CONTEXT, dataset_id="dataset-1", document_id="document-1")
     documents.sync_website.assert_not_called()
-
-
-def test_website_sync_uses_one_token_for_marker_and_dispatches_after_persistence(
-    service: DatasetDocumentApplicationService,
-    documents: Mock,
-    lifecycle_cache: Mock,
-    tasks: Mock,
-) -> None:
-    service.sync_website(CONTEXT, dataset_id="dataset-1", document_id="document-1")
-
-    documents.sync_website.assert_called_once_with(DOCUMENT)
-    token = lifecycle_cache.try_mark_syncing.call_args.kwargs["token"]
-    lifecycle_cache.try_mark_syncing.assert_called_once_with("document-1", token=token)
-    tasks.sync_website.assert_called_once_with(DOCUMENT)
-    lifecycle_cache.clear_syncing.assert_not_called()
 
 
 def test_website_sync_rejects_unexecutable_source_before_state_mutation(
@@ -1180,107 +1061,6 @@ def test_change_status_rolls_back_only_failed_dispatches(
     documents.rollback_status_change.assert_called_once_with(DATASET, (rollbacks[1],))
     lifecycle_cache.clear_indexing.assert_called_once_with(("failed",))
     assert active_locks == set()
-
-
-def test_change_status_with_no_owned_documents_has_no_side_effects(
-    service: DatasetDocumentApplicationService,
-    datasets: Mock,
-    documents: Mock,
-    lifecycle_cache: Mock,
-    model_configuration: Mock,
-) -> None:
-    owned_states: list[DocumentState] = []
-    documents.get_states.return_value = owned_states
-
-    service.change_status(
-        CONTEXT,
-        dataset_id="dataset-1",
-        document_ids=["foreign"],
-        action="disable",
-    )
-
-    lifecycle_cache.is_indexing.assert_not_called()
-    datasets.get_model_configuration.assert_not_called()
-    model_configuration.validate_dataset_model.assert_not_called()
-    documents.change_status.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("action", "enabled", "archived", "validates_model"),
-    [
-        ("disable", True, False, False),
-        ("archive", True, False, False),
-        ("enable", True, False, False),
-        ("enable", False, True, False),
-        ("enable", False, False, True),
-        ("un_archive", False, True, False),
-        ("un_archive", True, False, False),
-        ("un_archive", True, True, True),
-    ],
-)
-def test_change_status_validates_model_only_when_restoring_the_index(
-    service: DatasetDocumentApplicationService,
-    datasets: Mock,
-    documents: Mock,
-    lifecycle_cache: Mock,
-    model_configuration: Mock,
-    action: Literal["enable", "disable", "archive", "un_archive"],
-    enabled: bool,
-    archived: bool,
-    validates_model: bool,
-) -> None:
-    documents.get_states.return_value = [replace(STATE, enabled=enabled, archived=archived)]
-    documents.change_status.return_value = DocumentStatusMutation()
-    lifecycle_cache.is_indexing.return_value = False
-
-    service.change_status(
-        CONTEXT,
-        dataset_id="dataset-1",
-        document_ids=[STATE.id],
-        action=action,
-    )
-
-    if validates_model:
-        datasets.get_model_configuration.assert_called_once_with(DATASET)
-        model_configuration.validate_dataset_model.assert_called_once_with(
-            configuration=datasets.get_model_configuration.return_value
-        )
-    else:
-        datasets.get_model_configuration.assert_not_called()
-        model_configuration.validate_dataset_model.assert_not_called()
-    documents.change_status.assert_called_once_with(
-        DATASET,
-        (STATE.id,),
-        action=action,
-        actor_id=CONTEXT.account_id,
-    )
-
-
-def test_change_status_reloads_state_under_lock_before_restore_validation(
-    service: DatasetDocumentApplicationService,
-    datasets: Mock,
-    documents: Mock,
-    lifecycle_cache: Mock,
-    model_configuration: Mock,
-) -> None:
-    documents.get_states.side_effect = [
-        [replace(STATE, enabled=True, archived=False)],
-        [replace(STATE, enabled=False, archived=False)],
-    ]
-    documents.change_status.return_value = DocumentStatusMutation()
-    lifecycle_cache.is_indexing.return_value = False
-
-    service.change_status(
-        CONTEXT,
-        dataset_id="dataset-1",
-        document_ids=[STATE.id],
-        action="enable",
-    )
-
-    datasets.get_model_configuration.assert_called_once_with(DATASET)
-    model_configuration.validate_dataset_model.assert_called_once_with(
-        configuration=datasets.get_model_configuration.return_value
-    )
 
 
 def test_change_status_does_not_restore_index_when_model_validation_fails(

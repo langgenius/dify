@@ -1,9 +1,15 @@
 """Create binary audio responses and own their stream cleanup."""
 
-from flask import Response, stream_with_context
+from flask import Response, request, stream_with_context
 
 from core.base.tts.audio_mime import inspect_audio_stream, resolve_audio_mime_type
-from services.audio_types import AudioOutput
+from services.app.audio.contracts import AudioOutput, AudioUpload
+
+
+def read_audio_upload() -> AudioUpload | None:
+    """Expose the multipart stream without reading it before the feature check."""
+    file = request.files.get("file")
+    return AudioUpload(stream=file.stream, mime_type=file.mimetype) if file is not None else None
 
 
 def audio_binary_response(output: AudioOutput | None) -> Response | None:

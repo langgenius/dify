@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Jakość",
   "retrievalTest.queryImages": "Obrazy zapytania",
   "retrievalTest.queryPlaceholder": "Wprowadź zapytanie, aby przetestować wyszukiwanie…",
+  "retrievalTest.recordCount": "Liczba fragmentów ({{count}})",
   "retrievalTest.recordSummary": "{{count}} fragmentów w {{duration}}",
   "retrievalTest.records": "Historia",
   "retrievalTest.removeImage": "Usuń {{name}}",

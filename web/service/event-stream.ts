@@ -1,3 +1,4 @@
+import type { ConsoleCallLogDetail } from '@dify/contracts/api/console/agent/types.gen'
 import type { MessageEnd, MessageReplace, ThoughtItem } from '@/app/components/base/chat/chat/type'
 import type { VisionFile } from '@/types/app'
 import type {
@@ -29,7 +30,10 @@ import type {
 } from '@/types/workflow'
 import { ORPCError } from '@orpc/client'
 import { toast } from '@/app/notifications'
+import { reportRequestError, withRequestErrorMessage } from '@/app/query-error-toast'
 import { isAppAccessError } from '@/features/app-access-error/state'
+import { getErrorMessage } from '@/utils/error-message'
+import { isUnansweredRequest } from './client-error'
 import { CLIENT_STREAM_ERROR_CODES } from './stream-error'
 import { resolveWebAppAddress } from './webapp-address'
 import { captureWebAppAuthSession, getWebAppLoginMode } from './webapp-auth'
@@ -55,13 +59,25 @@ type UnhandledEventError = {
   messageId?: string
 }
 
+export type AgentThoughtEvent = Omit<ThoughtItem, 'message_files'> & {
+  message_files?: string[] | null
+}
+
 /** Callbacks for Dify's chat, completion, workflow and pipeline event streams. */
 export type StreamCallbacks = {
   /** The request goes to the public WebApp API, whose sign-in errors redirect instead of reporting. */
   isPublicAPI?: boolean
+  /** When the owner goes away, cancel the request and discard even buffered events and errors. */
+  ownerSignal?: AbortSignal
   onData?: IOnData
   onReasoning?: (reasoningChunk: ReasoningChunkResponse) => void
-  onThought?: (thought: ThoughtItem) => void
+  onThought?: (thought: AgentThoughtEvent) => void
+  onAgentCall?: (event: {
+    conversation_id: string
+    message_id: string
+    task_id: string
+    data: ConsoleCallLogDetail
+  }) => void
   onFile?: (file: VisionFile) => void
   onMessageEnd?: (messageEnd: MessageEnd) => void
   onMessageReplace?: IOnMessageReplace
@@ -111,6 +127,7 @@ type PayloadCallbackKey = {
 /** Frames whose whole payload is handed to one callback. */
 const payloadEvents = {
   agent_thought: 'onThought',
+  agent_call: 'onAgentCall',
   message_file: 'onFile',
   message_end: 'onMessageEnd',
   message_replace: 'onMessageReplace',
@@ -188,13 +205,14 @@ const isAsyncIterable = (value: unknown): value is AsyncIterable<unknown> =>
 const toFrames = (value: unknown): AsyncIterable<unknown> | unknown[] =>
   isAsyncIterable(value) ? value : [value]
 
-const isAbortError = (error: unknown) => {
+export const isStreamAbortError = (error: unknown) => {
   if (typeof error === 'string') return error === 'AbortError' || error.startsWith('AbortError:')
   return isRecord(error) && error.name === 'AbortError'
 }
 
 const shouldNotifyStreamError = (error: unknown) =>
-  !isAbortError(error) && !String(error).includes('TypeError: Cannot assign to read only property')
+  !isStreamAbortError(error) &&
+  !String(error).includes('TypeError: Cannot assign to read only property')
 
 const unicodeToChar = (text: string) => {
   if (!text) return ''
@@ -229,6 +247,18 @@ const notify = (callbacks: StreamCallbacks, message: string, code?: string) => {
   else toast.error(message)
 }
 
+/** Translated text when the request got no complete answer, otherwise `Name: message`. */
+const browserFailureText = (error: unknown) =>
+  (isUnansweredRequest(error) && getErrorMessage(error)) || String(error)
+
+/** A failure in the browser, whose own text is not for users. */
+const notifyBrowserFailure = (callbacks: StreamCallbacks, error: unknown, code?: string) => {
+  if (!shouldNotifyStreamError(error)) return
+  const { onNotifyError } = callbacks
+  if (onNotifyError) withRequestErrorMessage(error, (message) => onNotifyError(message, code))
+  else reportRequestError(error)
+}
+
 /** Maps a failed request (before the stream starts) to the callbacks `ssePost` used. */
 const handleRequestError = (error: unknown, callbacks: StreamCallbacks) => {
   const { onError, onCompleted } = callbacks
@@ -257,9 +287,9 @@ const handleRequestError = (error: unknown, callbacks: StreamCallbacks) => {
     notify(callbacks, message, code)
     return
   }
-  const errorMessage = String(error)
-  if (shouldNotifyStreamError(error)) notify(callbacks, errorMessage)
-  onError?.(errorMessage)
+  const code = isUnansweredRequest(error) ? CLIENT_STREAM_ERROR_CODES.connection : undefined
+  notifyBrowserFailure(callbacks, error, code)
+  onError?.(browserFailureText(error), code)
 }
 
 const consumeFrames = async (
@@ -286,6 +316,16 @@ const consumeFrames = async (
   const fail = (moreInfo: IOnDataMoreInfo & { errorMessage: string }) => {
     onData('', false, moreInfo)
     void onCompleted?.(true, moreInfo.errorMessage)
+  }
+
+  const failInBrowser = (error: unknown, moreInfo: IOnDataMoreInfo) => {
+    const errorMessage = browserFailureText(error)
+    const errorCode = isUnansweredRequest(error)
+      ? CLIENT_STREAM_ERROR_CODES.connection
+      : moreInfo.errorCode
+    callbacks.onError?.(errorMessage, errorCode, { ...moreInfo, errorMessage, errorCode })
+    notifyBrowserFailure(callbacks, error, errorCode)
+    void onCompleted?.(true, errorMessage)
   }
 
   /** Returns false when the frame ends the stream with an error. */
@@ -362,41 +402,35 @@ const consumeFrames = async (
   const iterator = (Array.isArray(frames) ? frames.values() : frames[Symbol.asyncIterator]()) as
     | AsyncIterator<unknown>
     | Iterator<unknown>
-  const retireStream = () => {
+  const retireStream = async () => {
     abortController.abort()
-    void iterator.return?.()
+    try {
+      await iterator.return?.()
+    } catch {
+      // Closing a stream can also reject if the request was already aborted.
+    }
   }
   while (true) {
-    if (!isRequestCurrent()) {
-      retireStream()
-      return
-    }
+    if (!isRequestCurrent()) return retireStream()
     let result: IteratorResult<unknown>
     try {
       result = await iterator.next()
     } catch (error) {
-      if (!isRequestCurrent()) {
-        retireStream()
-        return
-      }
-      fail({
+      if (!isRequestCurrent()) return retireStream()
+      failInBrowser(error, {
         conversationId: field(lastFrame, 'conversation_id'),
         messageId: field(lastFrame, 'message_id') ?? '',
-        errorMessage: String(error),
         errorCode: CLIENT_STREAM_ERROR_CODES.streamRead,
       })
       return
     }
-    if (!isRequestCurrent()) {
-      retireStream()
-      return
-    }
+    if (!isRequestCurrent()) return retireStream()
     if (result.done) break
     let shouldContinue: boolean
     try {
       shouldContinue = dispatch(result.value)
     } catch (error) {
-      fail({ conversationId: undefined, messageId: '', errorMessage: String(error) })
+      failInBrowser(error, { conversationId: undefined, messageId: '' })
       shouldContinue = false
     }
     if (!shouldContinue) {
@@ -408,20 +442,34 @@ const consumeFrames = async (
   await onCompleted?.()
 }
 
+// A caller that has already settled its UI can retire a stream without receiving a second,
+// synthetic failure. Ordinary aborts keep their existing error/completion callback contract.
+const stoppedStreams = new WeakSet<AbortController>()
+
+export function abortStoppedStream(controller: AbortController | null) {
+  if (!controller) return
+  stoppedStreams.add(controller)
+  controller.abort()
+}
+
 /**
  * Runs a streaming request made with a generated client and dispatches Dify's events to the
- * callbacks, with the same events, order and error reporting as the legacy `ssePost`/`sseGet`.
+ * callbacks. Failures show a toast unless the caller passes `onNotifyError`.
  */
 export function streamEvents(request: StreamRequest, callbacks: StreamCallbacks): void {
+  const { ownerSignal } = callbacks
+  if (ownerSignal?.aborted) return
+
   const abortController = new AbortController()
-  const isRequestCurrent = callbacks.isPublicAPI ? captureWebAppAuthSession() : () => true
+  const signal = ownerSignal
+    ? AbortSignal.any([ownerSignal, abortController.signal])
+    : abortController.signal
+  const isSessionCurrent = callbacks.isPublicAPI ? captureWebAppAuthSession() : () => true
+  const isRequestCurrent = () =>
+    !ownerSignal?.aborted && !stoppedStreams.has(abortController) && isSessionCurrent()
   callbacks.getAbortController?.(abortController)
-  request(streamRequestOptions(abortController.signal)).then(
+  request(streamRequestOptions(signal)).then(
     (output) => {
-      if (!isRequestCurrent()) {
-        abortController.abort()
-        return
-      }
       void consumeFrames(toFrames(output), callbacks, isRequestCurrent, abortController)
     },
     (error: unknown) => {
@@ -460,8 +508,8 @@ export function streamGeneratorEvents<TPlan, TResult>(
 
   const fail = (error: unknown) => {
     // Aborts are intentional (modal close / regenerate), so they are never surfaced.
-    if (isAbortError(error)) return
-    onError?.(String(error))
+    if (isStreamAbortError(error)) return
+    onError?.(browserFailureText(error))
   }
 
   const run = async () => {

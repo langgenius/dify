@@ -31,6 +31,8 @@ from services.errors.app import WorkflowNotFoundError
 from services.trigger.execution_store import TriggerExecution, TriggerExecutionRef
 from services.workflow.entities import TriggerActor, TriggerData, TriggerWorkflowSnapshot
 
+_DICT_ADAPTER: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
+
 
 class SQLAlchemyWorkflowTriggerLogRepository(WorkflowTriggerLogRepository):
     """
@@ -480,7 +482,7 @@ class SQLAlchemyWorkflowTriggerExecutionRepository:
         abort_reason: str | None,
     ) -> bool:
         # Serialize before acquiring a database connection.
-        serialized_outputs = TypeAdapter(dict[str, Any]).dump_json(dict(outputs)).decode()
+        serialized_outputs = _DICT_ADAPTER.dump_json(dict(outputs)).decode()
         statement = (
             update(WorkflowTriggerLog)
             .where(

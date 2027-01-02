@@ -6,6 +6,7 @@ import type { MessageRating } from '@/models/log'
 import type { TransferMethod } from '@/types/app'
 import type { FileResponse } from '@/types/workflow'
 import { toAgentThoughtItem } from '@/app/components/base/chat/agent-thought'
+import { readHistoryAgentCalls } from '@/app/components/base/chat/chat/agent-call-history'
 import { buildChatItemTree } from '@/app/components/base/chat/utils'
 import { getProcessedFilesFromResponse } from '@/app/components/base/file-uploader/utils'
 import { addFileInfos, sortAgentSorts } from '@/app/components/tools/utils'
@@ -103,6 +104,7 @@ export function getFormattedAgentDebugChatTree(
         word_count: source.word_count ?? 0,
       })),
       isError: item.status === 'error',
+      agent_calls: readHistoryAgentCalls(item),
       agent_thoughts: addFileInfos(
         sortAgentSorts(
           (item.agent_thoughts ?? []).map((thought) =>

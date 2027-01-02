@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import AudioPlayer from './AudioPlayer'
 
 type Props = {
@@ -16,4 +15,4 @@ const AudioGallery = ({ srcs }: Props) => {
   )
 }
 
-export default memo(AudioGallery)
+export default AudioGallery

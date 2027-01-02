@@ -283,6 +283,7 @@ export type ExternalMetricValuesResponse = {
 }
 
 export type ExternalAgentAppReferenceResponse = {
+  agent_id?: string | null
   app_id: string
   icon: string | null
   icon_background: string | null

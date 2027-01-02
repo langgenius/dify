@@ -44,6 +44,8 @@ const fake = setupFakeApi(() => ({
   },
 }))
 
+beforeEach(() => localStorage.removeItem('dify-icon-picker-recent-emojis'))
+
 const initial: EmojiIcon = { type: 'emoji', icon: '😀', background: '#FEF3F2' }
 
 function Harness() {
@@ -205,6 +207,23 @@ it('locks image editing during submission and restores it after failure', async 
   upload.reject(apiError({ status: 503, code: 'UPLOAD_FAILED', message: 'Upload failed' }))
   await expect.element(page.getByRole('alert')).toBeVisible()
   await expect.element(zoom).toBeEnabled()
+
+  // Hiding the tab resizes the cropper, which reports a crop after a delay. Run that delay here.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  ;(page.getByRole('tab', { name: 'app.iconPicker.emoji' }).element() as HTMLElement).click()
+  await new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  vi.runAllTimers()
+  vi.useRealTimers()
+  await expect.element(crop).not.toBeInTheDocument()
+  await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
+  await page.getByRole('tab', { name: 'app.iconPicker.image' }).click()
+  await expect.element(page.getByRole('alert')).toBeVisible()
+
   cropElement.focus()
   await expect.element(crop).toHaveFocus()
   await userEvent.tab()
@@ -212,4 +231,170 @@ it('locks image editing during submission and restores it after failure', async 
   await userEvent.keyboard('{ArrowRight}')
   await expect.element(page.getByRole('alert')).not.toBeInTheDocument()
   client.clear()
+})
+
+it('reaches every emoji of a large catalog from the keyboard', async () => {
+  const client = new QueryClient()
+  onTestFinished(() => client.clear())
+  // The first group ends in a partial row, so moving down crosses into the next group.
+  const sizes = { People: 200, Places: 400 }
+  client.setQueryData(
+    emojiCatalogOptions.queryKey,
+    Object.entries(sizes).map(([label, size]) => ({
+      id: label,
+      label,
+      items: Array.from({ length: size }, (_, index) => ({
+        emoji: `${label[1]}${index}`,
+        label: `${label} ${index}`,
+        version: 1,
+      })),
+    })),
+  )
+  await render(
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>,
+  )
+  await page.getByRole('button', { name: 'Choose', exact: true }).click()
+  const grid = page.getByRole('grid', { name: 'app.iconPicker.emoji' })
+  const input = page.getByRole('combobox', { name: 'app.iconPicker.search' })
+  await expect.element(grid).toHaveAttribute('aria-rowcount', '68')
+  await expect.element(grid.getByRole('gridcell', { name: 'People 0', exact: true })).toBeVisible()
+  expect(grid.getByRole('gridcell').all().length).toBeLessThan(200)
+
+  await userEvent.keyboard('{ArrowDown>30/}')
+  const target = grid
+    .getByRole('rowgroup', { name: 'Places' })
+    .getByRole('gridcell', { name: 'Places 54', exact: true })
+  await expect.element(target).toBeInViewport({ ratio: 1 })
+  await expect.element(input).toHaveAttribute('aria-activedescendant', target.element().id)
+  await expect
+    .element(
+      grid
+        .getByRole('row')
+        .filter({ has: page.getByRole('gridcell', { name: 'Places 54', exact: true }) }),
+    )
+    .toHaveAttribute('aria-rowindex', '30')
+
+  // Scrolling away keeps the highlight, so the next key continues from it.
+  grid.element().scrollTo({ top: 0 })
+  await expect
+    .element(grid.getByRole('gridcell', { name: 'People 0', exact: true }))
+    .toBeInViewport()
+  await userEvent.keyboard('{ArrowDown}')
+  const next = grid.getByRole('gridcell', { name: 'Places 63', exact: true })
+  await expect.element(next).toBeInViewport({ ratio: 1 })
+  await userEvent.keyboard('{Enter}')
+  await page.getByRole('button', { name: 'app.iconPicker.ok' }).click()
+  await expect.element(page.getByRole('status', { name: 'Saved icon' })).toHaveTextContent('l63')
+})
+
+async function openLargeCatalog() {
+  const client = new QueryClient()
+  onTestFinished(() => client.clear())
+  client.setQueryData(emojiCatalogOptions.queryKey, [
+    {
+      id: 'faces',
+      label: 'Faces',
+      items: Array.from({ length: 600 }, (_, index) => ({
+        emoji: `f${index}`,
+        label: `Face ${index}`,
+        version: 1,
+      })),
+    },
+  ])
+  await render(
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>,
+  )
+  await page.getByRole('button', { name: 'Choose', exact: true }).click()
+  const grid = page.getByRole('grid', { name: 'app.iconPicker.emoji' })
+  const cell = (index: number) => grid.getByRole('gridcell', { name: `Face ${index}`, exact: true })
+  await expect.element(cell(0)).toBeVisible()
+  return { grid, cell }
+}
+
+it('shows search results from the top after scrolling', async () => {
+  const { grid, cell } = await openLargeCatalog()
+  grid.element().scrollTo({ top: 1500 })
+  await expect.element(cell(0)).not.toBeInTheDocument()
+
+  await page.getByRole('combobox', { name: 'app.iconPicker.search' }).fill('Face')
+  await expect.element(cell(0)).toBeInViewport({ ratio: 1 })
+})
+
+it('continues from the hovered emoji after a fast scroll', async () => {
+  const { grid, cell } = await openLargeCatalog()
+  grid.element().scrollTo({ top: 1000 })
+  await expect.element(cell(297)).toBeInViewport({ ratio: 1 })
+  await cell(297).hover()
+  await expect.element(cell(297)).toHaveAttribute('data-highlighted')
+
+  await userEvent.wheel(cell(297), { delta: { y: 600 } })
+  await expect.element(cell(450)).toBeInViewport()
+  await userEvent.keyboard('{ArrowDown}')
+  await expect.element(cell(306)).toBeInViewport({ ratio: 1 })
+  await expect.element(cell(306)).toHaveAttribute('data-highlighted')
+})
+
+it('keeps the chosen emoji when Enter follows the pointer leaving the list', async () => {
+  const { cell } = await openLargeCatalog()
+  await cell(2).click()
+  await cell(12).hover()
+  await expect.element(cell(12)).toHaveAttribute('data-highlighted')
+  await page.getByRole('button', { name: 'app.iconPicker.ok' }).hover()
+  await expect.element(cell(12)).not.toHaveAttribute('data-highlighted')
+
+  await userEvent.keyboard('{Enter}')
+  await page.getByRole('button', { name: 'app.iconPicker.ok' }).click()
+  await expect.element(page.getByRole('status', { name: 'Saved icon' })).toHaveTextContent('f2')
+})
+
+it('does not overlap rows when the browser font size is larger', async () => {
+  document.documentElement.style.fontSize = '20px'
+  onTestFinished(() => {
+    document.documentElement.style.fontSize = ''
+  })
+  const { cell } = await openLargeCatalog()
+  const bottom = cell(0).element().getBoundingClientRect().bottom
+  expect(cell(9).element().getBoundingClientRect().top).toBeGreaterThanOrEqual(bottom)
+})
+
+it('returns to the same emojis after visiting another tab', async () => {
+  const { grid, cell } = await openLargeCatalog()
+  grid.element().scrollTo({ top: 1000 })
+  await expect.element(cell(297)).toBeInViewport({ ratio: 1 })
+  const top = cell(297).element().getBoundingClientRect().top
+
+  // Rows are measured only once scrolling has settled, which the second visit is sure to follow.
+  for (let visit = 0; visit < 2; visit++) {
+    await page.getByRole('tab', { name: 'app.iconPicker.image' }).click()
+    await expect.element(cell(297)).not.toBeInTheDocument()
+    await page.getByRole('tab', { name: 'app.iconPicker.emoji' }).click()
+    await expect.element(cell(297)).toBeInViewport()
+  }
+  expect(cell(297).element().getBoundingClientRect().top).toBe(top)
+})
+
+it('returns to the same emojis after leaving the tab in the middle of a scroll', async () => {
+  const { grid, cell } = await openLargeCatalog()
+  const nextFrames = () =>
+    new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  const imageTab = page.getByRole('tab', { name: 'app.iconPicker.image' }).element() as HTMLElement
+  // The end of a scroll is detected after a delay. Let that delay run out while the tab is hidden.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  grid.element().scrollTo({ top: 1000 })
+  await nextFrames()
+  imageTab.click()
+  await nextFrames()
+  vi.advanceTimersByTime(1000)
+  vi.useRealTimers()
+  await expect.element(cell(297)).not.toBeInTheDocument()
+
+  await page.getByRole('tab', { name: 'app.iconPicker.emoji' }).click()
+  await expect.element(cell(297)).toBeInViewport()
 })

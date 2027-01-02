@@ -1,18 +1,34 @@
 """Immutable external full-text indexes, routed exclusively by Dify VECTOR_STORE.
 
 SQL in KnowledgeFS supplies the exact authorized published IDs. This bridge
-owns indexing/ranking only; no provider may broaden that supplied scope.
+owns indexing and bounded recall. No provider may broaden that supplied scope.
 """
 
 import hashlib
 import json
 from contextlib import contextmanager, suppress
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
+from services.knowledge_fs.search_ids import NATIVE_WINDOW, AuthorizedIds, Identifier, search_windows
 from services.knowledge_fs.text_store_diagnostics import text_backend_stage
-from services.knowledge_fs.vector_store import Identifier, VectorResult, VectorStoreUnavailableError
+from services.knowledge_fs.vector_store import VectorStoreUnavailableError
+
+
+class TextMatch(TypedDict):
+    """Unscored native text filters return only the authorized ID."""
+
+    id: str
+    score: NotRequired[float]
+
+
+class TextResult(TypedDict):
+    points: list[dict[str, Any]]
+    matches: list[TextMatch]
+    match_batches: NotRequired[list[list[TextMatch]]]
+
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -21,7 +37,7 @@ if TYPE_CHECKING:
     from services.knowledge_fs.text_search_deadline import TextSearchDeadline
 
     class TextClient(Protocol):
-        def execute(self, payload: "TextPayload") -> VectorResult: ...
+        def execute(self, payload: "TextPayload") -> TextResult: ...
 
 
 class TextScope(BaseModel):
@@ -56,13 +72,32 @@ class TextPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation: Literal["upsert", "get", "search", "delete"]
     scope: TextScope
+    # An old Dify bridge rejects this additional key before it can create a v2 index
+    # with whitespace tokenization. Legacy indexes keep the original wire format.
+    text_format: Literal["raw"] | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None,
+        exclude_if=lambda value: value is None,
+        description="Required for database-fts@2 and omitted for legacy indexes.",
+    )
     points: list[TextPoint] = Field(default_factory=list, max_length=64)
-    ids: list[Identifier] = Field(default_factory=list, max_length=2048)
-    query: str = Field(default="", max_length=8192)
+    ids: AuthorizedIds = Field(default_factory=list)
+    query: str = Field(
+        default="",
+        max_length=32_000,
+        description="Up to 16,000 raw characters or 32,000 characters after legacy separator expansion.",
+    )
     limit: int = Field(default=10, ge=1, le=256)
 
     @model_validator(mode="after")
     def validate_operation(self) -> "TextPayload":
+        """Admit only bounded operations with a format matching the immutable index version."""
+        if self.scope.index_version == "database-fts@2":
+            if self.text_format != "raw":
+                raise ValueError("Native text indexes require the raw text format")
+            if len(self.query) > 16_000:
+                raise ValueError("Native text search exceeds the query length limit")
+        elif "text_format" in self.model_fields_set:
+            raise ValueError("Legacy text indexes do not accept a text format")
         if self.operation == "upsert":
             if not self.points or self.ids or self.query or len({p.id for p in self.points}) != len(self.points):
                 raise ValueError("Upsert requires unique text points only")
@@ -117,20 +152,44 @@ def configured_text_client(
 
             if not isinstance(native, QdrantClient):
                 raise VectorStoreUnavailableError("Invalid configured full-text backend")
-            yield QdrantTextStore(native)
+            yield QdrantTextStore(
+                native,
+                grpc_timeout=min(dify_config.QDRANT_CLIENT_TIMEOUT or 20, 60)
+                if dify_config.QDRANT_GRPC_ENABLED
+                else None,
+            )
         else:
             raise VectorStoreUnavailableError("Configured backend does not support full-text indexes")
 
 
-def execute_text_request(client: "TextClient", payload: TextPayload) -> VectorResult:
+def execute_text_request(
+    client: "TextClient", payload: TextPayload, deadline: "TextSearchDeadline | None" = None
+) -> TextResult:
+    """Run a validated operation, retaining per-window checks and order for packed search."""
+    # Keep each native request inside its original authorization and result limits.
+    # One failed window invalidates the entire response, including earlier hits.
+    if len(payload.ids) > NATIVE_WINDOW:
+        return {
+            "points": [],
+            "matches": [],
+            "match_batches": [
+                _execute_window(client, payload.model_copy(update={"ids": window}))["matches"]
+                for window in search_windows(payload.ids, deadline)
+            ],
+        }
+    return _execute_window(client, payload)
+
+
+def _execute_window(client: "TextClient", payload: TextPayload) -> TextResult:
+    """Execute one validated native window. Reject provider failures before merging any hits."""
     with text_backend_stage(payload.operation):
         result = client.execute(payload)
     with text_backend_stage("validate_response"):
         return _validate_text_result(result, payload)
 
 
-def _validate_text_result(result: VectorResult, payload: TextPayload) -> VectorResult:
-    # Validate backend results at the trust boundary, including readback checksums.
+def _validate_text_result(result: TextResult, payload: TextPayload) -> TextResult:
+    """Require verified readbacks and uniformly scored or unscored authorized hits."""
     if payload.operation == "get":
         ids: set[str] = set()
         for point in result["points"]:
@@ -144,8 +203,13 @@ def _validate_text_result(result: VectorResult, payload: TextPayload) -> VectorR
         if len(result["matches"]) > payload.limit:
             raise VectorStoreUnavailableError("Unexpected full-text result count")
         seen: set[str] = set()
+        scored = payload.text_format is None or any("score" in match for match in result["matches"])
         for match in result["matches"]:
-            if match["id"] not in payload.ids or match["id"] in seen or not math.isfinite(match["score"]):
+            if match["id"] not in payload.ids or match["id"] in seen:
                 raise VectorStoreUnavailableError("Unexpected full-text match")
+            if scored:
+                score = match.get("score")
+                if not isinstance(score, (int, float)) or isinstance(score, bool) or not math.isfinite(score):
+                    raise VectorStoreUnavailableError("Invalid full-text score")
             seen.add(match["id"])
     return result

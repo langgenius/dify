@@ -1,5 +1,6 @@
 import type { GetFeaturesResponse } from '@dify/contracts/api/console/features/types.gen'
 import type { ReactFlowInstance } from 'reactflow'
+import type { TestEditorResource } from '@/app/components/workflow/editor-resource/__tests__/fixture-resource'
 import type { ToolAuthorizationData } from '@/app/components/workflow/nodes/tool/authorization-config'
 import type { ToolNodeType } from '@/app/components/workflow/nodes/tool/types'
 import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
@@ -99,8 +100,15 @@ function authorizationData(data: Partial<ToolNodeType>): ToolAuthorizationData {
 async function setup(
   enabled: boolean,
   saved: Partial<ToolNodeType> = {},
-  featureRequest?: Promise<GetFeaturesResponse>,
-  readOnly = false,
+  {
+    featureRequest,
+    readOnly = false,
+    resource,
+  }: {
+    featureRequest?: Promise<GetFeaturesResponse>
+    readOnly?: boolean
+    resource?: TestEditorResource
+  } = {},
 ) {
   const { queryClient, wrapper: ConsoleProviders } = createConsoleQueryWrapper({
     features: { end_user_auth_enabled: enabled },
@@ -113,7 +121,7 @@ async function setup(
     hooksStoreProps: { doSyncWorkflowDraft: vi.fn(async () => ({ hash: 'saved', updatedAt: 1 })) },
   })
   onTestFinished(() => stores.store.getState().debouncedSyncWorkflowDraft.cancel?.())
-  const WorkflowProviders = createWorkflowWrapper(stores, undefined, queryClient)
+  const WorkflowProviders = createWorkflowWrapper(stores, undefined, queryClient, resource)
   const { wrapper: UrlState } = createNuqsTestWrapper()
   const featureResponse = queryClient.getQueryData(consoleQuery.features.get.queryKey())
   if (!featureResponse) throw new Error('Expected the initial feature response fixture')
@@ -158,6 +166,16 @@ async function setup(
       reuse_node_id: undefined,
     },
   })
+  const appUserSource = createNode({
+    id: 'app-user-source',
+    type: 'default',
+    data: {
+      ...node.data,
+      title: 'App user source',
+      credential_source: ToolCredentialSource.EndUser,
+      end_user_auth: { allowed_credential_types: ['api-key'], purpose: 'Source purpose' },
+    },
+  })
   const screen = await render(
     <ConsoleProviders>
       <WorkflowProviders>
@@ -165,7 +183,7 @@ async function setup(
           <TooltipProvider>
             <ReactFlowProvider>
               <div style={{ width: 800, height: 1 }}>
-                <ReactFlow defaultNodes={[node, sourceNode]} defaultEdges={[]} />
+                <ReactFlow defaultNodes={[node, sourceNode, appUserSource]} defaultEdges={[]} />
               </div>
               <GraphBoundary />
               <section aria-label="Current node authorization">
@@ -258,6 +276,44 @@ it('exposes all three authorization modes when the Console feature flag is enabl
   await expect.poll(() => readAuthorization().credential_source).toBe(ToolCredentialSource.EndUser)
 })
 
+// spec: credential-management/knowledge-pipelines-and-snippets-exclude-app-user-authorization
+it.each([
+  { kind: 'knowledge-pipeline', pipelineId: 'pipeline-1' },
+  { kind: 'snippet', snippetId: 'snippet-1' },
+] as const)(
+  'hides App user in a $kind and keeps workspace authorization and reuse available',
+  async (resource) => {
+    const saved = {
+      credential_source: ToolCredentialSource.EndUser,
+      end_user_auth: { allowed_credential_types: ['api-key' as const], purpose: 'Saved purpose' },
+      test_credential_id: 'saved-test-key',
+    }
+    const { screen, readAuthorization } = await setup(true, saved, { resource })
+    const panel = screen.getByRole('region', { name: 'Current node authorization' })
+    await expect
+      .element(panel.getByRole('tab', { name: 'plugin.auth.workspaceAuth' }))
+      .toHaveAttribute('aria-selected', 'true')
+    await expect
+      .element(panel.getByRole('tab', { name: 'plugin.auth.appUserAuth' }))
+      .not.toBeInTheDocument()
+    expect(readAuthorization()).toEqual(authorizationData(saved))
+
+    await panel.getByRole('button', { name: /Workspace connection/ }).click()
+    await screen.getByRole('button', { name: /^Replacement connection/ }).click()
+    await expect.poll(() => readAuthorization().credential_id).toBe('replacement-key')
+
+    await panel.getByRole('tab', { name: 'plugin.auth.reuseFromNode' }).click()
+    await panel.getByRole('combobox', { name: 'plugin.auth.reuse.selectNode' }).click()
+    const source = screen.getByRole('option', { name: /Source tool/ })
+    await expect.element(source).toBeVisible()
+    await expect
+      .element(screen.getByRole('option', { name: /App user source/ }))
+      .not.toBeInTheDocument()
+    await source.click()
+    await expect.poll(() => readAuthorization().reuse_node_id).toBe('available-source')
+  },
+)
+
 it('waits for the Console feature response before exposing any authorization controls', async () => {
   const response = createDeferred<GetFeaturesResponse>()
   const saved = {
@@ -265,7 +321,9 @@ it('waits for the Console feature response before exposing any authorization con
     end_user_auth: { allowed_credential_types: ['api-key' as const], purpose: 'Existing purpose' },
     test_credential_id: 'saved-test-key',
   }
-  const { screen, featureResponse, readAuthorization } = await setup(true, saved, response.promise)
+  const { screen, featureResponse, readAuthorization } = await setup(true, saved, {
+    featureRequest: response.promise,
+  })
   const panel = screen.getByRole('region', { name: 'Current node authorization' })
   try {
     await expect
@@ -320,7 +378,7 @@ it('makes App User Auth fields read-only in a read-only workflow', async () => {
     },
     test_credential_id: 'saved-test-key',
   }
-  const { screen } = await setup(true, saved, undefined, true)
+  const { screen } = await setup(true, saved, { readOnly: true })
   const panel = screen.getByRole('region', { name: 'Current node authorization' })
   const description = panel.getByRole('textbox', {
     name: 'plugin.auth.appUser.connectionDescription',
@@ -346,8 +404,7 @@ it('shows the saved reuse source without allowing it to change in a read-only wo
       credential_source: ToolCredentialSource.ReuseNode,
       reuse_node_id: 'available-source',
     },
-    undefined,
-    true,
+    { readOnly: true },
   )
   const panel = screen.getByRole('region', { name: 'Current node authorization' })
   const source = panel.getByRole('combobox', { name: 'plugin.auth.reuse.selectNode' })

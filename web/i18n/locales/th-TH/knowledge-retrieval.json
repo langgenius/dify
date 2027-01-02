@@ -30,6 +30,7 @@
   "retrievalTest.quality": "คุณภาพ",
   "retrievalTest.queryImages": "รูปภาพคำค้น",
   "retrievalTest.queryPlaceholder": "ป้อนคำค้นเพื่อทดสอบการค้นคืน…",
+  "retrievalTest.recordCount": "{{count}} ส่วน",
   "retrievalTest.recordSummary": "{{count}} ส่วนใน {{duration}}",
   "retrievalTest.records": "ประวัติ",
   "retrievalTest.removeImage": "นำ {{name}} ออก",

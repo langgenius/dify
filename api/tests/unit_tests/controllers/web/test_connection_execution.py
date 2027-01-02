@@ -52,8 +52,17 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> ConnectionHarness:
     return make_harness(sqlite_session_factory)
 
 
+@pytest.fixture(scope="module")
+def _connection_execution_app() -> Flask:
+    app = Flask(__name__)
+    app.config["TESTING"] = True
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture(params=[("/api/workflows/run", AppMode.WORKFLOW), ("/api/chat-messages", AppMode.ADVANCED_CHAT)])
 def client(
+    _connection_execution_app: Flask,
     request: pytest.FixtureRequest,
     harness: ConnectionHarness,
     monkeypatch: pytest.MonkeyPatch,
@@ -75,11 +84,8 @@ def client(
 
     monkeypatch.setattr(wraps, "decode_jwt_token", identity)
     monkeypatch.setattr(controller_session.session_factory, "create_session", harness.sessions)
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.extensions["application_services"] = application_service_graph
-    app.register_blueprint(bp)
-    with app.test_client() as http:
+    monkeypatch.setitem(_connection_execution_app.extensions, "application_services", application_service_graph)
+    with _connection_execution_app.test_client() as http:
         yield http, path
 
 

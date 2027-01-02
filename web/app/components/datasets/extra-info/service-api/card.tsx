@@ -4,9 +4,9 @@ import { DialogTrigger } from '@langgenius/dify-ui/dialog'
 import { PopoverClose } from '@langgenius/dify-ui/popover'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { CopyFeedback } from '@/app/components/base/copy-feedback'
 import { useDatasetApiAccessUrl } from '@/hooks/use-api-access-url'
-import Link from '@/next/link'
 
 type CardProps = {
   apiBaseUrl: string
@@ -61,7 +61,7 @@ export function ServiceApiCard({ apiBaseUrl, apiReferenceUrl, canManageApiKey }:
               render={
                 <Button
                   variant="ghost"
-                  size="small"
+                  size="sm"
                   className="text-text-tertiary"
                   disabled={!canManageApiKey}
                 />
@@ -75,10 +75,10 @@ export function ServiceApiCard({ apiBaseUrl, apiReferenceUrl, canManageApiKey }:
           </span>
         </PopoverClose>
         <Link
-          href={referenceUrl}
+          to={referenceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className={cn(buttonVariants({ variant: 'ghost', size: 'small' }), 'text-text-tertiary')}
+          className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-text-tertiary')}
         >
           <span aria-hidden className="i-ri-book-open-line size-3.5 shrink-0" />
           <span className="system-xs-medium">

@@ -456,6 +456,7 @@ class TestKnowledgeFsProductControllersCases:
             json={
                 "activeDocumentIds": [],
                 "activeEntityIds": [],
+                "filters": {"documentTypes": ["pdf"], "tags": ["manual"]},
                 "knowledgeSpaceId": "space-1",
                 "mode": "fast",
                 "query": "hello",
@@ -477,7 +478,11 @@ class TestKnowledgeFsProductControllersCases:
         call = facade.stream_query.last_call.kwargs
         assert call["capability_token"] == "capability-token"
         assert call["trace_id"] == "trace-1"
-        assert narrowed(call["payload"], KnowledgeFSAdmittedQueryRequest).knowledge_space_id == "space-1"
+        payload = narrowed(call["payload"], KnowledgeFSAdmittedQueryRequest)
+        assert payload.knowledge_space_id == "space-1"
+        assert payload.filters is not None
+        assert payload.filters.document_types == ["pdf"]
+        assert payload.filters.tags == ["manual"]
         assert set(call) == {"capability_token", "trace_id", "payload"}
 
     @staticmethod
@@ -500,8 +505,12 @@ class TestKnowledgeFsProductControllersCases:
         with app.test_request_context(headers=headers), pytest.raises(error_type):
             service_resources._stream_capability()
 
+    # spec: knowledge-retrieval/pass-filters-through-admission-and-streaming
     @staticmethod
-    def test_service_query_admission_uses_broker(monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize("filters", [None, {"tags": ["policy"], "documentTypes": ["pdf"]}])
+    def test_service_query_admission_uses_broker(
+        monkeypatch: pytest.MonkeyPatch, filters: dict[str, list[str]] | None
+    ) -> None:
         calls: list[dict[str, object]] = []
         profile = _service_profile("control-1")
         authorization = FakeComponent(authorize=Recorder(profile))
@@ -523,7 +532,7 @@ class TestKnowledgeFsProductControllersCases:
         app = Flask(__name__)
 
         with app.test_request_context(
-            json={"query": "What changed?", "mode": "fast"},
+            json={"query": "What changed?", "mode": "fast", **({"filters": filters} if filters is not None else {})},
             headers={"Authorization": "Bearer dataset-test-key"},
         ):
             post = inspect.unwrap(service_resources.KnowledgeFSServiceQueryAdmissionApi.post)
@@ -532,6 +541,10 @@ class TestKnowledgeFsProductControllersCases:
         assert response["operation_id"] == "createQuery"
         assert response["trace_id"] == "trace-1"
         assert response["request"]["knowledgeSpaceId"] == "space-1"
+        if filters is None:
+            assert "filters" not in response["request"]
+        else:
+            assert response["request"]["filters"] == filters
         assert response["url"] == "https://api.dify.test/v1/knowledge-fs/query-stream"
         assert authorization.authorize.calls == [
             invocation(

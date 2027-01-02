@@ -1,4 +1,3 @@
-'use client'
 import type { FormInputItem } from '../types'
 import { memo } from 'react'
 import InputField from '@/app/components/base/prompt-editor/plugins/hitl-input-block/input-field'

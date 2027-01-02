@@ -31,7 +31,7 @@ const Selector = ({ options, value, onChange, readonly, trigger }: SelectorProps
         <PopoverTrigger
           className="nokey"
           disabled={readonly}
-          render={<Button size="small" variant="ghost-accent" />}
+          render={<Button size="sm" variant="ghost-accent" />}
         >
           {t(($) => $['panel.change'], { ns: 'workflow' })}
         </PopoverTrigger>

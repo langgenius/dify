@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { NodeOutPutVar } from '@/app/components/workflow/types'
 import { describe, expect, it } from 'vite-plus/test'
 import { Type } from '@/app/components/workflow/nodes/llm/types'

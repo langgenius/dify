@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
@@ -7,11 +5,11 @@ import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import { useAtomValue, useSetAtom } from 'jotai'
 import { useState } from 'react'
+import { useLocation } from 'react-router'
 import AccountSection from '@/app/components/main-nav/components/account-section'
 import ContactSupport from '@/app/components/main-nav/components/contact-support'
 import { EnvironmentBadge } from '@/app/components/main-nav/components/environment-badge'
 import HelpMenu from '@/app/components/main-nav/components/help-menu'
-import { usePathname } from '@/next/navigation'
 import { DETAIL_SIDEBAR_TOGGLE_HOTKEY } from './hotkeys'
 import { detailSidebarModeAtom, setDetailSidebarModeAtom } from './state'
 
@@ -50,7 +48,7 @@ export function DetailSidebarFrame({
   const compact = useMediaQuery('(width < 48rem)', {})
   const storedMode = useAtomValue(detailSidebarModeAtom)
   const setStoredMode = useSetAtom(setDetailSidebarModeAtom)
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const [compactExpandedOn, setCompactExpandedOn] = useState<{ pathname: string } | null>(null)
   const compactExpanded = compactExpandedOn?.pathname === pathname
   const [hoverPreviewOpen, setHoverPreviewOpen] = useState(false)

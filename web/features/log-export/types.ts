@@ -38,7 +38,8 @@ export type LogExportCounts = {
 
 export type LastLogExportDetails = {
   task: LogExportLatestTask
-  fileUrl?: string
+  onDownload?: () => void
+  downloading?: boolean
   start?: string | null
   end?: string | null
   keyword?: string | null

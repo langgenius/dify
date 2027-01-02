@@ -1,5 +1,3 @@
-'use client'
-
 type AuthorizationOptions = {
   signal?: AbortSignal
   callbackOrigin?: string

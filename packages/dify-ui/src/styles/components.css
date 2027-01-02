@@ -1,37 +1,60 @@
 [data-dify-spinner] > rect {
-  animation: dify-spinner-opacity 2s linear infinite;
+  animation: dify-spinner-opacity 0.8s linear infinite;
 }
 
 [data-dify-spinner] > rect:nth-child(2) {
-  animation-delay: 0.5s;
+  animation-delay: -0.6s;
 }
 [data-dify-spinner] > rect:nth-child(3) {
-  animation-delay: 1s;
+  animation-delay: -0.4s;
 }
 [data-dify-spinner] > rect:nth-child(4) {
-  animation-delay: 1.5s;
+  animation-delay: -0.2s;
 }
 
 @keyframes dify-spinner-opacity {
-  0% {
-    opacity: 0;
-  }
-  25% {
-    opacity: 0.1;
-  }
-  50% {
-    opacity: 0.2;
-  }
-  75% {
-    opacity: 0.5;
-  }
+  0%,
   100% {
     opacity: 1;
+  }
+  25% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 0.25;
+  }
+  75% {
+    opacity: 0.15;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   [data-dify-spinner] > rect {
     animation: none;
+  }
+}
+
+/* Outside every layer, so utilities on a skeleton or its parents do not change its look. */
+[data-dify-skeleton] {
+  background-color: color-mix(in oklab, var(--color-text-quaternary) 20%, transparent);
+  animation: dify-skeleton-pulse 2s ease-in-out 1s infinite;
+}
+
+@keyframes dify-skeleton-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-dify-skeleton] {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-dify-skeleton] {
+    background-color: GrayText;
+    forced-color-adjust: none;
   }
 }

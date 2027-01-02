@@ -1,9 +1,7 @@
 import type { StateCreator } from 'zustand'
-import type { WorkflowAppDraftSliceShape } from './draft-slice'
 import type { Shape } from '@/app/components/workflow/store/workflow'
-import { createWorkflowAppDraftSlice } from './draft-slice'
 
-export type WorkflowSliceShape = WorkflowAppDraftSliceShape & {
+export type WorkflowSliceShape = {
   notInitialWorkflow: boolean
   setNotInitialWorkflow: (notInitialWorkflow: boolean) => void
   shouldAutoOpenStartNodeSelector: boolean
@@ -26,7 +24,6 @@ export const createWorkflowSlice: StateCreator<
 > = (...args) => {
   const [set] = args
   return {
-    ...createWorkflowAppDraftSlice(...args),
     notInitialWorkflow: false,
     setNotInitialWorkflow: (notInitialWorkflow) => set(() => ({ notInitialWorkflow })),
     shouldAutoOpenStartNodeSelector: false,

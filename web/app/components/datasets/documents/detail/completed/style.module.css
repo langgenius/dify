@@ -1,17 +1,17 @@
 @reference "../../../../../styles/globals.css";
 
 .docSearchWrapper {
-  @apply sticky -top-3 z-[11] mb-3 flex w-full flex-wrap items-center justify-between gap-y-1 pr-3;
+  @apply sticky -top-3 z-11 mb-3 flex w-full flex-wrap items-center justify-between gap-y-1 pr-3;
 }
 .listContainer {
   height: calc(100% - 3.25rem);
-  @apply box-border pb-[30px];
+  @apply box-border pb-7.5;
 }
 .cardWrapper {
-  @apply grid min-w-[902px] grid-cols-3 gap-4 last:mb-[30px];
+  @apply grid min-w-225.5 grid-cols-3 gap-4 last:mb-7.5;
 }
 .segWrapper {
-  @apply box-border flex h-[180px] w-full flex-col rounded-xl border border-transparent bg-background-section px-4 pt-4 hover:cursor-pointer hover:border-components-panel-border hover:bg-components-panel-bg hover:shadow-lg xl:min-w-[290px];
+  @apply box-border flex h-45 w-full flex-col rounded-xl border border-transparent bg-background-section px-4 pt-4 hover:cursor-pointer hover:border-components-panel-border hover:bg-components-panel-bg hover:shadow-lg xl:min-w-72.5;
 }
 .segTitleWrapper {
   @apply flex items-center justify-between;
@@ -27,7 +27,7 @@
   @apply hidden pt-2 text-xs text-text-tertiary;
 }
 .segDataText {
-  @apply max-w-[80px] truncate;
+  @apply max-w-20 truncate;
 }
 .chartLinkText {
   background: linear-gradient(to left, var(--color-components-panel-bg), 90%, transparent);
@@ -47,10 +47,10 @@
   @apply mt-1 mb-2 text-xs text-text-tertiary uppercase;
 }
 .keywordWrapper {
-  @apply flex max-h-[200px] w-full flex-wrap overflow-auto text-text-secondary;
+  @apply flex max-h-50 w-full flex-wrap overflow-auto text-text-secondary;
 }
 .keyword {
-  @apply mr-1 mb-2 max-h-[100px] max-w-[200px] overflow-y-auto rounded-lg border border-divider-regular px-2 py-1 text-sm whitespace-pre-line last:mr-0;
+  @apply mr-1 mb-2 max-h-25 max-w-50 overflow-y-auto rounded-lg border border-divider-regular px-2 py-1 text-sm whitespace-pre-line last:mr-0;
 }
 .hashText {
   @apply inline-block w-48 truncate;
@@ -142,5 +142,5 @@
   @apply mb-3 flex h-12 w-12 items-center justify-center rounded-xl border-[0.5px] border-divider-subtle;
 }
 .warningIcon {
-  @apply h-[22px] w-[22px] fill-current text-text-destructive;
+  @apply h-5.5 w-5.5 fill-current text-text-destructive;
 }

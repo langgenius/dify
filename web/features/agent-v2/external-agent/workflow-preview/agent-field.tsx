@@ -68,7 +68,7 @@ export function ExternalAgentField({
             render={
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 disabled={isChanging || readOnly}
                 className="text-text-tertiary"
               />

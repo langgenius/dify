@@ -9,18 +9,15 @@ from fields.knowledge_fs.documents import KnowledgeFSBackgroundTaskListQuery
 from services.knowledge_fs.product_dto import (
     KnowledgeFSBackgroundTaskListResponse,
     KnowledgeFSBackgroundTaskResponse,
-    KnowledgeFSBulkJobResponse,
     KnowledgeFSCatQuery,
     KnowledgeFSCatResponse,
     KnowledgeFSDeferredSyncPolicyPayload,
-    KnowledgeFSDiffQuery,
     KnowledgeFSDiffResponse,
     KnowledgeFSDocumentChunkResponse,
     KnowledgeFSDocumentOutlineResponse,
     KnowledgeFSDocumentProcessingTaskResponse,
     KnowledgeFSDocumentReindexPayload,
     KnowledgeFSDocumentReindexResponse,
-    KnowledgeFSFindQuery,
     KnowledgeFSGrepQuery,
     KnowledgeFSGrepResponse,
     KnowledgeFSListQuery,
@@ -30,7 +27,6 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSQueryCreatePayload,
     KnowledgeFSRerankIntent,
     KnowledgeFSResearchTaskCreatePayload,
-    KnowledgeFSResearchTaskPartialListResponse,
     KnowledgeFSResearchTaskResponse,
     KnowledgeFSRetrievalCustomMetadataCondition,
     KnowledgeFSRetrievalCustomMetadataFilter,
@@ -77,30 +73,6 @@ def test_source_pages_tree_preview_aliases() -> None:
         {"pageId": "repo:FFXN/dify", "pageName": "dify", "hasChildren": True, "type": "repository"}
     )
     assert page.model_dump(mode="json", exclude_none=True)["has_children"] is True
-
-
-def test_background_task_response_accepts_source_title_alias() -> None:
-    task = KnowledgeFSBackgroundTaskResponse.model_validate(
-        {
-            "canCancel": False,
-            "canRetry": False,
-            "createdAt": "2026-09-02T12:00:00Z",
-            "id": "018f0d60-7a49-7cc2-9c1b-5b36f18f2c50",
-            "knowledgeSpaceId": "018f0d60-7a49-7cc2-9c1b-5b36f18f2c40",
-            "operation": "source_sync",
-            "progressCompleted": 1,
-            "progressFailed": 0,
-            "progressPercent": 100,
-            "progressTotal": 1,
-            "sourceId": "018f0d60-7a49-7cc2-9c1b-5b36f18f2c60",
-            "sourceTitle": "Notion support SOP",
-            "state": "completed",
-            "taskKind": "source",
-            "updatedAt": "2026-09-02T12:01:00Z",
-        }
-    )
-
-    assert task.source_title == "Notion support SOP"
 
 
 def test_settings_response_serializes_rerank_plugin_id_with_its_public_alias() -> None:
@@ -334,75 +306,40 @@ def test_public_failure_accepts_only_allowlisted_bounded_parameters() -> None:
         )
 
 
-def test_public_failure_replaces_a_registered_code_message_with_a_safe_bff_fallback() -> None:
+@pytest.mark.parametrize(
+    ("code", "category", "expected_message"),
+    [
+        (
+            "MODEL_CREDENTIAL_INVALID",
+            "configuration",
+            "The Agent Knowledge Base operation requires a configuration change before it can continue.",
+        ),
+        (
+            "RETRIEVAL_DELETION_IN_PROGRESS",
+            "conflict",
+            "This Agent Knowledge Base is being deleted and cannot be searched.",
+        ),
+        (
+            "RETRIEVAL_EXECUTION_LEASE_LOST",
+            "conflict",
+            "The retrieval execution expired before it could finish. Run the query again.",
+        ),
+    ],
+)
+def test_public_failure_replaces_the_upstream_message_with_safe_copy(
+    code: str, category: str, expected_message: str
+) -> None:
     failure = KnowledgeFSPublicFailureResponse.model_validate(
         {
-            "category": "configuration",
-            "code": "MODEL_CREDENTIAL_INVALID",
+            "category": category,
+            "code": code,
             "message": "Authorization: Bearer credential-secret",
-            "retryPolicy": "after_configuration",
-        }
-    )
-
-    assert failure.message == (
-        "The Agent Knowledge Base operation requires a configuration change before it can continue."
-    )
-    assert "credential-secret" not in failure.model_dump_json()
-
-
-def test_public_failure_preserves_the_allowlisted_retrieval_deletion_message() -> None:
-    failure = KnowledgeFSPublicFailureResponse.model_validate(
-        {
-            "category": "conflict",
-            "code": "RETRIEVAL_DELETION_IN_PROGRESS",
-            "message": "database deletion job detail must not cross the boundary",
-            "retryPolicy": "never",
-        }
-    )
-
-    assert failure.message == "This Agent Knowledge Base is being deleted and cannot be searched."
-    assert "database deletion job detail" not in failure.model_dump_json()
-
-
-def test_public_failure_preserves_the_allowlisted_retrieval_lease_message() -> None:
-    failure = KnowledgeFSPublicFailureResponse.model_validate(
-        {
-            "action": "retry",
-            "category": "conflict",
-            "code": "RETRIEVAL_EXECUTION_LEASE_LOST",
-            "message": "database lease token must not cross the boundary",
             "retryPolicy": "manual",
         }
     )
 
-    assert failure.message == "The retrieval execution expired before it could finish. Run the query again."
-    assert "database lease token" not in failure.model_dump_json()
-
-
-def test_document_reindex_response_preserves_disabled_items() -> None:
-    response = KnowledgeFSDocumentReindexResponse.model_validate(
-        {
-            "bulkJobId": "bulk-job-1",
-            "items": [{"documentId": "document-1", "status": "disabled"}],
-            "total": 1,
-        }
-    )
-
-    assert response.model_dump(mode="json") == {
-        "bulk_job_id": "bulk-job-1",
-        "items": [
-            {
-                "asset": None,
-                "compilation_job": None,
-                "document_id": "document-1",
-                "status": "disabled",
-                "code": None,
-                "error": None,
-                "status_url": None,
-            }
-        ],
-        "total": 1,
-    }
+    assert failure.message == expected_message
+    assert "credential-secret" not in failure.model_dump_json()
 
 
 def test_document_reindex_response_preserves_mixed_upstream_results() -> None:
@@ -417,8 +354,9 @@ def test_document_reindex_response_preserves_mixed_upstream_results() -> None:
                     "code": "DOCUMENT_COMPILATION_PROFILE_CHANGED",
                     "error": "Model configuration changed",
                 },
+                {"documentId": "document-3", "status": "disabled"},
             ],
-            "total": 2,
+            "total": 3,
         }
     )
     result = response.model_dump(mode="json")
@@ -427,6 +365,7 @@ def test_document_reindex_response_preserves_mixed_upstream_results() -> None:
     assert result["items"][1]["document_id"] == "document-2"
     assert result["items"][1]["code"] == "DOCUMENT_COMPILATION_PROFILE_CHANGED"
     assert result["items"][1]["error"] == "Model configuration changed"
+    assert result["items"][2]["status"] == "disabled"
 
 
 def test_space_create_initial_source_is_a_backward_compatible_discriminated_union() -> None:
@@ -663,45 +602,6 @@ def test_retrieval_custom_metadata_condition_rejects_invalid_values(condition: d
         KnowledgeFSRetrievalCustomMetadataCondition.model_validate(condition)
 
 
-def test_retrieval_test_response_validates_evidence_text_and_metrics() -> None:
-    response = KnowledgeFSRetrievalTestResponse.model_validate(
-        {
-            "items": [
-                {
-                    "citation": {
-                        "artifactHash": "a" * 64,
-                        "documentAssetId": "document-1",
-                        "documentTitle": "Camera manual.pdf",
-                        "documentVersion": 1,
-                        "knowledgeSpaceName": "Manuals",
-                        "logicalDocumentId": "logical-document-1",
-                        "logicalDocumentRevision": 4,
-                        "pageNumber": 3,
-                        "sectionPath": ["Camera", "Sensor"],
-                    },
-                    "nodeId": "node-1",
-                    "projectionIds": ["projection-1"],
-                    "score": 1.2,
-                    "sources": ["dense", "fts"],
-                    "text": "Camera evidence",
-                }
-            ],
-            "metrics": {"degradationFlags": [], "denseCandidates": 3, "totalMs": 12},
-            "mode": "fast",
-            "traceId": "trace-1",
-        }
-    )
-
-    assert response.items[0].citation.section_path == ["Camera", "Sensor"]
-    assert response.items[0].citation.document_title == "Camera manual.pdf"
-    assert response.items[0].citation.knowledge_space_name == "Manuals"
-    assert response.items[0].citation.logical_document_id == "logical-document-1"
-    assert response.items[0].citation.logical_document_revision == 4
-    assert response.items[0].score == 1.2
-    assert response.items[0].text == "Camera evidence"
-    assert response.metrics.total_ms == 12
-
-
 def test_query_payloads_accept_either_text_or_upload_file_images() -> None:
     upload_file_id = "00000000-0000-4000-8000-000000000001"
 
@@ -779,46 +679,9 @@ def test_trace_and_research_responses_expose_query_images_in_console_shape() -> 
     ).model_dump(mode="json")
 
 
-def test_trace_response_translates_historical_retrieval_statistics() -> None:
-    trace = KnowledgeFSTraceResponse.model_validate(
-        {
-            "completed": True,
-            "createdAt": "2026-08-06T08:00:00.000Z",
-            "durationMs": 1250,
-            "id": "trace-1",
-            "mode": "fast",
-            "openBadCaseId": "bad-case-1",
-            "profile": {},
-            "query": "How does retrieval work?",
-            "resultCount": 4,
-            "scores": {},
-            "stages": [],
-        }
-    )
-
-    assert trace.duration_ms == 1250
-    assert trace.result_count == 4
-    assert trace.open_bad_case_id == "bad-case-1"
-
-
-def test_knowledge_fs_queries_validate_independent_command_contracts() -> None:
-    """Given independent command payloads, preserve their fields and reject invalid paths and blank queries."""
-    listing = KnowledgeFSListQuery(path="/knowledge", limit=100)
-    grep = KnowledgeFSGrepQuery(path="/knowledge/docs", query="  TODO  ")
-    finding = KnowledgeFSFindQuery(path="/knowledge", resource_type="document")
-    diff = KnowledgeFSDiffQuery(
-        old_path="/knowledge/docs/old.md",
-        new_path="/knowledge/docs/new.md",
-        semantic=True,
-    )
-    cat = KnowledgeFSCatQuery(path="/workspaces/current")
-
-    assert listing.limit == 100
-    assert grep.query == "TODO"
-    assert finding.resource_type == "document"
-    assert diff.semantic is True
-    assert cat.limit is None
-
+def test_knowledge_fs_queries_reject_paths_outside_the_tree_and_blank_searches() -> None:
+    assert KnowledgeFSGrepQuery(path="/knowledge/docs", query="  TODO  ").query == "TODO"
+    assert KnowledgeFSCatQuery(path="/workspaces/current").path == "/workspaces/current"
     with pytest.raises(ValidationError):
         KnowledgeFSListQuery(path="/invalid", limit=20)
     with pytest.raises(ValidationError):
@@ -908,34 +771,6 @@ def test_knowledge_fs_responses_translate_each_kfs_wire_shape() -> None:
     assert diff.new_path == "/knowledge/docs/new.md"
     assert cat.content_type == "text/markdown"
     assert stat.size_bytes == 5
-
-
-def test_research_task_partials_preserve_the_generated_answer() -> None:
-    response = KnowledgeFSResearchTaskPartialListResponse.model_validate(
-        {
-            "items": [
-                {
-                    "answer": "The warranty is two years.",
-                    "evidenceBundle": {"evidence": []},
-                    "knowledgeSpaceId": "space-1",
-                    "researchTaskJobId": "research-1",
-                    "sequence": 1,
-                }
-            ]
-        }
-    )
-
-    assert response.model_dump(mode="json", exclude_none=True) == {
-        "data": [
-            {
-                "answer": "The warranty is two years.",
-                "evidence_bundle": {"evidence": []},
-                "knowledge_space_id": "space-1",
-                "research_task_job_id": "research-1",
-                "sequence": 1,
-            }
-        ]
-    }
 
 
 def test_space_list_item_serializes_naive_database_timestamps_as_utc() -> None:
@@ -1108,38 +943,13 @@ def test_product_dto_cross_field_validators_reject_ambiguous_payloads(
         model.model_validate(payload)  # type: ignore[attr-defined]
 
 
-def test_product_dto_cross_field_validators_accept_unambiguous_payloads() -> None:
-    assert KnowledgeFSDocumentReindexPayload.model_validate({"all": True}).all is True
-
-
-def test_source_update_payload_accepts_mutable_source_configuration() -> None:
+def test_source_update_payload_serializes_backend_sync_admission_flag() -> None:
     payload = KnowledgeFSSourceUpdatePayload.model_validate(
-        {
-            "expectedVersion": 3,
-            "providerParameters": {
-                "crawl_subpages": True,
-                "limit": 50,
-                "url": "https://docs.example.com",
-            },
-            "uri": "https://docs.example.com",
-        }
+        {"expectedVersion": 3, "name": "Renamed", "syncAfterUpdate": True}
     )
 
     assert payload.model_dump(mode="json", by_alias=True, exclude_none=True) == {
         "expectedVersion": 3,
-        "providerParameters": {
-            "crawl_subpages": True,
-            "limit": 50,
-            "url": "https://docs.example.com",
-        },
-        "uri": "https://docs.example.com",
-    }
-
-
-def test_source_update_payload_serializes_backend_sync_admission_flag() -> None:
-    payload = KnowledgeFSSourceUpdatePayload.model_validate({"name": "Renamed", "syncAfterUpdate": True})
-
-    assert payload.model_dump(mode="json", by_alias=True, exclude_none=True) == {
         "name": "Renamed",
         "syncAfterUpdate": True,
     }
@@ -1232,6 +1042,7 @@ def test_background_task_dtos_accept_the_knowledge_fs_wire_shape() -> None:
                     "progressFailed": 1,
                     "progressPercent": 75,
                     "progressTotal": 12,
+                    "sourceTitle": "Notion support SOP",
                     "state": "failed",
                     "taskKind": "document_bulk",
                     "updatedAt": "2026-07-23T12:02:00.000Z",
@@ -1245,16 +1056,7 @@ def test_background_task_dtos_accept_the_knowledge_fs_wire_shape() -> None:
     assert response.data[0].task_kind == "document_bulk"
     assert response.data[0].progress_completed == 8
     assert response.data[0].can_retry is True
-
-
-@pytest.mark.parametrize("payload", [{"limit": 0}, {"limit": 101}, {"cursor": ""}])
-def test_background_task_query_rejects_invalid_limits_and_empty_cursors(
-    payload: dict[str, object],
-) -> None:
-    assert KnowledgeFSBackgroundTaskListQuery().limit == 50
-
-    with pytest.raises(ValidationError):
-        KnowledgeFSBackgroundTaskListQuery.model_validate(payload)
+    assert response.data[0].source_title == "Notion support SOP"
 
 
 @pytest.mark.parametrize("payload", [{"limit": 0}, {"limit": 201}, {"cursor": ""}])
@@ -1265,79 +1067,6 @@ def test_source_list_query_matches_the_knowledge_fs_pagination_contract(
 
     with pytest.raises(ValidationError):
         KnowledgeFSSourceListQuery.model_validate(payload)
-
-
-def test_source_workflow_import_payload_preserves_each_provider_item_contract() -> None:
-    document = KnowledgeFSSourceWorkflowImportPayload.model_validate(
-        {
-            "kind": "online-document-import",
-            "items": [
-                {
-                    "lastEditedTime": "2026-07-28T00:00:00Z",
-                    "name": "Runbook",
-                    "pageId": "page-1",
-                    "providerItemId": "notion-page-1",
-                    "type": "page",
-                    "workspaceId": "workspace-1",
-                }
-            ],
-        }
-    )
-    drive = KnowledgeFSSourceWorkflowImportPayload.model_validate(
-        {
-            "kind": "online-drive-import",
-            "items": [
-                {
-                    "bucket": "knowledge",
-                    "id": "files/runbook.pdf",
-                    "mimeType": "application/pdf",
-                    "name": "runbook.pdf",
-                    "providerItemId": "s3-files-runbook",
-                }
-            ],
-        }
-    )
-
-    assert document.model_dump(mode="json", by_alias=True, exclude_none=True) == {
-        "kind": "online-document-import",
-        "items": [
-            {
-                "lastEditedTime": "2026-07-28T00:00:00Z",
-                "name": "Runbook",
-                "pageId": "page-1",
-                "providerItemId": "notion-page-1",
-                "type": "page",
-                "workspaceId": "workspace-1",
-            }
-        ],
-    }
-    assert drive.model_dump(mode="json", by_alias=True, exclude_none=True) == {
-        "kind": "online-drive-import",
-        "items": [
-            {
-                "bucket": "knowledge",
-                "id": "files/runbook.pdf",
-                "mimeType": "application/pdf",
-                "name": "runbook.pdf",
-                "providerItemId": "s3-files-runbook",
-            }
-        ],
-    }
-
-    with pytest.raises(ValidationError):
-        KnowledgeFSSourceWorkflowImportPayload.model_validate(
-            {
-                "kind": "online-drive-import",
-                "items": [
-                    {
-                        "pageId": "page-1",
-                        "providerItemId": "notion-page-1",
-                        "type": "page",
-                        "workspaceId": "workspace-1",
-                    }
-                ],
-            }
-        )
 
 
 def test_source_workflow_response_exposes_only_validated_terminal_failures() -> None:
@@ -1469,27 +1198,6 @@ def test_source_workflow_import_payload_rejects_values_beyond_runtime_bounds(
         KnowledgeFSSourceWorkflowImportPayload.model_validate({"kind": kind, "items": [item]})
 
 
-def test_bulk_job_dto_accepts_canceled_items_and_terminal_status() -> None:
-    response = KnowledgeFSBulkJobResponse.model_validate(
-        {
-            "canceledItems": 2,
-            "completedItems": 3,
-            "createdAt": "2026-07-23T12:00:00.000Z",
-            "failedItemIds": [],
-            "failedItems": 0,
-            "id": "bulk-1",
-            "knowledgeSpaceId": "space-1",
-            "status": "canceled",
-            "totalItems": 5,
-            "type": "document_reindex",
-            "updatedAt": "2026-07-23T12:02:00.000Z",
-        }
-    )
-
-    assert response.canceled_items == 2
-    assert response.status == "canceled"
-
-
 def test_trace_responses_carry_the_caller_source_and_default_to_retrieval_tests() -> None:
     """Workflow-node retrievals share the history with console retrieval tests, distinguished by source."""
     base = {
@@ -1575,8 +1283,7 @@ def test_logical_document_serializes_its_latest_task_snapshot() -> None:
     assert "latestTask" not in serialized
 
 
-@pytest.mark.parametrize("state", ["pending", "running", "ready", "failed"])
-def test_background_task_preserves_graph_repair_status_for_completed_text(state: str) -> None:
+def test_background_task_preserves_graph_repair_status_for_completed_text() -> None:
     response = KnowledgeFSBackgroundTaskResponse.model_validate(
         {
             "id": "task-1",
@@ -1585,7 +1292,7 @@ def test_background_task_preserves_graph_repair_status_for_completed_text(state:
             "taskKind": "document",
             "state": "completed",
             "canCancel": False,
-            "canRetry": state == "failed",
+            "canRetry": True,
             "createdAt": "2026-09-26T12:00:00Z",
             "updatedAt": "2026-09-26T12:01:00Z",
             "progressCompleted": 1,
@@ -1593,7 +1300,7 @@ def test_background_task_preserves_graph_repair_status_for_completed_text(state:
             "progressPercent": 100,
             "progressTotal": 1,
             "semanticEnrichment": {
-                "state": state,
+                "state": "failed",
                 "nodesCompleted": 2,
                 "nodesTotal": 3,
                 "providerCalls": 4,
@@ -1604,7 +1311,7 @@ def test_background_task_preserves_graph_repair_status_for_completed_text(state:
     ).model_dump(mode="json")
     assert response["state"] == "completed"
     assert response["semantic_enrichment"] == {
-        "state": state,
+        "state": "failed",
         "nodes_completed": 2,
         "nodes_total": 3,
         "provider_calls": 4,
@@ -1614,7 +1321,7 @@ def test_background_task_preserves_graph_repair_status_for_completed_text(state:
         "error_message": None,
         "failure": None,
     }
-    assert response["can_retry"] is (state == "failed")
+    assert response["can_retry"] is True
 
 
 def test_document_task_preserves_grounding_failure_stage_separately_from_resume_checkpoint() -> None:

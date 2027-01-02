@@ -2,13 +2,13 @@ import type { FileEntity } from '../../types'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
 import ImageUploaderInChunk from '../index'
 
 const { upload, error } = vi.hoisted(() => ({ upload: vi.fn(), error: vi.fn() }))
-vi.mock('@/app/components/base/file-uploader/utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/app/components/base/file-uploader/utils')>()),
+vi.mock('@/app/components/base/file-uploader/file-upload', () => ({
   fileUpload: (options: unknown) => upload(options),
 }))
 vi.mock('@/app/notifications', () => ({ toast: { error } }))

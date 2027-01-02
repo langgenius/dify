@@ -1,14 +1,17 @@
 import json
 import logging
-from typing import Any, override
+from contextlib import AbstractContextManager
+from typing import Any, Protocol, override
 
 from flask import current_app
+from redis.lock import Lock
 from sqlalchemy.orm import Session
 
 from core.rag.datasource.vdb.field import Field
 from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.embedding.embedding_base import Embeddings
 from dify_vdb_elasticsearch.elasticsearch_vector import (
+    ElasticsearchClientFactory,
     ElasticSearchConfig,
     ElasticSearchVector,
     ElasticSearchVectorFactory,
@@ -19,18 +22,42 @@ from models.dataset import Dataset
 logger = logging.getLogger(__name__)
 
 
+class CollectionCache(Protocol):
+    """The lock and expiring marker used while creating a Japanese index."""
+
+    def lock(self, name: str, *, timeout: int) -> AbstractContextManager[Lock | None]: ...
+
+    def get(self, name: str) -> bytes | str | int | None: ...
+
+    def set(self, name: str, value: int, *, ex: int) -> bool | None: ...
+
+
 class ElasticSearchJaVector(ElasticSearchVector):
+    def __init__(
+        self,
+        index_name: str,
+        config: ElasticSearchConfig,
+        attributes: list,
+        *,
+        client_factory: ElasticsearchClientFactory | None = None,
+        cache: CollectionCache = redis_client,
+    ) -> None:
+        """Initialize the vector and use the supplied cache for collection creation."""
+        super().__init__(index_name, config, attributes, client_factory=client_factory)
+        self._cache: CollectionCache = cache
+
     @override
     def create_collection(
         self,
         embeddings: list[list[float]],
         metadatas: list[dict[Any, Any]] | None = None,
         index_params: dict[str, Any] | None = None,
-    ):
+    ) -> None:
+        """On a cache miss, ensure the index exists before caching its name for one hour."""
         lock_name = f"vector_indexing_lock_{self._collection_name}"
-        with redis_client.lock(lock_name, timeout=20):
+        with self._cache.lock(lock_name, timeout=20):
             collection_exist_cache_key = f"vector_indexing_{self._collection_name}"
-            if redis_client.get(collection_exist_cache_key):
+            if self._cache.get(collection_exist_cache_key):
                 logger.info("Collection %s already exists.", self._collection_name)
                 return
 
@@ -83,10 +110,14 @@ class ElasticSearchJaVector(ElasticSearchVector):
                 }
                 self._client.indices.create(index=self._collection_name, settings=settings, mappings=mappings)
 
-            redis_client.set(collection_exist_cache_key, 1, ex=3600)
+            self._cache.set(collection_exist_cache_key, 1, ex=3600)
 
 
 class ElasticSearchJaVectorFactory(ElasticSearchVectorFactory):
+    def __init__(self, *, client_factory: ElasticsearchClientFactory | None = None) -> None:
+        """Use the configured Elasticsearch connection unless a client factory is supplied."""
+        self._client_factory: ElasticsearchClientFactory | None = client_factory
+
     @override
     def init_vector(
         self, dataset: Dataset, attributes: list, embeddings: Embeddings, *, session: Session | None
@@ -109,4 +140,5 @@ class ElasticSearchJaVectorFactory(ElasticSearchVectorFactory):
                 password=config.get("ELASTICSEARCH_PASSWORD", ""),
             ),
             attributes=[],
+            client_factory=self._client_factory,
         )

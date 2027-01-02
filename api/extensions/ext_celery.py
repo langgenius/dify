@@ -1,15 +1,24 @@
 import logging
 import ssl
+from contextlib import ExitStack
 from datetime import timedelta
-from typing import Any, Final, NotRequired
+from typing import Any, Final, NotRequired, override
 from zoneinfo import ZoneInfo
 
 from celery import Celery, Task
 from celery.schedules import crontab
-from celery.signals import beat_init
+from celery.signals import beat_init, before_task_publish, task_postrun, task_prerun
+from opentelemetry import trace
+from pydantic import BaseModel, Field, field_validator
 from typing_extensions import TypedDict
 
 from configs import dify_config
+from core.logging.context import (
+    get_request_id,
+    is_trace_correlation_suppressed,
+    task_logging_context,
+    validate_request_id,
+)
 from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions.redis_names import normalize_redis_key_prefix
@@ -95,6 +104,82 @@ def _enqueue_initial_community_telemetry_heartbeat(sender: Any, **_: Any) -> Non
 
 
 beat_init.connect(_enqueue_initial_community_telemetry_heartbeat, weak=False)
+
+
+class _CeleryCorrelation(BaseModel):
+    """Validated fields owned by Dify in an otherwise open Celery message header map."""
+
+    request_id: str = Field(default="", alias="X-Request-ID")
+    legacy_request_id: str = Field(default="", alias="request_id")
+    suppress_trace: bool = Field(default=False, alias="dify_suppress_trace_correlation")
+
+    @field_validator("request_id", "legacy_request_id", mode="before")
+    @classmethod
+    def _validate_id(cls, value: object) -> str:
+        return validate_request_id(value)
+
+    @field_validator("suppress_trace", mode="before")
+    @classmethod
+    def _validate_suppression(cls, value: object) -> bool:
+        return value is True
+
+
+_TASK_LOGGING_SCOPE = "_dify_task_logging_scope"
+
+
+class _DifyTask(Task):
+    @override
+    def apply(self, *args: Any, **kwargs: Any) -> Any:
+        """Let eager tasks inherit trace ancestry without mutating their caller's span."""
+        parent = trace.NonRecordingSpan(trace.get_current_span().get_span_context())
+        with trace.use_span(parent):
+            return super().apply(*args, **kwargs)
+
+
+@task_prerun.connect(weak=False)
+def _start_task_logging(sender: object, **_: object) -> None:
+    """Bind delivery correlation, inheriting the caller's ID only for headerless eager tasks."""
+    if isinstance(sender, _DifyTask):
+        request = sender.request
+        correlation = _CeleryCorrelation.model_validate(request.headers or {})
+        request_id = correlation.request_id or correlation.legacy_request_id
+        if request.is_eager and correlation.model_fields_set.isdisjoint({"request_id", "legacy_request_id"}):
+            # Eager delivery bypasses the broker's publish signal.
+            request_id = get_request_id()
+        scope = ExitStack()
+        scope.enter_context(
+            task_logging_context(
+                request_id,
+                suppress_trace_correlation=correlation.suppress_trace
+                or (request.is_eager and is_trace_correlation_suppressed()),
+            )
+        )
+        vars(request)[_TASK_LOGGING_SCOPE] = scope
+
+
+@task_postrun.connect(weak=False)
+def _finish_task_logging(sender: object, **_: object) -> None:
+    """Restore the caller after Celery has recorded success, retry or failure."""
+    if isinstance(sender, _DifyTask):
+        scope = vars(sender.request).pop(_TASK_LOGGING_SCOPE, None)
+        if isinstance(scope, ExitStack):
+            scope.close()
+
+
+@before_task_publish.connect(weak=False)
+def _propagate_request_id(headers: dict[str, object] | None = None, **_: object) -> None:
+    """Preserve explicit delivery correlation and propagate only Dify's validated fields."""
+    if headers is not None:
+        correlation = _CeleryCorrelation.model_validate(headers)
+        outgoing = correlation.model_copy(
+            update={
+                "request_id": correlation.request_id or correlation.legacy_request_id or get_request_id(),
+                "suppress_trace": correlation.suppress_trace or is_trace_correlation_suppressed(),
+            }
+        )
+        for key in ("X-Request-ID", "request_id", "dify_suppress_trace_correlation"):
+            headers.pop(key, None)
+        headers.update(outgoing.model_dump(by_alias=True, exclude_defaults=True))
 
 
 def get_celery_ssl_options() -> CelerySSLOptionsDict | None:
@@ -194,13 +279,20 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
     """
     global _celery_application_created
 
-    class FlaskTask(Task):
+    class FlaskTask(_DifyTask):
         def __call__(self, *args: object, **kwargs: object) -> object:
-            from core.logging.context import init_request_context
+            """Run in the delivery scope or isolate a direct call from its caller."""
+            from extensions.otel.instrumentation import set_correlation_span_attributes
 
-            with app.app_context():
-                # Initialize logging context for this task (similar to before_request in Flask)
-                init_request_context()
+            with ExitStack() as stack:
+                if _TASK_LOGGING_SCOPE not in vars(self.request):
+                    stack.enter_context(
+                        task_logging_context("", suppress_trace_correlation=is_trace_correlation_suppressed())
+                    )
+                    parent = trace.NonRecordingSpan(trace.get_current_span().get_span_context())
+                    stack.enter_context(trace.use_span(parent))
+                stack.enter_context(app.app_context())
+                set_correlation_span_attributes()
                 return self.run(*args, **kwargs)
 
     broker_transport_options = get_celery_broker_transport_options()
@@ -271,6 +363,8 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
 
     imports = [
         "tasks.external_agent_task",
+        "tasks.external_agent_call_task",
+        "tasks.native_agent_call_task",
         "schedule.collect_agent_sandbox_usage",  # optional background provider accounting
         "tasks.async_workflow_tasks",  # trigger workers
         "tasks.collect_agent_resources_task",  # retired Agent resource collection
@@ -288,7 +382,6 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
         "tasks.install_default_plugins_task",  # tenant default plugin installation
         "tasks.refresh_billing_vector_space_task",  # billing vector-space cache refresh
         "tasks.workflow_run_archive_download_tasks",  # workflow-run archive download preparation
-        "tasks.dify_builder_advance_task",  # Dify Builder session advance
         "tasks.log_export_tasks",  # CSV log export preparation
         "tasks.mail_log_export_task",  # CSV log export email
         "tasks.im_message_inbox_tasks",  # durable IM callback processing
@@ -309,6 +402,22 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
 
     # if you add a new task, please add the switch to CeleryScheduleTasksConfig
     beat_schedule: dict[str, CeleryBeatScheduleEntry] = {}
+    if (
+        dify_config.ENABLE_AGENT_CALL_RECOVERY_TASK
+        and dify_config.AGENT_BACKEND_BASE_URL
+        and not dify_config.AGENT_BACKEND_USE_FAKE
+    ):
+        call_interval = dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS
+        beat_schedule["cleanup-retired-agent-call-files"] = {
+            "task": "tasks.native_agent_call_task.cleanup_retired_agent_call_files",
+            "schedule": timedelta(minutes=1),
+            "options": {"queue": "conversation", "expires": 55},
+        }
+        beat_schedule["native-agent-call-recovery"] = {
+            "task": "tasks.native_agent_call_task.recover_native_agent_calls",
+            "schedule": timedelta(seconds=call_interval),
+            "options": {"queue": "conversation", "expires": max(30, call_interval * 2)},
+        }
     if dify_config.ENABLE_LOG_EXPORT_QUEUE_RECOVERY_TASK:
         beat_schedule["log-export-queue-recovery"] = {
             "task": "tasks.log_export_tasks.recover_log_export_queues",
@@ -316,6 +425,13 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
             "options": {"expires": 240},
         }
     if dify_config.EXTERNAL_AGENTS_ENABLED or dify_config.EXTERNAL_AGENTS_DRAIN_WHILE_DISABLED:
+        if dify_config.ENABLE_AGENT_CALL_RECOVERY_TASK:
+            interval = dify_config.AGENT_CALL_RECOVERY_INTERVAL_SECONDS
+            beat_schedule["external-agent-call-recovery"] = {
+                "task": "tasks.external_agent_call_task.recover_external_agent_calls",
+                "schedule": timedelta(seconds=interval),
+                "options": {"queue": "conversation", "expires": max(30, interval * 2)},
+            }
         beat_schedule["external_agent_commands"] = {
             "task": "tasks.external_agent_task.drain_external_commands",
             "schedule": timedelta(seconds=1 if dify_config.EXTERNAL_AGENTS_ENABLED else 5),
@@ -458,12 +574,6 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
         beat_schedule["human_input_form_timeout"] = {
             "task": "human_input_form_timeout.check_and_resume",
             "schedule": timedelta(minutes=dify_config.HUMAN_INPUT_TIMEOUT_TASK_INTERVAL),
-        }
-    if dify_config.ENABLE_DIFY_BUILDER_RECONCILER:
-        imports.append("schedule.dify_builder_reconcile_task")
-        beat_schedule["dify_builder_reconcile"] = {
-            "task": "schedule.dify_builder_reconcile_task.reconcile_interrupted_sessions",
-            "schedule": timedelta(minutes=dify_config.DIFY_BUILDER_RECONCILE_INTERVAL),
         }
     if dify_config.ENABLE_CHECK_UPGRADABLE_PLUGIN_TASK and dify_config.MARKETPLACE_ENABLED:
         imports.extend(("schedule.check_upgradable_plugin_task", "tasks.process_tenant_plugin_autoupgrade_check_task"))

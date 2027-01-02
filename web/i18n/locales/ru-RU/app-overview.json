@@ -20,7 +20,7 @@
   "analysis.tps.title": "Скорость вывода токенов",
   "analysis.userSatisfactionRate.explanation": "Количество лайков на 1000 сообщений. Это указывает на долю ответов, которыми пользователи довольны.",
   "analysis.userSatisfactionRate.title": "Уровень удовлетворенности пользователей",
-  "overview.apiInfo.accessibleAddress": "API Endpoint",
+  "overview.apiInfo.accessibleAddress": "Конечная точка API",
   "overview.apiInfo.doc": "Справочник по API",
   "overview.apiInfo.title": "API серверной части",
   "overview.appInfo.customize.entry": "Пользовательский фронтенд",

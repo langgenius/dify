@@ -30,7 +30,7 @@
   "generate.press": "اضغط",
   "generate.resTitle": "المطالبة المولدة",
   "generate.template.GitGud.instruction": "إنشاء أوامر Git مناسبة بناءً على إجراءات التحكم في الإصدار التي وصفها المستخدم",
-  "generate.template.GitGud.name": "Git gud",
+  "generate.template.GitGud.name": "خبير Git",
   "generate.template.SQLSorcerer.instruction": "تحويل اللغة اليومية إلى استعلامات SQL",
   "generate.template.SQLSorcerer.name": "ساحر SQL",
   "generate.template.excelFormulaExpert.instruction": "روبوت دردشة يمكنه مساعدة المستخدمين المبتدئين على فهم صيغ Excel واستخدامها وإنشائها بناءً على تعليمات المستخدم",

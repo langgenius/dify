@@ -1,16 +1,31 @@
+import type { ComponentProps } from 'react'
 import type { Credential } from '@/app/components/tools/types'
+import { Dialog } from '@langgenius/dify-ui/dialog'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { AuthHeaderPrefix, AuthType } from '@/app/components/tools/types'
-import ConfigCredential from '../config-credentials'
+import { ConfigCredentialsDialogContent } from '../config-credentials'
+
+function ConfigCredential({
+  onOpenChange,
+  ...props
+}: ComponentProps<typeof ConfigCredentialsDialogContent> & {
+  onOpenChange?: (open: boolean) => void
+}) {
+  return (
+    <Dialog defaultOpen onOpenChange={onOpenChange}>
+      <ConfigCredentialsDialogContent {...props} />
+    </Dialog>
+  )
+}
 
 describe('ConfigCredential', () => {
   const baseCredential: Credential = {
     auth_type: AuthType.none,
   }
-  const mockOnChange = vi.fn()
-  const mockOnHide = vi.fn()
+  const mockOnSave = vi.fn()
+  const mockOnOpenChange = vi.fn()
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -20,32 +35,32 @@ describe('ConfigCredential', () => {
 
   // Tests for cancel and save buttons
   describe('Cancel and Save Actions', () => {
-    it('should call onHide when cancel is pressed', async () => {
+    it('should close when cancel is pressed', async () => {
       const user = userEvent.setup()
       await act(async () => {
         render(
           <ConfigCredential
             credential={baseCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
 
       await user.click(screen.getByText('common.operation.cancel'))
 
-      expect(mockOnHide).toHaveBeenCalledTimes(1)
-      expect(mockOnChange).not.toHaveBeenCalled()
+      expect(mockOnOpenChange).toHaveBeenCalledTimes(1)
+      expect(mockOnSave).not.toHaveBeenCalled()
     })
 
-    it('should call onHide when Escape is pressed', async () => {
+    it('should close when Escape is pressed', async () => {
       const user = userEvent.setup()
       await act(async () => {
         render(
           <ConfigCredential
             credential={baseCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -53,9 +68,9 @@ describe('ConfigCredential', () => {
       await user.keyboard('{Escape}')
 
       await waitFor(() => {
-        expect(mockOnHide).toHaveBeenCalledTimes(1)
+        expect(mockOnOpenChange).toHaveBeenCalledTimes(1)
       })
-      expect(mockOnChange).not.toHaveBeenCalled()
+      expect(mockOnSave).not.toHaveBeenCalled()
     })
   })
 
@@ -74,8 +89,8 @@ describe('ConfigCredential', () => {
         render(
           <ConfigCredential
             credential={credentialWithApiKey}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -84,7 +99,7 @@ describe('ConfigCredential', () => {
       await user.click(screen.getByText('tools.createTool.authMethod.types.none'))
       await user.click(screen.getByText('common.operation.save'))
 
-      expect(mockOnChange).toHaveBeenCalledWith({
+      expect(mockOnSave).toHaveBeenCalledWith({
         auth_type: AuthType.none,
       })
     })
@@ -98,8 +113,8 @@ describe('ConfigCredential', () => {
         render(
           <ConfigCredential
             credential={baseCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -117,13 +132,12 @@ describe('ConfigCredential', () => {
       await user.type(valueInput, 'sEcReT')
       await user.click(screen.getByText('common.operation.save'))
 
-      expect(mockOnChange).toHaveBeenCalledWith({
+      expect(mockOnSave).toHaveBeenCalledWith({
         auth_type: AuthType.apiKeyHeader,
         api_key_header: 'X-Auth',
         api_key_header_prefix: AuthHeaderPrefix.custom,
         api_key_value: 'sEcReT',
       })
-      expect(mockOnHide).toHaveBeenCalled()
     })
 
     it('should select basic header prefix', async () => {
@@ -132,8 +146,8 @@ describe('ConfigCredential', () => {
         render(
           <ConfigCredential
             credential={baseCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -142,7 +156,7 @@ describe('ConfigCredential', () => {
       await user.click(screen.getByText('tools.createTool.authHeaderPrefix.types.basic'))
       await user.click(screen.getByText('common.operation.save'))
 
-      expect(mockOnChange).toHaveBeenCalledWith(
+      expect(mockOnSave).toHaveBeenCalledWith(
         expect.objectContaining({
           auth_type: AuthType.apiKeyHeader,
           api_key_header_prefix: AuthHeaderPrefix.basic,
@@ -156,8 +170,8 @@ describe('ConfigCredential', () => {
         render(
           <ConfigCredential
             credential={baseCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -166,7 +180,7 @@ describe('ConfigCredential', () => {
       await user.click(screen.getByText('tools.createTool.authHeaderPrefix.types.bearer'))
       await user.click(screen.getByText('common.operation.save'))
 
-      expect(mockOnChange).toHaveBeenCalledWith(
+      expect(mockOnSave).toHaveBeenCalledWith(
         expect.objectContaining({
           auth_type: AuthType.apiKeyHeader,
           api_key_header_prefix: AuthHeaderPrefix.bearer,
@@ -180,8 +194,8 @@ describe('ConfigCredential', () => {
         render(
           <ConfigCredential
             credential={baseCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -193,7 +207,7 @@ describe('ConfigCredential', () => {
       await user.click(screen.getByText('tools.createTool.authHeaderPrefix.types.custom'))
       await user.click(screen.getByText('common.operation.save'))
 
-      expect(mockOnChange).toHaveBeenCalledWith(
+      expect(mockOnSave).toHaveBeenCalledWith(
         expect.objectContaining({
           auth_type: AuthType.apiKeyHeader,
           api_key_header_prefix: AuthHeaderPrefix.custom,
@@ -214,8 +228,8 @@ describe('ConfigCredential', () => {
         render(
           <ConfigCredential
             credential={existingCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -223,7 +237,7 @@ describe('ConfigCredential', () => {
       await user.click(screen.getByText('tools.createTool.authMethod.types.api_key_header'))
       await user.click(screen.getByText('common.operation.save'))
 
-      expect(mockOnChange).toHaveBeenCalledWith(
+      expect(mockOnSave).toHaveBeenCalledWith(
         expect.objectContaining({
           auth_type: AuthType.apiKeyHeader,
           api_key_header: 'Existing-Header',
@@ -242,8 +256,8 @@ describe('ConfigCredential', () => {
         render(
           <ConfigCredential
             credential={baseCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -251,7 +265,7 @@ describe('ConfigCredential', () => {
       await user.click(screen.getByText('tools.createTool.authMethod.types.api_key_query'))
       await user.click(screen.getByText('common.operation.save'))
 
-      expect(mockOnChange).toHaveBeenCalledWith({
+      expect(mockOnSave).toHaveBeenCalledWith({
         auth_type: AuthType.apiKeyQuery,
         api_key_query_param: 'key',
         api_key_value: '',
@@ -264,8 +278,8 @@ describe('ConfigCredential', () => {
         render(
           <ConfigCredential
             credential={baseCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -285,7 +299,7 @@ describe('ConfigCredential', () => {
       await user.type(valueInput, 'my-secret-key')
       await user.click(screen.getByText('common.operation.save'))
 
-      expect(mockOnChange).toHaveBeenCalledWith({
+      expect(mockOnSave).toHaveBeenCalledWith({
         auth_type: AuthType.apiKeyQuery,
         api_key_query_param: 'api_key',
         api_key_value: 'my-secret-key',
@@ -304,8 +318,8 @@ describe('ConfigCredential', () => {
         render(
           <ConfigCredential
             credential={existingCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -313,7 +327,7 @@ describe('ConfigCredential', () => {
       await user.click(screen.getByText('tools.createTool.authMethod.types.api_key_query'))
       await user.click(screen.getByText('common.operation.save'))
 
-      expect(mockOnChange).toHaveBeenCalledWith(
+      expect(mockOnSave).toHaveBeenCalledWith(
         expect.objectContaining({
           auth_type: AuthType.apiKeyQuery,
           api_key_query_param: 'existing_param',
@@ -338,8 +352,8 @@ describe('ConfigCredential', () => {
         render(
           <ConfigCredential
             credential={headerCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -370,8 +384,8 @@ describe('ConfigCredential', () => {
         render(
           <ConfigCredential
             credential={queryCredential}
-            onChange={mockOnChange}
-            onHide={mockOnHide}
+            onSave={mockOnSave}
+            onOpenChange={mockOnOpenChange}
           />,
         )
       })
@@ -380,7 +394,7 @@ describe('ConfigCredential', () => {
       await user.click(screen.getByText('tools.createTool.authMethod.types.none'))
       await user.click(screen.getByText('common.operation.save'))
 
-      expect(mockOnChange).toHaveBeenCalledWith({
+      expect(mockOnSave).toHaveBeenCalledWith({
         auth_type: AuthType.none,
       })
     })

@@ -3,7 +3,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef } from 'react'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { AssignRolesContent } from '../index'
 
 function TestDialog({

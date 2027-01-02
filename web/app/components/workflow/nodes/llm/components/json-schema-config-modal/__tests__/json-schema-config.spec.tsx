@@ -268,6 +268,25 @@ describe('StructureOutput schema sessions', () => {
     expect(screen.getByRole('dialog', { name: dialogName })).toBeInTheDocument()
     expect(onChange).not.toHaveBeenCalled()
   })
+  it('saves a field added in the visual editor', async () => {
+    const user = userEvent.setup()
+    const { onChange } = renderOutput()
+    await openEditor(user)
+    await user.click(
+      screen.getByRole('button', { name: 'workflowModels.nodes.llm.jsonSchema.addField' }),
+    )
+    await user.type(
+      await screen.findByPlaceholderText(
+        'workflowModels.nodes.llm.jsonSchema.fieldNamePlaceholder',
+      ),
+      'city',
+    )
+    await user.click(screen.getByRole('button', { name: /common\.operation\.confirm/ }))
+    await user.click(screen.getByRole('button', { name: saveName }))
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      schema: { ...emptySchema, properties: { city: { type: Type.string } } },
+    })
+  })
   it('refuses unfinished visual edits and creates a clean store after closing', async () => {
     const user = userEvent.setup()
     const { onChange } = renderOutput()
@@ -333,6 +352,12 @@ describe('StructureOutput schema sessions', () => {
     const { onChange } = renderOutput()
     await openEditor(user)
     await generate(user)
+    // Escape closes the generator popover first, then the editor dialog.
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: instructionName })).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('dialog', { name: dialogName })).toBeInTheDocument()
     await user.keyboard('{Escape}')
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: dialogName })).not.toBeInTheDocument(),

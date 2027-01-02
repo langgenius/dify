@@ -34,7 +34,7 @@ function renderFilter(
   }
   return renderWithTags(<Owner />, data, permissions)
 }
-const search = () => page.getByRole('combobox', { name: 'common.tag.searchTags' })
+const search = () => page.getByRole('searchbox', { name: 'common.tag.searchTags' })
 const trigger = (name = 'common.tag.placeholder') => page.getByRole('combobox', { name })
 
 it('filters by resource type and reflects pointer selection, deselection and clearing in its trigger', async () => {
@@ -53,6 +53,7 @@ it('filters by resource type and reflects pointer selection, deselection and cle
   await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
   await page.getByRole('button', { name: 'common.operation.clear' }).click()
   await expect.element(trigger()).toBeVisible()
+  await expect.element(trigger()).toHaveFocus()
   await expect
     .element(page.getByRole('button', { name: 'common.operation.clear' }))
     .not.toBeInTheDocument()

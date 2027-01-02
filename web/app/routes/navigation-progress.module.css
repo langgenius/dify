@@ -1,0 +1,26 @@
+.bar {
+  /* Stays hidden during the delay, so a fast navigation shows nothing. */
+  animation: appear 0s 200ms backwards;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation:
+      appear 0s 200ms backwards,
+      advance 4.5s cubic-bezier(0.1, 0.7, 0.1, 1) 200ms both;
+  }
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
+@keyframes advance {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(0.9);
+  }
+}

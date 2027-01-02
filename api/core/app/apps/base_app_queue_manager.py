@@ -4,11 +4,15 @@ import queue
 import threading
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Mapping
+from dataclasses import is_dataclass
+from datetime import datetime
 from enum import IntEnum, auto
+from functools import cache
 from typing import Any
 
 from cachetools import TTLCache, cachedmethod
+from pydantic import BaseModel
 from redis.exceptions import RedisError
 from sqlalchemy.orm import DeclarativeMeta
 
@@ -169,7 +173,7 @@ class AppQueueManager(ABC):
         :param pub_from:
         :return:
         """
-        self._check_for_sqlalchemy_models(event.model_dump())
+        self._check_for_sqlalchemy_models(event)
         self._publish(event, pub_from)
 
     def is_stopped(self) -> bool:
@@ -258,17 +262,43 @@ class AppQueueManager(ABC):
         return f"generate_task_stopped:{task_id}"
 
     def _check_for_sqlalchemy_models(self, data: Any):
-        # from entity to dict or list
         match data:
-            case dict():
+            case None | str() | int() | float() | bool() | bytes() | datetime():
+                return
+            case _ if isinstance(data, DeclarativeMeta) or hasattr(data, "_sa_instance_state"):
+                raise TypeError(
+                    "Critical Error: Passing SQLAlchemy Model instances that cause thread safety issues is not allowed."
+                )
+            case Mapping():
                 for value in data.values():
                     self._check_for_sqlalchemy_models(value)
-            case list():
+            case list() | tuple():
                 for item in data:
                     self._check_for_sqlalchemy_models(item)
-            case _:
-                if isinstance(data, DeclarativeMeta) or hasattr(data, "_sa_instance_state"):
-                    raise TypeError(
-                        "Critical Error: Passing SQLAlchemy Model instances that"
-                        " cause thread safety issues is not allowed."
-                    )
+            case BaseModel():
+                for value in data.__dict__.values():
+                    self._check_for_sqlalchemy_models(value)
+            case _ if is_dataclass(data) and not isinstance(data, type):
+                for getter in _dataclass_slot_getters(type(data)):
+                    self._check_for_sqlalchemy_models(getter(data))
+                if hasattr(data, "__dict__"):
+                    for value in data.__dict__.values():
+                        self._check_for_sqlalchemy_models(value)
+
+
+@cache
+def _dataclass_slot_getters(cls: type) -> tuple[Callable[[Any], Any], ...]:
+    getters: list[Callable[[Any], Any]] = []
+    seen: set[str] = set()
+    for base in cls.__mro__:
+        slots = base.__dict__.get("__slots__", ())
+        if isinstance(slots, str):
+            slots = (slots,)
+        for name in slots:
+            if name in seen or name in {"__dict__", "__weakref__"}:
+                continue
+            seen.add(name)
+            descriptor = base.__dict__.get(name)
+            if descriptor is not None:
+                getters.append(descriptor.__get__)
+    return tuple(getters)

@@ -1,4 +1,3 @@
-'use client'
 import type { CustomFile as File } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery } from '@tanstack/react-query'

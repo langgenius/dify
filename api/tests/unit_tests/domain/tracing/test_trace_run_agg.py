@@ -141,6 +141,7 @@ def not_claimed(run: TraceRunAgg, *, owner_exists: bool = True, now: datetime = 
 
 
 class TestFreezing:
+    # spec: tracing-agent-collection/first-frozen-destination-governs-the-entire-run
     @staticmethod
     def test_collecting_run_freezes_the_destination_and_capture_policy() -> None:
         run = frozen(policy={**POLICY, "capture_content": True})
@@ -164,6 +165,7 @@ class TestFreezing:
             ({}, None),
         ],
     )
+    # spec: tracing-agent-collection/disabled-app-freezes-as-not-collected
     def test_run_without_an_enabled_stored_destination_is_not_collected(
         policy: dict[str, object], config: dict[str, object] | None
     ) -> None:
@@ -211,6 +213,7 @@ class TestFreezing:
         assert long.session_id == "s" * 255
         assert empty.session_id == identifier("source")
 
+    # spec: tracing-agent-collection/missing-start-snapshot-fails-closed-instead-of-falling-back
     @staticmethod
     def test_initialization_failure_closes_the_source_without_a_destination() -> None:
         run = TraceRunAgg.initialization_failed(
@@ -233,6 +236,7 @@ class TestFreezing:
 
 
 class TestInvocations:
+    # spec: tracing-agent-collection/repeated-call-key-returns-existing-invocation-or-conflicts-on-rebinding
     @staticmethod
     def test_call_key_names_one_invocation_under_its_parent_span() -> None:
         run = frozen()
@@ -247,6 +251,7 @@ class TestInvocations:
         assert node_invocation.parent_span_id == span_id_for(identifier("node"))
         assert set(run.invocations) == {app_invocation.id, node_invocation.id}
 
+    # spec: tracing-agent-collection/repeated-call-key-returns-existing-invocation-or-conflicts-on-rebinding
     @staticmethod
     def test_repeated_call_key_keeps_its_agent_binding() -> None:
         run = frozen()
@@ -255,6 +260,7 @@ class TestInvocations:
         with pytest.raises(TraceRunConflictError, match="tracing_invocation_conflict"):
             run.open_invocation(agent_id=identifier("other-agent"), node_execution_id=None, attempt=0, call_key="first")
 
+    # spec: tracing-agent-collection/repeated-call-key-returns-existing-invocation-or-conflicts-on-rebinding
     @staticmethod
     def test_invocations_open_only_while_the_run_collects() -> None:
         not_collected = frozen(config=None)
@@ -283,6 +289,7 @@ class TestIngestion:
         assert run.invocations[opened.id].finalized is True
         assert run.invocations[opened.id].finalized_at == NOW
 
+    # spec: tracing-agent-collection/identical-batch-replay-is-idempotent-even-after-run-closure
     @staticmethod
     def test_replayed_batch_is_accepted_again_after_the_run_closed() -> None:
         run = frozen()
@@ -296,6 +303,7 @@ class TestIngestion:
         assert len(run.new_batches) == 1
         assert run.span_count == 1
 
+    # spec: tracing-agent-collection/conflicting-replay-is-rejected
     @staticmethod
     def test_batch_id_replays_only_with_the_same_payload_and_invocation() -> None:
         run = frozen()
@@ -319,6 +327,7 @@ class TestIngestion:
         with pytest.raises(TraceRunNotFoundError, match="tracing_invocation_not_found"):
             ingest(run, batch(run, foreign))
 
+    # spec: tracing-agent-collection/trace-id-mismatch-is-rejected-as-a-conflict
     @staticmethod
     def test_finalized_invocation_and_closed_run_accept_no_new_batch() -> None:
         run = frozen()
@@ -337,6 +346,7 @@ class TestIngestion:
         with pytest.raises(TraceRunConflictError, match="tracing_collection_closed"):
             ingest(closed, batch(closed, late), now=after_timeout)
 
+    # spec: tracing-agent-collection/trace-id-mismatch-is-rejected-as-a-conflict
     @staticmethod
     def test_spans_must_belong_to_the_run_trace() -> None:
         run = frozen()
@@ -363,6 +373,7 @@ class TestIngestion:
             ingest(run, foreign)
         assert run.new_batches == []
 
+    # spec: tracing-agent-collection/oversized-batch-or-per-run-limit-overflow-is-rejected
     @staticmethod
     @pytest.mark.parametrize(("max_spans", "max_bytes"), [(0, 1_000_000), (100, 10)])
     def test_limits_reject_the_whole_batch(max_spans: int, max_bytes: int) -> None:
@@ -376,6 +387,7 @@ class TestIngestion:
         assert (run.span_count, run.payload_bytes) == (0, 0)
         assert run.invocations[opened.id].finalized is False
 
+    # spec: tracing-agent-collection/content-capture-disabled-strips-prompts-outputs-events-and-raw-errors
     @staticmethod
     def test_content_off_stores_only_allowlisted_span_data() -> None:
         hidden = frozen()
@@ -412,6 +424,7 @@ class TestTerminal:
         assert run.root_span_id == root.span_id
         assert run.terminal_at == NOW
 
+    # spec: tracing-agent-collection/duplicate-terminal-event-does-not-overwrite-an-already-captured-terminal
     @staticmethod
     def test_first_terminal_wins() -> None:
         run = frozen()
@@ -424,6 +437,7 @@ class TestTerminal:
         assert run.outer_trace == first
         assert run.terminal_at == NOW
 
+    # spec: tracing-agent-collection/disabled-app-freezes-as-not-collected
     @staticmethod
     def test_closed_and_uncollected_runs_keep_no_terminal() -> None:
         uncollected = frozen(config=None)
@@ -504,6 +518,7 @@ class TestExport:
         assert (run.state, run.export_token, run.attempts) == (TraceRunState.EXPORTING, token, 1)
         assert not_claimed(run)
 
+    # spec: tracing-agent-collection/missing-owner-or-unfinished-required-invocation-prevents-export
     @staticmethod
     def test_incomplete_collection_fails_after_its_timeout() -> None:
         run = frozen()
@@ -514,6 +529,7 @@ class TestExport:
         assert not_claimed(run, now=later)
         assert (run.state, run.error_code) == (TraceRunState.FAILED, "agent_trace_collection_incomplete")
 
+    # spec: tracing-agent-collection/missing-owner-or-unfinished-required-invocation-prevents-export
     @staticmethod
     def test_run_whose_app_is_gone_fails_instead_of_exporting() -> None:
         run = exportable(frozen())
@@ -531,6 +547,7 @@ class TestExport:
         assert run.renew_export_lease(token, now=later) is True
         assert run.export_heartbeat_at == later
 
+    # spec: tracing-agent-collection/expired-export-lease-becomes-uncertain-and-reconciles-a-late-matching-acceptance
     @staticmethod
     def test_expired_lease_becomes_uncertain_and_still_takes_the_late_acceptance() -> None:
         run = exportable(frozen())
@@ -547,6 +564,7 @@ class TestExport:
         assert (run.provider_trace_id, run.trace_url, run.span_urls) == ("remote", trace_url, {"a" * 16: "u"})
         assert run.accepted_at == NOW
 
+    # spec: tracing-agent-collection/retryable-export-failure-exhausts-attempts-and-fails
     @staticmethod
     def test_retryable_failure_backs_off_until_the_attempts_run_out() -> None:
         run = exportable(frozen())
@@ -575,6 +593,7 @@ class TestExport:
 
 
 class TestRetry:
+    # spec: tracing-agent-collection/manual-retry-checks-run-eligibility-and-duplicate-acknowledgement
     @staticmethod
     def test_uncertain_export_retries_only_with_the_duplicate_acknowledgement() -> None:
         run = exportable(frozen())
@@ -593,6 +612,7 @@ class TestRetry:
         )
         assert claimed(run) is not None
 
+    # spec: tracing-agent-collection/manual-retry-checks-run-eligibility-and-duplicate-acknowledgement
     @staticmethod
     def test_ineligible_runs_are_not_released() -> None:
         accepted = exportable(frozen())
@@ -729,6 +749,7 @@ class TestExportedTrace:
             "tracing_invocation_root_missing",
         ],
     )
+    # spec: tracing-agent-collection/invalid-span-tree-fails-export-without-retrying
     def test_invalid_runtime_trees_are_rejected(code: str) -> None:
         run = frozen()
         run.capture_terminal(business_terminal(run), now=NOW)
@@ -776,3 +797,119 @@ class TestStates:
         assert collecting.awaits_terminal is True
         assert captured.awaits_terminal is False
         assert frozen(config=None).awaits_terminal is False
+
+
+def _delegated_invocation(run: TraceRunAgg, parent: TraceInvocation, label: str) -> TraceInvocation:
+    call_id = identifier(label)
+    return run.open_invocation(
+        agent_id=identifier(f"{label}-agent"),
+        node_execution_id=None,
+        attempt=0,
+        call_key=call_id,
+        parent_invocation_id=parent.id,
+        agent_call_id=call_id,
+    )
+
+
+def test_exported_trace_links_each_explicit_nested_call_to_its_verified_parent() -> None:
+    run = frozen()
+    parent = invocation(run)
+    child = _delegated_invocation(run, parent, "first-call")
+    grandchild = _delegated_invocation(run, child, "nested-call")
+    assert _delegated_invocation(run, child, "nested-call") == grandchild
+    with pytest.raises(TraceRunConflictError, match="tracing_invocation_conflict"):
+        _delegated_invocation(run, parent, "nested-call")
+    with pytest.raises(TraceRunConflictError, match="tracing_parent_invocation_unavailable"):
+        run.open_invocation(
+            agent_id=identifier("unowned-agent"),
+            node_execution_id=None,
+            attempt=0,
+            call_key="unowned-call",
+            parent_invocation_id=identifier("foreign-invocation"),
+            agent_call_id=identifier("unowned-call"),
+        )
+
+    report(run, grandchild, [agent_span(run, "c" * 16, grandchild.span_id, name="C runtime", status="ok")])
+    report(run, child, [agent_span(run, "b" * 16, child.span_id, name="B runtime", status="ok")])
+    report(run, parent, [agent_span(run, "a" * 16, parent.span_id, name="A runtime", status="ok")])
+    run.capture_terminal(business_terminal(run), now=NOW)
+    claimed(run)
+
+    trace = run.exported_trace(run.new_batches)
+    by_id = {span.span_id: span for span in trace.spans}
+    order = list(by_id)
+    assert len(trace.spans) == len(by_id)
+    assert trace.root.span_id == run.root_span_id
+    for owner, wrapper_parent, runtime_id in (
+        (parent, run.root_span_id, "a" * 16),
+        (child, parent.span_id, "b" * 16),
+        (grandchild, child.span_id, "c" * 16),
+    ):
+        wrapper = by_id[owner.span_id]
+        assert wrapper.parent_span_id == wrapper_parent
+        assert wrapper.attributes["invocation_id"] == owner.id
+        assert wrapper.attributes.get("dify.agent.call_id") == owner.agent_call_id
+        assert by_id[runtime_id].parent_span_id == wrapper.span_id
+        assert order.index(wrapper_parent) < order.index(wrapper.span_id) < order.index(runtime_id)
+    assert [span.name for span in trace.spans if span.name == "Agent Call"] == ["Agent Call", "Agent Call"]
+
+
+@pytest.mark.parametrize("provider_uncertain", [False, True])
+def test_expired_optional_child_does_not_hide_root_or_completed_sibling_on_retry(provider_uncertain: bool) -> None:
+    run = frozen()
+    parent = invocation(run)
+    unfinished = _delegated_invocation(run, parent, "unfinished-call")
+    orphaned = _delegated_invocation(run, unfinished, "orphaned-call")
+    completed = _delegated_invocation(run, parent, "complete-call")
+
+    pending_batch = AgentTraceBatch(
+        run_id=UUID(run.id),
+        invocation_id=UUID(unfinished.id),
+        batch_id=uuid4(),
+        final=False,
+        spans=[agent_span(run, "b" * 16, unfinished.span_id, name="Partial B runtime", status="ok")],
+    )
+    ingest(run, pending_batch)
+    ingest(
+        run,
+        pending_batch.model_copy(
+            update={
+                "batch_id": uuid4(),
+                "spans": [agent_span(run, "b" * 16, unfinished.span_id, name="Conflicting partial B", status="error")],
+            }
+        ),
+    )
+    report(run, orphaned, [agent_span(run, "c" * 16, orphaned.span_id, name="C runtime", status="ok")])
+    report(run, completed, [agent_span(run, "d" * 16, completed.span_id, name="D runtime", status="ok")])
+    report(run, parent, [agent_span(run, "a" * 16, parent.span_id, name="A runtime", status="ok")])
+    run.capture_terminal(business_terminal(run), now=NOW)
+
+    assert not_claimed(run, now=NOW + timedelta(seconds=60))
+    assert run.state == TraceRunState.COLLECTING
+    token = claimed(run, now=NOW + timedelta(seconds=61))
+    assert run.state == TraceRunState.EXPORTING
+    assert run.export_token == token
+    assert run.error_code is None
+    assert not run.invocations[unfinished.id].finalized
+
+    trace = run.exported_trace(run.new_batches)
+    by_id = {span.span_id: span for span in trace.spans}
+    assert set(by_id) == {run.root_span_id, parent.span_id, completed.span_id, "a" * 16, "d" * 16}
+    assert trace.root.status is SpanStatus.ERROR
+    assert by_id[completed.span_id].parent_span_id == parent.span_id
+    assert by_id["d" * 16].parent_span_id == completed.span_id
+    assert by_id[completed.span_id].attributes["dify.agent.call_id"] == completed.agent_call_id
+
+    retry_at = NOW + timedelta(seconds=62)
+    if provider_uncertain:
+        run.export_uncertain(token, now=retry_at)
+        with pytest.raises(TraceRunConflictError, match="tracing_duplicate_acknowledgement_required"):
+            run.release_for_retry(acknowledge_possible_duplicates=False, now=retry_at)
+    else:
+        run.export_failed(token, "provider_export_rejected", now=retry_at)
+    run.release_for_retry(acknowledge_possible_duplicates=provider_uncertain, now=retry_at)
+
+    assert run.state == TraceRunState.READY
+    assert claimed(run, now=retry_at) != token
+    assert run.attempts == 2
+    assert run.exported_trace(run.new_batches) == trace

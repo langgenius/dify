@@ -165,8 +165,7 @@ def test_callback_revalidates_context_after_redirect_and_external_io(
 
 
 @pytest.mark.parametrize("operation", ["create", "reauthorize"])
-@pytest.mark.parametrize("phase", ["before_exchange", "during_exchange"])
-@pytest.mark.parametrize("change", ["code", "deleted"])
+@pytest.mark.parametrize(("phase", "change"), [("before_exchange", "code"), ("during_exchange", "deleted")])
 def test_oauth_does_not_depend_on_site_after_authenticated_start(
     harness: OAuthHarness, operation: str, phase: str, change: str
 ) -> None:

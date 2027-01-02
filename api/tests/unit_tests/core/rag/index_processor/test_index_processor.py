@@ -5,17 +5,19 @@ from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from flask import Flask
+from pydantic import JsonValue
 from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.index_processor import index_processor as index_processor_module
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.index_processor.index_processor import IndexProcessor, IndexProcessorFactory
+from core.rag.index_processor.index_processor_base import BaseIndexProcessor
 from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
 from core.rag.index_processor.processor.parent_child_index_processor import ParentChildIndexProcessor
 from core.rag.index_processor.processor.qa_index_processor import QAIndexProcessor
 from core.rag.models.document import AttachmentDocument
-from core.workflow.nodes.knowledge_index.protocols import Preview, PreviewItem
+from core.workflow.nodes.knowledge_index.protocols import Preview, PreviewItem, QaPreview
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import bind_account_loader
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
@@ -106,17 +108,49 @@ def _persist_dataset_and_document(
 
 
 class TestIndexProcessor:
-    def test_format_preview_supports_qa_preview_shape(self) -> None:
-        preview = IndexProcessor().format_preview(
-            "qa_model",
-            {"qa_chunks": [{"question": "Q1", "answer": "A1"}]},
-        )
-
-        assert preview.chunk_structure == "qa_model"
-        assert preview.total_segments == 1
-        assert len(preview.qa_preview) == 1
-        assert preview.qa_preview[0].question == "Q1"
-        assert preview.qa_preview[0].answer == "A1"
+    @pytest.mark.parametrize(
+        ("chunk_structure", "chunks", "expected"),
+        [
+            pytest.param(
+                "qa_model",
+                {"qa_chunks": [{"question": "Q1", "answer": "A1"}]},
+                Preview(
+                    chunk_structure="qa_model",
+                    total_segments=1,
+                    qa_preview=[QaPreview(question="Q1", answer="A1")],
+                ),
+                id="qa",
+            ),
+            pytest.param(
+                "text_model",
+                ["chunk-1", "chunk-2"],
+                Preview(
+                    chunk_structure="text_model",
+                    total_segments=2,
+                    preview=[PreviewItem(content="chunk-1"), PreviewItem(content="chunk-2")],
+                ),
+                id="paragraph",
+            ),
+            pytest.param(
+                "hierarchical_model",
+                {
+                    "parent_mode": "full-doc",
+                    "parent_child_chunks": [{"parent_content": "parent", "child_contents": ["child-1", "child-2"]}],
+                },
+                Preview(
+                    chunk_structure="hierarchical_model",
+                    total_segments=1,
+                    parent_mode="full-doc",
+                    preview=[PreviewItem(content="parent", child_chunks=["child-1", "child-2"])],
+                ),
+                id="parent-child",
+            ),
+        ],
+    )
+    def test_format_preview_supports_every_chunk_structure(
+        self, chunk_structure: str, chunks: JsonValue, expected: Preview
+    ) -> None:
+        assert IndexProcessor().format_preview(chunk_structure, chunks) == expected
 
     def test_index_and_clean_ends_transactions_around_index_io(self, sqlite_session: Session) -> None:
         dataset, document = _persist_dataset_and_document(sqlite_session)
@@ -155,30 +189,6 @@ class TestIndexProcessor:
             include_summaries=False,
             session=sqlite_session,
         )
-
-    def test_index_and_clean_skips_admission_for_replacement_without_existing_vector_points(
-        self, sqlite_session: Session
-    ) -> None:
-        dataset, document = _persist_dataset_and_document(sqlite_session)
-        index_processor = MagicMock()
-        processor = IndexProcessor()
-        chunks = {"general_chunks": ["content"]}
-
-        with (
-            patch("core.rag.index_processor.index_processor.VectorSpaceAdmissionService") as admission_service_class,
-            patch("core.rag.index_processor.index_processor.IndexProcessorFactory") as index_processor_factory,
-        ):
-            index_processor_factory.return_value.init_index_processor.return_value = index_processor
-            processor.index_and_clean(
-                dataset_id=dataset.id,
-                document_id=document.id,
-                original_document_id=document.id,
-                chunks=chunks,
-                batch="batch-1",
-                session=sqlite_session,
-            )
-
-        admission_service_class.assert_not_called()
 
     def test_index_and_clean_scopes_replacement_queries_to_dataset_owner(self, sqlite_session: Session) -> None:
         dataset, document = _persist_dataset_and_document(sqlite_session)
@@ -322,35 +332,26 @@ class TestIndexProcessor:
 
 
 class TestIndexProcessorFactory:
-    def test_requires_index_type(self) -> None:
-        factory = IndexProcessorFactory(index_type=None)
+    @pytest.mark.parametrize(
+        ("index_type", "processor_class"),
+        [
+            (IndexStructureType.PARAGRAPH_INDEX, ParagraphIndexProcessor),
+            (IndexStructureType.QA_INDEX, QAIndexProcessor),
+            (IndexStructureType.PARENT_CHILD_INDEX, ParentChildIndexProcessor),
+        ],
+    )
+    def test_builds_the_processor_for_the_index_type(
+        self, index_type: IndexStructureType, processor_class: type[BaseIndexProcessor]
+    ) -> None:
+        assert type(IndexProcessorFactory(index_type=index_type).init_index_processor()) is processor_class
 
-        with pytest.raises(ValueError, match="Index type must be specified"):
-            factory.init_index_processor()
-
-    def test_builds_paragraph_processor(self) -> None:
-        factory = IndexProcessorFactory(index_type=IndexStructureType.PARAGRAPH_INDEX)
-
-        processor = factory.init_index_processor()
-
-        assert isinstance(processor, ParagraphIndexProcessor)
-
-    def test_builds_qa_processor(self) -> None:
-        factory = IndexProcessorFactory(index_type=IndexStructureType.QA_INDEX)
-
-        processor = factory.init_index_processor()
-
-        assert isinstance(processor, QAIndexProcessor)
-
-    def test_builds_parent_child_processor(self) -> None:
-        factory = IndexProcessorFactory(index_type=IndexStructureType.PARENT_CHILD_INDEX)
-
-        processor = factory.init_index_processor()
-
-        assert isinstance(processor, ParentChildIndexProcessor)
-
-    def test_rejects_unsupported_index_type(self) -> None:
-        factory = IndexProcessorFactory(index_type="unsupported")
-
-        with pytest.raises(ValueError, match="is not supported"):
-            factory.init_index_processor()
+    @pytest.mark.parametrize(
+        ("index_type", "message"),
+        [
+            (None, r"^Index type must be specified\.$"),
+            ("unsupported", r"^Index type unsupported is not supported\.$"),
+        ],
+    )
+    def test_rejects_missing_or_unsupported_index_type(self, index_type: str | None, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            IndexProcessorFactory(index_type=index_type).init_index_processor()

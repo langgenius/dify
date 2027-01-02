@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import type {
   FallbackAction,
@@ -26,9 +24,9 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 import { getErrorMessage } from '@/utils/error-message'
 import { useFileScanProviderTypeLabel } from './provider-types'
@@ -164,7 +162,7 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
             <p className="system-xs-regular text-text-destructive">
               {t(($) => $['policy.loadFailed'])}
             </p>
-            <Button size="small" type="button" onClick={refetch}>
+            <Button size="sm" type="button" onClick={refetch}>
               {tCommon(($) => $['operation.retry'])}
             </Button>
           </div>,
@@ -183,8 +181,8 @@ function FileScanPolicyEditor({ className, controller }: FileScanSettingProps) {
                 </p>
                 {canManageScanners && (
                   <Link
-                    className={buttonVariants({ size: 'small' })}
-                    href={buildIntegrationPath('file-scan')}
+                    className={buttonVariants({ size: 'sm' })}
+                    to={buildIntegrationPath('file-scan')}
                   >
                     {t(($) => $['policy.openSettings'])}
                   </Link>

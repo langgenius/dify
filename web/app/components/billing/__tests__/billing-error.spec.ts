@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TFunction } from 'i18next'
 import type { RequestErrorTranslator } from '@/service/request-error-message'
 import { ORPCError } from '@orpc/client'

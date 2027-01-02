@@ -77,7 +77,7 @@ const InsertRequestURL = ({
   return createPortal(
     <Button
       variant="ghost-accent"
-      size="small"
+      size="sm"
       disabled={readOnly || hasRequestURL}
       onMouseDown={(event) => event.preventDefault()}
       onClick={insert}
@@ -129,7 +129,7 @@ const MessageTemplateBody = ({ nodeId, error, ...props }: MessageTemplateBodyPro
         </FieldLabel>
         <div ref={setToolbar} />
       </div>
-      <div className="[&>div>[contenteditable]]:min-h-[118px]">
+      <div className="[&>div>[contenteditable]]:min-h-29.5">
         <MailBodyInput
           {...props}
           aria-labelledby={`${nodeId}-message-body-label`}

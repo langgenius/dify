@@ -54,8 +54,18 @@ def load_message_extra_contents(
             logger.warning("No approval forms found for message history: workflow_run_id=%s", run_id)
             continue
         owner = next(iter(prepared_forms.values())).form
-        executions = nodes.get_executions_by_workflow_run(str(owner.tenant_id), owner.app_id, run_id)
-        node_ids = {execution.id: execution.node_id for execution in executions}
+        execution_ids = [
+            prepared.form.node_execution_id
+            for reference in references
+            if (prepared := prepared_forms.get(reference.form_id)) is not None
+            and prepared.form.node_execution_id is not None
+        ]
+        node_ids = nodes.resolve_visible_node_ids(
+            tenant_id=str(owner.tenant_id),
+            root_app_id=owner.app_id,
+            workflow_run_id=run_id,
+            node_execution_ids=execution_ids,
+        )
         for reference in references:
             prepared = prepared_forms.get(reference.form_id)
             execution_id = prepared.form.node_execution_id if prepared is not None else None

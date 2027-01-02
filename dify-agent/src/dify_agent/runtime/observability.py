@@ -4,9 +4,10 @@ import asyncio
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal, override
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, override, runtime_checkable
 
 from opentelemetry.context import Context
+from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.trace import (
     INVALID_SPAN,
@@ -93,6 +94,12 @@ class IsolatedTracerProvider(TracerProvider):
         return _IsolatedTracer(delegate, self.client, self.preserve_external_parent)
 
 
+@runtime_checkable
+class _ResourceTracerProvider(Protocol):
+    @property
+    def resource(self) -> Resource: ...
+
+
 @dataclass(frozen=True)
 class _IsolatedTracer(Tracer):
     delegate: Tracer
@@ -107,8 +114,12 @@ class _IsolatedTracer(Tracer):
         # which propagates a valid context but has no SDK resource.
         resource = getattr(parent, "resource", None) if isinstance(parent, ReadableSpan) else None
         if resource is not None:
-            instance_id = self.client.resource_attributes.get("service.instance.id")
-            if instance_id is not None and resource.attributes.get("service.instance.id") == instance_id:
+            # OpenTelemetry shares service.instance.id across the process, so only
+            # spans from this provider share its SDK Resource instance; look up the
+            # active provider dynamically to follow ProxyTracerProvider re-assignment
+            # and detach when the provider exposes no SDK resource (e.g. NoOpTracerProvider).
+            provider = self.client.config.get_tracer_provider()
+            if isinstance(provider, _ResourceTracerProvider) and resource is provider.resource:
                 return context
         elif self.preserve_external_parent:
             return context

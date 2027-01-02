@@ -20,11 +20,11 @@ document covers Dify's integration contracts and non-obvious edge cases.
 - [Character shortcuts] (including Shift + character) must be disableable, remappable to include
   a non-character key, or limited to focus within their owning component.
 
-## Display and SSR
+## Display
 
 - Render keycaps via `useFormatForDisplay()` with Dify UI `Kbd` / `KbdGroup`.
-- The root `HotkeysProvider` supplies the request-detected platform through hydration; do not add
-  per-component platform detection or prop-drilling.
+- The root `HotkeysProvider` supplies the platform; do not add per-component platform detection or
+  prop-drilling.
 - `aria-keyshortcuts` must use canonical names (`Meta+K`, `Control+K` — e.g. via
   `formatHotkey(parseHotkey(...))`), never glyphs or `Mod`.
 

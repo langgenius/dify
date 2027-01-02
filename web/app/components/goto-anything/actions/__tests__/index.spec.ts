@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createCommandContext } from '../commands/__tests__/context'
 import { createSlashAction } from '../commands/slash'
 import { createActions, getActionSearchTerm, matchAction } from '../index'

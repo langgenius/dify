@@ -3,11 +3,16 @@ import type { TracingPanelProps } from './tracing-panel'
 import type { WorkflowRunInfo } from './workflow-tool-tracing-context'
 import type { NodeTracing } from '@/types/workflow'
 import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { noop, useQuery } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { use, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SkeletonContainer, SkeletonRectangle } from '@/app/components/base/skeleton'
 import { consoleQuery } from '@/service/console'
+import { AgentInputTruncationContext } from './agent-input-truncation-context'
+import { tracingItemClassName, tracingItemHeaderClassName } from './tracing-item'
+
+const resolveUnknownNodeTitle = () => undefined
 
 export default function WorkflowToolTracing({
   node,
@@ -21,6 +26,7 @@ export default function WorkflowToolTracing({
   renderTracingPanel: (props: TracingPanelProps) => ReactNode
 }) {
   const { t } = useTranslation(['workflow', 'common'])
+  const resolveParentNodeTitle = use(AgentInputTruncationContext)
   const isActive = workflowRun.status === 'running' || workflowRun.status === 'paused'
   const { data, isPending, isError, refetch } = useQuery(
     consoleQuery.apps.byAppId.workflowRuns.byRunId.nodeExecutions.byNodeExecutionId.children.get.queryOptions(
@@ -50,14 +56,22 @@ export default function WorkflowToolTracing({
       </Button>
       <div className="px-4 py-2 system-sm-semibold text-text-primary">{node.title}</div>
       {isPending && (
-        <SkeletonContainer
+        <div
           role="status"
           aria-label={t(($) => $.loading, { ns: 'common' })}
-          className="px-4"
+          className="pointer-events-none py-2"
         >
-          <SkeletonRectangle className="h-10" />
-          <SkeletonRectangle className="h-10" />
-        </SkeletonContainer>
+          {Array.from({ length: 4 }, (_, index) => (
+            <div key={index} className="-mt-1.5 px-2 py-1">
+              <div className={tracingItemClassName}>
+                <div className={cn(tracingItemHeaderClassName, 'ps-6.5')}>
+                  <Skeleton className="me-2 size-5 rounded-md" />
+                  <SkeletonText className="w-32 system-sm-semibold-uppercase" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
       {isError && (
         <div role="alert" className="space-y-2 px-4 py-2 text-text-destructive">
@@ -70,8 +84,13 @@ export default function WorkflowToolTracing({
       {data && !data.data.length && (
         <div className="px-4 py-2 text-text-tertiary">{t(($) => $.noData, { ns: 'common' })}</div>
       )}
-      {/* The legacy renderer also types optional live-event fields as required. */}
-      {data && renderTracingPanel({ list: data.data as unknown as NodeTracing[] })}
+      {/* Child executions belong to a separate workflow graph with its own node IDs. */}
+      <AgentInputTruncationContext
+        value={resolveParentNodeTitle ? resolveUnknownNodeTitle : undefined}
+      >
+        {/* The legacy renderer also types optional live-event fields as required. */}
+        {data && renderTracingPanel({ list: data.data as unknown as NodeTracing[] })}
+      </AgentInputTruncationContext>
     </div>
   )
 }

@@ -22,6 +22,8 @@ const Marketplace = async ({
   variant = 'default',
   ...viewProps
 }: MarketplaceProps) => {
+  // An async server component: it renders once on the server, where React Compiler's hook cannot run.
+  'use no memo'
   let trendingBanners: PluginBanner[] = []
 
   if (variant === 'home') {

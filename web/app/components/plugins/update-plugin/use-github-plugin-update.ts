@@ -3,12 +3,15 @@ import type { GitHubPlugin } from './check-github-update'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { usePluginAccess } from '../plugin-access'
 import { usePluginInstallAccess } from '../plugin-page/install-sources'
 import { useOpenPluginPricing } from '../plugin-page/use-open-plugin-pricing'
 import { beginGitHubPluginIntent, checkGitHubPluginUpdate } from './check-github-update'
 
-export function useGitHubPluginUpdate(enabled = true) {
+export function useGitHubPluginUpdate(isFromGitHub: boolean) {
   const queryClient = useQueryClient()
+  const { canUpdateFromGitHub } = usePluginAccess()
+  const enabled = isFromGitHub && canUpdateFromGitHub
   const { github, offerUpgrade } = usePluginInstallAccess()
   const openPricing = useOpenPluginPricing()
   const [githubDialog] = useState(() => createDialogHandle<UpdatePluginPayload>())

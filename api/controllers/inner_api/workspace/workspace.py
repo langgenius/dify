@@ -3,7 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from flask_restx import Resource
-from pydantic import BaseModel
+from pydantic import UUID4, BaseModel, Field
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import SimpleMessageResponse
@@ -17,6 +17,7 @@ from fields.base import ResponseModel
 from services.account_errors import AccountNotFoundError
 from services.errors.workspace import (
     InvalidWorkspaceMemberRoleError,
+    WorkspaceIDConflictError,
     WorkspaceInvitationQuotaError,
     WorkspaceNotFoundError,
     WorkspaceOwnerNotFoundError,
@@ -27,6 +28,10 @@ from services.errors.workspace import (
 class WorkspaceCreatePayload(BaseModel):
     name: str
     owner_email: str
+    workspace_id: UUID4 | None = Field(
+        default=None,
+        description="An internal caller-assigned workspace ID for confirming creation if the response is lost.",
+    )
 
 
 class WorkspaceOwnerlessPayload(BaseModel):
@@ -104,12 +109,19 @@ class EnterpriseWorkspace(Resource):
     @inner_api_ns.expect(inner_api_ns.models[WorkspaceCreatePayload.__name__])
     @inner_api_ns.response(200, "Workspace created successfully", inner_api_ns.models[WorkspaceCreateResponse.__name__])
     @inner_api_ns.response(404, "Owner account not found", inner_api_ns.models[SimpleMessageResponse.__name__])
+    @inner_api_ns.response(409, "Workspace ID already exists", inner_api_ns.models[SimpleMessageResponse.__name__])
     def post(self):
         args = validate_request(WorkspaceCreatePayload)
         try:
-            tenant = application_services().workspaces.provisioning.create(name=args.name, owner_email=args.owner_email)
+            tenant = application_services().workspaces.provisioning.create(
+                name=args.name,
+                owner_email=args.owner_email,
+                workspace_id=str(args.workspace_id) if args.workspace_id is not None else None,
+            )
         except WorkspaceOwnerNotFoundError:
             return {"message": "owner account not found."}, 404
+        except WorkspaceIDConflictError:
+            return {"message": "workspace ID already exists."}, 409
         except WorkspacesLimitExceededError as exc:
             raise InvalidArgumentError(str(exc)) from exc
         return WorkspaceCreateResponse(

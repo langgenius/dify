@@ -1,3 +1,7 @@
+import type {
+  AlertDialogChangeEventDetails,
+  AlertDialogProps,
+} from '@langgenius/dify-ui/alert-dialog'
 import {
   AlertDialog,
   AlertDialogBody,
@@ -9,16 +13,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
-import { useCallback, useLayoutEffect } from 'react'
+import { useLayoutEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useHumanInputMigration } from './context'
 
-export type HumanInputMigrationDialogProps = {
-  open: boolean
+export type HumanInputMigrationDialogProps = Required<
+  Pick<AlertDialogProps, 'open' | 'onOpenChange'>
+> & {
   pending: boolean
   nodeCount: number
   error?: string
-  onOpenChange: (open: boolean) => void
   onConfirm: () => void
 }
 
@@ -31,13 +35,13 @@ const HumanInputMigrationDialog = ({
   onConfirm,
 }: HumanInputMigrationDialogProps) => {
   const { t } = useTranslation(['workflow', 'common'])
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (pending) return
-      onOpenChange(nextOpen)
-    },
-    [onOpenChange, pending],
-  )
+  const handleOpenChange = (nextOpen: boolean, details: AlertDialogChangeEventDetails) => {
+    if (pending) {
+      details.cancel()
+      return
+    }
+    onOpenChange(nextOpen, details)
+  }
 
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>

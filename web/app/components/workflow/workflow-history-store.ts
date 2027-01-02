@@ -2,6 +2,7 @@ import type { TemporalState } from 'zundo'
 import type { WorkflowHistoryState } from './store/workflow/history-slice'
 import type { Edge, Node } from './types'
 import { use, useMemo } from 'react'
+import { useStore as useZustandStore } from 'zustand'
 import { WorkflowContext } from './store/workflow'
 
 type WorkflowHistoryTemporalSnapshot = {
@@ -96,4 +97,14 @@ export function useWorkflowHistoryStore() {
       [workflowStore],
     ),
   }
+}
+
+/** Subscribes to the undo history. `store.temporal.getState()` is for event handlers. */
+export function useWorkflowHistoryTemporal() {
+  const workflowStore = use(WorkflowContext)
+
+  if (!workflowStore) throw new Error('Missing WorkflowContext.Provider in the tree')
+
+  const temporalState = useZustandStore(workflowStore.temporal)
+  return useMemo(() => toTemporalState(temporalState), [temporalState])
 }

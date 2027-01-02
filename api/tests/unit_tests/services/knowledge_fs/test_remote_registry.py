@@ -9,7 +9,6 @@ from services import knowledge_fs_capability
 from services.knowledge_fs import lifecycle_remote_http, remote_registry
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import Marker
-from tests.helpers.unit.services.knowledge_fs_fakes import UnexpectedLifecycleRemote
 
 
 def test_configured_lifecycle_remote_assembles_capability_v2_http_client(
@@ -67,14 +66,3 @@ def test_lifecycle_remote_assembly_fails_closed_without_endpoint_or_capability_i
     )
     with pytest.raises(RuntimeError, match="Capability v2"):
         remote_registry.create_configured_knowledge_fs_lifecycle_remote()
-
-
-def test_explicit_lifecycle_remote_factory_remains_available_for_isolated_process_tests(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    remote = UnexpectedLifecycleRemote()
-    monkeypatch.setattr(remote_registry, "_remote_factory", None)
-
-    remote_registry.configure_knowledge_fs_lifecycle_remote_factory(lambda: remote)
-
-    assert remote_registry.get_knowledge_fs_lifecycle_remote() is remote

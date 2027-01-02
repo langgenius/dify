@@ -1,8 +1,8 @@
 import { Suspense } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { I18nClientProvider } from '@/app/components/provider/i18n'
 import { changeLanguage } from '@/i18n/client'
+import { I18nClientProvider } from '@/test/i18n-provider'
 import ExecutedAction from '../executed-action'
 
 vi.unmock('react-i18next')

@@ -123,12 +123,6 @@ export type HITLInputBlockType = {
   readonly?: boolean
 }
 
-export type MenuTextMatch = {
-  leadOffset: number
-  matchingString: string
-  replaceableString: string
-}
-
 export type CurrentBlockType = {
   show?: boolean
   generatorType: GeneratorType

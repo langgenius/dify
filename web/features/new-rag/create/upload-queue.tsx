@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsUploadPhase } from '../upload/knowledge-fs-upload'
 import type { DocumentUploadIssue } from '../upload/policy'
 import type { FileScanFailure } from '@/features/file-scan/scan-failure'

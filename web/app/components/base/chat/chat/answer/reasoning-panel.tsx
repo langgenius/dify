@@ -12,8 +12,6 @@ type ReasoningPanelProps = {
 
 const ReasoningPanel = ({ content, done }: ReasoningPanelProps) => {
   // First version renders one panel for the run; multiple LLM nodes are concatenated.
-  // Computed inline (not memoized): the live stream mutates `content` in place under a
-  // stable reference, so a [content]-keyed memo would never see new deltas.
   const text = Object.values(content).filter(Boolean).join('\n\n')
   const { elapsedTime, isComplete } = useElapsedTimer(done)
 

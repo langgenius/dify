@@ -336,6 +336,11 @@ export type AppSettingsInfo = {
   name: string
 }
 
+export type BadRequestError = ErrorBody & {
+  code: 'bad_request'
+  status: 400
+}
+
 export type BinaryFileResponse = Blob | File
 
 export type ButtonStyle = 'accent' | 'default' | 'ghost' | 'primary'
@@ -939,6 +944,11 @@ export type Import = {
 
 export type ImportStatus = 'completed' | 'completed-with-warnings' | 'failed' | 'pending'
 
+export type InternalServerError = ErrorBody & {
+  code: 'internal_server_error'
+  status: 503
+}
+
 export type InvalidInputError = ErrorBody & {
   code: 'invalid_input'
   status: 400
@@ -1316,7 +1326,7 @@ export type MemberInvitePayload = {
 
 export type MemberInviteResponse = {
   email: string
-  invite_url: string
+  invite_url: string | null
   member_id: string
   result?: 'success'
   role: string
@@ -1502,8 +1512,12 @@ export type NodeTypeRow = {
 }
 
 export type OpenApiErrorCode =
+  | 'agent_access_disabled'
   | 'agent_not_published'
+  | 'app_deploy_unavailable'
+  | 'app_in_use'
   | 'app_mode_mismatch'
+  | 'app_not_published'
   | 'app_unavailable'
   | 'bad_gateway'
   | 'bad_request'
@@ -1531,6 +1545,7 @@ export type OpenApiErrorCode =
   | 'invalid_param'
   | 'job_not_found'
   | 'job_not_supported'
+  | 'knowledge_base_agent_access_blocked'
   | 'knowledge_fs_access_denied'
   | 'knowledge_fs_conflict'
   | 'knowledge_fs_invalid_request'
@@ -1577,6 +1592,10 @@ export type OpenApiErrorCode =
   | 'too_many_files'
   | 'too_many_requests'
   | 'transfers_busy'
+  | 'trigger_subscription_conflict'
+  | 'trigger_subscription_limit_exceeded'
+  | 'trigger_subscription_not_found'
+  | 'trigger_subscription_provider_error'
   | 'trigger_workflow_service_mode_unavailable'
   | 'unauthorized'
   | 'unknown'
@@ -1618,22 +1637,6 @@ export type ParagraphInputConfig = {
   default?: StringSource | null
   output_variable_name: string
   type?: 'paragraph'
-}
-
-export type PermittedExternalAppsListQuery = {
-  limit?: number
-  mode?: SupportedAppType | null
-  name?: string | null
-  page?: number
-}
-
-export type PermittedExternalAppsListResponse = {
-  data: Array<AppListRow>
-  has_more: boolean
-  hints?: Array<Hint>
-  limit: number
-  page: number
-  total: number
 }
 
 export type PluginCategory =
@@ -1698,7 +1701,13 @@ export type PluginParameterAutoGenerateType = 'prompt_instruction'
 export type PluginParameterOption = {
   icon?: string | null
   label: I18nObject
+  show_on?: Array<PluginParameterShowOnCondition>
   value: string
+}
+
+export type PluginParameterShowOnCondition = {
+  value: string
+  variable: string
 }
 
 export type PluginParameterTemplate = {
@@ -1988,7 +1997,7 @@ export type StringSource = {
   value?: string
 }
 
-export type SubjectType = 'account' | 'external_sso' | 'knowledge_agent' | 'resource_access'
+export type SubjectType = 'account' | 'external_sso' | 'resource_access'
 
 export type SupportedAppType = 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
 
@@ -2098,6 +2107,7 @@ export type ToolParameter = {
   precision?: number | null
   required?: boolean
   scope?: string | null
+  show_on?: Array<PluginParameterShowOnCondition>
   template?: PluginParameterTemplate | null
   type: ToolParameterType
 }
@@ -2176,6 +2186,104 @@ export type TransferredFile = {
   name: string
   sha256: string
   size: number
+}
+
+export type TriggerApiKeySubscriptionCreatePayload = {
+  credentials: {
+    [key: string]: unknown
+  }
+  name: string
+  parameters?: {
+    [key: string]: unknown
+  }
+  verify?: boolean
+}
+
+export type TriggerEventRow = {
+  description: string
+  label: string
+  name: string
+}
+
+export type TriggerProviderDetailResponse = {
+  credential_form?: Array<CredentialFormField>
+  description: string
+  events?: Array<TriggerEventRow>
+  hints?: Array<Hint>
+  label: string
+  parameter_form?: Array<CredentialFormField>
+  plugin_id?: string | null
+  plugin_unique_identifier?: string | null
+  provider: string
+  subscription_form?: Array<CredentialFormField>
+  subscriptions?: Array<TriggerSubscriptionRow>
+  supported_creation_methods?: Array<string>
+}
+
+export type TriggerProviderListResponse = {
+  data: Array<TriggerProviderRow>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type TriggerProviderRow = {
+  description: string
+  event_count?: number
+  label: string
+  plugin_id?: string | null
+  plugin_unique_identifier?: string | null
+  provider: string
+  supported_creation_methods?: Array<string>
+}
+
+export type TriggerSubscriptionCreatePayload = {
+  name: string
+  properties?: {
+    [key: string]: unknown
+  }
+}
+
+export type TriggerSubscriptionListResponse = {
+  data: Array<TriggerSubscriptionRow>
+  has_more: boolean
+  hints?: Array<Hint>
+  limit: number
+  page: number
+  total: number
+}
+
+export type TriggerSubscriptionRow = {
+  credential_type: string
+  credentials?: {
+    [key: string]: unknown
+  }
+  endpoint: string
+  id: string
+  name: string
+  parameters?: {
+    [key: string]: unknown
+  }
+  properties?: {
+    [key: string]: unknown
+  }
+  provider: string
+  workflows_in_use?: number
+}
+
+export type TriggerSubscriptionUpdatePayload = {
+  credentials?: {
+    [key: string]: unknown
+  } | null
+  name?: string | null
+  parameters?: {
+    [key: string]: unknown
+  } | null
+  properties?: {
+    [key: string]: unknown
+  } | null
 }
 
 export type UploadCommands = {
@@ -4270,8 +4378,10 @@ export type PostAppsByAppIdPublishData = {
 }
 
 export type PostAppsByAppIdPublishErrors = {
+  400: BadRequestError | ErrorBody
   403: PaidPlanRequiredError | ServiceApiDisabledError | ErrorBody
   422: ErrorBody
+  503: InternalServerError | ErrorBody
   default: ErrorBody
 }
 
@@ -4458,59 +4568,6 @@ export type PostOauthDeviceTokenResponses = {
 
 export type PostOauthDeviceTokenResponse =
   PostOauthDeviceTokenResponses[keyof PostOauthDeviceTokenResponses]
-
-export type GetPermittedExternalAppsData = {
-  body?: never
-  path?: never
-  query?: {
-    limit?: number
-    mode?: 'advanced-chat' | 'agent-chat' | 'chat' | 'completion' | 'workflow'
-    name?: string
-    page?: number
-  }
-  url: '/permitted-external-apps'
-}
-
-export type GetPermittedExternalAppsErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type GetPermittedExternalAppsError =
-  GetPermittedExternalAppsErrors[keyof GetPermittedExternalAppsErrors]
-
-export type GetPermittedExternalAppsResponses = {
-  200: PermittedExternalAppsListResponse
-}
-
-export type GetPermittedExternalAppsResponse =
-  GetPermittedExternalAppsResponses[keyof GetPermittedExternalAppsResponses]
-
-export type GetPermittedExternalAppsByAppIdData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: {
-    fields?: string
-  }
-  url: '/permitted-external-apps/{app_id}'
-}
-
-export type GetPermittedExternalAppsByAppIdErrors = {
-  422: ErrorBody
-  default: ErrorBody
-}
-
-export type GetPermittedExternalAppsByAppIdError =
-  GetPermittedExternalAppsByAppIdErrors[keyof GetPermittedExternalAppsByAppIdErrors]
-
-export type GetPermittedExternalAppsByAppIdResponses = {
-  200: AppDescribeResponse
-}
-
-export type GetPermittedExternalAppsByAppIdResponse =
-  GetPermittedExternalAppsByAppIdResponses[keyof GetPermittedExternalAppsByAppIdResponses]
 
 export type PostTransfersData = {
   body: UploadPreparePayload
@@ -5758,6 +5815,7 @@ export type PatchWorkspacesByWorkspaceIdMembersByMemberIdData = {
 }
 
 export type PatchWorkspacesByWorkspaceIdMembersByMemberIdErrors = {
+  403: PaidPlanRequiredError | ErrorBody
   422: ErrorBody
   default: ErrorBody
 }
@@ -6516,6 +6574,220 @@ export type GetWorkspacesByWorkspaceIdToolsResponses = {
 
 export type GetWorkspacesByWorkspaceIdToolsResponse =
   GetWorkspacesByWorkspaceIdToolsResponses[keyof GetWorkspacesByWorkspaceIdToolsResponses]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersData = {
+  body?: never
+  path: {
+    workspace_id: string
+  }
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/workspaces/{workspace_id}/trigger-providers'
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersError =
+  GetWorkspacesByWorkspaceIdTriggerProvidersErrors[keyof GetWorkspacesByWorkspaceIdTriggerProvidersErrors]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersResponses = {
+  200: TriggerProviderListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersResponse =
+  GetWorkspacesByWorkspaceIdTriggerProvidersResponses[keyof GetWorkspacesByWorkspaceIdTriggerProvidersResponses]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderData = {
+  body?: never
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/trigger-providers/{provider}'
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderErrors = {
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderError =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderErrors[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderErrors]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponses = {
+  200: TriggerProviderDetailResponse
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponse =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponses[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderResponses]
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsData = {
+  body: TriggerApiKeySubscriptionCreatePayload
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/trigger-providers/{provider}/api-key-subscriptions'
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsError =
+  PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsErrors[keyof PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsErrors]
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponses = {
+  201: TriggerSubscriptionRow
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponse =
+  PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponses[keyof PostWorkspacesByWorkspaceIdTriggerProvidersByProviderApiKeySubscriptionsResponses]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsData = {
+  body?: never
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query?: {
+    limit?: number
+    page?: number
+  }
+  url: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions'
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsError =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses = {
+  200: TriggerSubscriptionListResponse
+}
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses]
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsData = {
+  body: TriggerSubscriptionCreatePayload
+  path: {
+    provider: string
+    workspace_id: string
+  }
+  query?: never
+  url: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions'
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors = {
+  422: ErrorBody
+  default: ErrorBody
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsError =
+  PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors[keyof PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsErrors]
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses = {
+  201: TriggerSubscriptionRow
+}
+
+export type PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponse =
+  PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses[keyof PostWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsResponses]
+
+export type DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdData =
+  {
+    body?: never
+    path: {
+      provider: string
+      subscription_id: string
+      workspace_id: string
+    }
+    query?: never
+    url: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}'
+  }
+
+export type DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors =
+  {
+    default: ErrorBody
+  }
+
+export type DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdError =
+  DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors[keyof DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors]
+
+export type DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses =
+  {
+    200: SimpleResultResponse
+  }
+
+export type DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses[keyof DeleteWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdData =
+  {
+    body?: never
+    path: {
+      provider: string
+      subscription_id: string
+      workspace_id: string
+    }
+    query?: never
+    url: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}'
+  }
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors =
+  {
+    default: ErrorBody
+  }
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdError =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors]
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses =
+  {
+    200: TriggerSubscriptionRow
+  }
+
+export type GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses[keyof GetWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses]
+
+export type PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdData =
+  {
+    body: TriggerSubscriptionUpdatePayload
+    path: {
+      provider: string
+      subscription_id: string
+      workspace_id: string
+    }
+    query?: never
+    url: '/workspaces/{workspace_id}/trigger-providers/{provider}/subscriptions/{subscription_id}'
+  }
+
+export type PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors =
+  {
+    422: ErrorBody
+    default: ErrorBody
+  }
+
+export type PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdError =
+  PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors[keyof PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdErrors]
+
+export type PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses =
+  {
+    200: TriggerSubscriptionRow
+  }
+
+export type PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponse =
+  PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses[keyof PatchWorkspacesByWorkspaceIdTriggerProvidersByProviderSubscriptionsBySubscriptionIdResponses]
 
 export type PostWorkspacesByWorkspaceIdWorkflowToolsData = {
   body: WorkflowToolCreatePayload

@@ -10,7 +10,7 @@ from flask import Flask, Response, g, has_request_context, request
 import controllers.common.audio_response as response_module
 from controllers.common.audio_response import audio_binary_response
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError
-from services.audio_types import AudioOutput
+from services.app.audio.contracts import AudioOutput
 
 _WAV = b"RIFF\x24\x00\x00\x00WAVE" + b"\x00" * 32
 
@@ -29,6 +29,11 @@ class _Stream(Iterator[bytes]):
         self.close_calls += 1
         if self.close_error is not None:
             raise self.close_error
+
+
+def test_empty_provider_bytes_fail_before_sending_headers() -> None:
+    with pytest.raises(InvokeBadRequestError, match="empty audio"):
+        audio_binary_response(AudioOutput(data=b"", mime_type="audio/mpeg"))
 
 
 def test_missing_output_preserves_null_response() -> None:

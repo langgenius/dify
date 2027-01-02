@@ -9,9 +9,9 @@ describe('API streaming contract generation', () => {
     expect(
       getTypedEventStreamOperations({
         paths: {
-          '/dify-builder/sessions/{session_id}': {
+          '/example/streams/{stream_id}': {
             get: {
-              'x-dify-typed-event-stream-response': 'DifyBuilderStreamEventResponse',
+              'x-dify-typed-event-stream-response': 'ExampleStreamEventResponse',
               responses: {
                 200: { content: { 'text/event-stream': { schema: { $ref: '#/events' } } } },
                 404: { content: { 'application/json': { schema: { $ref: '#/error' } } } },
@@ -23,12 +23,12 @@ describe('API streaming contract generation', () => {
     ).toEqual([
       {
         method: 'get',
-        operationId: 'getDifyBuilderSessionsBySessionId',
-        path: '/dify-builder/sessions/{session_id}',
+        operationId: 'getExampleStreamsByStreamId',
+        path: '/example/streams/{stream_id}',
       },
     ])
-    expect(generatedOperationId('post', '/dify-builder/sessions/{session_id}/messages')).toBe(
-      'postDifyBuilderSessionsBySessionIdMessages',
+    expect(generatedOperationId('post', '/example/streams/{stream_id}/messages')).toBe(
+      'postExampleStreamsByStreamIdMessages',
     )
   })
 

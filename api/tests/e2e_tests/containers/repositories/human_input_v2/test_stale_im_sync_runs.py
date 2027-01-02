@@ -10,8 +10,6 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
-from testcontainers.community.mysql import MySqlContainer
-from testcontainers.community.postgres import PostgresContainer
 
 from core.human_input_v2.entities import IMProvider, IMSyncRunStatus
 from core.human_input_v2.im_integration import IMSyncRun
@@ -53,36 +51,27 @@ from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
 from services.human_input_v2.im_contact_sync.coordinator import IMChannelReconciliationService
 from services.human_input_v2.im_contact_sync.service import IMSyncRunNotFoundError, IMSyncService
 from services.human_input_v2.im_contact_sync.worker import IMContactSyncWorker
-from tests.helpers.db_containers import get_test_mysql_image, get_test_postgres_image
+from tests.helpers.db_containers import separate_database
 
 
 @pytest.fixture(scope="module", params=["mysql", "postgresql"])
 def sync_engine(request: pytest.FixtureRequest) -> Iterator[Engine]:
-    """Yield a container engine with the required schema; dispose it before container shutdown."""
-    container = (
-        MySqlContainer(get_test_mysql_image(), dialect="pymysql")
-        if request.param == "mysql"
-        else PostgresContainer(get_test_postgres_image())
+    """Yield an engine for a separate database with the required schema."""
+    models = (
+        Account,
+        HumanInputIMChannel,
+        HumanInputIMSyncRun,
+        HumanInputIMSyncResult,
+        HumanInputIMIdentity,
+        HumanInputIMBinding,
+        HumanInputIMBindingWorkspaceOverride,
+        HumanInputIMReconciliationChange,
     )
-    with container:
-        engine = sa.create_engine(container.get_connection_url())
-        models = (
-            Account,
-            HumanInputIMChannel,
-            HumanInputIMSyncRun,
-            HumanInputIMSyncResult,
-            HumanInputIMIdentity,
-            HumanInputIMBinding,
-            HumanInputIMBindingWorkspaceOverride,
-            HumanInputIMReconciliationChange,
+    with separate_database(request, request.param) as engine:
+        HumanInputIMChannel.metadata.create_all(
+            engine, tables=[HumanInputIMChannel.metadata.tables[model.__tablename__] for model in models]
         )
-        try:
-            HumanInputIMChannel.metadata.create_all(
-                engine, tables=[HumanInputIMChannel.metadata.tables[model.__tablename__] for model in models]
-            )
-            yield engine
-        finally:
-            engine.dispose()
+        yield engine
 
 
 _ACCOUNT_ID = AccountId("00000000-0000-0000-0000-000000000201")

@@ -18,33 +18,18 @@ class TestWebsiteCrawlDatasourcePluginProviderController:
         entity.identity.icon = "test-icon"
         return entity
 
-    def test_init(self, entity: DatasourceProviderEntityWithPlugin) -> None:
-        # Arrange
-        plugin_id = "test-plugin-id"
-        plugin_unique_identifier = "test-unique-id"
-        tenant_id = "test-tenant-id"
-
-        # Act
+    def test_init_and_provider_type(self, entity: DatasourceProviderEntityWithPlugin) -> None:
         controller = WebsiteCrawlDatasourcePluginProviderController(
             entity=entity,
-            plugin_id=plugin_id,
-            plugin_unique_identifier=plugin_unique_identifier,
-            tenant_id=tenant_id,
+            plugin_id="test-plugin-id",
+            plugin_unique_identifier="test-unique-id",
+            tenant_id="test-tenant-id",
         )
 
-        # Assert
         assert controller.entity == entity
-        assert controller.plugin_id == plugin_id
-        assert controller.plugin_unique_identifier == plugin_unique_identifier
-        assert controller.tenant_id == tenant_id
-
-    def test_provider_type(self, entity: DatasourceProviderEntityWithPlugin) -> None:
-        # Arrange
-        controller = WebsiteCrawlDatasourcePluginProviderController(
-            entity=entity, plugin_id="test", plugin_unique_identifier="test", tenant_id="test"
-        )
-
-        # Act & Assert
+        assert controller.plugin_id == "test-plugin-id"
+        assert controller.plugin_unique_identifier == "test-unique-id"
+        assert controller.tenant_id == "test-tenant-id"
         assert controller.provider_type == DatasourceProviderType.WEBSITE_CRAWL
 
     def test_get_datasource_success(self, entity: DatasourceProviderEntityWithPlugin) -> None:

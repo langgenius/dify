@@ -16,8 +16,6 @@ type UseAppListTourOptions = {
   hasAnyApp: boolean
   hasResolvedFirstPage: boolean
   hasStarredApps: boolean
-  isBuilderEnabled: boolean
-  isBuilderFeaturePending?: boolean
   showFirstEmptyState: boolean
   showNoCreateEmptyState: boolean
 }
@@ -27,8 +25,6 @@ export function useAppListTour({
   hasAnyApp,
   hasResolvedFirstPage,
   hasStarredApps,
-  isBuilderEnabled,
-  isBuilderFeaturePending = false,
   showFirstEmptyState,
   showNoCreateEmptyState,
 }: UseAppListTourOptions) {
@@ -38,11 +34,7 @@ export function useAppListTour({
   const resolveGuideGroup = useSetAtom(resolveStepByStepTourGuideGroupAtom)
   const derivedGuideGroup = canCreateApp
     ? showFirstEmptyState
-      ? isBuilderFeaturePending
-        ? undefined
-        : isBuilderEnabled
-          ? 'studioEmpty'
-          : 'studioEmptyLegacy'
+      ? 'studioEmptyLegacy'
       : hasAnyApp
         ? 'studioWithApps'
         : undefined

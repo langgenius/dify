@@ -1,6 +1,5 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ToolItem from '@/app/components/tools/provider/tool-item'
 import {
@@ -23,9 +22,7 @@ const ActionList = ({ detail }: Props) => {
       select: selectToolCollections,
     }),
   )
-  const provider = useMemo(() => {
-    return collectionList.find((collection) => collection.name === providerKey)
-  }, [collectionList, providerKey])
+  const provider = collectionList.find((collection) => collection.name === providerKey)
   const { data } = useQuery(
     consoleQuery.workspaces.current.toolProvider.builtin.byProvider.tools.get.queryOptions({
       input: { params: { provider: providerKey } },

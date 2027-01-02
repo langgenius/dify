@@ -1,5 +1,3 @@
-'use client'
-
 import type { TenantListItemResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
@@ -20,7 +18,7 @@ import { WorkspaceMenuItemContent } from './workspace-menu-content'
 
 const workspaceSwitchActionIconWrapClassName = 'flex size-5 shrink-0 items-center justify-center'
 const workspaceSwitchActionIconClassName = 'size-3.5 shrink-0'
-const workspaceSwitchListClassName = 'max-h-[240px] overflow-y-auto overscroll-contain scroll-py-1'
+const workspaceSwitchListClassName = 'max-h-60 overflow-y-auto overscroll-contain scroll-py-1'
 type WorkspaceSort = 'lastOpened' | 'createdAt'
 
 const getWorkspaceName = (workspace: TenantListItemResponse) => workspace.name || workspace.id
@@ -92,10 +90,7 @@ function WorkspaceSwitchControls({
               </IconButton>
             }
           />
-          <MenuContent
-            align="end"
-            className="w-40 bg-components-panel-bg-blur! backdrop-blur-[5px]"
-          >
+          <MenuContent align="end" className="w-40">
             <MenuRadioGroup<WorkspaceSort> value={sort} onValueChange={onSortChange}>
               {sortOptions.map((option) => (
                 <MenuRadioItem<WorkspaceSort>

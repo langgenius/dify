@@ -1,6 +1,4 @@
-'use client'
 import type { KeyValue } from '../../types'
-import { memo } from 'react'
 import KeyValueEdit from './key-value-edit'
 
 type Props = {
@@ -60,4 +58,4 @@ const KeyValueList = ({
   //   onSwitchToKeyValueEdit={toggleKeyValueEdit}
   // />
 }
-export default memo(KeyValueList)
+export default KeyValueList

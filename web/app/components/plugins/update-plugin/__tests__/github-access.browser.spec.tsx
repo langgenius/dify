@@ -132,6 +132,7 @@ async function renderProviders() {
     systemFeatures: { deployment_edition: 'CLOUD', enable_marketplace: true },
     features: { plugin_github_install_enabled: false },
     workspacePermissionKeys: ['plugin.install'],
+    pluginPolicy: null,
   })
   const onUrlUpdate = vi.fn()
   const onRender = vi.fn()

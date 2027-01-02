@@ -1,7 +1,7 @@
 import type { CustomRunFormProps, DataSourceNodeType } from '../types'
 import type { NodeTracing } from '@/types/workflow'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useStoreApi } from 'reactflow'
 import { useShallow } from 'zustand/react/shallow'
 import {
@@ -87,10 +87,7 @@ const useBeforeRunForm = ({
 
   const queryClient = useQueryClient()
 
-  const invalidLastRun = useCallback(
-    () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource, nodeId)]),
-    [queryClient, nodeId, resource],
-  )
+  const invalidLastRun = () => invalidateQueryKeys(queryClient, [lastRunQueryKey(resource, nodeId)])
 
   const updateRunResult = async (data: NodeTracing | undefined) => {
     const isPaused = isPausedRef.current

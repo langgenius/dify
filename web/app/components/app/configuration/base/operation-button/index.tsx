@@ -1,4 +1,3 @@
-'use client'
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -20,7 +19,7 @@ export function OperationButton({
     <Button
       {...buttonProps}
       variant="ghost"
-      size="small"
+      size="sm"
       className={cn('h-7 px-3 text-text-secondary', className)}
     >
       <span

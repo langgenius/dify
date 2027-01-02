@@ -3,7 +3,6 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd } from '@langgenius/dify-ui/kbd'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $insertNodes, FOCUS_COMMAND } from 'lexical'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CustomTextNode } from '@/app/components/base/prompt-editor/plugins/custom-text/node'
 
@@ -16,16 +15,13 @@ const Placeholder = ({ disableVariableInsertion = false, hideBadge = false }: Pl
   const { t } = useTranslation(['workflow'])
   const [editor] = useLexicalComposerContext()
 
-  const handleInsert = useCallback(
-    (text: string) => {
-      editor.update(() => {
-        const textNode = new CustomTextNode(text)
-        $insertNodes([textNode])
-      })
-      editor.dispatchCommand(FOCUS_COMMAND, undefined as any)
-    },
-    [editor],
-  )
+  const handleInsert = (text: string) => {
+    editor.update(() => {
+      const textNode = new CustomTextNode(text)
+      $insertNodes([textNode])
+    })
+    editor.dispatchCommand(FOCUS_COMMAND, undefined as any)
+  }
 
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Empty-editor placeholder overlay forwards pointer clicks to focus the underlying Lexical textbox while its nested shortcut button handles keyboard activation.

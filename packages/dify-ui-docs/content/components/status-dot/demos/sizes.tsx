@@ -1,8 +1,8 @@
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 
 const sizes = [
-  { size: 'small', pixels: '6px', textClassName: 'gap-1 system-2xs-medium' },
-  { size: 'medium', pixels: '8px', textClassName: 'gap-1.5 system-xs-medium' },
+  { size: 'sm', pixels: '6px', textClassName: 'gap-1 system-2xs-medium' },
+  { size: 'md', pixels: '8px', textClassName: 'gap-1.5 system-xs-medium' },
 ] as const
 
 export function StatusDotSizesDemo() {

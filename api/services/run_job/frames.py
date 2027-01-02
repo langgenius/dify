@@ -20,7 +20,6 @@ from core.app.entities.task_entities import (
     HumanInputRequiredResponse,
     StreamEvent,
     StreamResponse,
-    WorkflowFinishStreamResponse,
 )
 from graphon.enums import WorkflowExecutionStatus
 from libs.stream import DATA_PREFIX, decode_data_frame
@@ -72,6 +71,17 @@ class _ErrorFrame(_StreamIds):
     message: str
 
 
+class _RunEnding(BaseModel):
+    """How a run ended, as the finish event's ``data`` says it; a published run's event leaves out token usage."""
+
+    status: WorkflowExecutionStatus
+    error: str | None = None
+
+
+class _FinishedFrame(BaseModel):
+    data: _RunEnding
+
+
 def read_frame(frame: str) -> RunFrame | Misfit | None:
     """Read one frame of a run's stream.
 
@@ -108,7 +118,7 @@ def _typed(payload: Mapping[str, Any]) -> RunFrame:
     ids = _ids(frame, task_id=frame.task_id)
     if frame.event is not StreamEvent.WORKFLOW_FINISHED:
         return RunFrame(event=frame.event, ids=ids)
-    finished = WorkflowFinishStreamResponse.model_validate(payload).data
+    finished = _FinishedFrame.model_validate(payload).data
     return RunFrame(event=frame.event, ids=ids, run_status=finished.status, error=finished.error)
 
 

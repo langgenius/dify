@@ -1,10 +1,8 @@
 import json
-from typing import cast
 
 import click
 import sqlalchemy as sa
 from sqlalchemy import select, update
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -559,6 +557,25 @@ def file_usage(
             click.echo(click.style(f"Use --offset {offset + limit} to see next page", fg="white"))
 
 
+def _update_upload_file_storage_types(
+    session_factory: sessionmaker[Session],
+    *,
+    source_storage_type: StorageType,
+    target_storage_type: StorageType,
+    keys: list[str],
+) -> int:
+    """Update storage types for successfully migrated upload files."""
+
+    with session_factory.begin() as session:
+        filters = (
+            UploadFile.storage_type == source_storage_type,
+            UploadFile.key.in_(keys),
+        )
+        updated_count = session.scalar(select(sa.func.count()).select_from(UploadFile).where(*filters)) or 0
+        session.execute(update(UploadFile).where(*filters).values(storage_type=target_storage_type))
+        return updated_count
+
+
 @click.command(
     "migrate-oss",
     help="Migrate files from Local or OpenDAL source to a cloud OSS storage (destination must NOT be local/opendal).",
@@ -738,19 +755,12 @@ def migrate_oss(
         else:
             try:
                 source_storage_type = StorageType.LOCAL if is_source_local else StorageType.OPENDAL
-                updated = cast(
-                    CursorResult,
-                    db.session.execute(
-                        update(UploadFile)
-                        .where(
-                            UploadFile.storage_type == source_storage_type,
-                            UploadFile.key.in_(copied_upload_file_keys),
-                        )
-                        .values(storage_type=StorageType(dify_config.STORAGE_TYPE))
-                    ),
-                ).rowcount
-                db.session.commit()
+                updated = _update_upload_file_storage_types(
+                    sessionmaker(bind=db.engine),
+                    source_storage_type=source_storage_type,
+                    target_storage_type=StorageType(dify_config.STORAGE_TYPE),
+                    keys=copied_upload_file_keys,
+                )
                 click.echo(click.style(f"Updated storage_type for {updated} upload_files records.", fg="green"))
             except Exception as e:
-                db.session.rollback()
                 click.echo(click.style(f"Failed to update DB storage_type: {str(e)}", fg="red"))

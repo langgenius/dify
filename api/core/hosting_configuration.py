@@ -5,8 +5,9 @@ from pydantic import BaseModel
 
 from configs import dify_config
 from core.entities import DEFAULT_PLUGIN_ID
-from core.entities.provider_entities import ProviderQuotaType, QuotaUnit, RestrictModel
+from core.entities.provider_entities import QuotaUnit, RestrictModel
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.model_entities import ModelType
 
 

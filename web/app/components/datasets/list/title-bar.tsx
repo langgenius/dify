@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -50,7 +48,7 @@ export function KnowledgeListTitleBar({
           {canConnectExternalDataset && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               className="overflow-hidden text-text-tertiary"
               onClick={() => setShowExternalApiPanel(true)}
             >

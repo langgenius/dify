@@ -1,7 +1,7 @@
 import type { CreatorProfileViewModel } from '../model'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
+import { render } from '@/test/render-with-router'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import CreatorProfileView from '../view'
 

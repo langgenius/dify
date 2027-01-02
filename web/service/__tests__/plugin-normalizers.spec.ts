@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import { supportedLocales } from '@/i18n/locale'

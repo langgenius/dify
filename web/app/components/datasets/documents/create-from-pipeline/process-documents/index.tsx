@@ -1,5 +1,4 @@
 import type { RefObject } from 'react'
-import { memo } from 'react'
 import { generateZodSchema } from '@/app/components/base/form/form-scenarios/base/utils'
 import {
   useConfigurations,
@@ -49,4 +48,4 @@ const ProcessDocuments = ({
   )
 }
 
-export default memo(ProcessDocuments)
+export default ProcessDocuments

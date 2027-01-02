@@ -1,6 +1,5 @@
 import type { ComponentProps, ReactElement } from 'react'
 import { render, screen } from '@testing-library/react'
-import { createElement } from 'react'
 import { CUSTOM_NODE } from '@/app/components/workflow/constants'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { WorkflowHumanInputNode } from '../../human-input-router'
@@ -23,10 +22,9 @@ vi.mock('../panel', () => {
   panelLoads.v2()
   return { HumanInputV2Panel: () => <div>v2-panel</div> }
 })
-// Keep the registry and lazy loaders real while preserving the shell's prop injection.
+// boundary: Isolate panel routing from the shell's run and resize controls.
 vi.mock('../../_base/components/workflow-panel', () => ({
-  default: ({ children, ...props }: { children: ReactElement<object> }) =>
-    createElement(children.type, { ...children.props, ...props }),
+  default: ({ children }: { children: () => ReactElement }) => children(),
 }))
 
 type RoutedNodeData = ComponentProps<typeof WorkflowHumanInputNode>['data']

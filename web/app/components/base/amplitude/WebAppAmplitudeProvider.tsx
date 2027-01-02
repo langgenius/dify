@@ -1,5 +1,3 @@
-'use client'
-
 import { useEffect } from 'react'
 import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'
 import { sendWebAppAmplitudeEvent, setWebAppAmplitudeOptOut } from './web-app-client'

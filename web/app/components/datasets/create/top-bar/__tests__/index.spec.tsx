@@ -1,5 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { TopBar } from '../index'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 describe('TopBar', () => {
   it('returns to the dataset list while creating a new dataset', () => {

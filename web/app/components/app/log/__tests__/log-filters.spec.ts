@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { toLogFilters } from '../log-filters'
 
 describe('toLogFilters', () => {

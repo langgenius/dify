@@ -394,14 +394,6 @@ const zProviderNotInitializeError = /* @__PURE__ */ (() =>
     }),
   ))()
 
-const zProviderNotSupportSpeechToTextError = /* @__PURE__ */ (() =>
-  zErrorResponse.and(
-    z.object({
-      code: z.literal('provider_not_support_speech_to_text'),
-      status: z.literal(400),
-    }),
-  ))()
-
 const zProviderQuotaExceededError = /* @__PURE__ */ (() =>
   zErrorResponse.and(
     z.object({
@@ -547,16 +539,21 @@ export const post2Errors = {
 }
 
 export const post3Errors = {
+  app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+  app_api_disabled: { status: 403, data: zAppApiDisabledError },
+  app_not_found: { status: 403, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   audio_too_large: { status: 413, data: zAudioTooLargeError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  forbidden: { status: 403, data: zForbiddenError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-  provider_not_support_speech_to_text: { status: 400, data: zProviderNotSupportSpeechToTextError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
   speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
   unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },
+  workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+  workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
 }
 
 export const post4Errors = { not_chat_app: { status: 400, data: zNotChatAppError } }
@@ -1519,11 +1516,17 @@ export const get64Errors = {
 }
 
 export const post59Errors = {
+  app_abnormal_status: { status: 403, data: zAppAbnormalStatusError },
+  app_api_disabled: { status: 403, data: zAppApiDisabledError },
+  app_not_found: { status: 403, data: zAppNotFoundError },
   app_unavailable: { status: 400, data: zAppUnavailableError },
   completion_request_error: { status: 400, data: zCompletionRequestError },
+  forbidden: { status: 403, data: zForbiddenError },
   model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
   provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
   provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
+  workspace_archived: { status: 403, data: zWorkspaceArchivedError },
+  workspace_not_found: { status: 403, data: zWorkspaceNotFoundError },
 }
 
 export const get66Errors = { not_workflow_app: { status: 400, data: zNotWorkflowAppError } }

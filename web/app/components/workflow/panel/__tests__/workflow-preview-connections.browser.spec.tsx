@@ -1,7 +1,7 @@
 import type { TestCredentialPreflightResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { Node } from '../../types'
 import ReactFlow, { ReactFlowProvider } from 'reactflow'
-import { page } from 'vite-plus/test/browser'
+import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
 import { TEST_APP_ID } from '@/test/console/ids'
@@ -14,6 +14,7 @@ import {
   createStoresFromOptions,
   createWorkflowWrapper,
 } from '../../__tests__/workflow-test-providers'
+import { previewPanelWidthStorage } from '../../persistence/local-storage-options'
 import { BlockEnum } from '../../types'
 import WorkflowPreview from '../workflow-preview'
 
@@ -205,4 +206,23 @@ it('keeps Run disabled after a connection check fails until retry succeeds', asy
   await expect.element(run).toBeEnabled()
   await run.click()
   await expect.poll(() => handleRun.mock.calls.length).toBe(1)
+})
+
+it('keeps the width chosen by dragging its edge for the next time it opens', async () => {
+  previewPanelWidthStorage.set(600)
+  const { screen } = await setup([])
+  const handle = screen.getByRole('separator', { name: 'workflow.singleRun.testRun' })
+  await expect.element(handle).toHaveAttribute('aria-valuenow', '600')
+
+  await userEvent.dragAndDrop(
+    handle,
+    screen.getByRole('button', { name: 'common.operation.close' }),
+  )
+
+  await expect.element(handle).toHaveAttribute('aria-valuenow', '400')
+  await screen.unmount()
+  const reopened = await setup([])
+  await expect
+    .element(reopened.screen.getByRole('separator', { name: 'workflow.singleRun.testRun' }))
+    .toHaveAttribute('aria-valuenow', '400')
 })

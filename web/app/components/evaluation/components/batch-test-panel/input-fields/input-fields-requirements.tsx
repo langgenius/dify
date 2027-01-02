@@ -1,6 +1,7 @@
 import type { EvaluationResourceProps } from '../../../types'
 import type { InputField } from './input-fields-utils'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEvaluationResource } from '../../../store'
@@ -30,11 +31,11 @@ const InputFieldRequirementRow = ({
       <div className="flex min-w-0 items-center">
         <div
           id={labelId}
-          className="min-w-0 rounded px-1 py-0.5 system-xs-medium break-words text-text-tertiary"
+          className="min-w-0 rounded px-1 py-0.5 system-xs-medium wrap-break-word text-text-tertiary"
         >
           {field.name}
         </div>
-        <div className="shrink-0 text-[10px] leading-3 text-text-quaternary">{field.type}</div>
+        <div className="shrink-0 text-2xs leading-3 text-text-quaternary">{field.type}</div>
       </div>
       <Infotip>
         <InfotipTrigger aria-labelledby={labelId} />
@@ -95,7 +96,7 @@ const InputFieldsRequirements = ({
           <div role="status" aria-label={t(($) => $['batch.loadingInputFields'])}>
             {['field-skeleton-1', 'field-skeleton-2', 'field-skeleton-3'].map((key) => (
               <div key={key} className="flex h-7 items-center px-1">
-                <div className="h-3 w-32 animate-pulse rounded bg-background-default-subtle" />
+                <SkeletonText className="w-32 system-xs-medium" />
               </div>
             ))}
           </div>

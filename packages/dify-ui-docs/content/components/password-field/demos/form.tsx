@@ -3,6 +3,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@langgenius/dif
 import { Form } from '@langgenius/dify-ui/form'
 import {
   PasswordField,
+  PasswordFieldGroup,
   PasswordFieldInput,
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
@@ -57,21 +58,25 @@ export function PasswordFieldFormDemo() {
       >
         <FieldLabel>Current password</FieldLabel>
         <PasswordField>
-          <PasswordFieldInput autoComplete="current-password" placeholder="Case-sensitive" />
-          <PasswordFieldToggle aria-label="Show current password" />
+          <PasswordFieldGroup>
+            <PasswordFieldInput autoComplete="current-password" placeholder="Case-sensitive" />
+            <PasswordFieldToggle aria-label="Show current password" />
+          </PasswordFieldGroup>
         </PasswordField>
         <FieldError />
       </Field>
       <Field name="newPassword">
         <FieldLabel>New password</FieldLabel>
         <PasswordField>
-          <PasswordFieldInput
-            autoComplete="new-password"
-            required
-            minLength={8}
-            placeholder="At least 8 characters"
-          />
-          <PasswordFieldToggle aria-label="Show new password" />
+          <PasswordFieldGroup>
+            <PasswordFieldInput
+              autoComplete="new-password"
+              required
+              minLength={8}
+              placeholder="At least 8 characters"
+            />
+            <PasswordFieldToggle aria-label="Show new password" />
+          </PasswordFieldGroup>
         </PasswordField>
         <FieldDescription>At least 8 characters.</FieldDescription>
         <FieldError match="valueMissing">Enter a new password.</FieldError>

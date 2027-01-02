@@ -17,6 +17,7 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.api_tool_providers import ApiToolProviderApi, ApiToolProvidersApi
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
@@ -24,7 +25,6 @@ from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.errors import ApiToolProviderNotFoundError
 from core.tools.tool_manager import ApiToolProviderDetail
-from libs.oauth_bearer import AuthContext
 from services.tools.api_tools_manage_service import ApiToolManageService
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
@@ -50,7 +50,7 @@ def _context(session: Session) -> Context:
             expires_at=None,
         )
     )
-    ctx = Context(subject, session, {"workspace_id": "ws"})
+    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
     ctx._workspace = make_tenant(tenant_id="ws")
     ctx._caller = make_account(interface_language="en-US")
     return ctx

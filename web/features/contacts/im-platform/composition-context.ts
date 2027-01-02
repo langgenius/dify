@@ -1,4 +1,3 @@
-'use client'
 import type { ContactsImPlatformOrganizationContext } from './context'
 import { createContext, use } from 'react'
 export const ContactImPlatformOrganizationContext =

@@ -1,14 +1,14 @@
 import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { LoadedCreatorProfile } from '../model'
 import type { Plugin } from '@/app/components/plugins/types'
-import type { TestNavigation } from '@/test/next-navigation'
+import type { TestNavigation } from '@/test/navigation'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createPluginEntity } from '@/test/fixtures/plugin'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import DifyCreatorProfile from '../dify-profile'
 
@@ -142,8 +142,16 @@ async function chooseSearchResult(
   query: string,
   name: RegExp,
 ) {
+  if (!vi.isFakeTimers()) {
+    onTestFinished(() => void vi.useRealTimers())
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ['setTimeout', 'clearTimeout'],
+    })
+  }
   const search = screen.getByPlaceholder('plugin.marketplace.creatorProfile.searchPlaceholder')
   await search.fill(query)
+  await vi.advanceTimersByTimeAsync(300)
   await expect.element(screen.getByRole('option', { name })).toBeVisible()
   await userEvent.keyboard('{ArrowDown}')
   await expect.element(search).toHaveAttribute('aria-activedescendant')
@@ -207,9 +215,46 @@ it('runs the Cloud header, installed card, close/reopen focus, and search result
   const searchDialog = screen.getByRole('dialog', { name: /Search result/ })
   await expect.element(searchDialog).toBeVisible()
   const searchFrame = screen.getByTitle(/^Search result/)
+  await expect.element(searchFrame).toBeInTheDocument()
   expect(new URL(searchFrame.element().getAttribute('src')!).searchParams.get('installed')).toBe(
     'false',
   )
+})
+
+it('opens an installed plugin as installed before the installed list has loaded', async () => {
+  const answers: (() => void)[] = []
+  const installed = createPluginEntity({ plugin_id: 'dify/deep_research' })
+  onTestFinished(
+    installFakeApi({
+      console: {
+        workspaces: {
+          current: {
+            plugin: {
+              list: {
+                installations: {
+                  ids: {
+                    post: () =>
+                      new Promise((resolve) => {
+                        answers.push(() => resolve({ plugins: [installed] }))
+                      }),
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    }),
+  )
+  const { screen } = await renderProfile()
+  await screen.getByRole('button', { name: 'Deep Research' }).click()
+  await expect.element(screen.getByRole('dialog', { name: /Deep Research/ })).toBeVisible()
+
+  answers.forEach((answer) => answer())
+
+  await expect
+    .element(screen.getByTitle(/^Deep Research/))
+    .toHaveAttribute('src', expect.stringContaining('installed=true'))
 })
 
 it('imports a template only after the real embedded dialog sends its install message', async () => {

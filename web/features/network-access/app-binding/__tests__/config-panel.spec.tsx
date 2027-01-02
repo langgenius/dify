@@ -101,7 +101,7 @@ describe('AccessControlConfigPanel', () => {
     render(<PanelHarness availablePolicies={[]} canManagePolicies={false} />)
 
     expect(screen.getByText('No IP policies in this workspace yet')).toAppearBefore(
-      screen.getByText('Ask a workspace owner or admin to create one.'),
+      screen.getByText('Ask a workspace member who can manage IP policies to create one.'),
     )
     expect(
       screen.queryByText('A policy is the list of IP addresses allowed in.'),

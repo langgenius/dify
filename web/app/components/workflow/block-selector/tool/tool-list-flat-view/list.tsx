@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode, RefObject } from 'react'
 import type { BlockEnum, ToolWithProvider } from '../../../types'
 import type { ToolDefaultValue, ToolValue } from '../../types'

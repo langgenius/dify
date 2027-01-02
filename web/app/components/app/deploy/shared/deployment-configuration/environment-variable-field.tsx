@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   EnvironmentVariableSlot,
   EnvVarValueSource,
@@ -23,27 +21,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import dynamic from 'next/dynamic'
-import { memo, useState } from 'react'
+import { Skeleton } from '@langgenius/dify-ui/skeleton'
+import { lazy, memo, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SecretInput } from '@/app/components/base/secret-input'
 import { isLLMEnvironmentVariableValue } from '@/app/components/workflow/llm-environment-variable'
 import { environmentVariableFieldId } from './utils/field-id'
 import { resolveEnvironmentVariableSelection } from './utils/workflow-deployment-input'
 
-const LLMEnvironmentVariableValueField = dynamic(
-  () =>
-    import('@/app/components/workflow/llm-environment-variable-value-field').then(
-      (module) => module.LLMEnvironmentVariableValueField,
-    ),
-  {
-    loading: () => (
-      <div
-        aria-hidden
-        className="h-8 w-full animate-pulse rounded-lg bg-components-input-bg-normal"
-      />
-    ),
-  },
+const LLMEnvironmentVariableValueField = lazy(() =>
+  import('@/app/components/workflow/llm-environment-variable-value-field').then((module) => ({
+    default: module.LLMEnvironmentVariableValueField,
+  })),
 )
 
 function displayEnvironmentVariableValue(value: unknown) {
@@ -194,7 +183,7 @@ export const EnvironmentVariableField = memo(
               aria-label={t(($) => $['deployDrawer.envVarSource.ariaLabel'], {
                 key: slot.key,
               })}
-              size="small"
+              size="sm"
               className="h-7 w-auto max-w-48 shrink-0 border-[0.5px] border-components-button-secondary-border bg-components-button-secondary-bg px-2 shadow-xs backdrop-blur-[5px] hover:border-components-button-secondary-border-hover hover:bg-components-button-secondary-bg-hover focus-visible:bg-components-button-secondary-bg"
             >
               <SelectValue>{sourceLabel}</SelectValue>
@@ -221,17 +210,19 @@ export const EnvironmentVariableField = memo(
               .join(' ')}
             className="flex w-full min-w-0 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
-            <LLMEnvironmentVariableValueField
-              disabled={!editable}
-              requiredMode={requiredLLMMode}
-              value={displayedLLMValue}
-              onChange={(nextCustomValue) =>
-                updateSelection({
-                  ...selection,
-                  customValue: nextCustomValue,
-                })
-              }
-            />
+            <Suspense fallback={<Skeleton className="h-8 w-full rounded-lg" />}>
+              <LLMEnvironmentVariableValueField
+                disabled={!editable}
+                requiredMode={requiredLLMMode}
+                value={displayedLLMValue}
+                onChange={(nextCustomValue) =>
+                  updateSelection({
+                    ...selection,
+                    customValue: nextCustomValue,
+                  })
+                }
+              />
+            </Suspense>
           </div>
         ) : null}
         <Field name={inputId} className="contents">

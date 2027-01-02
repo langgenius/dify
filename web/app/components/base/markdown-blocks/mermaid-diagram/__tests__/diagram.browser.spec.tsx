@@ -1,10 +1,4 @@
-import {
-  Drawer,
-  DrawerBackdrop,
-  DrawerPopup,
-  DrawerPortal,
-  DrawerViewport,
-} from '@langgenius/dify-ui/drawer'
+import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { TooltipProvider } from '@langgenius/dify-ui/tooltip'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -316,18 +310,13 @@ it('announces a failed image copy and allows retrying', async () => {
   }
 })
 
-it('closes a nested preview without dismissing the log-detail drawer', async () => {
+it('closes a nested preview without dismissing the log-detail sheet', async () => {
   await render(
-    <Drawer defaultOpen swipeDirection="right">
-      <DrawerPortal>
-        <DrawerBackdrop className="bg-transparent" />
-        <DrawerViewport>
-          <DrawerPopup aria-label="Conversation details">
-            <MermaidDiagram source={'flowchart TD\n A[Start] --> B[Finish]'} />
-          </DrawerPopup>
-        </DrawerViewport>
-      </DrawerPortal>
-    </Drawer>,
+    <Sheet defaultOpen>
+      <SheetContent aria-label="Conversation details">
+        <MermaidDiagram source={'flowchart TD\n A[Start] --> B[Finish]'} />
+      </SheetContent>
+    </Sheet>,
   )
   const parent = page.getByRole('dialog', { name: 'Conversation details' })
   const trigger = parent.getByRole('button', { name: 'app.mermaid.preview' })

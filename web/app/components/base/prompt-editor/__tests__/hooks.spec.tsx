@@ -7,7 +7,7 @@ import type {
 } from 'lexical'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { EditorRefPlugin } from '@lexical/react/LexicalEditorRefPlugin'
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   $createParagraphNode,
@@ -19,19 +19,13 @@ import {
   $isTextNode,
   $setSelection,
   COMMAND_PRIORITY_LOW,
-  createEditor,
   KEY_BACKSPACE_COMMAND,
   KEY_DELETE_COMMAND,
   TextNode,
 } from 'lexical'
 import { createRef, useEffect, useState } from 'react'
 import { TestLexicalComposer } from '@/test/lexical'
-import {
-  useBasicTypeaheadTriggerMatch,
-  useLexicalTextEntity,
-  useSelectOrDelete,
-  useTrigger,
-} from '../hooks'
+import { useLexicalTextEntity, useSelectOrDelete, useTrigger } from '../hooks'
 import { DELETE_CONTEXT_BLOCK_COMMAND } from '../plugins/context-block/commands'
 import { ContextBlockNode } from '../plugins/context-block/node'
 import { CustomTextNode } from '../plugins/custom-text/node'
@@ -372,115 +366,5 @@ describe('prompt-editor/hooks', () => {
     editor
       .getEditorState()
       .read(() => expect($getRoot().getFirstDescendant()).toBeInstanceOf(CustomTextNode))
-  })
-  describe('useBasicTypeaheadTriggerMatch', () => {
-    it('should return match details when input satisfies trigger and length rules', () => {
-      const { result } = renderHook(() =>
-        useBasicTypeaheadTriggerMatch('@', {
-          minLength: 2,
-          maxLength: 5,
-        }),
-      )
-
-      const match = result.current('prefix @ab', createEditor())
-      expect(match).toEqual({
-        leadOffset: 7,
-        matchingString: 'ab',
-        replaceableString: '@ab',
-      })
-    })
-
-    it('should return null when matching text is shorter than minLength', () => {
-      const { result } = renderHook(() =>
-        useBasicTypeaheadTriggerMatch('@', {
-          minLength: 2,
-          maxLength: 5,
-        }),
-      )
-
-      expect(result.current('prefix @a', createEditor())).toBeNull()
-    })
-
-    it('should return null when matching text exceeds maxLength', () => {
-      const { result } = renderHook(() =>
-        useBasicTypeaheadTriggerMatch('@', {
-          minLength: 1,
-          maxLength: 2,
-        }),
-      )
-      expect(result.current('prefix @abc', createEditor())).toBeNull()
-    })
-
-    it('should return null when text has no trigger character', () => {
-      const { result } = renderHook(() =>
-        useBasicTypeaheadTriggerMatch('@', {
-          minLength: 1,
-          maxLength: 75,
-        }),
-      )
-      expect(result.current('no trigger here', createEditor())).toBeNull()
-    })
-
-    it('should match a trigger at the start of the text', () => {
-      const { result } = renderHook(() =>
-        useBasicTypeaheadTriggerMatch('/', {
-          minLength: 0,
-          maxLength: 75,
-          requireTriggerBoundary: true,
-        }),
-      )
-
-      expect(result.current('/query', createEditor())).toEqual({
-        leadOffset: 0,
-        matchingString: 'query',
-        replaceableString: '/query',
-      })
-    })
-
-    it('should match a trigger preceded by whitespace', () => {
-      const { result } = renderHook(() =>
-        useBasicTypeaheadTriggerMatch('/', {
-          minLength: 0,
-          maxLength: 75,
-          requireTriggerBoundary: true,
-        }),
-      )
-
-      expect(result.current('prefix /query', createEditor())).toEqual({
-        leadOffset: 7,
-        matchingString: 'query',
-        replaceableString: '/query',
-      })
-    })
-
-    it.each(['https://dict.youdao.com/dictvoice', 'path/to/file'])(
-      'should not match a trigger preceded by a non-whitespace character in %s',
-      (text) => {
-        const { result } = renderHook(() =>
-          useBasicTypeaheadTriggerMatch('/', {
-            minLength: 0,
-            maxLength: 75,
-            requireTriggerBoundary: true,
-          }),
-        )
-
-        expect(result.current(text, createEditor())).toBeNull()
-      },
-    )
-
-    it('should preserve triggers without a required boundary', () => {
-      const { result } = renderHook(() =>
-        useBasicTypeaheadTriggerMatch('{', {
-          minLength: 0,
-          maxLength: 75,
-        }),
-      )
-
-      expect(result.current('prefix{query', createEditor())).toEqual({
-        leadOffset: 6,
-        matchingString: 'query',
-        replaceableString: '{query',
-      })
-    })
   })
 })

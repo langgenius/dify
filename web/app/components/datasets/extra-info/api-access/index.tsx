@@ -1,7 +1,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Card from './card'
 
@@ -51,4 +50,4 @@ const ApiAccess = ({ expand, apiEnabled }: ApiAccessProps) => {
   )
 }
 
-export default memo(ApiAccess)
+export default ApiAccess

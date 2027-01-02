@@ -1,5 +1,3 @@
-'use client'
-
 import type { WebSiteResponse } from '@dify/contracts/api/web/types.gen'
 import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
@@ -10,7 +8,6 @@ import { RadioControl, RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-g
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
-import Link from '@/next/link'
 
 export type MigrationDataChoice = 'add' | 'continue' | 'delete'
 
@@ -178,7 +175,7 @@ export default function SignInConfirmation({
             disabled={!choice || !onConfirm || isSwitchingAccount}
             loading={isSubmitting}
             variant="primary"
-            size="large"
+            size="lg"
             tone={choice === 'delete' ? 'destructive' : 'default'}
             className="h-auto min-h-9 w-full py-2 whitespace-normal"
           >
@@ -192,7 +189,7 @@ export default function SignInConfirmation({
           {onSwitchAccount && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               disabled={isSubmitting}
               loading={isSwitchingAccount}
               onClick={onSwitchAccount}
@@ -203,21 +200,19 @@ export default function SignInConfirmation({
           )}
           {supportsMigration &&
             (busy ? (
-              <Button variant="ghost" size="small" disabled className="w-full">
+              <Button variant="ghost" size="sm" disabled className="w-full">
                 {t(($) => $['history.notNow'], { ns: 'login' })}
               </Button>
             ) : (
-              <Link
+              <a
                 href={continueHref}
-                replace
-                prefetch={false}
                 className={cn(
-                  buttonVariants({ size: 'small', variant: 'ghost' }),
+                  buttonVariants({ size: 'sm', variant: 'ghost' }),
                   'h-auto min-h-6 w-full py-1 whitespace-normal text-text-tertiary',
                 )}
               >
                 {t(($) => $['history.notNow'], { ns: 'login' })}
-              </Link>
+              </a>
             ))}
         </div>
       </form>

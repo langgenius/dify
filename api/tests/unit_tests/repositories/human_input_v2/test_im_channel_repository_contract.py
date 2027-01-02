@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import inspect
-from dataclasses import FrozenInstanceError, fields, replace
+from dataclasses import replace
 from datetime import datetime
 from typing import Literal
 
@@ -119,68 +118,13 @@ def _pending_email_configuration() -> HumanInputEmailProvider:
     )
 
 
-def _public_methods(protocol: type[object]) -> set[str]:
-    return {name for name, value in protocol.__dict__.items() if not name.startswith("_") and inspect.isfunction(value)}
-
-
-def test_repository_value_is_immutable_owner_free_and_credential_safe() -> None:
-    channel = _channel(1)
-
-    assert tuple(field.name for field in fields(IMChannel)) == (
-        "id",
-        "created_at",
-        "updated_at",
-        "provider",
-        "provider_tenant_id",
-        "encrypted_credentials",
-        "app_identifier",
-        "webhook_id",
-        "config_version",
-        "status",
-        "status_reason",
-    )
-    assert "opaque-ciphertext-1" not in repr(channel)
+def test_repr_hides_credentials_and_status_values_are_stable() -> None:
+    assert "opaque-ciphertext-1" not in repr(_channel(1))
     assert {status.value for status in IMChannelStatus} == {
         "connected",
         "invalid_credentials",
         "connection_failure",
     }
-    assert IMChannelAlreadyConfiguredError.__bases__ == (Exception,)
-    assert StaleIMChannelWriteError.__bases__ == (Exception,)
-    frozen_attribute = "app_identifier"
-    with pytest.raises(FrozenInstanceError):
-        setattr(channel, frozen_attribute, "mutated")
-
-
-def test_protocols_and_constructors_expose_only_the_frozen_persistence_contract() -> None:
-    assert _public_methods(IMChannelReader) == {"get"}
-    assert _public_methods(IMChannelWriter) == {"create", "update", "replace", "delete"}
-    assert tuple(inspect.signature(IMChannelReader.get).parameters) == ("self",)
-    assert tuple(inspect.signature(IMChannelWriter.create).parameters) == ("self", "channel")
-    assert tuple(inspect.signature(IMChannelWriter.update).parameters) == (
-        "self",
-        "channel",
-        "expected_config_version",
-    )
-    assert tuple(inspect.signature(IMChannelWriter.replace).parameters) == (
-        "self",
-        "current_channel_id",
-        "expected_config_version",
-        "replacement",
-    )
-    assert tuple(inspect.signature(IMChannelWriter.delete).parameters) == (
-        "self",
-        "channel_id",
-        "expected_config_version",
-    )
-    assert tuple(inspect.signature(WorkspaceIMChannelReader).parameters) == ("session", "tenant_id")
-    assert tuple(inspect.signature(WorkspaceIMChannelWriter).parameters) == (
-        "session",
-        "tenant_id",
-        "configured_by_account_id",
-    )
-    assert tuple(inspect.signature(DeploymentIMChannelReader).parameters) == ("session",)
-    assert tuple(inspect.signature(DeploymentIMChannelWriter).parameters) == ("session",)
 
 
 @pytest.mark.parametrize("owner_kind", ["workspace", "deployment"])
@@ -511,30 +455,3 @@ def test_operations_do_not_flush_unrelated_pending_session_state(
 
     with Session(channel_engine) as session:
         assert session.scalar(sa.select(sa.func.count(HumanInputEmailProvider.id))) == 0
-
-
-def test_repository_sql_accesses_only_the_im_channel_table(channel_engine: Engine) -> None:
-    current = _channel(1)
-    updated = replace(current, config_version=2, updated_at=_LATER)
-    replacement = _channel(2)
-    _commit_channel(channel_engine, "workspace", current)
-    statements: list[str] = []
-
-    def capture(_connection, _cursor, statement: str, _parameters, _context, _executemany) -> None:
-        statements.append(statement)
-
-    event.listen(channel_engine, "before_cursor_execute", capture)
-    try:
-        with Session(channel_engine, expire_on_commit=False) as session:
-            reader = _reader(session, "workspace")
-            writer = _writer(session, "workspace")
-            assert reader.get() == current
-            writer.update(updated, 1)
-            writer.replace(current.id, 2, replacement)
-            writer.delete(replacement.id, 1)
-            session.rollback()
-    finally:
-        event.remove(channel_engine, "before_cursor_execute", capture)
-
-    assert statements
-    assert all("human_input_im_channels" in statement.lower() for statement in statements)

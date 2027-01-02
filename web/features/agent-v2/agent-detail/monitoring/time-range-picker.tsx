@@ -1,5 +1,3 @@
-'use client'
-
 import type { Dayjs } from 'dayjs'
 import type { I18nKeysWithPrefix } from '@/types/i18n'
 import {

@@ -19,7 +19,7 @@ export function LogSelectField<T extends string>({
 }: {
   label: string
   value: T
-  items: { value: T; label: string }[]
+  items: { value: T; label: string; menuLabel?: string }[]
   onChange: (value: T) => void
   disabled?: boolean
 }) {
@@ -40,7 +40,7 @@ export function LogSelectField<T extends string>({
       <SelectContent>
         {items.map((option) => (
           <SelectItem key={option.value} value={option.value}>
-            <SelectItemText>{option.label}</SelectItemText>
+            <SelectItemText>{option.menuLabel ?? option.label}</SelectItemText>
             <SelectItemIndicator />
           </SelectItem>
         ))}

@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Generator
+from contextlib import contextmanager
+from uuid import uuid4
 
 import psycopg2
 import pymysql
 import pytest
 from psycopg2.errors import UniqueViolation
-from sqlalchemy import text
-from sqlalchemy.engine import Connection
+from sqlalchemy import create_engine, make_url, text
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
+from testcontainers.mysql import MySqlContainer
+from testcontainers.postgres import PostgresContainer
 
 DEFAULT_POSTGRES_TEST_IMAGE = "postgres:15-alpine"
 DEFAULT_MYSQL_TEST_IMAGE = "mysql:8.0"
@@ -45,6 +50,37 @@ def get_test_mysql_image(default: str = DEFAULT_MYSQL_TEST_IMAGE) -> str:
 def skip_on_mysql(reason: str = "PostgreSQL-specific lock or error semantics") -> pytest.MarkDecorator:
     """Skip a test or module when containerized tests target MySQL."""
     return pytest.mark.skipif(is_mysql_test_backend(), reason=reason)
+
+
+@contextmanager
+def separate_database(request: pytest.FixtureRequest, backend: str) -> Generator[Engine]:
+    """Yield an engine for an empty 'postgresql' or 'mysql' database that no other test uses."""
+    if backend == "postgresql":
+        with PostgresContainer(get_test_postgres_image()) as postgres:
+            engine = create_engine(postgres.get_connection_url())
+            try:
+                yield engine
+            finally:
+                engine.dispose()
+        return
+
+    server = request.getfixturevalue("mysql_server")
+    assert isinstance(server, MySqlContainer)
+    url = make_url(server.get_connection_url())
+    database = f"test_{uuid4().hex}"
+    admin = create_engine(url.set(username="root", password=server.root_password))
+    try:
+        with admin.begin() as connection:
+            connection.execute(text(f"CREATE DATABASE {database}"))
+            connection.execute(text(f"GRANT ALL PRIVILEGES ON {database}.* TO '{server.username}'@'%'"))
+    finally:
+        admin.dispose()
+    # The database goes away with the server.
+    engine = create_engine(url.set(database=database))
+    try:
+        yield engine
+    finally:
+        engine.dispose()
 
 
 def _dialect_name(target: Connection | Session) -> str:

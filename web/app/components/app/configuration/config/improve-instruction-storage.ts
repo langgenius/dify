@@ -1,4 +1,5 @@
-import { useSessionStorage } from 'foxact/use-session-storage'
+import { isString } from 'es-toolkit/predicate'
+import { createSessionStorageItem, createStorageItemFamily } from '@/utils/storage'
 
 type ImproveInstructionKeyParams = {
   flowId?: string
@@ -7,15 +8,16 @@ type ImproveInstructionKeyParams = {
   isBasicMode?: boolean
 }
 
-const getImproveInstructionKey = ({
+const improveInstructionItems = createStorageItemFamily((key: string) =>
+  createSessionStorageItem(key, { is: isString }),
+)
+
+export const improveInstructionStorage = ({
   flowId,
   nodeId,
   editorId,
   isBasicMode,
 }: ImproveInstructionKeyParams) =>
-  `improve-instruction-${flowId}${isBasicMode ? '' : `-${nodeId}${editorId ? `-${editorId}` : ''}`}`
-
-const useImproveInstructionStorage = (params: ImproveInstructionKeyParams) =>
-  useSessionStorage<string>(getImproveInstructionKey(params))
-
-export { useImproveInstructionStorage }
+  improveInstructionItems(
+    `improve-instruction-${flowId}${isBasicMode ? '' : `-${nodeId}${editorId ? `-${editorId}` : ''}`}`,
+  )

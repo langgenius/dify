@@ -425,29 +425,13 @@ def test_invoke_maps_tool_runtime_app_not_found_value_error_to_specific_error_co
     assert app.name == "intermediate tool commit"
 
 
-def test_invoke_maps_tool_invoke_error_without_private_tool_engine_helper(sqlite_session: Session) -> None:
-    fake_tool = _FakeTool()
-    _persist_app(sqlite_session)
-
-    with (
-        patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", return_value=fake_tool),
-        patch(
-            "services.agent.tool_runtime_gateway.ToolEngine.generic_invoke",
-            side_effect=ToolInvokeError("workflow crashed"),
-        ),
-    ):
-        with pytest.raises(AgentToolInvocationFailedError) as exc_info:
-            _service(sqlite_session).invoke(_request())
-
-    assert str(exc_info.value) == "workflow crashed"
-
-
 @pytest.mark.parametrize(
     ("error", "expected_error"),
     [
         (ToolProviderNotFoundError("provider gone"), AgentToolDeclarationNotFoundError),
         (ToolProviderCredentialValidationError("credential invalid"), AgentToolCredentialInvalidError),
         (ToolParameterValidationError("query is required"), AgentToolParametersInvalidError),
+        (ToolInvokeError("workflow crashed"), AgentToolInvocationFailedError),
         (ValueError("invalid tool request"), AgentToolInvocationFailedError),
         (RuntimeError("unexpected runtime failure"), AgentToolUnexpectedError),
     ],

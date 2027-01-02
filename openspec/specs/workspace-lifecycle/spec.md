@@ -51,6 +51,12 @@ Outside initial setup, creating an owned workspace SHALL respect the deployment'
 - **WHEN** a workspace is created with an owner
 - **THEN** the owner is also bound to the workspace's built-in RBAC owner role
 
+#### Scenario: EE - Owned workspace creation uses the internal caller's assigned ID
+
+- **GIVEN** an internal enterprise caller starts an owned workspace creation with a fresh workspace UUID
+- **WHEN** the workspace and its owner membership commit
+- **THEN** both use that UUID, so the caller can confirm the specific result even if the creation response is lost
+
 ### Requirement: Activate a Cloud account's first workspace
 
 Cloud activation SHALL require a workspace name of 1 to 255 characters that is not blank after trimming. It SHALL create a workspace only if the account has no active workspace membership, activate an uninitialized account atomically, and treat retries as idempotent.

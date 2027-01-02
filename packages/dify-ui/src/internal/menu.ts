@@ -7,7 +7,7 @@ export const menuItemDestructiveClassName =
   'data-[variant=destructive]:text-text-destructive data-[variant=destructive]:data-highlighted:bg-state-destructive-hover'
 
 export const menuPopupBaseClassName =
-  'max-h-(--available-height) overflow-y-auto overflow-x-hidden text-sm text-text-secondary outline-hidden focus:outline-hidden focus-visible:outline-hidden'
+  'max-h-(--available-height) max-w-(--available-width) overflow-y-auto overflow-x-hidden text-sm text-text-secondary outline-hidden'
 
 // The popup scrolls through `menuPopupBaseClassName`, so its vertical padding scrolls away with the
 // items. The scroll padding repeats that padding; change both together.

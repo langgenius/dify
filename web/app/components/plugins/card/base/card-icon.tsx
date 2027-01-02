@@ -26,7 +26,7 @@ export default function Icon({
   const tile = <PluginIdentityIcon size={iconSizes[size]} className={className} {...artwork} />
   if (!installed && !installFailed) return tile
   const badge =
-    'absolute -bottom-1 -end-1 flex size-[18px] items-center justify-center rounded-full border-2 border-components-panel-bg'
+    'absolute -bottom-1 -inset-e-1 flex size-4.5 items-center justify-center rounded-full border-2 border-components-panel-bg'
   return (
     <span className="relative inline-flex shrink-0 self-start">
       {tile}

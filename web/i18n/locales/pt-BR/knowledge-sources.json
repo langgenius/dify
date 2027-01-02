@@ -32,6 +32,7 @@
   "noPagesFound": "Nenhuma página encontrada em {{host}}",
   "noPagesFoundDescription": "O rastreador acessou o site, mas não encontrou páginas indexáveis. Tente outra URL ou amplie as opções de rastreamento (subpáginas, profundidade, caminhos a incluir).",
   "pagesCrawled": "{{count}} páginas rastreadas em {{host}}",
+  "pagesCrawled_many": "{{count}} de páginas rastreadas em {{host}}",
   "pagesCrawled_one": "{{count}} página rastreada em {{host}}",
   "pagesCrawled_other": "{{count}} páginas rastreadas em {{host}}",
   "pagesSelected": "{{count}} selecionado(s)",

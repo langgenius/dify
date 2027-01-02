@@ -1,5 +1,3 @@
-'use client'
-
 import type { RetrievalHistorySourceFilter } from './state/scoped'
 import { Button } from '@langgenius/dify-ui/button'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'

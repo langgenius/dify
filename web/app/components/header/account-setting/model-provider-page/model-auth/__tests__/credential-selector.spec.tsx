@@ -1,4 +1,4 @@
-import type { Credential } from '../../declarations'
+import type { CredentialSelection } from '../credential-selector'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
@@ -18,10 +18,10 @@ describe('CredentialSelector', () => {
   it('selects a real credential item, closes the popup, and marks it selected when reopened', async () => {
     const user = userEvent.setup()
     function Picker() {
-      const [selected, setSelected] = useState<Credential>()
+      const [selected, setSelected] = useState<CredentialSelection>()
       return (
         <CredentialSelector
-          selectedCredential={selected}
+          selection={selected}
           credentials={mockCredentials}
           onSelect={(next) => {
             setSelected(next)
@@ -44,19 +44,30 @@ describe('CredentialSelector', () => {
     expect(screen.getByRole('button', { name: 'Key 2', pressed: true })).toBeInTheDocument()
   })
 
-  it('should call onSelect with add-new payload when add action is clicked', async () => {
+  it('selects and labels the choice to add a new credential', async () => {
     const user = userEvent.setup()
-    render(<CredentialSelector credentials={mockCredentials} onSelect={mockOnSelect} />)
+    function Picker() {
+      const [selection, setSelection] = useState<CredentialSelection>()
+      return (
+        <CredentialSelector
+          selection={selection}
+          credentials={mockCredentials}
+          onSelect={(next) => {
+            setSelection(next)
+            mockOnSelect(next)
+          }}
+        />
+      )
+    }
+    render(<Picker />)
 
     await user.click(screen.getByText(/modelProvider.auth.selectModelCredential/))
     await user.click(screen.getByText(/modelProvider.auth.addNewModelCredential/))
 
-    expect(mockOnSelect).toHaveBeenCalledWith(
-      expect.objectContaining({
-        credential_id: '__add_new_credential',
-        addNewCredential: true,
-      }),
-    )
+    expect(mockOnSelect).toHaveBeenCalledExactlyOnceWith('new')
+    expect(
+      screen.getByRole('button', { name: /modelProvider.auth.addNewModelCredential/ }),
+    ).toBeInTheDocument()
   })
 
   it('should not open options when disabled is true', async () => {

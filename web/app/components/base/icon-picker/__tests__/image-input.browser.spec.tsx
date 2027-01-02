@@ -105,9 +105,7 @@ it('releases the selected resource on Cancel and opens a fresh image session', a
   await expect
     .element(page.getByRole('button', { name: 'common.imageInput.browse' }))
     .toHaveAccessibleDescription('common.imageInput.supportedFormats')
-  await expect
-    .element(page.getByRole('button', { name: 'app.iconPicker.ok' }))
-    .not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'app.iconPicker.ok' })).toBeDisabled()
 })
 
 it('invalidates an unreadable image and lets a replacement be saved', async () => {
@@ -117,9 +115,7 @@ it('invalidates an unreadable image and lets a replacement be saved', async () =
   await expect
     .element(page.getByRole('alert'))
     .toHaveTextContent('common.imageUploader.uploadFromComputerReadError')
-  await expect
-    .element(page.getByRole('button', { name: 'app.iconPicker.ok' }))
-    .not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'app.iconPicker.ok' })).toBeDisabled()
   await expect.element(page.getByRole('button', { name: 'common.imageInput.browse' })).toBeVisible()
   await expect
     .element(page.getByRole('button', { name: 'common.imageInput.browse' }))
@@ -209,7 +205,71 @@ it('rejects several dropped images with the single-file count error', async () =
   await expect
     .element(page.getByRole('img', { name: 'app.iconPicker.image' }))
     .not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'app.iconPicker.ok' })).toBeDisabled()
+})
+
+it('keeps the crop position after a visit to another tab', async () => {
+  await page.viewport(640, 600)
+  await openPicker()
+  await uploadImage(await createImageFile())
+  const crop = page.getByRole('group', { name: 'app.iconPicker.crop' })
+  await expect.element(crop).toBeVisible()
+  await expect.element(page.getByRole('button', { name: 'app.iconPicker.ok' })).toBeEnabled()
+  const imageLeft = () => {
+    const image = crop.element().closest('[data-testid="image-drop"]')!.querySelector('img')!
+    return image.getBoundingClientRect().left
+  }
+  const centered = imageLeft()
+  ;(crop.element() as HTMLElement).focus()
+  await userEvent.keyboard('{ArrowRight>5/}')
+  await expect.poll(imageLeft).not.toBe(centered)
+  const moved = imageLeft()
+
+  await page.getByRole('tab', { name: 'app.iconPicker.emoji' }).click()
+  await expect.element(crop).not.toBeInTheDocument()
+  // The cropper hears about a size change from its ResizeObserver, within a frame.
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  await page.getByRole('tab', { name: 'app.iconPicker.image' }).click()
+  await expect.element(crop).toBeVisible()
+  expect(imageLeft()).toBe(moved)
+})
+
+it('reports an edit when the user changes the crop, not when the crop area is resized', async () => {
+  const onChange = vi.fn()
+  const onEdit = vi.fn()
+  const view = (height: number) => (
+    <div style={{ width: 320, height, display: 'flex' }}>
+      <ImageIconInput className="flex-1" onChange={onChange} onEdit={onEdit} />
+    </div>
+  )
+  const { rerender } = await render(view(420))
+  await uploadImage(await createImageFile())
+  const crop = page.getByRole('group', { name: 'app.iconPicker.crop' })
+  await expect.element(crop).toBeVisible()
   await expect
-    .element(page.getByRole('button', { name: 'app.iconPicker.ok' }))
-    .not.toBeInTheDocument()
+    .poll(() => onChange.mock.lastCall?.[0])
+    .toEqual(expect.objectContaining({ type: 'crop' }))
+  onChange.mockClear()
+  onEdit.mockClear()
+
+  // The cropper reports a resize after a delay, so run that delay instead of waiting for it.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const area = page.getByTestId('image-drop').element()
+  const before = area.clientHeight
+  await rerender(view(360))
+  await new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  expect(area.clientHeight).toBeLessThan(before)
+  vi.runAllTimers()
+  vi.useRealTimers()
+  expect(onChange).toHaveBeenCalled()
+  expect(onEdit).not.toHaveBeenCalled()
+
+  ;(crop.element() as HTMLElement).focus()
+  await userEvent.keyboard('{ArrowRight}')
+  await expect.poll(() => onEdit.mock.calls.length).toBe(1)
 })

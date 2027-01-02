@@ -579,6 +579,13 @@ describe('textToAudioStream', () => {
       expectedBody: { streaming: true, message_id: 'message-1', text: '' },
     },
     {
+      source: AppSourceType.installedApp,
+      url: '/agent/agent-1/text-to-audio',
+      expectedPath: '/console/api/agent/agent-1/text-to-audio',
+      isPublicAPI: false,
+      expectedBody: { streaming: true, message_id: 'message-1', text: '' },
+    },
+    {
       source: AppSourceType.tryApp,
       url: '/trial-apps/trial-1/text-to-audio',
       expectedPath: '/console/api/trial-apps/trial-1/text-to-audio',
@@ -602,6 +609,19 @@ describe('textToAudioStream', () => {
       await expect(options?.request?.json()).resolves.toEqual(expectedBody)
     },
   )
+
+  it.each([
+    [AppSourceType.webApp, '/text-to-audio'],
+    [AppSourceType.installedApp, '/apps/app-1/text-to-audio'],
+    [AppSourceType.installedApp, '/agent/agent-1/text-to-audio'],
+    [AppSourceType.installedApp, '/installed-apps/installed-1/text-to-audio'],
+    [AppSourceType.tryApp, '/trial-apps/trial-1/text-to-audio'],
+  ] as const)('returns no audio for a JSON null from %s %s', async (source, url) => {
+    request.mockResolvedValueOnce(
+      new Response('null', { headers: { 'content-type': 'application/json; charset=utf-8' } }),
+    )
+    await expect(textToAudioStream(url, source, { streaming: true })).resolves.toBeNull()
+  })
 
   it('rejects unsupported text-to-audio endpoints without making a request', async () => {
     await expect(

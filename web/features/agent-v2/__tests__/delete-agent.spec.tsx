@@ -2,7 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { AgentRosterList } from '../roster/components/agent-roster-list'
@@ -15,7 +15,10 @@ vi.mock('react-i18next', async () => {
   const { default: common } = await import('@/i18n/locales/en-US/common.json')
   return createReactI18nextMock({ ...agentRoster, ...common })
 })
-vi.mock('@/features/agent-v2/permissions', () => ({ useCanCreateAgents: () => false }))
+vi.mock('@/features/agent-v2/permissions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/agent-v2/permissions')>()),
+  useCanCreateAgents: () => false,
+}))
 vi.mock('@/hooks/use-timestamp', () => ({ default: () => ({ formatTime: () => '' }) }))
 vi.mock('@/app/components/app/use-export-app-dsl', () => ({
   useExportAppDsl: () => ({ exportAppDsl: vi.fn(), isExporting: false }),

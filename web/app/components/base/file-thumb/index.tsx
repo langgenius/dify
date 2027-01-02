@@ -1,9 +1,8 @@
 import type { VariantProps } from 'class-variance-authority'
-import type { MouseEvent } from 'react'
+import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { cva } from 'class-variance-authority'
-import { memo, useCallback } from 'react'
 import FileTypeIcon from '@/app/components/base/file-uploader/file-type-icon'
 import { getFileAppearanceType } from '@/app/components/base/file-uploader/utils'
 import ImageRender from './image-render'
@@ -20,7 +19,7 @@ const fileThumbVariants = cva('flex items-center justify-center', {
   },
 })
 
-export type FileEntity = {
+type FileEntity = {
   name: string
   size: number
   extension: string
@@ -28,29 +27,14 @@ export type FileEntity = {
   sourceUrl: string
 }
 
-type FileThumbProps = {
+type FileThumbProps = Omit<ComponentProps<'button'>, 'children' | 'onError'> & {
   file: FileEntity
-  className?: string
-  onClick?: (file: FileEntity) => void
   onError?: (file: FileEntity) => void
 } & VariantProps<typeof fileThumbVariants>
 
-const FileThumb = ({ file, size, className, onClick, onError }: FileThumbProps) => {
+const FileThumb = ({ file, size, className, onError, ...props }: FileThumbProps) => {
   const { name, mimeType, sourceUrl } = file
   const isImage = mimeType.startsWith('image/')
-
-  const handleClick = useCallback(
-    (e: MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation()
-      e.preventDefault()
-      onClick?.(file)
-    },
-    [onClick, file],
-  )
-
-  const handleError = useCallback(() => {
-    onError?.(file)
-  }, [file, onError])
 
   return (
     <Tooltip>
@@ -66,10 +50,10 @@ const FileThumb = ({ file, size, className, onClick, onError }: FileThumbProps) 
                 ? 'p-px'
                 : 'rounded-md border-[0.5px] border-components-panel-border bg-components-panel-on-panel-item-bg shadow-xs hover:bg-components-panel-on-panel-item-bg-alt',
             )}
-            onClick={handleClick}
+            {...props}
           >
             {isImage ? (
-              <ImageRender sourceUrl={sourceUrl} name={name} onError={handleError} />
+              <ImageRender sourceUrl={sourceUrl} name={name} onError={() => onError?.(file)} />
             ) : (
               <FileTypeIcon type={getFileAppearanceType(name, mimeType)} size="sm" />
             )}
@@ -81,4 +65,4 @@ const FileThumb = ({ file, size, className, onClick, onError }: FileThumbProps) 
   )
 }
 
-export default memo(FileThumb)
+export default FileThumb

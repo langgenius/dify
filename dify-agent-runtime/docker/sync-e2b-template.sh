@@ -28,6 +28,7 @@ Options:
   --image-repository IMAGE Published image repository (default: ${DEFAULT_IMAGE_REPOSITORY})
   --image-tag TAG           Published image tag (default: full source commit SHA)
   --template-name NAME      E2B Template name (default: ${DEFAULT_TEMPLATE_NAME})
+  --release-tag TAG         Tag the build with this release and its commit (requires HEAD)
   --platform OS/ARCH        Image platform consumed by E2B (default: ${DEFAULT_PLATFORM})
   --wait-seconds SECONDS    Maximum time to wait for the image tag (default: ${DEFAULT_WAIT_SECONDS})
   --poll-seconds SECONDS    Delay between registry checks (default: ${DEFAULT_POLL_SECONDS})
@@ -78,6 +79,7 @@ print_command() {
 source_ref='HEAD'
 image_repository="${E2B_BASE_IMAGE_REPOSITORY:-${DEFAULT_IMAGE_REPOSITORY}}"
 image_tag=''
+release_tag=''
 template_name="${E2B_TEMPLATE_NAME:-${DEFAULT_TEMPLATE_NAME}}"
 platform="${DEFAULT_PLATFORM}"
 e2b_cli_version="${E2B_CLI_VERSION:-${DEFAULT_E2B_CLI_VERSION}}"
@@ -103,6 +105,11 @@ while (( $# > 0 )); do
     --image-tag)
       (( $# >= 2 )) || die '--image-tag requires a value'
       image_tag="$2"
+      shift 2
+      ;;
+    --release-tag)
+      [[ -n "${2:-}" ]] || die '--release-tag requires a value'
+      release_tag="$2"
       shift 2
       ;;
     --template-name)
@@ -168,6 +175,9 @@ require_command mktemp
 
 source_sha="$(git -C "${SCRIPT_DIR}" rev-parse --verify "${source_ref}^{commit}" 2>/dev/null)" \
   || die "cannot resolve source ref: ${source_ref}"
+if [[ -n "${release_tag}" && "${source_sha}" != "$(git -C "${SCRIPT_DIR}" rev-parse HEAD)" ]]; then
+  die '--release-tag requires the checked-out commit'
+fi
 [[ -n "${image_tag}" ]] || image_tag="${source_sha}"
 
 image_ref="${image_repository}:${image_tag}"
@@ -251,3 +261,6 @@ require_command npx
 
 "${e2b_command[@]}"
 echo "E2B Template synchronized: ${template_name} <- ${resolved_image}"
+if [[ -n "${release_tag}" ]]; then
+  (cd "${SCRIPT_DIR}" && ./tag-e2b-template.sh "${template_name}" "${release_tag}")
+fi

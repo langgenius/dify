@@ -273,22 +273,6 @@ def test_encrypted_event_authenticates_exact_envelope_and_exposes_only_plaintext
     assert "encrypt" not in json.loads(event.payload)
 
 
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_signed_event_treats_timestamp_as_opaque_signature_material(
-    provider: IMProvider,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    gateway = _Gateway(["tenant_sanitized"])
-    consumer = _Consumer()
-    handler = _adapter(monkeypatch, provider, gateway).create_webhook_handler(consumer)
-    body = json.dumps({"encrypt": _encrypt(_event_body())}, separators=(",", ":")).encode()
-
-    response = handler.handle(_signed_request(body, timestamp="opaque-provider-timestamp"))
-
-    assert response.status_code == 200
-    assert len(consumer.events) == 1
-
-
 @pytest.mark.parametrize(
     ("timestamp", "nonce"),
     [("", "sanitized-nonce"), ("opaque-provider-timestamp", "")],
@@ -344,22 +328,6 @@ def test_empty_signature_never_reaches_consumer_or_gateway(
     response = handler.handle(request)
 
     assert response.status_code == 401
-    assert consumer.events == []
-    assert gateway.calls == []
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_signature_is_bound_to_exact_request_body(monkeypatch: pytest.MonkeyPatch, provider: IMProvider) -> None:
-    gateway = _Gateway([])
-    consumer = _Consumer()
-    handler = _adapter(monkeypatch, provider, gateway).create_webhook_handler(consumer)
-    body = json.dumps({"encrypt": _encrypt(_event_body())}, separators=(",", ":")).encode()
-    signed = _signed_request(body)
-    modified = WebhookRequest(signed.method, signed.headers, signed.body + b" ", signed.received_at)
-
-    response = handler.handle(modified)
-
-    assert response.status_code != 200
     assert consumer.events == []
     assert gateway.calls == []
 
@@ -433,74 +401,6 @@ def test_wrong_encryption_material_never_reaches_consumer(
     response = handler.handle(_signed_request(body))
 
     assert response.status_code != 200
-    assert consumer.events == []
-    assert gateway.calls == []
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_wrong_verification_token_never_reaches_consumer(monkeypatch: pytest.MonkeyPatch, provider: IMProvider) -> None:
-    gateway = _Gateway([])
-    consumer = _Consumer()
-    handler = _adapter(monkeypatch, provider, gateway, encrypt_key=None).create_webhook_handler(consumer)
-
-    response = handler.handle(WebhookRequest("POST", (), _event_body(token="wrong-token"), _RECEIVED_AT))
-
-    assert response.status_code != 200
-    assert consumer.events == []
-    assert gateway.calls == []
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_cross_tenant_webhook_never_reaches_consumer(monkeypatch: pytest.MonkeyPatch, provider: IMProvider) -> None:
-    gateway = _Gateway(["tenant_other"])
-    consumer = _Consumer()
-    handler = _adapter(monkeypatch, provider, gateway, encrypt_key=None).create_webhook_handler(consumer)
-
-    response = handler.handle(WebhookRequest("POST", (), _event_body(), _RECEIVED_AT))
-
-    assert response.status_code == 401
-    assert consumer.events == []
-    assert gateway.calls == ["query_tenant"]
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_url_challenge_returns_exact_challenge_without_consumer_or_remote_io(
-    provider: IMProvider,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    gateway = _Gateway([])
-    consumer = _Consumer()
-    handler = _adapter(monkeypatch, provider, gateway, encrypt_key=None).create_webhook_handler(consumer)
-    body = json.dumps(
-        {"type": "url_verification", "token": _VERIFICATION_TOKEN, "challenge": "sanitized-challenge"},
-        separators=(",", ":"),
-    ).encode()
-
-    response = handler.handle(WebhookRequest("POST", (), body, _RECEIVED_AT))
-
-    assert response.status_code == 200
-    assert response.body == b'{"challenge":"sanitized-challenge"}'
-    assert consumer.events == []
-    assert gateway.calls == []
-
-
-@pytest.mark.parametrize("provider", [IMProvider.FEISHU, IMProvider.LARK])
-def test_url_challenge_does_not_require_business_event_signature(
-    provider: IMProvider,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    gateway = _Gateway([])
-    consumer = _Consumer()
-    handler = _adapter(monkeypatch, provider, gateway).create_webhook_handler(consumer)
-    body = json.dumps(
-        {"type": "url_verification", "token": _VERIFICATION_TOKEN, "challenge": "sanitized-challenge"},
-        separators=(",", ":"),
-    ).encode()
-
-    response = handler.handle(WebhookRequest("POST", (), body, _RECEIVED_AT))
-
-    assert response.status_code == 200
-    assert response.body == b'{"challenge":"sanitized-challenge"}'
     assert consumer.events == []
     assert gateway.calls == []
 

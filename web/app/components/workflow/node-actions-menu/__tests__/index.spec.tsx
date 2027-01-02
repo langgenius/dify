@@ -15,18 +15,13 @@ import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
-import { useNodeMetaData } from '../../hooks/use-nodes-meta-data'
+import { useNodeMetaData } from '../../hooks/use-node-meta-data'
 import { NodeActionsMenu } from '../index'
 
 // Node metadata comes from the per-app block registry, which has its own suite.
-vi.mock('../../hooks/use-nodes-meta-data', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../hooks/use-nodes-meta-data')>()
-
-  return {
-    ...actual,
-    useNodeMetaData: vi.fn(),
-  }
-})
+vi.mock('../../hooks/use-node-meta-data', () => ({
+  useNodeMetaData: vi.fn(),
+}))
 
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -129,7 +124,7 @@ describe('NodeActionsMenu', () => {
 
     await user.click(screen.getByRole('button', { name: 'common.operation.more' }))
 
-    expect(onOpenChange).toHaveBeenCalledWith(true)
+    expect(onOpenChange).toHaveBeenCalledWith(true, expect.anything())
     expect(screen.getByText('workflow.panel.runThisStep')).toBeInTheDocument()
     expect(screen.getByText('Node description')).toBeInTheDocument()
 

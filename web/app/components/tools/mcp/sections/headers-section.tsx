@@ -1,4 +1,3 @@
-'use client'
 import type { HeaderItem } from '../headers-input'
 import { useTranslation } from 'react-i18next'
 import HeadersInput from '../headers-input'

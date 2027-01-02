@@ -58,6 +58,7 @@ export function pluginCredentialSchemaQueryOptions(
           ? { params: { provider, credential_type: credentialType } }
           : skipToken,
       select: selectCredentialSchema,
+      meta: { errorToast: false },
     },
   )
 }
@@ -79,6 +80,7 @@ export function pluginOAuthClientSchemaQueryOptions(
           ? { params: { provider } }
           : skipToken,
       select: selectOAuthClientSchema,
+      meta: { errorToast: false },
     },
   )
 }

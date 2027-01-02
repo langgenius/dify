@@ -1,5 +1,4 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { getVarIconClass } from '../hooks'
 
 export type VariableIconProps = {
@@ -13,4 +12,4 @@ const VariableIcon = ({ className, variables = [], variableCategory }: VariableI
   return <span aria-hidden className={cn(iconClassName, 'size-3.5 shrink-0', className)} />
 }
 
-export default memo(VariableIcon)
+export default VariableIcon

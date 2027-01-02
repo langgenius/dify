@@ -1,7 +1,5 @@
-'use client'
 import type { JSX } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -50,4 +48,4 @@ const Field = ({
     </div>
   )
 }
-export default memo(Field)
+export default Field

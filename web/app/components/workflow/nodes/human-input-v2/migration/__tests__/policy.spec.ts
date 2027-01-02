@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { CommonNodeType, Node } from '@/app/components/workflow/types'
 import { describe, expect, it } from 'vite-plus/test'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'

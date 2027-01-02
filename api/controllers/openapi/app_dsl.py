@@ -252,6 +252,7 @@ class AppDslExportApi(Resource):
         context="app",
         op="export.console_app.dsl",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
+        grant_scope=Scope.OPENAPI_WRITE,
         kind=Kind.OBJECT,
         summary="Export app DSL as YAML text inside a JSON object",
         examples=(

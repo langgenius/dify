@@ -1,7 +1,7 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Toggle } from '@langgenius/dify-ui/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '../store'
 import { useCommand } from './hooks'
@@ -110,4 +110,4 @@ const Command = ({ type }: CommandProps) => {
   )
 }
 
-export default memo(Command)
+export default Command

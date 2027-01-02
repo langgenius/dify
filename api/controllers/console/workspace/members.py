@@ -10,9 +10,9 @@ from pydantic import BaseModel, Field, field_validator
 from werkzeug.exceptions import Forbidden, NotFound
 
 from configs import dify_config
-from controllers.common.errors import ForbiddenError
+from controllers.common.errors import ForbiddenError, PaidPlanRequiredError
 from controllers.common.fields import SimpleResultDataResponse, SimpleResultResponse, VerificationTokenResponse
-from controllers.common.rbac import rbac_language
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace, enforce_cloud_paid_plan, rbac_language
 from controllers.common.schema import (
     query_params_from_model,
     register_enum_models,
@@ -85,6 +85,13 @@ class PendingInvitationRevokePayload(BaseModel):
 
 class MemberRoleUpdatePayload(BaseModel):
     role: str
+
+
+class MemberRemovalQuery(BaseModel):
+    keep_as_platform_contact: bool = Field(
+        default=False,
+        description="Keep the member as a Platform Contact after removal. Ignored when im_centrally_managed is false.",
+    )
 
 
 class OwnerTransferEmailPayload(BaseModel):
@@ -330,15 +337,21 @@ class MemberInviteEmailApi(Resource):
 
 @console_ns.route("/workspaces/current/members/<uuid:member_id>")
 class MemberCancelInviteApi(Resource):
-    """Cancel an invitation by member id."""
+    """Remove a member from the current workspace."""
 
+    @console_ns.doc(params=query_params_from_model(MemberRemovalQuery))
     @error_responses(ForbiddenError, MemberCannotOperateSelfError, MemberNotFoundError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[MemberActionResponse.__name__])
     @console_account_admission()
     def delete(self, request_context: RequestContext, member_id: UUID):
+        """Remove a managed member and apply the requested Contact retention on success."""
+        query = MemberRemovalQuery.model_validate(request.args.to_dict(flat=True))
         try:
             application_services().workspaces.members.remove(
-                request_context.active_workspace_id, str(member_id), request_context.account_id
+                request_context.active_workspace_id,
+                str(member_id),
+                request_context.account_id,
+                keep_as_platform_contact=query.keep_as_platform_contact,
             )
         except (WorkspaceApplicationError, AccountNotFoundError, NoPermissionError) as error:
             _raise_member_mutation_error(error)
@@ -359,11 +372,14 @@ class MemberUpdateRoleApi(Resource):
         MemberCannotOperateSelfError,
         MemberNotFoundError,
         MemberRoleAlreadyAssignedError,
+        PaidPlanRequiredError,
     )
     @console_ns.expect(console_ns.models[MemberRoleUpdatePayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @console_account_admission()
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace())])
     def put(self, request_context: RequestContext, member_id: UUID):
+        if dify_config.RBAC_ENABLED:
+            enforce_cloud_paid_plan(request_context.active_workspace_id)
         payload = console_ns.payload or {}
         args = MemberRoleUpdatePayload.model_validate(payload)
         try:

@@ -32,6 +32,11 @@ from core.workflow.nodes.human_input_v2.migration import (
 from graphon.entities.base_node_data import DefaultValue
 from graphon.entities.exc import DefaultValueTypeError
 
+_HUMAN_INPUT_NODE_DATA_FULL_ADAPTER: TypeAdapter[HumanInputNodeDataFull] = TypeAdapter(HumanInputNodeDataFull)
+_DELIVERY_METHOD_LIST_ADAPTER: TypeAdapter[list[dict[str, JsonValue]]] = TypeAdapter(list[dict[str, JsonValue]])
+_JSON_OBJECT_ADAPTER: TypeAdapter[dict[str, JsonValue]] = TypeAdapter(dict[str, JsonValue])
+_JSON_LIST_ADAPTER: TypeAdapter[list[JsonValue]] = TypeAdapter(list[JsonValue])
+
 
 class LegacyHITLv1NodeData(RootModel[LegacyNodeDataPreflight]):
     """Refine historical wire aliases into the formal V1 model at HTTP ingress.
@@ -52,7 +57,7 @@ class LegacyHITLv1NodeData(RootModel[LegacyNodeDataPreflight]):
         _core_schema: CoreSchema,
         handler: GetJsonSchemaHandler,
     ) -> JsonSchemaValue:
-        return handler(TypeAdapter(HumanInputNodeDataFull).core_schema)
+        return handler(_HUMAN_INPUT_NODE_DATA_FULL_ADAPTER.core_schema)
 
 
 class _TransportDeliveryMethod(BaseModel):
@@ -145,7 +150,7 @@ def _parse_default_values(
 def _normalize_email_compatibility_aliases(method: _TransportDeliveryMethod) -> dict[str, JsonValue]:
     # Reuse the runtime's historical user_id/whole_workspace normalization.
     normalized = adapt_human_input_node_data_for_graph({"delivery_methods": [_transport_method_value(method)]})
-    return TypeAdapter(list[dict[str, JsonValue]]).validate_python(normalized["delivery_methods"])[0]
+    return _DELIVERY_METHOD_LIST_ADAPTER.validate_python(normalized["delivery_methods"])[0]
 
 
 def _email_configuration_error_field(method: _TransportDeliveryMethod) -> str:
@@ -383,11 +388,11 @@ def _parse_method(
 
 
 def _parse_node_data(raw_node_data: object) -> LegacyNodeDataPreflight:
-    node_value = TypeAdapter(dict[str, JsonValue]).validate_python(raw_node_data)
+    node_value = _JSON_OBJECT_ADAPTER.validate_python(raw_node_data)
     if node_value.get("version", "1") != "1":
         raise PydanticCustomError("unsupported_version", 'version must be "1"')
     default_value, default_value_issues = _parse_default_values(node_value.get("default_value"))
-    raw_methods = TypeAdapter(list[JsonValue]).validate_python(node_value.get("delivery_methods", []))
+    raw_methods = _JSON_LIST_ADAPTER.validate_python(node_value.get("delivery_methods", []))
     delivery_methods: list[EmailDeliveryMethod | WebAppDeliveryMethod] = []
     method_positions: list[int] = []
     recipient_positions: list[tuple[int, ...]] = []

@@ -1,4 +1,3 @@
-'use client'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 

@@ -43,13 +43,13 @@ it('reports anchors and router links styled as text links', () => {
   expect(
     lintFixture(
       [
-        'import Link from "next/link";',
-        'import RouterLink from "@/next/link";',
+        'import { Link } from "react-router";',
+        'import { Link as RouterLink } from "react-router";',
         '<a className="text-text-accent hover:underline" href="/a">A</a>;',
-        '<Link className={cn("system-xs-medium", "text-text-accent-secondary")} href="/b">B</Link>;',
+        '<Link className={cn("system-xs-medium", "text-text-accent-secondary")} to="/b">B</Link>;',
         '<Trans components={{ link: <a className={cn("text-text-accent", x)} href="/c" /> }} />;',
-        '<Link className="text-text-accent-light-mode-only" href="/d">D</Link>;',
-        '<RouterLink className="!text-text-accent" href="/e">E</RouterLink>;',
+        '<Link className="text-text-accent-light-mode-only" to="/d">D</Link>;',
+        '<RouterLink className="!text-text-accent" to="/e">E</RouterLink>;',
       ].join('\n'),
     ),
   ).toEqual([3, 4, 5, 6, 7])
@@ -59,13 +59,13 @@ it('allows state styling and other link styles', () => {
   expect(
     lintFixture(
       [
-        'import Link from "next/link";',
+        'import { Link } from "react-router";',
         '<a className="text-text-tertiary hover:text-text-accent" href="/a">A</a>;',
         '<a className={buttonVariants({ variant: "secondary" })} href="/b">B</a>;',
         '<span className="text-text-accent">C</span>;',
-        '<Link className={cn("px-2", active ? "text-text-accent" : "text-text-secondary")} href="/d">D</Link>;',
-        '<Link className={cn("px-2", active && "text-text-accent-light-mode-only")} href="/e">E</Link>;',
-        '<Link className={cn({ "text-text-accent": active })} href="/f">F</Link>;',
+        '<Link className={cn("px-2", active ? "text-text-accent" : "text-text-secondary")} to="/d">D</Link>;',
+        '<Link className={cn("px-2", active && "text-text-accent-light-mode-only")} to="/e">E</Link>;',
+        '<Link className={cn({ "text-text-accent": active })} to="/f">F</Link>;',
         '<IconLink className="size-4 text-text-accent" />;',
       ].join('\n'),
     ),
@@ -76,16 +76,16 @@ it('keeps TextLink render to bare router link elements', () => {
   expect(
     lintFixture(
       [
-        'import Link from "@/next/link";',
+        'import { Link } from "react-router";',
         '<TextLink render={<button type="button" />}>A</TextLink>;',
         '<TextLink render={<Button />}>B</TextLink>;',
-        '<TextLink render={(props) => <Link {...props} href="/c" />}>C</TextLink>;',
-        '<TextLink render={<Link href="/d" target="_blank" />}>D</TextLink>;',
-        '<TextLink render={<Link href="/e" className="px-1" />}>E</TextLink>;',
-        '<TextLink render={<Link href="/f">Inner</Link>} />;',
-        '<TextLink render={<Link href="/g" {...rest} />}>G</TextLink>;',
+        '<TextLink render={(props) => <Link {...props} to="/c" />}>C</TextLink>;',
+        '<TextLink render={<Link to="/d" target="_blank" />}>D</TextLink>;',
+        '<TextLink render={<Link to="/e" className="px-1" />}>E</TextLink>;',
+        '<TextLink render={<Link to="/f">Inner</Link>} />;',
+        '<TextLink render={<Link to="/g" {...rest} />}>G</TextLink>;',
         '<TextLink render={<TextLink href="/h" />}>H</TextLink>;',
-        '<TextLink target="_blank" render={<Link href="/i" />}>I</TextLink>;',
+        '<TextLink target="_blank" render={<Link to="/i" />}>I</TextLink>;',
       ].join('\n'),
     ),
   ).toEqual([2, 3, 4, 5, 6, 7, 8, 9])

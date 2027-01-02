@@ -1,4 +1,3 @@
-'use client'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@langgenius/dify-ui/collapsible'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { memo } from 'react'

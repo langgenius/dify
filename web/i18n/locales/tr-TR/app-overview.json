@@ -8,7 +8,7 @@
   "analysis.avgUserInteractions.explanation": "Kullanıcıların günlük kullanım sıklığını yansıtır. Bu metrik, kullanıcı bağlılığını yansıtır.",
   "analysis.avgUserInteractions.title": "Ort. Kullanıcı Etkileşimleri",
   "analysis.ms": "ms",
-  "analysis.tokenPS": "Token/s",
+  "analysis.tokenPS": "Belirteç/sn",
   "analysis.tokenUsage.consumed": "Tüketilen",
   "analysis.tokenUsage.explanation": "Uygulama için dil modelinin günlük token kullanımını yansıtır, maliyet kontrolü amacıyla faydalıdır.",
   "analysis.tokenUsage.title": "Token Kullanımı",
@@ -87,5 +87,5 @@
   "overview.appInfo.workflowLaunchHiddenInputs.title": "Gizli Alanları Önceden Doldurun",
   "overview.status.disable": "Devre Dışı",
   "overview.triggerInfo.learnAboutTriggers": "Tetikleyiciler hakkında daha fazla bilgi edinin",
-  "overview.triggerInfo.triggerStatusDescription": "Tetikleyiciler, onları içeren sürümü yayımladıktan sonra burada görünür."
+  "overview.triggerInfo.triggerStatusDescription": "Tetikleyiciler, onları içeren sürümü yayınladıktan sonra burada görünür."
 }

@@ -26,6 +26,7 @@ from controllers.openapi._errors import (
     RunNotFound,
     SecretMaskNotSecret,
     SecretMaskUnknownId,
+    TestCredentialsNotReady,
     VersionNotFound,
 )
 from controllers.openapi._hints import cursor_after, next_page_hint
@@ -51,11 +52,11 @@ from controllers.openapi.app_workflow import (
     run_draft_node,
 )
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from core.helper import encrypter
 from extensions.ext_application_services import ApplicationServices
 from graphon.variables import SecretVariable, StringVariable, VariableBase
-from libs.oauth_bearer import AuthContext
 from models.account import Account, Tenant
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
@@ -69,6 +70,12 @@ from services.workflow.tool_credentials import (
     WorkflowTriggerEndUserAuthError,
 )
 from services.workflow_service import WorkflowService
+from services.workflow_test_credentials import (
+    TestCredentialNotReadyError,
+    TestCredentialReadiness,
+    TestCredentialState,
+    TestCredentialStatus,
+)
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 WORKSPACE_ID = "00000000-0000-4000-8000-000000000001"
@@ -115,7 +122,7 @@ def _app_context(session: Session, **view_args: str) -> Context:
         token_id=uuid.uuid4(),
         expires_at=None,
     )
-    ctx = Context(AccountSubject(auth), session, {"app_id": APP_ID, **view_args})
+    ctx = Context(AccountSubject(auth), session, {"app_id": APP_ID, **view_args}, grant_scopes=frozenset())
     ctx._workspace = Tenant(name="w")
     ctx._workspace.id = WORKSPACE_ID
     ctx._app = App(
@@ -464,6 +471,37 @@ def test_run_draft_node_merges_local_files_into_the_inputs(
     ]
     assert [run["user_inputs"] for run in node_runs] == [{"x": 1, "doc": {"id": "file-1"}}]
     assert node_runs[0]["knowledge_retrieval"] is knowledge_retrieval
+    assert node_runs[0]["reject_unread_inputs"] is True
+
+
+@pytest.mark.usefixtures("knowledge_retrieval")
+def test_run_draft_node_lists_unready_test_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    service = _workflow_service(monkeypatch, sqlite_session_factory)
+    ctx = _app_context(sqlite_session)
+    _add_draft(sqlite_session, graph=_code_node_graph("n1"))
+    readiness = TestCredentialReadiness(
+        credentials=(
+            TestCredentialState(
+                node_id="n1", node_ids=("n1",), credential_id=None, check=None, status=TestCredentialStatus.DISCONNECTED
+            ),
+        )
+    )
+
+    def run(**_kwargs: object) -> None:
+        raise TestCredentialNotReadyError(readiness)
+
+    monkeypatch.setattr(service, "run_draft_workflow_node", run)
+
+    with pytest.raises(TestCredentialsNotReady) as exc:
+        run_draft_node(ctx, "n1", inputs={}, query="")
+
+    assert [(detail.type, detail.loc) for detail in exc.value.details or []] == [
+        ("disconnected", ["credentials", "n1"])
+    ]
 
 
 def test_node_run_payloads_take_files_as_multipart_parts() -> None:

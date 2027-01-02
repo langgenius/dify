@@ -1,13 +1,19 @@
 """Account lifecycle regressions through application ports and real SQLite Sessions."""
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import datetime
+from pathlib import Path
+from typing import Never
 from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.storage.opendal_storage import OpenDALStorage
+from libs.credential_cipher import CredentialKeyUnavailableError
+from libs.key_providers.deployment_local import LocalDeploymentKeyBackend
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
 from models.model import DifySetup
@@ -25,6 +31,7 @@ from services.account_errors import (
     AccountRegisterError,
     SeatsLimitExceededError,
 )
+from services.deployment_credential_service import DeploymentCredentialService
 from services.entities.account_entities import AccountSessionTokens
 from services.errors.workspace import WorkSpaceNotAllowedCreateError
 from tests.helpers.unit.account_domain import AccountDomain
@@ -219,12 +226,17 @@ def test_authentication_rejects_banned_account(account_domain: AccountDomain) ->
         account_domain.accounts.authenticate("b@example.com", "Valid123!")
 
 
+class _UnexpectedTelemetry:
+    def report(self) -> Never:
+        pytest.fail("Failed setup cannot report success")
+
+
 def test_setup_cleans_partial_state_on_failure(
     account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
 ) -> None:
-    class Telemetry:
-        def report(self) -> None:
-            pytest.fail("Failed setup cannot report success")
+    class CredentialKeys:
+        def provision(self) -> Never:
+            pytest.fail("Failed setup cannot provision a deployment key")
 
     installation = InstallationStateRepository(session_factory=sqlite_session_factory)
     account_domain.policy.has_workspace_capacity.return_value = False
@@ -232,7 +244,8 @@ def test_setup_cleans_partial_state_on_failure(
         accounts=account_domain.accounts,
         workspaces=account_domain.provisioning,
         installation=installation,
-        telemetry=Telemetry(),
+        telemetry=_UnexpectedTelemetry(),
+        credential_keys=CredentialKeys(),
     )
     with pytest.raises(ValueError, match="Setup failed"):
         provisioner.provision(
@@ -245,9 +258,19 @@ def test_setup_cleans_partial_state_on_failure(
 
 
 def test_setup_persists_initialized_owner_before_telemetry(
-    account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session]
+    account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session], tmp_path: Path
 ) -> None:
     reported: list[str] = []
+
+    class Lease:
+        def ensure_owned(self) -> None:
+            pass
+
+    credential_keys = DeploymentCredentialService(
+        sqlite_session_factory,
+        LocalDeploymentKeyBackend(OpenDALStorage("fs", root=str(tmp_path))),
+        lambda _: nullcontext(Lease()),
+    )
 
     class Telemetry:
         def report(self) -> None:
@@ -256,6 +279,7 @@ def test_setup_persists_initialized_owner_before_telemetry(
                 assert account is not None
                 assert account.initialized_at == datetime(2026, 1, 1)
                 assert session.scalar(select(DifySetup.version)) is not None
+                assert session.scalar(select(DifySetup.deployment_credential_key_ref)) is not None
                 owner = session.scalar(select(TenantAccountJoin))
                 assert owner is not None
                 assert owner.account_id == account.id
@@ -269,8 +293,45 @@ def test_setup_persists_initialized_owner_before_telemetry(
         workspaces=account_domain.provisioning,
         installation=InstallationStateRepository(session_factory=sqlite_session_factory),
         telemetry=Telemetry(),
+        credential_keys=credential_keys,
     )
     provisioner.provision(
         SetupInput(email="a@example.com", name="A", password="Valid123!", ip_address="127.0.0.1", language="en-US")
     )
     assert len(reported) == 1
+    (key_path,) = tmp_path.rglob("private.pem")
+    key_material = key_path.read_bytes()
+    credential_keys.provision()
+    assert list(tmp_path.rglob("private.pem")) == [key_path]
+    assert key_path.read_bytes() == key_material
+
+
+def test_setup_preserves_committed_identity_after_credential_key_failure(
+    account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    class UnavailableKeys:
+        def provision(self) -> Never:
+            raise CredentialKeyUnavailableError("Key unavailable")
+
+    provisioner = AccountSetupProvisioner(
+        accounts=account_domain.accounts,
+        workspaces=account_domain.provisioning,
+        installation=InstallationStateRepository(session_factory=sqlite_session_factory),
+        telemetry=_UnexpectedTelemetry(),
+        credential_keys=UnavailableKeys(),
+    )
+    with pytest.raises(CredentialKeyUnavailableError):
+        provisioner.provision(
+            SetupInput(
+                email="a@example.com",
+                name="A",
+                password="Valid123!",
+                ip_address="127.0.0.1",
+                language="en-US",
+            )
+        )
+    with sqlite_session_factory() as session:
+        setup = session.scalar(select(DifySetup))
+        assert setup is not None
+        assert setup.instance_id is not None
+        assert session.scalar(select(Account)) is not None

@@ -1,7 +1,6 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useCallback } from 'react'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -30,4 +29,4 @@ const ExpandBtn = ({ isExpand, onExpandChange }: Props) => {
     </IconButton>
   )
 }
-export default memo(ExpandBtn)
+export default ExpandBtn

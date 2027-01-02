@@ -1,4 +1,3 @@
-'use client'
 import type { RadioGroupProps } from '@langgenius/dify-ui/radio-group'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { Separator } from '@langgenius/dify-ui/separator'

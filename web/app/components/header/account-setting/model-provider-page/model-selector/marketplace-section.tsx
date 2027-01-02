@@ -79,7 +79,7 @@ function MarketplaceSection({
                   {canInstallPlugin && (
                     <Button
                       variant="secondary"
-                      size="small"
+                      size="sm"
                       loading={isInstalling}
                       aria-labelledby={`${installButtonLabelId} ${providerNameId}`}
                       className={cn(

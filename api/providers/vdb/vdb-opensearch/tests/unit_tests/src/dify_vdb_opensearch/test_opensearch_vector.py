@@ -642,11 +642,12 @@ class TestOpensearchVectorCases:
             }
         }
 
-        docs = vector.search_by_full_text("hello", document_ids_filter=["d-1"])
+        docs = vector.search_by_full_text("hello", top_k=25, document_ids_filter=["d-1"])
 
         assert len(docs) == 1
         assert docs[0].page_content == "matched text"
         query = vector._client.search.call_args.kwargs["body"]
+        assert query["size"] == 25
         assert query["query"]["bool"]["filter"] == [{"terms": {"metadata.document_id": ["d-1"]}}]
 
     @staticmethod

@@ -6,15 +6,18 @@ import type { ReactElement, ReactNode } from 'react'
 import type { Node as FlowNode } from 'reactflow'
 import type { NodeDefault } from '../../types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render as baseRender, screen, waitFor, within } from '@testing-library/react'
+import { render as baseRenderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ReactFlow, { ReactFlowProvider, useNodes } from 'reactflow'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { EditorResourceScope } from '../../editor-resource/provider'
 import { createHooksStore, HooksStoreContext } from '../../hooks-store/store'
 import { HumanInputMigrationContext } from '../../nodes/human-input-v2/migration/context'
 import { BlockEnum } from '../../types'
 import Blocks from '../blocks'
 import { BlockClassification } from '../types'
+
+const baseRender = createRouterTestRenderer(baseRenderWithoutRouter)
 
 const runtimeState = vi.hoisted(() => ({
   nodes: [] as FlowNode[],

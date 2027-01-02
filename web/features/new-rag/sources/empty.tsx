@@ -1,8 +1,6 @@
-'use client'
-
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { newKnowledgeAddSourcePath } from '../routes'
 
 const emptySourceShortcuts = [
@@ -63,7 +61,7 @@ export function SourcesEmpty({
           return (
             <Link
               key={shortcut.brand}
-              href={newKnowledgeAddSourcePath(knowledgeSpaceId, {
+              to={newKnowledgeAddSourcePath(knowledgeSpaceId, {
                 provider: shortcut.provider,
                 sourceType: shortcut.sourceType,
               })}
@@ -77,7 +75,7 @@ export function SourcesEmpty({
         {canAddSource ? (
           <Link
             aria-label={t(($) => $.moreProviders)}
-            href={newKnowledgeAddSourcePath(knowledgeSpaceId)}
+            to={newKnowledgeAddSourcePath(knowledgeSpaceId)}
             className="inline-flex size-8 rounded-md outline-hidden focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
           >
             <span
@@ -104,7 +102,7 @@ export function SourcesEmpty({
       </div>
       {canAddSource && (
         <Link
-          href={newKnowledgeAddSourcePath(knowledgeSpaceId)}
+          to={newKnowledgeAddSourcePath(knowledgeSpaceId)}
           className={buttonVariants({ variant: 'primary' })}
         >
           <span aria-hidden className="i-ri-add-line size-4" />

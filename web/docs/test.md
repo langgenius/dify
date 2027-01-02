@@ -66,6 +66,8 @@ Browser Mode remains a focused component or feature test and currently proves Ch
 - Do not inspect React state, refs, hook call order, effect dependencies, or private DOM structure.
 - Test referential identity only when identity is itself a documented public contract.
 - One test should describe one behavior. It may contain multiple assertions when they jointly prove that behavior.
+- A test that something does not happen under a guard, such as a disabled, read-only, or missing-permission state, must use an interaction that would cause it without the guard. Prefer a sibling case that changes only the guard and shows the effect happening; an existing case that already shows this is enough.
+- Keep assertions where they always run: not inside a conditional, a callback that might never be called, or a path that swallows rejections, such as `Promise.allSettled` with unchecked results. To check callback arguments, record the call with a spy and assert in the test body. Retried assertions in `waitFor` or `expect.poll` are fine because they fail the test when they never pass.
 - Test only input states supported by the type and product contract. Do not manufacture `null`, `undefined`, or extreme values without a reachable scenario.
 - Do not assert CSS class names or mechanically translate them into computed-style assertions. Assert the required outcome; use visual review for incidental styling.
 - Use DOM or data snapshots only when serialized output is itself an intentionally public, stable contract. Visual baselines follow Browser Mode Admission.
@@ -97,7 +99,7 @@ If an interactive control cannot be found semantically, first check whether the 
 Keep the production code that owns or transforms the asserted behavior real. Mock only dependencies outside the target contract, where isolation improves the signal:
 
 - Service and network boundaries.
-- Next.js navigation or browser APIs not provided by the test environment.
+- Browser APIs not provided by the test environment.
 - External SDKs and expensive providers.
 - Independently tested child boundaries that do not own or transform the asserted behavior and whose setup would otherwise dominate the owner test.
 
@@ -153,12 +155,14 @@ Browser specs serve API data from the fake API in `web/test/fake-api.ts`, never 
 - Shared test helpers must have no import-time side effects: no `beforeEach`/`afterEach` registration, global or fetch stubbing, or assertions. Render helpers accept initial store state and injected props and return the real stores and query client. When two or more specs need the same query-cache seed, extract a side-effect-free preset under `web/test/`, distinct from `__mocks__`, that seeds only the client passed in.
 - The shared `react-i18next` mock is loaded globally. Use `createReactI18nextMock` from `web/test/i18n-mock` only when a test needs custom translations.
 - For `nuqs` behavior, use the helpers in `web/test/nuqs-testing.tsx` and assert URL updates. Mock `nuqs` only when URL synchronization is explicitly outside the test contract.
-- In Browser specs, keep `@/next/navigation` real: render inside the `NavigationProvider` from `createTestNavigation` in `web/test/next-navigation.tsx`, which supplies Next's router, pathname, search-param and route-param contexts. Assert navigation through its recorded `router` spies. A navigation within the current pathname updates the URL, because Next keeps that page mounted; one to another pathname is only recorded, because it would replace the page. Use `navigate` for a URL change the component did not start. Pass `segments` for `useSelectedLayoutSegment(s)`.
+- Keep `react-router` real in every spec; do not mock the module or its hooks. Render inside the `NavigationProvider` from `createTestNavigation` in `web/test/navigation.tsx`, which runs the real hooks and `<Link>`. Assert navigation through its recorded `router` spies. A navigation within the current pathname updates the URL, because the app keeps that page mounted; one to another pathname is only recorded, because it would replace the page. Use `navigate` for a URL change the component did not start. Pass `params` for `useParams`; each value has to appear in the URL, such as `{ token: 'abc' }` for `/chat/abc`. For a component that only needs a router, use `render` from `web/test/render-with-router.tsx` in Browser specs.
+- In React Testing Library specs, wrap the suite's render helper once with `createRouterTestRenderer` from `web/test/navigation.tsx`, which also covers rerenders. Pass it a `createTestNavigation` when the suite sets the URL or asserts navigation. For hooks, use `createRouterTestWrapper`, or pass `NavigationProvider` as the `wrapper` of `renderHookWithConsoleQuery` from `web/test/console/render.ts`.
+- When the contract includes the destination page, a loader, a redirect, or `useMatches`, use `createMemoryRouter` with `RouterProvider` and assert the final URL or page content. For interactions with browser history, use `createBrowserRouterWrapper` from `web/test/browser-router.tsx`.
 - Do not add another test runner, DOM environment, or network interception library without a demonstrated project-level need.
 
 ## Workflow
 
-Use the behavior owner and nearby tests to identify a realistic regression and the assertion that would catch it. For a behavior change or bug fix, establish the failing case first when practical. Remove redundant tests and assertions as readily as adding missing coverage. When an old test reached a race, rollback, or sync scenario by mutating internals, rewrite it through a real entry point (socket event, refetch, user action) before deleting it. Internal mutation alone does not prove the scenario is unreachable.
+Use the behavior owner and nearby tests to identify a realistic regression and the assertion that would catch it. For a behavior change or bug fix, establish the failing case first when practical. When adding a test for behavior that already works, temporarily break that behavior in the production source, confirm the test fails for the expected reason, then revert the break. Remove redundant tests and assertions as readily as adding missing coverage. When an old test reached a race, rollback, or sync scenario by mutating internals, rewrite it through a real entry point (socket event, refetch, user action) before deleting it. Internal mutation alone does not prove the scenario is unreachable.
 
 Run the focused spec and the affected suite when it adds coverage beyond that spec, plus the required [static checks]. Once these pass, broaden or repeat verification only for new changes, failures, or unresolved concerns. Diagnose CI-only failures from the failing job and reproduce them locally when possible; reruns do not replace diagnosis or reporting.
 

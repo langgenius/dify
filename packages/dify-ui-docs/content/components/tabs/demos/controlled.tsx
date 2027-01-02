@@ -29,7 +29,7 @@ export function TabsControlledDemo() {
         </TabsPanel>
       </Tabs>
       <Button
-        size="small"
+        size="sm"
         variant={version === 'draft' ? 'primary' : 'secondary'}
         onClick={() => setVersion(version === 'draft' ? 'published' : 'draft')}
       >

@@ -1,4 +1,3 @@
-'use client'
 import type { AccessControlAccount, AccessControlGroup } from '@/models/access-control'
 import { Avatar, AvatarFallback } from '@langgenius/dify-ui/avatar'
 import { Button } from '@langgenius/dify-ui/button'
@@ -70,7 +69,7 @@ export default function SpecificGroupsOrMembers({
                 {t(($) => $['dynamicSelect.error'], { ns: 'common' })}
               </p>
               {onRetrySubjects && (
-                <Button size="small" onClick={onRetrySubjects}>
+                <Button size="sm" onClick={onRetrySubjects}>
                   {t(($) => $['operation.retry'], { ns: 'common' })}
                 </Button>
               )}

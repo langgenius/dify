@@ -27,20 +27,20 @@ class TestSensitiveWordAvoidanceConfigManagerConvert:
         # Assert
         assert result is None
 
-    def test_convert_returns_entity_when_enabled(self) -> None:
-        config = {
-            "sensitive_word_avoidance": {
-                "enabled": True,
-                "type": "keywords",
-                "config": {"key": "value"},
-            }
-        }
+    @pytest.mark.parametrize(
+        ("avoidance", "expected_config"),
+        [
+            ({"enabled": True, "type": "keywords", "config": {"key": "value"}}, {"key": "value"}),
+            ({"enabled": True, "type": "keywords"}, {}),
+        ],
+        ids=["with-config", "config-missing"],
+    )
+    def test_convert_returns_entity_when_enabled(
+        self, avoidance: dict[str, object], expected_config: dict[str, object]
+    ) -> None:
+        result = SensitiveWordAvoidanceConfigManager.convert({"sensitive_word_avoidance": avoidance})
 
-        result = SensitiveWordAvoidanceConfigManager.convert(config)
-
-        assert isinstance(result, SensitiveWordAvoidanceEntity)
-        assert result.type == "keywords"
-        assert result.config == {"key": "value"}
+        assert result == SensitiveWordAvoidanceEntity(type="keywords", config=expected_config)
 
     def test_convert_enabled_without_type_raises(self) -> None:
         config = {"sensitive_word_avoidance": {"enabled": True}}
@@ -51,94 +51,49 @@ class TestSensitiveWordAvoidanceConfigManagerConvert:
         assert exc_info.value.errors()[0]["loc"] == ("type",)
         assert exc_info.value.errors()[0]["type"] == "string_type"
 
-    def test_convert_enabled_without_config_defaults_to_empty(self) -> None:
-        config = {"sensitive_word_avoidance": {"enabled": True, "type": "keywords"}}
-
-        result = SensitiveWordAvoidanceConfigManager.convert(config)
-
-        assert isinstance(result, SensitiveWordAvoidanceEntity)
-        assert result.type == "keywords"
-        assert result.config == {}
-
 
 class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
     """Tests for validate_and_set_defaults classmethod"""
 
-    @pytest.fixture
-    def base_config(self) -> dict[str, object]:
-        return dict[str, object]()
-
-    def test_validate_sets_default_when_missing(self, base_config: dict[str, object]) -> None:
-        # Act
-        config, fields = SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(
-            tenant_id="tenant1", config=base_config.copy()
-        )
-
-        # Assert
-        assert config["sensitive_word_avoidance"]["enabled"] is False
-        assert fields == ["sensitive_word_avoidance"]
-
     def test_validate_raises_when_not_dict(self) -> None:
         config = {"sensitive_word_avoidance": "invalid"}
 
-        with pytest.raises(ValueError, match="must be of dict type"):
+        with pytest.raises(ValueError, match="^sensitive_word_avoidance must be of dict type$"):
             SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(tenant_id="tenant1", config=config)
 
     @pytest.mark.parametrize(
         "config",
         [
+            {},
             {"sensitive_word_avoidance": {"enabled": False}},
             {"sensitive_word_avoidance": {"enabled": None}},
             {"sensitive_word_avoidance": {}},
+            {"sensitive_word_avoidance": {"enabled": False, "type": "keywords", "config": {"k": "v"}}},
         ],
+        ids=["missing", "false", "none", "empty", "disabled-with-old-settings"],
     )
     def test_validate_disables_when_enabled_false_or_missing(self, config: dict[str, object]) -> None:
-        # Act
-        result_config, _ = SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(
+        result_config, fields = SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(
             tenant_id="tenant1", config=config
         )
 
-        # Assert
-        assert result_config["sensitive_word_avoidance"]["enabled"] is False
+        assert result_config == {"sensitive_word_avoidance": {"enabled": False}}
+        assert fields == ["sensitive_word_avoidance"]
 
-    def test_validate_raises_when_enabled_true_without_type(self) -> None:
-        config = {"sensitive_word_avoidance": {"enabled": True}}
+    @pytest.mark.parametrize(
+        ("settings", "error"),
+        [
+            ({}, "discriminator 'type'"),
+            ({"type": 123}, "does not match any of the expected tags"),
+            ({"type": "mock_type"}, "does not match any of the expected tags"),
+            ({"type": "keywords", "config": "invalid"}, "valid dictionary"),
+        ],
+        ids=["type-missing", "type-not-string", "type-unknown", "config-not-dict"],
+    )
+    def test_validate_raises_when_enabled_settings_invalid(self, settings: dict[str, object], error: str) -> None:
+        config: dict[str, object] = {"sensitive_word_avoidance": {"enabled": True, **settings}}
 
-        with pytest.raises(ValidationError, match="discriminator 'type'"):
-            SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(tenant_id="tenant1", config=config)
-
-    def test_validate_raises_when_type_not_string(self) -> None:
-        config = {
-            "sensitive_word_avoidance": {
-                "enabled": True,
-                "type": 123,
-            }
-        }
-
-        with pytest.raises(ValidationError, match="does not match any of the expected tags"):
-            SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(tenant_id="tenant1", config=config)
-
-    def test_validate_raises_when_type_invalid(self) -> None:
-        config = {
-            "sensitive_word_avoidance": {
-                "enabled": True,
-                "type": "mock_type",
-            }
-        }
-
-        with pytest.raises(ValidationError, match="does not match any of the expected tags"):
-            SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(tenant_id="tenant1", config=config)
-
-    def test_validate_raises_when_config_not_dict(self) -> None:
-        config = {
-            "sensitive_word_avoidance": {
-                "enabled": True,
-                "type": "keywords",
-                "config": "invalid",
-            }
-        }
-
-        with pytest.raises(ValidationError, match="valid dictionary"):
+        with pytest.raises(ValidationError, match=error):
             SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(tenant_id="tenant1", config=config)
 
     def test_validate_calls_moderation_factory(self, mocker: MockerFixture) -> None:
@@ -162,7 +117,9 @@ class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
 
         # Assert
         mock_validate.assert_called_once_with(name="keywords", tenant_id="tenant1", config={"k": "v"})
-        assert result_config["sensitive_word_avoidance"]["enabled"] is True
+        assert result_config == {
+            "sensitive_word_avoidance": {"enabled": True, "type": "keywords", "config": {"k": "v"}}
+        }
         assert fields == ["sensitive_word_avoidance"]
 
     def test_validate_sets_empty_dict_when_config_none(self, mocker: MockerFixture) -> None:

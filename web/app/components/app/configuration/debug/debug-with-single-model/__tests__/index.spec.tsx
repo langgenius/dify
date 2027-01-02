@@ -4,25 +4,30 @@ import type { consoleClient } from '@/service/console'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
-import {
-  appConfigurationToastManager,
-  toast as configurationToast,
-} from '@/app/components/app/configuration/toast'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createFeaturesStore } from '@/app/components/base/features/store'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import ConfigContext from '@/context/debug-configuration'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { ContextSelectorProvider } from '@/context/selector-provider'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
 import { createFileUploadConfigFixture } from '@/test/fixtures/file-upload-config'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { ModelModeType, TransferMethod } from '@/types/app'
 import DebugWithSingleModel from '../index'
+
+const navigation = createTestNavigation({
+  url: '/app/test-app-id/configuration',
+  params: { appId: 'test-app-id' },
+})
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const api = vi.hoisted(() => ({
   stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
@@ -67,11 +72,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'test-app-id' }),
-  usePathname: () => '/app/test-app-id/configuration',
-}))
 
 const onOpenFeatures = vi.fn()
 const onOpenLog = vi.fn()
@@ -104,7 +104,7 @@ function setup({
     ...context,
   })
   renderWithConsoleQuery(
-    <ContextSelectorProvider context={ConfigContext} value={config}>
+    <ConfigContext value={config}>
       <FeaturesProvider features={{ ...createFeaturesStore().getState().features, ...features }}>
         <EventEmitterContextProvider>
           <button type="button" onClick={() => ref.current?.handleRestart()}>
@@ -116,11 +116,10 @@ function setup({
             chatContainerRef={createRef<HTMLDivElement>()}
             checkCanSend={checkCanSend}
           />
-          <AppToaster toastManager={appConfigurationToastManager} />
           <AppToaster />
         </EventEmitterContextProvider>
       </FeaturesProvider>
-    </ContextSelectorProvider>,
+    </ConfigContext>,
   )
   return userEvent.setup()
 }
@@ -153,7 +152,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   toast.dismiss()
-  configurationToast.dismiss()
 })
 
 it('sends the configured prompt and inputs, renders the stream, and exposes the answer log', async () => {
@@ -190,13 +188,10 @@ it('sends the configured prompt and inputs, renders the stream, and exposes the 
   )
 })
 
-it('shows a transport error through the configuration toast host', async () => {
+it('leaves transport error notification to the default global stream handler', async () => {
   const user = setup()
   await send(user)
-  await act(async () => {
-    api.stream.mock.lastCall![2].onNotifyError?.('Base model not found')
-  })
-  expect(await screen.findByText('Base model not found')).toBeVisible()
+  expect(api.stream.mock.lastCall![2].onNotifyError).toBeUndefined()
 })
 
 it('does not start a request when the parent validation rejects it', async () => {

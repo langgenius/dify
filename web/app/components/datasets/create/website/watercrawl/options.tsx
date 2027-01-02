@@ -1,7 +1,6 @@
-'use client'
 import type { CrawlOptions } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import CheckboxWithLabel from '../base/checkbox-with-label'
 import Field from '../base/field'
@@ -17,24 +16,21 @@ type Props = {
 const Options = ({ className = '', payload, onChange }: Props) => {
   const { t } = useTranslation(['datasetCreation'])
 
-  const handleChange = useCallback(
-    (key: keyof CrawlOptions) => {
-      return (value: any) => {
-        onChange({
-          ...payload,
-          [key]: value,
-        })
-      }
-    },
-    [payload, onChange],
-  )
+  const handleChange = (key: keyof CrawlOptions) => {
+    return (value: any) => {
+      onChange({
+        ...payload,
+        [key]: value,
+      })
+    }
+  }
   return (
     <div className={cn(className, 'space-y-2')}>
       <CheckboxWithLabel
         label={t(($) => $[`${I18N_PREFIX}.crawlSubPage`], { ns: 'datasetCreation' })}
         isChecked={payload.crawl_sub_pages}
         onChange={handleChange('crawl_sub_pages')}
-        labelClassName="text-[13px] leading-[16px] font-medium text-text-secondary"
+        labelClassName="text-[13px] leading-4 font-medium text-text-secondary"
       />
       <div className="flex justify-between space-x-4">
         <Field
@@ -75,7 +71,7 @@ const Options = ({ className = '', payload, onChange }: Props) => {
         label={t(($) => $[`${I18N_PREFIX}.extractOnlyMainContent`], { ns: 'datasetCreation' })}
         isChecked={payload.only_main_content}
         onChange={handleChange('only_main_content')}
-        labelClassName="text-[13px] leading-[16px] font-medium text-text-secondary"
+        labelClassName="text-[13px] leading-4 font-medium text-text-secondary"
       />
     </div>
   )

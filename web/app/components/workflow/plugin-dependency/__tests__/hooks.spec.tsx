@@ -1,7 +1,7 @@
 import type { CheckDependenciesResult } from '@dify/contracts/api/console/apps/types.gen'
 import { act } from '@testing-library/react'
 import { createHttpError } from '@/service/http-error'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { usePluginDependencies } from '../hooks'
 import { useStore } from '../store'
 

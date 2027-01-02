@@ -90,6 +90,12 @@ class AgentToolUnexpectedHttpError(BaseHTTPException):
     code = HTTPStatus.INTERNAL_SERVER_ERROR
 
 
+class AgentToolFilePermissionDeniedHttpError(BaseHTTPException):
+    error_code = "file_permission_denied"
+    description = "File permission denied."
+    code = HTTPStatus.FORBIDDEN
+
+
 class SandboxUsageInvalidRequestError(BaseHTTPException):
     error_code = "sandbox_usage_invalid_request"
     description = "Invalid sandbox usage request."

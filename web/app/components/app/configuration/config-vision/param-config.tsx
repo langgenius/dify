@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { memo } from 'react'
@@ -12,7 +11,7 @@ const ParamsConfig = () => {
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant="ghost" size="small">
+          <Button variant="ghost" size="sm">
             <span aria-hidden="true" className="i-ri-settings-2-line size-3.5" />
             <div>{t(($) => $['voice.settings'], { ns: 'appDebug' })}</div>
           </Button>

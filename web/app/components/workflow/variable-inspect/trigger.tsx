@@ -73,7 +73,7 @@ const VariableInspectTrigger = () => {
     >
       {!isRunning && !currentVars.length && (
         <Button
-          size="small"
+          size="sm"
           variant="secondary"
           disabled={nodesReadOnly}
           className={cn(
@@ -92,7 +92,7 @@ const VariableInspectTrigger = () => {
       {!isRunning && currentVars.length > 0 && (
         <>
           <Button
-            size="small"
+            size="sm"
             variant="secondary"
             disabled={nodesReadOnly}
             className={cn(
@@ -108,7 +108,7 @@ const VariableInspectTrigger = () => {
             {t(($) => $['debug.variableInspect.trigger.cached'], { ns: 'workflowDebug' })}
           </Button>
           <Button
-            size="small"
+            size="sm"
             variant="secondary"
             disabled={nodesReadOnly}
             className={cn(
@@ -128,7 +128,7 @@ const VariableInspectTrigger = () => {
       {isRunning && (
         <>
           <Button
-            size="small"
+            size="sm"
             variant="secondary"
             className="flex h-6 shrink-0 items-center gap-1 rounded-md border-[0.5px] border-effects-highlight bg-components-actionbar-bg px-2 system-xs-medium text-text-accent shadow-lg backdrop-blur-xs hover:bg-components-actionbar-bg-accent"
             onClick={() => setShowVariableInspectPanel(true)}

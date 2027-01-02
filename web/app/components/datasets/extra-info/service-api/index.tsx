@@ -36,7 +36,7 @@ export function ServiceApi({ apiBaseUrl, apiReferenceUrl }: ServiceApiProps) {
             render={
               <Button
                 variant="ghost"
-                size="small"
+                size="sm"
                 className="text-text-tertiary data-popup-open:bg-components-button-ghost-bg-hover"
               />
             }

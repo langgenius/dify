@@ -1,4 +1,3 @@
-'use client'
 import type { NotionPage } from '@/models/common'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -61,7 +60,7 @@ const NotionPagePreview = ({ currentPage, notionCredentialId, hidePreview }: IPr
             <p role="alert" className="text-text-secondary">
               {t(($) => $['api.actionFailed'], { ns: 'common' })}
             </p>
-            <Button size="small" loading={isFetching} onClick={() => void refetch()}>
+            <Button size="sm" loading={isFetching} onClick={() => void refetch()}>
               {t(($) => $['operation.retry'], { ns: 'common' })}
             </Button>
           </div>

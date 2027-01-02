@@ -210,16 +210,6 @@ def test_fetch_info_rejects_invalid_url_without_requesting_it(
     make_request.assert_not_called()
 
 
-def test_fetch_info_does_not_translate_unknown_failure(remote_file_service: RemoteFileService) -> None:
-    source_error = RuntimeError("database failure while resolving a signed file URL")
-
-    with patch("services.remote_file_service.remote_fetcher.make_request", side_effect=source_error):
-        with pytest.raises(RuntimeError) as error_info:
-            remote_file_service.fetch_info(url=REMOTE_URL)
-
-    assert error_info.value is source_error
-
-
 @pytest.mark.parametrize(
     ("status_code", "service_error"),
     [

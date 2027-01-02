@@ -1,0 +1,25 @@
+.columns {
+  display: grid;
+  align-items: start;
+  gap: 1.5rem;
+  padding-block-start: 1rem;
+}
+
+@media (min-width: 48rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr) min(380px, 40%);
+  }
+}
+
+@media (min-width: 64rem) {
+  .columns {
+    gap: 2.5rem;
+  }
+}
+
+.versionRow {
+  display: grid;
+  grid-template-columns: min(9rem, 42%) minmax(0, 1fr);
+  gap: 0.75rem;
+  padding-block: 0.125rem;
+}

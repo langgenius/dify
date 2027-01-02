@@ -72,11 +72,11 @@ describe('Progress bar', () => {
       await expectA11yThemes(() => (
         <div className="flex w-[320px] flex-col gap-4">
           <div className="flex items-center gap-3">
-            <ProgressCircle value={62} color="gray" size="small" aria-label="Gray progress" />
-            <ProgressCircle value={62} color="blue" size="medium" aria-label="Blue progress" />
-            <ProgressCircle value={62} color="warning" size="large" aria-label="Warning progress" />
-            <ProgressCircle value={62} color="error" size="medium" aria-label="Error progress" />
-            <ProgressCircle value={null} color="gray" size="medium" aria-label="Processing" />
+            <ProgressCircle value={62} color="gray" size="sm" aria-label="Gray progress" />
+            <ProgressCircle value={62} color="blue" size="md" aria-label="Blue progress" />
+            <ProgressCircle value={62} color="warning" size="lg" aria-label="Warning progress" />
+            <ProgressCircle value={62} color="error" size="md" aria-label="Error progress" />
+            <ProgressCircle value={null} color="gray" size="md" aria-label="Processing" />
           </div>
 
           <Progress value={42}>

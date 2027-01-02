@@ -11,9 +11,10 @@ export function getRunStatusPresentation({
 }) {
   const externalOnlyWait = status === 'paused' && externalWait && !humanInputWait
   const staticExternalWait = Boolean(externalOnlyWait && !liveExternalWait)
+  const displayStatus = externalOnlyWait && liveExternalWait ? 'running' : status
   return {
-    displayStatus: externalOnlyWait && liveExternalWait ? 'running' : status,
+    displayStatus,
     staticExternalWait,
-    showPendingMetrics: !staticExternalWait && (status === 'running' || status === 'paused'),
+    showPendingMetrics: displayStatus === 'running',
   }
 }

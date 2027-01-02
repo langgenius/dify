@@ -231,10 +231,10 @@ describe('Button', () => {
             <Button variant="ghost" tone="destructive">
               Cancel
             </Button>
-            <Button variant="primary" size="small">
+            <Button variant="primary" size="sm">
               Small
             </Button>
-            <Button variant="primary" size="large">
+            <Button variant="primary" size="lg">
               Large
             </Button>
             <Button variant="primary" disabled>

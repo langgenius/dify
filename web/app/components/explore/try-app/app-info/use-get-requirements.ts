@@ -4,7 +4,7 @@ import type {
 } from '@dify/contracts/api/console/trial-apps/types.gen'
 import type { AgentTool } from '@/types/app'
 import { useQuery } from '@tanstack/react-query'
-import { uniqBy } from 'es-toolkit/compat'
+import uniqBy from 'es-toolkit/compat/uniqBy'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { getMarketplacePluginIconUrl } from '@/features/marketplace/api'
 import { consoleQuery } from '@/service/console'

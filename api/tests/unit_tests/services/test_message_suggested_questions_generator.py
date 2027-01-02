@@ -73,12 +73,10 @@ def invalid_provider_tenant(
         db.engine.dispose()
 
 
-def test_prepare_preserves_caller_transaction_when_stored_provider_is_invalid(
-    invalid_provider_tenant: str, caplog: pytest.LogCaptureFixture
-) -> None:
-    context = SuggestedQuestionsContext(
-        app_id=str(uuid4()),
-        tenant_id=invalid_provider_tenant,
+def _context(tenant_id: str, *, app_id: str | None = None) -> SuggestedQuestionsContext:
+    return SuggestedQuestionsContext(
+        app_id=app_id or str(uuid4()),
+        tenant_id=tenant_id,
         app_mode="chat",
         message_id=str(uuid4()),
         conversation_id=str(uuid4()),
@@ -86,6 +84,12 @@ def test_prepare_preserves_caller_transaction_when_stored_provider_is_invalid(
         invoke_from="service-api",
         config={"enabled": True},
     )
+
+
+def test_prepare_preserves_caller_transaction_when_stored_provider_is_invalid(
+    invalid_provider_tenant: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    context = _context(invalid_provider_tenant)
     caller = db.session()
     provider = caller.scalars(select(Provider).where(Provider.tenant_id == invalid_provider_tenant)).one()
     provider.quota_limit = 27
@@ -159,16 +163,7 @@ def test_token_transport_failure_propagates_before_best_effort_generation(
             ),
         )
     )
-    context = SuggestedQuestionsContext(
-        app_id=str(uuid4()),
-        tenant_id=str(uuid4()),
-        app_mode="chat",
-        message_id=str(uuid4()),
-        conversation_id=str(uuid4()),
-        actor=MessageEndUser(end_user_id=str(uuid4())),
-        invoke_from="service-api",
-        config={"enabled": True},
-    )
+    context = _context(str(uuid4()))
     metadata = get_credit_usage_metadata()
     timeout = _get_plugin_daemon_request_timeout()
     with pytest.raises(PluginDaemonInnerError) as failure:
@@ -401,16 +396,7 @@ def test_tracing_reads_its_policy_in_its_own_session_and_never_fails_generation(
     app_record.tracing = tracing
     with sqlite_session_factory.begin() as session:
         session.add(app_record)
-    context = SuggestedQuestionsContext(
-        app_id=app_record.id,
-        tenant_id=invalid_provider_tenant,
-        app_mode="chat",
-        message_id=str(uuid4()),
-        conversation_id=str(uuid4()),
-        actor=MessageEndUser(end_user_id=str(uuid4())),
-        invoke_from="service-api",
-        config={"enabled": True},
-    )
+    context = _context(invalid_provider_tenant, app_id=app_record.id)
     caller = db.session()
     provider = caller.scalars(select(Provider).where(Provider.tenant_id == invalid_provider_tenant)).one()
     provider.quota_limit = 27
@@ -472,16 +458,7 @@ def test_tracing_reads_its_policy_in_its_own_session_and_never_fails_generation(
 def test_prepare_isolates_a_caller_transaction_failed_by_a_real_constraint(
     invalid_provider_tenant: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    context = SuggestedQuestionsContext(
-        app_id=str(uuid4()),
-        tenant_id=invalid_provider_tenant,
-        app_mode="chat",
-        message_id=str(uuid4()),
-        conversation_id=str(uuid4()),
-        actor=MessageEndUser(end_user_id=str(uuid4())),
-        invoke_from="service-api",
-        config={"enabled": True},
-    )
+    context = _context(invalid_provider_tenant)
     caller = db.session()
     provider_id = caller.scalars(select(Provider.id).where(Provider.tenant_id == invalid_provider_tenant)).one()
     duplicate = Provider(tenant_id=invalid_provider_tenant, provider_name="duplicate", is_valid=True)

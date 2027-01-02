@@ -1,6 +1,6 @@
 import type { DefaultModel } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useCallback, useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   MultimodalRetrievalGuidance,
@@ -44,15 +44,12 @@ const EmbeddingModel = ({
     }
   }, [embeddingModel, embeddingModelProvider])
 
-  const handleEmbeddingModelChange = useCallback(
-    (model: DefaultModel) => {
-      onEmbeddingModelChange?.({
-        embeddingModelProvider: model.provider,
-        embeddingModel: model.model,
-      })
-    },
-    [onEmbeddingModelChange],
-  )
+  const handleEmbeddingModelChange = (model: DefaultModel) => {
+    onEmbeddingModelChange?.({
+      embeddingModelProvider: model.provider,
+      embeddingModel: model.model,
+    })
+  }
 
   return (
     <Field

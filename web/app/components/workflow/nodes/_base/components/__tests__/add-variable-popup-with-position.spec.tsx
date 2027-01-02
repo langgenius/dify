@@ -20,10 +20,6 @@ const availableVars = [
 ]
 
 // AP14: branch traversal and variable collection are heavy collaborators with their own suites.
-vi.mock('../../../../hooks/use-workflow', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../../hooks/use-workflow')>()),
-  useWorkflow: () => ({ getBeforeNodesInSameBranch: () => [] }),
-}))
 vi.mock('../../../../hooks/use-workflow-variables', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../hooks/use-workflow-variables')>()),
   useWorkflowVariables: () => ({ getNodeAvailableVars: () => availableVars }),

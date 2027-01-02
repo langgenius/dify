@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
 import { findValueIssues, formatValueIssue } from '../check-i18n-values'
 

@@ -467,22 +467,27 @@ def _private_enterprise_app(monkeypatch: pytest.MonkeyPatch, config_overrides: C
     monkeypatch.setattr(
         EnterpriseService.WebAppAuth,
         "get_app_access_mode_by_id",
-        lambda **_: WebAppSettings(access_mode="private"),
+        lambda *_: WebAppSettings(access_mode="private"),
     )
-    monkeypatch.setattr(EnterpriseService.WebAppAuth, "is_user_allowed_to_access_webapp", lambda **_: False)
+    monkeypatch.setattr(EnterpriseService.WebAppAuth, "is_user_allowed_to_access_webapp", lambda *_: False)
 
 
-def test_an_editor_starts_and_waits_on_a_draft_test_of_a_private_app(
-    world: World, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
+def test_an_editor_runs_and_tests_a_private_app_that_does_not_list_them(
+    world: World,
+    account_application_services: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
 ) -> None:
     _private_enterprise_app(monkeypatch, config_overrides)
+    # The composition root binds this to the edition; the fixture composes for Community.
+    monkeypatch.setattr(account_application_services.webapp_access, "_webapp_auth_enabled", True)
     world.generator.on_generate = lambda run_id: world.run_result(run_id, RunResult(status=JobStatus.SUCCEEDED))
 
-    refused = world.run(WORKFLOW_ROUTE, AS_JOB)
+    published = world.run(WORKFLOW_ROUTE, AS_JOB)
     started = world.run(DRAFT_WORKFLOW_ROUTE, AS_JOB)
     waited = world.wait(started.get_json()["id"])
 
-    assert refused.status_code == 403
+    assert published.status_code == 200
     assert started.status_code == 200
     assert _record_of(world, started).op == DRAFT_WORKFLOW_ROUTE.op
     assert waited.status_code == 200

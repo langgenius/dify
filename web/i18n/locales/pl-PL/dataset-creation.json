@@ -119,7 +119,7 @@
   "stepTwo.removeExtraSpaces": "Zastąp kolejne spacje, nowe linie i tabulatory",
   "stepTwo.removeStopwords": "Usuń słowa powszechne takie jak \"a\", \"an\", \"the\"",
   "stepTwo.removeUrlEmails": "Usuń wszystkie adresy URL i e-maile",
-  "stepTwo.reset": "Reset",
+  "stepTwo.reset": "Resetuj",
   "stepTwo.rules": "Reguły preprocessingu tekstu",
   "stepTwo.save": "Zapisz & Przetwarzaj",
   "stepTwo.segmentation": "Ustawienia bloków tekstu",

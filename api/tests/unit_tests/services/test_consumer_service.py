@@ -23,6 +23,7 @@ from repositories.web_passport_repository import WebPassportRepository
 from services.consumer_service import (
     ConsumerAppNotFoundError,
     ConsumerAppsQuery,
+    ConsumerConnectionProviderMetadata,
     ConsumerIdentity,
 )
 from services.end_user_connections.entities import AccountConnectionContext
@@ -138,6 +139,38 @@ def test_provider_summary_uses_an_available_owned_tenant_without_loading_apps(
     assert page.data[0].label["en_US"] == "Calendar"
     assert calls[-1] == base.context.tenant_id
     assert set(calls).issubset({base.context.tenant_id, other.context.tenant_id})
+
+
+def test_provider_summary_copies_metadata_mappings_and_preserves_dark_icon(
+    harness: ConsumerHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = harness.oauth.base
+    connection = replace(new_connection(), account_id=harness.identity.account_id, tenant_id=base.context.tenant_id)
+    with base.sessions.begin() as session:
+        session.add(connection)
+    shared_metadata = ConsumerConnectionProviderMetadata(
+        label={"en_US": "Calendar"},
+        description={"en_US": "Read events"},
+        icon="https://example.test/icon.svg",
+        icon_dark="https://example.test/icon-dark.svg",
+    )
+
+    def metadata(*, tenant_id: str, provider: str) -> ConsumerConnectionProviderMetadata | None:
+        return shared_metadata if tenant_id == base.context.tenant_id and provider == connection.provider else None
+
+    monkeypatch.setattr(harness.service._providers, "metadata", metadata)
+
+    page = harness.service.list_connection_providers(harness.identity, cursor=None, limit=20)
+    provider = page.data[0]
+    assert provider.icon == "https://example.test/icon.svg"
+    assert provider.icon_dark == "https://example.test/icon-dark.svg"
+    assert provider.label == {"en_US": "Calendar"}
+    assert provider.description == {"en_US": "Read events"}
+
+    provider.label["en_US"] = "Mutated"
+    provider.description["en_US"] = "Mutated"
+    assert shared_metadata.label == {"en_US": "Calendar"}
+    assert shared_metadata.description == {"en_US": "Read events"}
 
 
 @pytest.mark.parametrize("source", [None, "webapp", "webapp_account", "webapp_login_token", "unknown"])

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { getModelLanguage, getPluginLanguage, renderI18nObject } from '../metadata'
 
 describe('localized metadata', () => {

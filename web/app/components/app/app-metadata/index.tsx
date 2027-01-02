@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppPartial, UpdateAppPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { ReactNode } from 'react'
@@ -32,12 +30,7 @@ import { matchesKeyboardEvent, useFormatForDisplay } from '@tanstack/react-hotke
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { consoleQuery } from '@/service/console'
@@ -99,6 +92,7 @@ export function AppMetadataForm({
         : source.icon_type === 'link' && source.icon
           ? { type: 'link', url: source.icon }
           : undefined)
+
   return (
     <Form
       className="contents"
@@ -166,17 +160,16 @@ export function AppMetadataForm({
       </DialogHeader>
       <DialogBody className="flex flex-col gap-4">
         {children}
-        <Fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
+        <Fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1">
           <FieldsetLegend className="col-span-2 py-1">
             {t(($) => $['newApp.captionName'], { ns: 'app' })}
           </FieldsetLegend>
           <IconPicker value={icon} onValueChange={setSelectedIcon}>
             <IconPickerTrigger
+              size="xl"
               disabled={isPending}
               aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-            >
-              <IconPickerIcon size="large" />
-            </IconPickerTrigger>
+            />
             <IconPickerContent />
           </IconPicker>
           <Field

@@ -3,18 +3,16 @@ import { AlertDialog, AlertDialogContent } from '@langgenius/dify-ui/alert-dialo
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { DeleteDatasetConfirmation } from '@/app/components/datasets/delete-dataset-confirmation'
 import RenameDatasetModal from '@/app/components/datasets/rename-modal'
 import { toast } from '@/app/notifications'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useRouter } from '@/next/navigation'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { downloadBlob } from '@/utils/download'
@@ -28,7 +26,7 @@ type DropDownProps = {
 
 const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   const { t } = useTranslation(['app', 'common', 'dataset', 'datasetPipeline', 'navigation'])
-  const { push, replace } = useRouter()
+  const navigate = useNavigate()
   const [renameOpen, setRenameOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const deletion = useMutation(
@@ -37,32 +35,10 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
     }),
   )
 
-  const dataset = useDatasetDetailContextWithSelector(
-    (state) => state.dataset,
-  ) as DatasetDetailWithPartialMembersResponse
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const { data: systemFeatures } = useSuspenseQuery(systemFeaturesQueryOptions())
-  const isRbacEnabled = systemFeatures.rbac_enabled
-  const datasetACLCapabilities = useMemo(
-    () =>
-      getDatasetACLCapabilities(dataset?.permission_keys, {
-        currentUserId,
-        resourceMaintainer: dataset?.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      }),
-    [
-      dataset?.maintainer,
-      dataset?.permission_keys,
-      currentUserId,
-      isRbacEnabled,
-      workspacePermissionKeys,
-    ],
-  )
+  const { dataset: datasetDetail } = useDatasetDetailContext()
+  const dataset = datasetDetail as DatasetDetailWithPartialMembersResponse
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const datasetACLCapabilities = getDatasetACLCapabilities(dataset, permissionContext)
   const canShowOperations =
     datasetACLCapabilities.canEdit ||
     datasetACLCapabilities.canImportExportDSL ||
@@ -70,14 +46,14 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
     datasetACLCapabilities.canDelete
 
   const queryClient = useQueryClient()
-  const refreshDataset = useCallback(() => {
+  const refreshDataset = () => {
     void invalidateQueryKeys(queryClient, [
       consoleQuery.datasets.get.key(),
       consoleQuery.datasets.byDatasetId.get.queryKey({
         input: { params: { dataset_id: dataset.id } },
       }),
     ])
-  }, [dataset.id, queryClient])
+  }
 
   const { mutateAsync: exportPipelineConfig } = useMutation(
     consoleQuery.rag.pipelines.byPipelineId.exports.get.mutationOptions({
@@ -85,27 +61,24 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
     }),
   )
 
-  const handleExportPipeline = useCallback(
-    async (include = false) => {
-      const { pipeline_id, name } = dataset
-      if (!pipeline_id) return
-      try {
-        const { data } = await exportPipelineConfig({
-          params: { pipeline_id },
-          query: { include_secret: String(include) },
-        })
-        const file = new Blob([data], { type: 'application/yaml' })
-        downloadBlob({ data: file, fileName: `${name}.pipeline` })
-      } catch (error) {
-        toast.error(getErrorMessage(error) ?? t(($) => $.exportFailed, { ns: 'app' }))
-      }
-    },
-    [dataset, exportPipelineConfig, t],
-  )
+  const handleExportPipeline = async (include = false) => {
+    const { pipeline_id, name } = dataset
+    if (!pipeline_id) return
+    try {
+      const { data } = await exportPipelineConfig({
+        params: { pipeline_id },
+        query: { include_secret: String(include) },
+      })
+      const file = new Blob([data], { type: 'application/yaml' })
+      downloadBlob({ data: file, fileName: `${name}.pipeline` })
+    } catch (error) {
+      toast.error(getErrorMessage(error) ?? t(($) => $.exportFailed, { ns: 'app' }))
+    }
+  }
 
   const openAccessConfig = useCallback(() => {
-    push(`/datasets/${dataset.id}/access-config`)
-  }, [dataset.id, push])
+    void navigate(`/datasets/${dataset.id}/access-config`)
+  }, [dataset.id, navigate])
 
   if (!canShowOperations) return null
 
@@ -186,7 +159,7 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
                 {
                   onSuccess: () => {
                     setDeleteOpen(false)
-                    replace('/datasets')
+                    void navigate('/datasets', { replace: true })
                   },
                 },
               )
@@ -198,4 +171,4 @@ const DropDown = ({ expand, triggerClassName }: DropDownProps) => {
   )
 }
 
-export default memo(DropDown)
+export default DropDown

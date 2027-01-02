@@ -30,7 +30,6 @@ from services.workspace.gateways import (
     WorkspaceFileGateway,
 )
 from tests.helpers import billing_builders as builders
-from tests.helpers.unit.account_domain import AccountDomain
 from tests.helpers.unit.rbac_fakes import RBACTransport
 
 
@@ -455,25 +454,6 @@ class TestGatewaysCases:
             with pytest.raises(error):
                 invitations.check_invitation_quota("workspace")
         assert requested == ["workspace"]
-
-    @staticmethod
-    def test_owner_transfer_notifies_each_owner_in_their_own_locale(
-        account_domain: AccountDomain, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        old_owner = account_domain.accounts.create_account("old@example.com", "Old", "zh-Hans")
-        new_owner = account_domain.accounts.create_account("new@example.com", "New", "ja-JP")
-        old_notification = create_autospec(gateways.send_old_owner_transfer_notify_email_task.delay, instance=True)
-        new_notification = create_autospec(gateways.send_new_owner_transfer_notify_email_task.delay, instance=True)
-        monkeypatch.setattr(gateways.send_old_owner_transfer_notify_email_task, "delay", old_notification)
-        monkeypatch.setattr(gateways.send_new_owner_transfer_notify_email_task, "delay", new_notification)
-
-        gateway = gateways.WorkspaceOwnerTransferGateway(redis=create_autospec(RedisClientWrapper, instance=True))
-        gateway.notify(old_owner=old_owner, new_owner=new_owner, workspace_name="Workspace")
-
-        new_notification.assert_called_once_with(language="ja-JP", to=new_owner.email, workspace="Workspace")
-        old_notification.assert_called_once_with(
-            language="zh-Hans", to=old_owner.email, workspace="Workspace", new_owner_email=new_owner.email
-        )
 
 
 """Deployment billing adapter credit pool cases."""

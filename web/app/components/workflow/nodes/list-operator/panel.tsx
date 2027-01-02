@@ -1,7 +1,6 @@
 import type { ListFilterNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import OptionCard from '../_base/components/option-card'
@@ -175,4 +174,4 @@ const Panel = ({ id, data }: NodePanelProps<ListFilterNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

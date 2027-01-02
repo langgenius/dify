@@ -1,8 +1,12 @@
 import type { ImageFile } from '@/types/app'
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook as renderHookWithoutRouter } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { captureAppAccessScope, handleAppAccessError } from '@/features/app-access-error/state'
 import { TransferMethod } from '@/types/app'
 import { useImageFiles, useLocalFileUploader } from '../hooks'
+
+const renderHook = <Result>(callback: () => Result) =>
+  renderHookWithoutRouter(callback, { wrapper: MemoryRouter })
 
 const mockNotify = vi.fn()
 
@@ -19,10 +23,6 @@ vi.mock('@/app/notifications', () => ({
   toast: {
     error: (message: string) => mockNotify({ type: 'error', message }),
   },
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({ token: undefined }),
 }))
 
 const { mockImageUpload } = vi.hoisted(() => ({

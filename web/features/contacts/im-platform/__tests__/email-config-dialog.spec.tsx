@@ -1,9 +1,10 @@
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
 import type { ContactImIntegrationView } from '../types'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { QueryClient } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { seedSystemFeatures } from '@/test/console/query-data'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { providerMetadata, toDetailView } from '../credentials'
@@ -35,8 +36,9 @@ const secretLabel = 'contacts.imPlatform.email.apiKey'
 
 function EmailSession({ integration }: { integration: ContactImIntegrationView | null }) {
   const [open, setOpen] = useState(true)
+  const actionsRef = useRef<DialogActions>(null)
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} actionsRef={actionsRef} onOpenChange={setOpen}>
       <DialogContent>
         <ContactEmailConfigContent
           integration={integration}
@@ -45,7 +47,7 @@ function EmailSession({ integration }: { integration: ContactImIntegrationView |
             displayName: 'Email',
             requiredFields: providerMetadata.resend.fields,
           }}
-          onOpenChange={setOpen}
+          onClose={() => actionsRef.current?.close()}
         />
       </DialogContent>
     </Dialog>

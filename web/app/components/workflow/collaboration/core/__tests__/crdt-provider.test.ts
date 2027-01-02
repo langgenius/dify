@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { Socket } from 'socket.io-client'
 import { decodeImportBlobMeta, LoroDoc, UndoManager } from 'loro-crdt'
 import { CRDTProvider } from '../crdt-provider'

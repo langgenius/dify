@@ -15,20 +15,12 @@ from core.workflow.human_input_policy import FormDisposition, enrich_human_input
 from core.workflow.nodes.human_input.boundary import build_human_input_pause_reason, human_input_container_selector
 from core.workflow.nodes.human_input.entities import (
     FormDefinition,
-    FormInputConfig,
     HumanInputNodeData,
     SelectInputConfig,
     StringListSource,
 )
-from core.workflow.nodes.human_input.enums import (
-    ButtonStyle,
-    HumanInputFormKind,
-    HumanInputFormStatus,
-    TimeoutUnit,
-    ValueSourceType,
-)
+from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, HumanInputRequired
-from core.workflow.nodes.human_input.session_binding import SessionBinding
 from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.runtime import RuntimeState, VariablePool
 from models.human_input import ApprovalChannel, HumanInputForm
@@ -237,6 +229,15 @@ def _legacy_form_input_payloads() -> list[dict[str, Any]]:
             "output_variable_name": "summary",
             "default": None,
         },
+        {
+            "type": "paragraph",
+            "output_variable_name": "comment",
+            "default": {
+                "type": "variable",
+                "selector": ["node_123", "output_var"],
+                "value": "Enter your response here...",
+            },
+        },
     ]
 
 
@@ -260,26 +261,11 @@ def _validate_legacy_json(model_class: object, payload: dict[str, Any]) -> Any:
     return adapter.validate_json(json.dumps(payload))
 
 
-def test_form_input_accepts_current_serialized_payload() -> None:
-    payload: dict[str, Any] = {
-        "type": "paragraph",
-        "output_variable_name": "name",
-        "default": {
-            "type": "constant",
-            "selector": [],
-            "value": "Alice",
-        },
-    }
-
-    restored = _validate_legacy_json(FormInputConfig, payload)
-    assert restored.default is not None
-    assert restored.default.type == ValueSourceType.CONSTANT
-
-
 def test_human_input_node_data_accepts_current_serialized_payload() -> None:
     payload = {
         "type": "human-input",
         "title": "Human Input",
+        "desc": "Test node description",
         "form_content": "Hello {{#$output.name#}}",
         "inputs": _legacy_form_input_payloads(),
         "user_actions": _legacy_user_action_payloads(),
@@ -288,8 +274,7 @@ def test_human_input_node_data_accepts_current_serialized_payload() -> None:
     }
 
     restored = _validate_legacy_json(HumanInputNodeData, payload)
-    assert restored.inputs[0].output_variable_name == "name"
-    assert restored.timeout_unit == TimeoutUnit.DAY
+    assert restored.model_dump(mode="json", include=set(payload)) == payload
 
 
 def test_form_definition_accepts_current_serialized_payload() -> None:
@@ -305,9 +290,7 @@ def test_form_definition_accepts_current_serialized_payload() -> None:
     }
 
     restored = _validate_legacy_json(FormDefinition, payload)
-    assert restored.inputs[2].output_variable_name == "attachment"
-    assert restored.user_actions[0].id == "approve"
-    assert restored.user_actions[0].button_style == ButtonStyle.PRIMARY
+    assert restored.model_dump(mode="json") == payload
 
 
 def test_human_input_required_pause_reason_accepts_current_serialized_payload() -> None:
@@ -323,9 +306,9 @@ def test_human_input_required_pause_reason_accepts_current_serialized_payload() 
     }
 
     restored = _validate_legacy_json(HumanInputRequired, payload)
-    assert restored.inputs[1].output_variable_name == "decision"
-    assert restored.actions[0].id == "approve"
-    assert restored.TYPE == "human_input_required"
+    assert restored.TYPE is DifyHITLEventType.HUMAN_INPUT_REQUIRED
+    # Payloads stored before form versions existed belong to version 1.
+    assert restored.model_dump(mode="json") == {"form_version": "1", **payload}
 
 
 def test_human_input_form_definition_accepts_current_serialized_payload() -> None:
@@ -516,10 +499,3 @@ def test_human_input_required_response_accepts_current_serialized_payload() -> N
     assert restored.data.inputs[1].output_variable_name == "decision"
     assert restored.data.actions[0].id == "approve"
     assert restored.event == "human_input_required"
-
-
-def test_session_binding_identity_mapping() -> None:
-    binding = SessionBinding()
-
-    assert binding.issue_session_id_for_form(node_version="1", form_id="form-1") == "form-1"
-    assert binding.resolve_form_id_from_session_id(session_id="form-1") == ("1", "form-1")

@@ -3,18 +3,21 @@ import type { PromptConfig, SavedMessage } from '@/models/debug'
 import type { SiteInfo } from '@/models/share'
 import type { VisionSettings } from '@/types/app'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useRef, useState } from 'react'
 import { AccessMode } from '@/models/access-control'
 import { webAppQuery } from '@/service/webapp'
 import { getWebAppAuthSessionSnapshot } from '@/service/webapp-auth'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { Resolution, TransferMethod } from '@/types/app'
 import SignIn from '../../sign-in'
 import { getWebAppEntryState, WebAppEntryContext } from '../../webapp-entry'
 import TextGenerationSidebar from '../text-generation-sidebar'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 vi.mock('@/app/components/share/text-generation/text-generation-menu', () => ({
   default: () => <button type="button">Account menu</button>,
@@ -39,12 +42,6 @@ vi.mock('@/app/components/share/connections/webapp-connection-setup', () => ({
       Start using app
     </button>
   ),
-}))
-
-vi.mock('@/next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/',
-  useParams: () => ({}),
 }))
 
 const promptConfig: PromptConfig = {

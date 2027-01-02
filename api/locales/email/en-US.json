@@ -22,7 +22,7 @@
     "logo_alt": "Dify Logo",
     "title": "Set your {application_title} password",
     "description": "Copy and paste this code, this code will only be valid for the next 5 minutes.",
-    "tips": "If you didn't request, don't worry. You can safely ignore this email."
+    "tips": "If you didn't request a password reset, don't worry. You can safely ignore this email."
   },
   "reset_password_when_account_not_exist": {
     "subject": "Reset Your {application_title} Password",
@@ -123,21 +123,21 @@
     "branded_support": "If you have any questions, please contact support."
   },
   "account_deletion_success": {
-    "subject": "Your Dify.AI Account Has Been Successfully Deleted",
+    "subject": "Your Dify Account Has Been Successfully Deleted",
     "logo_alt": "Dify Logo",
-    "confirmation": "We're writing to confirm that your Dify.AI account has been successfully deleted as per your request. Your account is no longer accessible, and you can't log in using your previous credentials. If you decide to use Dify.AI services in the future, you'll need to create a new account after 30 days. We appreciate the time you spent with Dify.AI and are sorry to see you go. If you have any questions or concerns about the deletion process, please don't hesitate to reach out to our support team.",
-    "thanks": "Thank you for being a part of the Dify.AI community.",
+    "confirmation": "We're writing to confirm that your Dify account has been successfully deleted as per your request. Your account is no longer accessible, and you can't log in using your previous credentials. If you decide to use Dify services in the future, you'll need to create a new account after 30 days. We appreciate the time you spent with Dify and are sorry to see you go. If you have any questions or concerns about the deletion process, please don't hesitate to reach out to our support team.",
+    "thanks": "Thank you for being a part of the Dify community.",
     "signoff": "Best regards,",
-    "team": "Dify.AI Team"
+    "team": "Dify Team"
   },
   "account_deletion_verification": {
-    "subject": "Dify.AI Account Deletion and Verification",
+    "subject": "Dify Account Deletion and Verification",
     "logo_alt": "Dify Logo",
     "instructions": "We received a request to delete your Dify account. To ensure the security of your account and confirm this action, please use the verification code below:",
     "steps_title": "To complete the account deletion process:",
     "step_return": "Return to the account deletion page on our website",
     "step_enter": "Enter the verification code above",
-    "step_confirm": "Click \"Confirm Deletion\"",
+    "step_confirm": "Click \"Permanently Delete Account\"",
     "warning": "Please note:",
     "expiration": "This code is valid for 5 minutes",
     "workspaces": "As the Owner of any Workspaces, your workspaces will be scheduled in a queue for permanent deletion.",
@@ -159,13 +159,13 @@
     "expiration": "Available until {expires_at}."
   },
   "document_clean_notify": {
-    "subject": "Dify Knowledge base auto disable notification",
+    "subject": "Dify Knowledge Base auto disable notification",
     "logo_alt": "Dify Logo",
     "document_title": "Documents Disabled Notification",
     "heading": "Some Documents in Your Knowledge Base Have Been Disabled",
     "greeting": "Dear {userName},",
     "reason": "We're sorry for the inconvenience. To ensure optimal performance, documents that haven’t been updated or accessed in the past 30 days have been disabled in your knowledge bases:",
-    "knowledge_detail": "Knowledge base {{dataset_name}}: {{document_count}} documents",
+    "knowledge_detail": "Knowledge base {{dataset_name}}: {{document_count}} document(s)",
     "reenable_hint": "You can re-enable them anytime.",
     "button": "Re-enable in Dify",
     "signoff": "Best regards,",
@@ -186,8 +186,8 @@
     "timestamp": "Alert triggered at: {alert_time}"
   },
   "human_input_approval_code": {
-    "subject": "Verify your approval form submission",
-    "instructions": "Use this verification code to submit your approval form:",
+    "subject": "Verify your form submission",
+    "instructions": "Use this email verification code to submit your form:",
     "expiration": "This code expires in 10 minutes."
   }
 }

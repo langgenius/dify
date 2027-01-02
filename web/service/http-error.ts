@@ -44,7 +44,7 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 const nonEmptyString = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() ? value : undefined
 
-export function getHttpErrorBodyMessage(body: unknown): string | undefined {
+function getHttpErrorBodyMessage(body: unknown): string | undefined {
   const data = asRecord(body)
   return nonEmptyString(data?.message) ?? nonEmptyString(data?.error)
 }

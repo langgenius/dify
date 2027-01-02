@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import QuotaPanel from '../quota-panel'
 
@@ -80,19 +81,13 @@ const renderQuotaPanel = (ui: ReactElement) => {
       consoleQuery.workspaces.current.modelProviders.credits.get.queryKey(),
       credits,
     )
-  return renderWithConsoleQuery(ui, { queryClient, trialModels: mockTrialModels ?? [] })
+  return renderWithConsoleQuery(ui, {
+    workspacePermissionKeys: ['plugin.install'],
+    queryClient,
+    trialModels: mockTrialModels ?? [],
+    systemFeatures: { deployment_edition: 'CLOUD' },
+  })
 }
-
-vi.mock(
-  '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission',
-  () => ({
-    default: () => ({
-      canInstallPlugin: true,
-      canUpdatePlugin: true,
-      currentDifyVersion: '1.0.0',
-    }),
-  }),
-)
 
 vi.mock('@/hooks/use-timestamp', () => ({
   default: () => ({
@@ -155,6 +150,25 @@ describe('QuotaPanel', () => {
         },
       },
     })
+  })
+
+  it('offers a retry instead of an exhausted quota when the balance is unknown', async () => {
+    credits = createCredits({
+      quota_limit: null,
+      quota_used: null,
+      remaining_credits: null,
+      is_exhausted: true,
+    })
+    getCredits.mockResolvedValue(createCredits())
+    renderQuotaPanel(<QuotaPanel providers={[]} />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('common.errorBoundary.title')
+    expect(screen.queryByText(/modelProvider.used/)).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'common.operation.retry' }))
+
+    expect(await screen.findByText(/modelProvider.used/)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('should render loading state', () => {

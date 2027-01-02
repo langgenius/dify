@@ -1,4 +1,3 @@
-'use client'
 import type { Node } from 'reactflow'
 import type { TabType } from '../hooks/use-tool-selector'
 import type { ReasoningConfigValue } from './reasoning-config-form'

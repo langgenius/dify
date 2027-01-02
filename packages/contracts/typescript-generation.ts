@@ -1,4 +1,4 @@
-/** Shared by contract generation and the mapper's in-memory type exporter. */
+/** Shared by the community and Enterprise contract generation. */
 export const typescriptPlugin = (enterprise = false) => ({
   name: '@hey-api/typescript' as const,
   comments: false,

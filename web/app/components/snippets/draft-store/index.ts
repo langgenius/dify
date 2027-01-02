@@ -1,5 +1,3 @@
-'use client'
-
 import type { InputVar } from '@/models/pipeline'
 import { create } from 'zustand'
 

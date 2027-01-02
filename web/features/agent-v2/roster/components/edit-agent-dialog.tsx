@@ -1,4 +1,3 @@
-'use client'
 import type { AgentAppUpdatePayload } from '@dify/contracts/api/console/agent/types.gen'
 import type { ChangeEventHandler, Ref } from 'react'
 import type { AgentFormSource, AgentFormValues, AgentIconSelection } from './agent-form'

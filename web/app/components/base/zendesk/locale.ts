@@ -12,23 +12,16 @@ const zendeskLocales = {
   'de-DE': 'de-de',
   'ja-JP': 'ja',
   'ko-KR': 'ko-kr',
-  // Zendesk does not ship a Lao locale; fall back explicitly so the widget does not revert to the browser locale.
-  'lo-LA': 'en-us',
   'ru-RU': 'ru',
   'it-IT': 'it-it',
   'th-TH': 'th',
-  'uk-UA': 'uk-ua',
   'vi-VN': 'vi-vn',
   'ro-RO': 'ro-ro',
   'pl-PL': 'pl-pl',
-  'hi-IN': 'hi-in',
   'tr-TR': 'tr',
-  'fa-IR': 'fa',
-  'sl-SI': 'sl',
   'id-ID': 'id-id',
   'nl-NL': 'nl-nl',
   'ar-TN': 'ar',
-  'az-AZ': 'az',
 } as const satisfies Record<Locale, string>
 
 export type ZendeskLocale = (typeof zendeskLocales)[Locale]

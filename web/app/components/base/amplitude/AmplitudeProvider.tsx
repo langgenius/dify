@@ -1,5 +1,3 @@
-'use client'
-
 import type { AmplitudeInitializationOptions } from './init'
 import { useEffect } from 'react'
 import { useAnalyticsConsent } from '@/app/components/base/analytics-consent/consent-store'

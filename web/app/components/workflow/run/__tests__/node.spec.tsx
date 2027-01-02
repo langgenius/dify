@@ -1,7 +1,7 @@
 import type { NodeTracing } from '@/types/workflow'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { createNodeTracing } from '../../__tests__/fixtures'
 import { BlockEnum, NodeRunningStatus } from '../../types'
 import NodePanel from '../node'
@@ -100,19 +100,19 @@ describe('Run NodePanel', () => {
 
     const trigger = screen.getByRole('button', { name: /Code Node/ })
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText(/Alice/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
 
     await user.tab()
     expect(trigger).toHaveFocus()
     await user.keyboard('{Enter}')
 
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText(/Alice/)).toBeVisible()
+    expect(screen.getByRole('status')).toBeVisible()
     expect(document.getElementById(trigger.getAttribute('aria-controls')!)).toBeVisible()
 
     await user.keyboard(' ')
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText(/Alice/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
   })
 
@@ -155,7 +155,7 @@ describe('Run NodePanel', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(screen.getByText('workflow.tracing.status.stopped')).toBeInTheDocument()
     await user.click(screen.getByText('Code Node'))
-    expect(screen.queryByText(/Alice/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('renders the running state in the header without the finished summary', () => {
@@ -182,7 +182,7 @@ describe('Run NodePanel', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText(/Alice/)).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('workflow.tracing.status.stopped')
     })
   })
 

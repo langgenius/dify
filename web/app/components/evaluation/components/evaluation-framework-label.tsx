@@ -1,5 +1,3 @@
-'use client'
-
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { SelectLabel } from '@langgenius/dify-ui/select'
 import { useId } from 'react'

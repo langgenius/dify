@@ -6,6 +6,8 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import Recipient from '../index'
 
+const i18nPrefix = 'workflowHumanInput.nodes.humanInput.deliveryMethod.emailConfigure'
+
 const members = {
   accounts: [
     {
@@ -48,14 +50,22 @@ it('retains member and external recipients through additions, deletions and work
     currentWorkspace: { name: "Dify's Lab" },
   })
   await render(<RecipientForm />, { wrapper })
-  await userEvent.click(page.getByRole('button', { name: /memberSelector.trigger/ }))
-  await userEvent.click(page.getByRole('button', { name: /Member One/ }))
-  await expect.element(page.getByRole('button', { name: /Member One/ })).not.toBeInTheDocument()
-  await expect.element(page.getByText('member-1@example.com')).toBeVisible()
-  const input = page.getByRole('combobox', { name: /memberSelector\.title/ })
+  const memberTrigger = page.getByRole('combobox', {
+    name: `${i18nPrefix}.memberSelector.title ${i18nPrefix}.memberSelector.trigger`,
+  })
+  await userEvent.click(memberTrigger)
+  const memberOne = page.getByRole('option', { name: /Member One/ })
+  await userEvent.click(memberOne)
+  await expect.element(memberOne).toHaveAttribute('aria-selected', 'true')
+  await expect.element(memberOne).toHaveAttribute('aria-disabled', 'true')
+  await userEvent.keyboard('{Escape}')
+  await expect.element(page.getByRole('listbox')).not.toBeInTheDocument()
+  const chips = page.getByRole('toolbar', { name: `${i18nPrefix}.memberSelector.title` })
+  await expect.element(chips.getByText('member-1@example.com')).toBeVisible()
+  const input = page.getByRole('combobox', { name: `${i18nPrefix}.memberSelector.title` })
   await input.fill('external@example.com')
   await userEvent.keyboard('{Enter}')
-  await expect.element(page.getByText('external@example.com')).toBeVisible()
+  await expect.element(chips.getByText('external@example.com')).toBeVisible()
   await input.fill('member-2@example.com')
   await userEvent.keyboard('{Enter}')
   await expect.element(page.getByRole('status', { name: 'Recipients' })).toHaveTextContent(
@@ -69,10 +79,10 @@ it('retains member and external recipients through additions, deletions and work
     }),
   )
   await userEvent.keyboard('{Backspace}')
-  await expect.element(page.getByText('member-2@example.com')).not.toBeInTheDocument()
+  await expect.element(chips.getByText('member-2@example.com')).not.toBeInTheDocument()
   await userEvent.keyboard('{Backspace}')
-  await expect.element(page.getByText('external@example.com')).not.toBeInTheDocument()
-  await expect.element(page.getByText('member-2@example.com')).not.toBeInTheDocument()
+  await expect.element(chips.getByText('external@example.com')).not.toBeInTheDocument()
+  await expect.element(chips.getByText('member-2@example.com')).not.toBeInTheDocument()
   await userEvent.click(page.getByRole('switch', { name: /allMembers/ }))
   await expect.element(page.getByRole('switch')).toBeChecked()
   await expect.element(page.getByRole('status', { name: 'Recipients' })).toHaveTextContent(

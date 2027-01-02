@@ -8,7 +8,14 @@ import type { ComponentProps } from 'react'
 import type { Mock } from 'vite-plus/test'
 import { zAgentAppComposerResponse } from '@dify/contracts/api/console/agent/zod.gen'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render as renderWithoutRouter,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createStore, Provider as JotaiProvider } from 'jotai'
 import { defaultAgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'
@@ -24,8 +31,11 @@ import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createAgentFixture } from '@/test/fixtures/agent'
 import { createAppSiteFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentConfigurePublishBar } from '../publish-bar'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 type PublishHandler = NonNullable<ComponentProps<typeof AgentConfigurePublishBar>['onPublish']>
 type PublishMock = Mock<PublishHandler>

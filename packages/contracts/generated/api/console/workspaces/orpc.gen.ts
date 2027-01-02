@@ -9,7 +9,6 @@ import {
   zAppNotFoundError,
   zBillingOperationFailedError,
   zBillingUnavailableError,
-  zBuilderPolicyConflictError,
   zCannotOperateSelfError,
   zCannotTransferOwnerToSelfError,
   zCurrentWorkspaceArchivedError,
@@ -76,6 +75,7 @@ import {
   zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdQuery,
   zDeleteWorkspacesCurrentLogExportsResultsByExportKindByTargetIdByTaskIdResponse,
   zDeleteWorkspacesCurrentMembersByMemberIdPath,
+  zDeleteWorkspacesCurrentMembersByMemberIdQuery,
   zDeleteWorkspacesCurrentMembersByMemberIdResponse,
   zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsBody,
   zDeleteWorkspacesCurrentModelProvidersByProviderCredentialsPath,
@@ -136,7 +136,6 @@ import {
   zGetWorkspacesCurrentDatasetOperatorsResponse,
   zGetWorkspacesCurrentDefaultModelQuery,
   zGetWorkspacesCurrentDefaultModelResponse,
-  zGetWorkspacesCurrentDifyBuilderPolicyResponse,
   zGetWorkspacesCurrentEndpointsListPluginQuery,
   zGetWorkspacesCurrentEndpointsListPluginResponse,
   zGetWorkspacesCurrentEndpointsListQuery,
@@ -164,6 +163,7 @@ import {
   zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResponse,
   zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsQuery,
   zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse,
+  zGetWorkspacesCurrentHumanInputV2MemberContactsCountResponse,
   zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesQuery,
   zGetWorkspacesCurrentHumanInputV2OrganizationCandidatesResponse,
   zGetWorkspacesCurrentHumanInputV2TestChannelsResponse,
@@ -537,6 +537,7 @@ import {
   zPostWorkspacesCurrentPluginUploadPkgResponse,
   zPostWorkspacesCurrentRbacAccessPoliciesBody,
   zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath,
+  zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery,
   zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyResponse,
   zPostWorkspacesCurrentRbacAccessPoliciesResponse,
   zPostWorkspacesCurrentRbacRolesBody,
@@ -635,8 +636,6 @@ import {
   zPutWorkspacesCurrentAgentsByAgentIdSkillsBody,
   zPutWorkspacesCurrentAgentsByAgentIdSkillsPath,
   zPutWorkspacesCurrentAgentsByAgentIdSkillsResponse,
-  zPutWorkspacesCurrentDifyBuilderPolicyBody,
-  zPutWorkspacesCurrentDifyBuilderPolicyResponse,
   zPutWorkspacesCurrentHumanInputV2ChannelsEmailByChannelIdBody,
   zPutWorkspacesCurrentHumanInputV2ChannelsEmailByChannelIdPath,
   zPutWorkspacesCurrentHumanInputV2ChannelsEmailByChannelIdResponse,
@@ -1103,46 +1102,6 @@ export const defaultModel = {
 }
 
 /**
- * Read policy for an admitted workspace administrator when Builder is enabled
- */
-export const get11 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'getWorkspacesCurrentDifyBuilderPolicy',
-    path: '/workspaces/current/dify-builder/policy',
-    summary: 'Read policy for an admitted workspace administrator when Builder is enabled',
-    tags: ['console'],
-  })
-  .output(zGetWorkspacesCurrentDifyBuilderPolicyResponse)
-
-/**
- * Validate and save policy for an admitted workspace administrator when Builder is enabled
- */
-export const put2 = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'PUT',
-    operationId: 'putWorkspacesCurrentDifyBuilderPolicy',
-    path: '/workspaces/current/dify-builder/policy',
-    summary:
-      'Validate and save policy for an admitted workspace administrator when Builder is enabled',
-    tags: ['console'],
-  })
-  .input(z.object({ body: zPutWorkspacesCurrentDifyBuilderPolicyBody }))
-  .output(zPutWorkspacesCurrentDifyBuilderPolicyResponse)
-  .errors({ builder_policy_conflict: { status: 409, data: zBuilderPolicyConflictError } })
-
-export const policy = {
-  get: get11,
-  put: put2,
-}
-
-export const difyBuilder = {
-  policy,
-}
-
-/**
  * Deprecated legacy alias for creating a plugin endpoint. Use POST /workspaces/current/endpoints instead.
  *
  * @deprecated
@@ -1232,7 +1191,7 @@ export const enable = {
  * List endpoints for a specific plugin
  * Service failures propagate. This read does not change endpoint state.
  */
-export const get12 = oc
+export const get11 = oc
   .route({
     description:
       'List endpoints for a specific plugin\nService failures propagate. This read does not change endpoint state.',
@@ -1247,7 +1206,7 @@ export const get12 = oc
   .output(zGetWorkspacesCurrentEndpointsListPluginResponse)
 
 export const plugin = {
-  get: get12,
+  get: get11,
 }
 
 /**
@@ -1256,7 +1215,7 @@ export const plugin = {
  * List plugin endpoints with pagination
  * Service failures propagate. This read does not change endpoint state.
  */
-export const get13 = oc
+export const get12 = oc
   .route({
     description:
       'List plugin endpoints with pagination\nService failures propagate. This read does not change endpoint state.',
@@ -1271,7 +1230,7 @@ export const get13 = oc
   .output(zGetWorkspacesCurrentEndpointsListResponse)
 
 export const list = {
-  get: get13,
+  get: get12,
   plugin,
 }
 
@@ -1364,7 +1323,7 @@ export const endpoints = {
   byId,
 }
 
-export const get14 = oc
+export const get13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1379,7 +1338,7 @@ export const get14 = oc
   .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const associatedTargets = {
-  get: get14,
+  get: get13,
 }
 
 export const byWorkflowId = {
@@ -1393,7 +1352,7 @@ export const evaluationWorkflows = {
 /**
  * List supported providers for the admitted administrator without accessing disabled owners
  */
-export const get15 = oc
+export const get14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1406,7 +1365,7 @@ export const get15 = oc
   .output(zGetWorkspacesCurrentHumanInputV2ChannelProvidersResponse)
 
 export const channelProviders = {
-  get: get15,
+  get: get14,
 }
 
 export const post13 = oc
@@ -1460,7 +1419,7 @@ export const delete4 = oc
   )
   .output(zDeleteWorkspacesCurrentHumanInputV2ChannelsEmailByChannelIdResponse)
 
-export const get16 = oc
+export const get15 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1471,7 +1430,7 @@ export const get16 = oc
   .input(z.object({ params: zGetWorkspacesCurrentHumanInputV2ChannelsEmailByChannelIdPath }))
   .output(zGetWorkspacesCurrentHumanInputV2ChannelsEmailByChannelIdResponse)
 
-export const put3 = oc
+export const put2 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -1489,8 +1448,8 @@ export const put3 = oc
 
 export const byChannelId = {
   delete: delete4,
-  get: get16,
-  put: put3,
+  get: get15,
+  put: put2,
   test: test2,
 }
 
@@ -1582,7 +1541,7 @@ export const delete5 = oc
   )
   .output(zDeleteWorkspacesCurrentHumanInputV2ChannelsImByChannelIdResponse)
 
-export const get17 = oc
+export const get16 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1593,7 +1552,7 @@ export const get17 = oc
   .input(z.object({ params: zGetWorkspacesCurrentHumanInputV2ChannelsImByChannelIdPath }))
   .output(zGetWorkspacesCurrentHumanInputV2ChannelsImByChannelIdResponse)
 
-export const put4 = oc
+export const put3 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -1611,8 +1570,8 @@ export const put4 = oc
 
 export const byChannelId2 = {
   delete: delete5,
-  get: get17,
-  put: put4,
+  get: get16,
+  put: put3,
   replacement,
   test: test4,
 }
@@ -1637,7 +1596,7 @@ export const im = {
 /**
  * List supported configured channels for the admitted administrator without reading disabled owners
  */
-export const get18 = oc
+export const get17 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1650,7 +1609,7 @@ export const get18 = oc
   .output(zGetWorkspacesCurrentHumanInputV2ChannelsResponse)
 
 export const channels = {
-  get: get18,
+  get: get17,
   email,
   im,
 }
@@ -1658,7 +1617,7 @@ export const channels = {
 /**
  * Resolve Contact IDs persisted in workflow recipient configuration. Include effective IM providers for each Contact. Contacts unavailable in the current workspace are omitted.
  */
-export const get19 = oc
+export const get18 = oc
   .route({
     description:
       'Resolve Contact IDs persisted in workflow recipient configuration. Include effective IM providers for each Contact. Contacts unavailable in the current workspace are omitted.',
@@ -1672,13 +1631,13 @@ export const get19 = oc
   .output(zGetWorkspacesCurrentHumanInputV2ContactOptionsBatchResponse)
 
 export const batch = {
-  get: get19,
+  get: get18,
 }
 
 /**
  * List editor-safe Contact options for static recipient selection. The projection includes effective IM providers and omits binding details and management metadata; unavailable Contacts are omitted.
  */
-export const get20 = oc
+export const get19 = oc
   .route({
     description:
       'List editor-safe Contact options for static recipient selection. The projection includes effective IM providers and omits binding details and management metadata; unavailable Contacts are omitted.',
@@ -1694,14 +1653,14 @@ export const get20 = oc
   .output(zGetWorkspacesCurrentHumanInputV2ContactOptionsResponse)
 
 export const contactOptions = {
-  get: get20,
+  get: get19,
   batch,
 }
 
 /**
  * Admin-only batch lookup for Contact management clients. Workflow editors must use the editor-safe contact-options/batch projection.
  */
-export const get21 = oc
+export const get20 = oc
   .route({
     description:
       'Admin-only batch lookup for Contact management clients. Workflow editors must use the editor-safe contact-options/batch projection.',
@@ -1715,7 +1674,7 @@ export const get21 = oc
   .output(zGetWorkspacesCurrentHumanInputV2ContactsBatchResponse)
 
 export const batch2 = {
-  get: get21,
+  get: get20,
 }
 
 export const patch3 = oc
@@ -1805,7 +1764,7 @@ export const delete6 = oc
 /**
  * Set a default IM binding for a contact, atomically replacing any default binding for either the contact or the selected identity. Identical assignments preserve their binding ID; changed assignments receive a new binding ID. This endpoint is not used for creating workspace IM override. For that purpose, use WorkspaceContactIMOverrideApi.put instead.
  */
-export const put5 = oc
+export const put4 = oc
   .route({
     description:
       'Set a default IM binding for a contact, atomically replacing any default binding for either the contact or the selected identity. Identical assignments preserve their binding ID; changed assignments receive a new binding ID. This endpoint is not used for creating workspace IM override. For that purpose, use WorkspaceContactIMOverrideApi.put instead.',
@@ -1825,7 +1784,7 @@ export const put5 = oc
 
 export const imBindings = {
   delete: delete6,
-  put: put5,
+  put: put4,
 }
 
 /**
@@ -1849,7 +1808,7 @@ export const delete7 = oc
 /**
  * Set or reset the IM override for a contact. This endpoint is used to override the IM identity for a contact in the workspace.
  */
-export const put6 = oc
+export const put5 = oc
   .route({
     description:
       'Set or reset the IM override for a contact. This endpoint is used to override the IM identity for a contact in the workspace.',
@@ -1869,10 +1828,10 @@ export const put6 = oc
 
 export const imOverride = {
   delete: delete7,
-  put: put6,
+  put: put5,
 }
 
-export const get22 = oc
+export const get21 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1884,12 +1843,12 @@ export const get22 = oc
   .output(zGetWorkspacesCurrentHumanInputV2ContactsByContactIdResponse)
 
 export const byContactId2 = {
-  get: get22,
+  get: get21,
   imBindings,
   imOverride,
 }
 
-export const get23 = oc
+export const get22 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1901,7 +1860,7 @@ export const get23 = oc
   .output(zGetWorkspacesCurrentHumanInputV2ContactsResponse)
 
 export const contacts = {
-  get: get23,
+  get: get22,
   batch: batch2,
   external,
   platform,
@@ -1909,7 +1868,7 @@ export const contacts = {
   byContactId: byContactId2,
 }
 
-export const get24 = oc
+export const get23 = oc
   .route({
     inputStructure: 'detailed',
     method: 'GET',
@@ -1923,13 +1882,13 @@ export const get24 = oc
   .output(zGetWorkspacesCurrentHumanInputV2ImIdentitiesResponse)
 
 export const imIdentities = {
-  get: get24,
+  get: get23,
 }
 
 /**
  * Return one required result bucket from the latest IM sync run using page and limit pagination. There is no all filter; the response contains page, limit, and total metadata without a run summary.
  */
-export const get25 = oc
+export const get24 = oc
   .route({
     description:
       'Return one required result bucket from the latest IM sync run using page and limit pagination. There is no all filter; the response contains page, limit, and total metadata without a run summary.',
@@ -1943,13 +1902,13 @@ export const get25 = oc
   .output(zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResultsResponse)
 
 export const results = {
-  get: get25,
+  get: get24,
 }
 
 /**
  * Return the latest IM sync run summary. The UI uses finished_at as the explicit sync time; initiator_display_name is resolved from the initiating Account.
  */
-export const get26 = oc
+export const get25 = oc
   .route({
     description:
       'Return the latest IM sync run summary. The UI uses finished_at as the explicit sync time; initiator_display_name is resolved from the initiating Account.',
@@ -1962,7 +1921,7 @@ export const get26 = oc
   .output(zGetWorkspacesCurrentHumanInputV2ImSyncRunsLatestResponse)
 
 export const latest = {
-  get: get26,
+  get: get25,
   results,
 }
 
@@ -1986,6 +1945,31 @@ export const imSyncRuns = {
 }
 
 /**
+ * Return the current workspace's member Contact count to an admitted Console account
+ *
+ * Count the current workspace's available member Contacts for a signed-in member.
+ */
+export const get26 = oc
+  .route({
+    description: "Count the current workspace's available member Contacts for a signed-in member.",
+    inputStructure: 'detailed',
+    method: 'GET',
+    operationId: 'getWorkspacesCurrentHumanInputV2MemberContactsCount',
+    path: '/workspaces/current/human-input/v2/member-contacts/count',
+    summary: "Return the current workspace's member Contact count to an admitted Console account",
+    tags: ['console'],
+  })
+  .output(zGetWorkspacesCurrentHumanInputV2MemberContactsCountResponse)
+
+export const count = {
+  get: get26,
+}
+
+export const memberContacts = {
+  count,
+}
+
+/**
  * Migrate node data from HITLv1 to HITLv2. A missing legacy version defaults to "1"; any other explicit version is rejected. Legacy members become Contact recipients; external Email recipients become onetime_email, while whole_workspace becomes all_workspace_contacts. This side-effect-free endpoint only returns migrated node data; the caller owns applying it to the Draft workflow.
  */
 export const post24 = oc
@@ -2005,12 +1989,19 @@ export const nodeDataMigration = {
   post: post24,
 }
 
+/**
+ * Return a candidate page for an authorized EE workspace request with valid pagination
+ *
+ * Omitted and blank keywords return an empty page without searching the directory.
+ */
 export const get27 = oc
   .route({
+    description: 'Omitted and blank keywords return an empty page without searching the directory.',
     inputStructure: 'detailed',
     method: 'GET',
     operationId: 'getWorkspacesCurrentHumanInputV2OrganizationCandidates',
     path: '/workspaces/current/human-input/v2/organization-candidates',
+    summary: 'Return a candidate page for an authorized EE workspace request with valid pagination',
     tags: ['console'],
   })
   .input(
@@ -2025,7 +2016,7 @@ export const organizationCandidates = {
 }
 
 /**
- * List test identifiers for an authenticated workspace member in every edition
+ * List test identifiers for a workspace orchestrator in every edition
  *
  * Discovery grants no channel-management or app-execution permissions and
  * performs no writes or provider I/O. Storage failures propagate normally.
@@ -2038,7 +2029,7 @@ export const get28 = oc
     method: 'GET',
     operationId: 'getWorkspacesCurrentHumanInputV2TestChannels',
     path: '/workspaces/current/human-input/v2/test-channels',
-    summary: 'List test identifiers for an authenticated workspace member in every edition',
+    summary: 'List test identifiers for a workspace orchestrator in every edition',
     tags: ['console'],
   })
   .output(zGetWorkspacesCurrentHumanInputV2TestChannelsResponse)
@@ -2054,6 +2045,7 @@ export const v2 = {
   contacts,
   imIdentities,
   imSyncRuns,
+  memberContacts,
   nodeDataMigration,
   organizationCandidates,
   testChannels,
@@ -2247,7 +2239,7 @@ export const ownerTransfer = {
   post: post29,
 }
 
-export const put7 = oc
+export const put6 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -2267,22 +2259,32 @@ export const put7 = oc
     forbidden: { status: 403, data: zForbiddenError },
     invalid_role: { status: 400, data: zInvalidRoleError },
     member_not_found: { status: 404, data: zMemberNotFoundError },
+    paid_plan_required: { status: 403, data: zPaidPlanRequiredError },
     role_already_assigned: { status: 400, data: zRoleAlreadyAssignedError },
   })
 
 export const updateRole = {
-  put: put7,
+  put: put6,
 }
 
+/**
+ * Remove a managed member and apply the requested Contact retention on success
+ */
 export const delete9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'DELETE',
     operationId: 'deleteWorkspacesCurrentMembersByMemberId',
     path: '/workspaces/current/members/{member_id}',
+    summary: 'Remove a managed member and apply the requested Contact retention on success',
     tags: ['console'],
   })
-  .input(z.object({ params: zDeleteWorkspacesCurrentMembersByMemberIdPath }))
+  .input(
+    z.object({
+      params: zDeleteWorkspacesCurrentMembersByMemberIdPath,
+      query: zDeleteWorkspacesCurrentMembersByMemberIdQuery.optional(),
+    }),
+  )
   .output(zDeleteWorkspacesCurrentMembersByMemberIdResponse)
   .errors({
     cannot_operate_self: { status: 400, data: zCannotOperateSelfError },
@@ -2457,7 +2459,7 @@ export const post32 = oc
   )
   .output(zPostWorkspacesCurrentModelProvidersByProviderCredentialsResponse)
 
-export const put8 = oc
+export const put7 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -2477,7 +2479,7 @@ export const credentials = {
   delete: delete10,
   get: get34,
   post: post32,
-  put: put8,
+  put: put7,
   switch: switch_,
   validate,
 }
@@ -2572,7 +2574,7 @@ export const post35 = oc
   )
   .output(zPostWorkspacesCurrentModelProvidersByProviderModelsCredentialsResponse)
 
-export const put9 = oc
+export const put8 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -2592,7 +2594,7 @@ export const credentials2 = {
   delete: delete11,
   get: get35,
   post: post35,
-  put: put9,
+  put: put8,
   switch: switch2,
   validate: validate2,
 }
@@ -2921,7 +2923,7 @@ export const get42 = oc
     network_access_role_denied: { status: 403, data: zNetworkAccessRoleDeniedError },
   })
 
-export const put10 = oc
+export const put9 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -2952,7 +2954,7 @@ export const put10 = oc
 export const byGroupId = {
   delete: delete13,
   get: get42,
-  put: put10,
+  put: put9,
   checkCurrentIp,
 }
 
@@ -3619,17 +3621,31 @@ export const plugin2 = {
   byCategory,
 }
 
+/**
+ * Copy a permission set
+ *
+ * A built-in's name and description are saved in `language`, or English if omitted.
+ */
 export const post59 = oc
   .route({
+    description:
+      "A built-in's name and description are saved in `language`, or English if omitted.",
     inputStructure: 'detailed',
     method: 'POST',
     operationId: 'postWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopy',
     path: '/workspaces/current/rbac/access-policies/{policy_id}/copy',
     successStatus: 201,
+    summary: 'Copy a permission set',
     tags: ['console'],
   })
-  .input(z.object({ params: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath }))
+  .input(
+    z.object({
+      params: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyPath,
+      query: zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyQuery.optional(),
+    }),
+  )
   .output(zPostWorkspacesCurrentRbacAccessPoliciesByPolicyIdCopyResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const copy = {
   post: post59,
@@ -3645,6 +3661,7 @@ export const delete15 = oc
   })
   .input(z.object({ params: zDeleteWorkspacesCurrentRbacAccessPoliciesByPolicyIdPath }))
   .output(zDeleteWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const get59 = oc
   .route({
@@ -3657,7 +3674,7 @@ export const get59 = oc
   .input(z.object({ params: zGetWorkspacesCurrentRbacAccessPoliciesByPolicyIdPath }))
   .output(zGetWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse)
 
-export const put11 = oc
+export const put10 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -3672,11 +3689,12 @@ export const put11 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAccessPoliciesByPolicyIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const byPolicyId = {
   delete: delete15,
   get: get59,
-  put: put11,
+  put: put10,
   copy,
 }
 
@@ -3701,6 +3719,7 @@ export const post60 = oc
   })
   .input(z.object({ body: zPostWorkspacesCurrentRbacAccessPoliciesBody }))
   .output(zPostWorkspacesCurrentRbacAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies = {
   get: get60,
@@ -3708,7 +3727,7 @@ export const accessPolicies = {
   byPolicyId,
 }
 
-export const put12 = oc
+export const put11 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -3718,12 +3737,13 @@ export const put12 = oc
   })
   .input(z.object({ params: zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdLockPath }))
   .output(zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdLockResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const lock = {
-  put: put12,
+  put: put11,
 }
 
-export const put13 = oc
+export const put12 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -3733,9 +3753,10 @@ export const put13 = oc
   })
   .input(z.object({ params: zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdUnlockPath }))
   .output(zPutWorkspacesCurrentRbacAccessPolicyBindingsByBindingIdUnlockResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const unlock = {
-  put: put13,
+  put: put12,
 }
 
 export const byBindingId = {
@@ -3762,6 +3783,7 @@ export const delete16 = oc
     }),
   )
   .output(zDeleteWorkspacesCurrentRbacAgentsByAgentIdAccessPoliciesByPolicyIdMemberBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const get61 = oc
   .route({
@@ -3851,7 +3873,7 @@ export const userAccessPolicies = {
   get: get64,
 }
 
-export const put14 = oc
+export const put13 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -3866,9 +3888,10 @@ export const put14 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAgentsByAgentIdUsersByTargetAccountIdAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies3 = {
-  put: put14,
+  put: put13,
 }
 
 export const byTargetAccountId = {
@@ -3890,7 +3913,7 @@ export const get65 = oc
   .input(z.object({ params: zGetWorkspacesCurrentRbacAgentsByAgentIdWhitelistPath }))
   .output(zGetWorkspacesCurrentRbacAgentsByAgentIdWhitelistResponse)
 
-export const put15 = oc
+export const put14 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -3905,10 +3928,11 @@ export const put15 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAgentsByAgentIdWhitelistResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const whitelist = {
   get: get65,
-  put: put15,
+  put: put14,
 }
 
 export const get66 = oc
@@ -3954,6 +3978,7 @@ export const delete17 = oc
     }),
   )
   .output(zDeleteWorkspacesCurrentRbacAppsByAppIdAccessPoliciesByPolicyIdMemberBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const get67 = oc
   .route({
@@ -4043,7 +4068,7 @@ export const userAccessPolicies2 = {
   get: get70,
 }
 
-export const put16 = oc
+export const put15 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -4058,9 +4083,10 @@ export const put16 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAppsByAppIdUsersByTargetAccountIdAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies5 = {
-  put: put16,
+  put: put15,
 }
 
 export const byTargetAccountId2 = {
@@ -4082,7 +4108,7 @@ export const get71 = oc
   .input(z.object({ params: zGetWorkspacesCurrentRbacAppsByAppIdWhitelistPath }))
   .output(zGetWorkspacesCurrentRbacAppsByAppIdWhitelistResponse)
 
-export const put17 = oc
+export const put16 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -4097,10 +4123,11 @@ export const put17 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacAppsByAppIdWhitelistResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const whitelist2 = {
   get: get71,
-  put: put17,
+  put: put16,
 }
 
 export const get72 = oc
@@ -4150,6 +4177,7 @@ export const delete18 = oc
   .output(
     zDeleteWorkspacesCurrentRbacDatasetsByDatasetIdAccessPoliciesByPolicyIdMemberBindingsResponse,
   )
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const get73 = oc
   .route({
@@ -4243,7 +4271,7 @@ export const userAccessPolicies3 = {
   get: get76,
 }
 
-export const put18 = oc
+export const put17 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -4258,9 +4286,10 @@ export const put18 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacDatasetsByDatasetIdUsersByTargetAccountIdAccessPoliciesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const accessPolicies7 = {
-  put: put18,
+  put: put17,
 }
 
 export const byTargetAccountId3 = {
@@ -4282,7 +4311,7 @@ export const get77 = oc
   .input(z.object({ params: zGetWorkspacesCurrentRbacDatasetsByDatasetIdWhitelistPath }))
   .output(zGetWorkspacesCurrentRbacDatasetsByDatasetIdWhitelistResponse)
 
-export const put19 = oc
+export const put18 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -4297,10 +4326,11 @@ export const put19 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacDatasetsByDatasetIdWhitelistResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const whitelist3 = {
   get: get77,
-  put: put19,
+  put: put18,
 }
 
 export const get78 = oc
@@ -4347,7 +4377,7 @@ export const get79 = oc
   )
   .output(zGetWorkspacesCurrentRbacMembersByMemberIdRbacRolesResponse)
 
-export const put20 = oc
+export const put19 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -4362,10 +4392,11 @@ export const put20 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacMembersByMemberIdRbacRolesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const rbacRoles = {
   get: get79,
-  put: put20,
+  put: put19,
 }
 
 export const byMemberId2 = {
@@ -4470,6 +4501,7 @@ export const post61 = oc
     }),
   )
   .output(zPostWorkspacesCurrentRbacRolesByRoleIdCopyResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const copy2 = {
   post: post61,
@@ -4505,6 +4537,7 @@ export const delete19 = oc
   })
   .input(z.object({ params: zDeleteWorkspacesCurrentRbacRolesByRoleIdPath }))
   .output(zDeleteWorkspacesCurrentRbacRolesByRoleIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const get86 = oc
   .route({
@@ -4522,7 +4555,7 @@ export const get86 = oc
   )
   .output(zGetWorkspacesCurrentRbacRolesByRoleIdResponse)
 
-export const put21 = oc
+export const put20 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -4538,11 +4571,12 @@ export const put21 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacRolesByRoleIdResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const byRoleId = {
   delete: delete19,
   get: get86,
-  put: put21,
+  put: put20,
   copy: copy2,
   members: members3,
 }
@@ -4574,6 +4608,7 @@ export const post62 = oc
     }),
   )
   .output(zPostWorkspacesCurrentRbacRolesResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const roles = {
   get: get87,
@@ -4581,7 +4616,7 @@ export const roles = {
   byRoleId,
 }
 
-export const put22 = oc
+export const put21 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -4596,9 +4631,10 @@ export const put22 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacWorkspaceAgentsAccessPoliciesByPolicyIdBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const bindings = {
-  put: put22,
+  put: put21,
 }
 
 export const get88 = oc
@@ -4673,7 +4709,7 @@ export const agents3 = {
   accessPolicy: accessPolicy4,
 }
 
-export const put23 = oc
+export const put22 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -4688,9 +4724,10 @@ export const put23 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacWorkspaceAppsAccessPoliciesByPolicyIdBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const bindings2 = {
-  put: put23,
+  put: put22,
 }
 
 export const get91 = oc
@@ -4765,7 +4802,7 @@ export const apps2 = {
   accessPolicy: accessPolicy5,
 }
 
-export const put24 = oc
+export const put23 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -4780,9 +4817,10 @@ export const put24 = oc
     }),
   )
   .output(zPutWorkspacesCurrentRbacWorkspaceDatasetsAccessPoliciesByPolicyIdBindingsResponse)
+  .errors({ paid_plan_required: { status: 403, data: zPaidPlanRequiredError } })
 
 export const bindings3 = {
-  put: put24,
+  put: put23,
 }
 
 export const get94 = oc
@@ -5071,7 +5109,7 @@ export const patch6 = oc
   .output(zPatchWorkspacesCurrentSkillsBySkillIdFilesResponse)
   .errors({ invalid_request: { status: 400, data: zInvalidRequestError } })
 
-export const put25 = oc
+export const put24 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -5090,7 +5128,7 @@ export const put25 = oc
 
 export const files2 = {
   patch: patch6,
-  put: put25,
+  put: put24,
   check,
   content,
   preview,
@@ -5841,7 +5879,7 @@ export const post82 = oc
   .input(z.object({ body: zPostWorkspacesCurrentToolProviderMcpBody }))
   .output(zPostWorkspacesCurrentToolProviderMcpResponse)
 
-export const put26 = oc
+export const put25 = oc
   .route({
     inputStructure: 'detailed',
     method: 'PUT',
@@ -5855,7 +5893,7 @@ export const put26 = oc
 export const mcp = {
   delete: delete25,
   post: post82,
-  put: put26,
+  put: put25,
   auth,
   tools: tools3,
   update: update4,
@@ -6542,7 +6580,6 @@ export const current = {
   customizedSnippets,
   datasetOperators,
   defaultModel,
-  difyBuilder,
   endpoints,
   evaluationWorkflows,
   humanInput,

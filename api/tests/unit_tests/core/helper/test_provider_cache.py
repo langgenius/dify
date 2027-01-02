@@ -16,16 +16,8 @@ def test_provider_credentials_cache_get_returns_decoded_dict(mocker: MockerFixtu
 
     redis_client_mock.get.return_value = json.dumps(payload).encode("utf-8")
 
+    assert cache.cache_key == "tool_credentials:tenant_id:tenant:provider:provider:credential_id:credential"
     assert cache.get() == payload
-
-
-def test_provider_credentials_cache_get_returns_none_for_invalid_utf8(mocker: MockerFixture) -> None:
-    redis_client_mock = mocker.patch("core.helper.provider_cache.redis_client")
-    cache = ToolProviderCredentialsCache(tenant_id="tenant", provider="provider", credential_id="credential")
-
-    redis_client_mock.get.return_value = b"\xff"
-
-    assert cache.get() is None
 
 
 @pytest.mark.parametrize(

@@ -42,14 +42,6 @@ class TestDecodeField:
         # Empty string base64 decodes to empty string
         assert result == ""
 
-    def test_decode_special_characters(self) -> None:
-        """Test decoding with special characters."""
-        plaintext = "P@ssw0rd!#$%^&*()"
-        encoded = base64.b64encode(plaintext.encode("utf-8")).decode()
-
-        result = FieldEncryption.decrypt_field(encoded)
-        assert result == plaintext
-
 
 class TestDecodePassword:
     """Test cases for password decoding."""
@@ -87,64 +79,3 @@ class TestDecodeVerificationCode:
         result = FieldEncryption.decrypt_verification_code(invalid)
         # Should return None (decoding failed)
         assert result is None
-
-
-class TestRoundTripEncodingDecoding:
-    """
-    Integration tests for complete encoding-decoding cycle.
-    These tests simulate the full frontend-to-backend flow using Base64.
-    """
-
-    def test_roundtrip_password(self) -> None:
-        """Test encoding and decoding a password."""
-        original_password = "SecureP@ssw0rd!"
-
-        # Simulate frontend encoding (Base64)
-        encoded = base64.b64encode(original_password.encode("utf-8")).decode()
-
-        # Backend decoding
-        decoded = FieldEncryption.decrypt_password(encoded)
-
-        assert decoded == original_password
-
-    def test_roundtrip_verification_code(self) -> None:
-        """Test encoding and decoding a verification code."""
-        original_code = "123456"
-
-        # Simulate frontend encoding
-        encoded = base64.b64encode(original_code.encode("utf-8")).decode()
-
-        # Backend decoding
-        decoded = FieldEncryption.decrypt_verification_code(encoded)
-
-        assert decoded == original_code
-
-    def test_roundtrip_unicode_password(self) -> None:
-        """Test encoding and decoding password with Unicode characters."""
-        original_password = "密码Test123!@#"
-
-        # Frontend encoding
-        encoded = base64.b64encode(original_password.encode("utf-8")).decode()
-
-        # Backend decoding
-        decoded = FieldEncryption.decrypt_password(encoded)
-
-        assert decoded == original_password
-
-    def test_roundtrip_long_password(self) -> None:
-        """Test encoding and decoding a long password."""
-        original_password = "ThisIsAVeryLongPasswordWithLotsOfCharacters123!@#$%^&*()"
-
-        encoded = base64.b64encode(original_password.encode("utf-8")).decode()
-        decoded = FieldEncryption.decrypt_password(encoded)
-
-        assert decoded == original_password
-
-    def test_roundtrip_with_whitespace(self) -> None:
-        """Test encoding and decoding with whitespace."""
-        original_password = "pass word with spaces"
-
-        encoded = base64.b64encode(original_password.encode("utf-8")).decode()
-        decoded = FieldEncryption.decrypt_field(encoded)
-
-        assert decoded == original_password

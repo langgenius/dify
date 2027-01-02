@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { AgentStatisticSummaryEnvelopeResponse } from '@dify/contracts/api/console/agent/types.gen'
 import { getAgentMonitoringMetrics } from '../metrics'
 

@@ -1,5 +1,5 @@
 import { Alert, AlertClose, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStore } from '@/app/components/workflow/store/workflow'
 
@@ -24,4 +24,4 @@ const PublishToast = () => {
   )
 }
 
-export default memo(PublishToast)
+export default PublishToast

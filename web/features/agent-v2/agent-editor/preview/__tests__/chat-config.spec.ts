@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { buildChatConfig } from '../chat-config'
 
 it('preserves workflow tool identity when adapting Agent configuration for chat', () => {

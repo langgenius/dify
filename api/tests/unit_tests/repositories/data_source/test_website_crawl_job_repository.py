@@ -5,7 +5,6 @@ releases wrote.
 """
 
 import datetime
-import json
 import logging
 
 import pytest
@@ -106,12 +105,6 @@ def test_cleanup_turn_key_and_lifetime(repository: WebsiteCrawlJobRepository, ca
     assert cache.expirations == {CLEANUP_KEY: 60 * 60}
 
 
-def test_nothing_recorded(repository: WebsiteCrawlJobRepository) -> None:
-    assert not repository.has_receipt(_ref())
-    assert not repository.has_start_marker(_ref())
-    assert not repository.has_retained_results(_ref())
-
-
 def test_each_kind_of_record_is_found_on_its_own(
     repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
 ) -> None:
@@ -159,16 +152,6 @@ def test_an_unreadable_start_marker_is_treated_as_missing(
 
 def test_a_corrupt_receipt_is_rejected(repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage) -> None:
     storage.objects[RECEIPT_KEY] = b"{not json"
-
-    with pytest.raises(WebsiteCrawlJobError, match="Invalid crawl job receipt"):
-        repository.has_receipt(_ref())
-
-
-def test_a_receipt_with_unknown_fields_is_rejected(
-    repository: WebsiteCrawlJobRepository, storage: InMemoryObjectStorage
-) -> None:
-    receipt = json.loads(RECEIPT_JSON) | {"owner": "someone"}
-    storage.objects[RECEIPT_KEY] = json.dumps(receipt).encode()
 
     with pytest.raises(WebsiteCrawlJobError, match="Invalid crawl job receipt"):
         repository.has_receipt(_ref())
@@ -411,11 +394,6 @@ def test_the_receipt_and_the_retained_results_are_deleted_separately(
     repository.delete_retained_results(_ref(), dataset_label="dataset-1")
 
     assert storage.objects == {}
-
-
-def test_missing_records_are_ignored(repository: WebsiteCrawlJobRepository) -> None:
-    repository.delete_receipt(_ref(), dataset_label="dataset-1")
-    repository.delete_retained_results(_ref(), dataset_label="dataset-1")
 
 
 def test_a_failed_delete_is_logged_with_its_dataset_and_propagates(

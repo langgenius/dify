@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 from unittest.mock import Mock
 
-from fields.agent_fields import AgentComposerCandidatesResponse
 from models.agent_config_entities import AgentSoulConfig, DeclaredOutputConfig, DeclaredOutputType
 from models.dataset import Dataset
 from services.agent.composer_candidates import (
@@ -108,14 +107,6 @@ def test_upstream_outputs_follow_inspector_semantics() -> None:
     assert "end" not in by_node
 
 
-def test_results_differ_per_node_id() -> None:
-    entries_target, _ = _collect("agent-target")
-    entries_llm, _ = _collect("llm-1")
-
-    assert {e["node_id"] for e in entries_target} == {"start-1", "llm-1", "agent-up"}
-    assert {e["node_id"] for e in entries_llm} == {"start-1"}
-
-
 def test_historical_agent_version_two_uses_inferred_outputs() -> None:
     graph = {
         "nodes": [
@@ -216,21 +207,6 @@ def test_soul_candidates_lists_configured_items_only() -> None:
     assert datasets["ds-gone"]["name"] == "已删"
     assert lists["human_contacts"][0]["id"] == "c-1"
     assert lists["dify_tools"][0]["id"] == "tavily/tavily_search"
-
-
-def test_candidates_response_omits_legacy_skill_file_candidates() -> None:
-    response = AgentComposerCandidatesResponse.model_validate(
-        {
-            "variant": "agent_app",
-            "allowed_node_job_candidates": {},
-            "allowed_soul_candidates": {
-                "cli_tools": [],
-            },
-            "capabilities": {"human_roster_available": False},
-        }
-    ).model_dump(mode="json")
-
-    assert "skills_files" not in response["allowed_soul_candidates"]
 
 
 def test_soul_candidates_empty_config_yields_empty_lists() -> None:

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { DataSourceNotionPage, DataSourceNotionPageMap } from '@/models/common'
 import {
   buildNotionPageTree,

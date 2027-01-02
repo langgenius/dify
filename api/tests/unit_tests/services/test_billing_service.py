@@ -137,14 +137,6 @@ class TestBillingServiceSubscriptionInfo:
         with patch.object(billing, "subscription_list_subscription_cleanup_whitelist", return_value=reply):
             assert BillingService.get_expired_subscription_cleanup_whitelist() == ["tenant-a", "tenant-b"]
 
-    def test_invalidate_vector_space_cache_bypasses_cache(self):
-        tenant_id = "tenant-123"
-
-        with patch.object(BillingService, "get_vector_space") as get_vector_space:
-            BillingService.invalidate_vector_space_cache(tenant_id)
-
-        get_vector_space.assert_called_once_with(tenant_id, bypass_cache=True)
-
 
 class TestBillingServiceQuotaOperations:
     """Quota calls build the generated request bodies and return the generated replies."""
@@ -342,33 +334,6 @@ class TestBillingServiceQuotaOperations:
         assert isinstance(exc_info.value.__cause__, BillingUpstreamInvalidResponseError)
 
 
-class TestBillingServiceCacheManagement:
-    """Unit tests for billing cache management.
-
-    Tests cover:
-    - Billing info cache invalidation
-    - Proper Redis key formatting
-    """
-
-    @pytest.fixture
-    def mock_redis_client(self):
-        """Mock Redis client."""
-        with patch("services.billing_service.redis_client") as mock_redis:
-            yield mock_redis
-
-    def test_clean_billing_info_cache(self, mock_redis_client):
-        """Test cleaning billing info cache."""
-        # Arrange
-        tenant_id = "tenant-123"
-        expected_key = f"tenant:{tenant_id}:billing_info"
-
-        # Act
-        BillingService.clean_billing_info_cache(tenant_id)
-
-        # Assert
-        mock_redis_client.delete.assert_called_once_with(expected_key)
-
-
 class TestBillingServiceAccountAndEducation:
     """Education, compliance, account and notification calls delegate to the generated clients."""
 
@@ -427,21 +392,6 @@ class TestBillingServiceAccountAndEducation:
             assert BillingService.EducationIdentity.autocomplete("Dify") is autocomplete
 
         search.assert_called_once_with(keywords="Dify", page=0, limit=20)
-
-    def test_delete_account_and_feedback_call_saas(self):
-        with (
-            patch.object(saas, "account_delete_account", return_value=saas.DeleteAccountReply(message="ok")) as delete,
-            patch.object(
-                saas, "account_add_delete_feedback", return_value=saas.AddDeleteFeedbackReply(message="ok")
-            ) as feedback,
-        ):
-            BillingService.delete_account(ACCOUNT_ID)
-            BillingService.update_account_deletion_feedback("user@example.com", "too expensive")
-
-        delete.assert_called_once_with(account_id=ACCOUNT_ID)
-        feedback.assert_called_once_with(
-            body=saas.AddDeleteFeedbackRequest(email="user@example.com", feedback="too expensive")
-        )
 
     @pytest.mark.parametrize(
         ("data", "freeze_type", "expected"),

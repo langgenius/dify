@@ -12,7 +12,7 @@ const runs = [
     id: 'run_8421',
     workflow: 'Customer support bot',
     trigger: 'Webhook',
-    model: 'gpt-4.1-mini',
+    started: '10:42:18',
     tokens: '1,420',
     latency: '1.14s',
     status: 'Succeeded',
@@ -21,7 +21,7 @@ const runs = [
     id: 'run_8420',
     workflow: 'Order lookup',
     trigger: 'API',
-    model: 'claude-3-7-sonnet',
+    started: '10:41:57',
     tokens: '2,890',
     latency: '1.86s',
     status: 'Succeeded',
@@ -30,7 +30,7 @@ const runs = [
     id: 'run_8419',
     workflow: 'Nightly knowledge sync',
     trigger: 'Schedule',
-    model: 'text-embedding-3-large',
+    started: '10:30:00',
     tokens: '18,240',
     latency: '4.32s',
     status: 'Succeeded',
@@ -39,7 +39,7 @@ const runs = [
     id: 'run_8418',
     workflow: 'Ticket triage',
     trigger: 'Webhook',
-    model: 'gpt-4.1-mini',
+    started: '10:28:44',
     tokens: '960',
     latency: '0.82s',
     status: 'Failed',
@@ -48,7 +48,7 @@ const runs = [
     id: 'run_8417',
     workflow: 'Release notes draft',
     trigger: 'Manual',
-    model: 'claude-3-7-sonnet',
+    started: '10:21:09',
     tokens: '4,115',
     latency: '2.49s',
     status: 'Succeeded',
@@ -57,7 +57,7 @@ const runs = [
     id: 'run_8416',
     workflow: 'Refund eligibility check',
     trigger: 'API',
-    model: 'gpt-4.1',
+    started: '10:17:32',
     tokens: '1,735',
     latency: '1.37s',
     status: 'Succeeded',
@@ -66,7 +66,7 @@ const runs = [
     id: 'run_8415',
     workflow: 'Product FAQ retrieval',
     trigger: 'API',
-    model: 'gpt-4.1-mini',
+    started: '10:15:06',
     tokens: '1,180',
     latency: '0.94s',
     status: 'Succeeded',
@@ -75,7 +75,7 @@ const runs = [
     id: 'run_8414',
     workflow: 'Invoice parser',
     trigger: 'Webhook',
-    model: 'gemini-2.5-flash',
+    started: '10:09:51',
     tokens: '3,050',
     latency: '1.63s',
     status: 'Succeeded',
@@ -104,7 +104,7 @@ export function ScrollAreaBothAxesDemo() {
                   Trigger
                 </th>
                 <th scope="col" className="px-3 py-2 text-start system-xs-medium whitespace-nowrap">
-                  Model
+                  Started
                 </th>
                 <th scope="col" className="px-3 py-2 text-end system-xs-medium whitespace-nowrap">
                   Tokens
@@ -127,8 +127,8 @@ export function ScrollAreaBothAxesDemo() {
                     {run.workflow}
                   </td>
                   <td className="px-3 py-2 system-sm-regular whitespace-nowrap">{run.trigger}</td>
-                  <td className="px-3 py-2 font-mono system-xs-regular whitespace-nowrap">
-                    {run.model}
+                  <td className="px-3 py-2 system-sm-regular whitespace-nowrap tabular-nums">
+                    {run.started}
                   </td>
                   <td className="px-3 py-2 text-end system-sm-regular whitespace-nowrap tabular-nums">
                     {run.tokens}

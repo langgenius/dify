@@ -7,7 +7,7 @@ A responsive surface is one component tree at every width. CSS decides how it lo
 ## What Goes Wrong
 
 - **A component tree per breakpoint.** Crossing the breakpoint, including by zooming, remounts the subtree and drops focus and local state.
-- **The query copied into state**, by an Effect or as a `useState` initial value. State and screen disagree after the width changes, and a first mount during hydration only sees the wide default. See [component state] and [Effects].
+- **The query copied into state**, by an Effect or as a `useState` initial value. State and screen disagree after the width changes. See [component state] and [Effects].
 - **JavaScript and CSS switching at different widths.** The surface passes through a state neither side designed.
 - **Width used as a device check.** Flags named like `isMobile` invite assumptions about touch or hover that width cannot support; input differences follow the `hover` and `pointer` media features.
 

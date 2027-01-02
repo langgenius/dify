@@ -57,7 +57,6 @@ async function setupHttpPanel(overrides: Partial<HttpNodeType> = {}) {
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: () => {},
           runResult: null,
         }}

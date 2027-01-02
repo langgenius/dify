@@ -320,7 +320,8 @@ def test_dify_projection_serializes_the_runtime_token_without_a_graph_reason(for
 
     prepared = PreparedForm(form, SecretStr(token) if token else None)
     with patch(
-        "core.app.apps.common.workflow_response_converter.Session", side_effect=AssertionError("unexpected lookup")
+        "core.app.apps.common.workflow_response_converter.session_factory.create_session",
+        side_effect=AssertionError("unexpected lookup"),
     ):
         data = WorkflowResponseConverter.human_input_v2_required_data(prepared, node_id="node-1")
     assert data.form_token == token

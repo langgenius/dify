@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { IterationNodeType } from '../../nodes/iteration/types'
 import type { LoopNodeType } from '../../nodes/loop/types'
 import type { CommonNodeType, Node } from '../../types'
@@ -9,14 +11,13 @@ import { BlockEnum } from '../../types'
 import {
   generateNewNode,
   genNewNodeTitleFromOld,
-  getIterationStartNode,
-  getLoopStartNode,
   getNestedNodePosition,
   getNodeCatalogType,
   getNodeCustomTypeByNodeDataType,
   getTopLeftNodePosition,
   hasRetryNode,
 } from '../node'
+import { getIterationStartNode, getLoopStartNode } from '../node-start'
 
 describe('getNodeCatalogType', () => {
   it('should use Agent V2 catalog type for graph agent nodes with the Agent V2 discriminator', () => {

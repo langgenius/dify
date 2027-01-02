@@ -116,7 +116,7 @@ def test_configure_server_observability_instruments_server_boundaries_once(monke
             "capture_headers": False,
             "capture_request_body": False,
             "capture_response_body": False,
-            "tracer_provider": expected_provider,
+            "tracer_provider": observability._HTTPXTracerProvider(expected_provider),
         }
     ]
     assert FakeLogfireModule.redis_calls == [{"capture_statement": False, "tracer_provider": expected_provider}]
@@ -154,7 +154,7 @@ def test_configure_server_observability_shared_mode_uses_native_tracer_provider(
             "capture_headers": False,
             "capture_request_body": False,
             "capture_response_body": False,
-            "tracer_provider": _FAKE_NATIVE_PROVIDER,
+            "tracer_provider": observability._HTTPXTracerProvider(_FAKE_NATIVE_PROVIDER),
         }
     ]
     assert FakeLogfireModule.redis_calls == [{"capture_statement": False, "tracer_provider": _FAKE_NATIVE_PROVIDER}]
@@ -178,7 +178,9 @@ def test_configure_server_observability_reads_trace_context_mode_from_environmen
 
     configure_server_observability(FastAPI())
 
-    assert FakeLogfireModule.httpx_calls[0]["tracer_provider"] is _FAKE_NATIVE_PROVIDER
+    assert FakeLogfireModule.httpx_calls[0]["tracer_provider"] == observability._HTTPXTracerProvider(
+        _FAKE_NATIVE_PROVIDER
+    )
 
 
 def test_configure_server_observability_rejects_trace_context_mode_change(monkeypatch) -> None:

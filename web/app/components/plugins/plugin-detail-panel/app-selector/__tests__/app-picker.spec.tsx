@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { AppPicker } from '../app-picker'
 
 const { fetchApps } = vi.hoisted(() => ({ fetchApps: vi.fn() }))

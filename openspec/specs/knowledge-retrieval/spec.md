@@ -22,6 +22,48 @@ The Retrieval Test page SHALL let a user with query permission compose a query o
 - **WHEN** the user looks at the composer or presses Ctrl/Cmd+Enter
 - **THEN** **Run** is disabled and no query is sent
 
+### Requirement: Open admitted streams behind a console access gateway
+
+The console SHALL preserve same-origin browser access to the gateway when opening an admitted query or research stream. It SHALL NOT send browser credentials to another origin. The short-lived capability bound to the request remains mandatory, even for a signed-in member.
+
+#### Scenario: Open a stream through the console gateway
+
+- **GIVEN** a member has passed the console access gateway and received a stream capability
+- **WHEN** the member runs a query or resumes research on the same origin
+- **THEN** the stream uses the existing gateway session and the issued capability together
+
+#### Scenario: Open a stream on a different origin
+
+- **WHEN** an admitted stream is hosted on a different origin
+- **THEN** the console presents the stream capability without sending browser credentials
+
+### Requirement: Filter an Interactive Query by Metadata
+
+The console and service APIs SHALL accept optional metadata filters on interactive text and image queries, scoped to the authorised knowledge base and current request. Filters MAY constrain creation dates, document types, entities, freshness, languages, node kinds, sources, tags and custom metadata. Each list SHALL contain at most 100 values and a custom metadata group SHALL contain at most 50 typed conditions combined by AND or OR.
+
+#### Scenario: Pass filters through admission and streaming
+
+- **GIVEN** a caller supplies tags and a custom metadata condition
+- **WHEN** the caller requests admission and opens the resulting stream
+- **THEN** the normalised filters accompany the query in the authorised knowledge base
+- **AND** a later query without filters in the same session carries no filters
+
+#### Scenario: Reject an invalid query filter
+
+- **WHEN** a caller supplies an internal node selector, permission override, oversized list or invalid custom comparison
+- **THEN** admission is refused without issuing a capability and a direct attempt to open the stream is rejected without forwarding the query
+
+### Requirement: Set Custom Metadata Conditions in the Composer
+
+For **Fast** and **Deep**, the composer SHALL let a user filter by existing metadata fields using typed comparisons. Applying conditions SHALL keep them visible when switching between these modes. **Research** tasks cannot accept filters, so selecting **Research** SHALL require clearing any active filters. Closing an unfinished edit SHALL leave the previous selection intact.
+
+#### Scenario: Apply and clear a metadata condition
+
+- **GIVEN** a user has selected a numeric metadata field
+- **WHEN** the user applies a comparison against zero, switches to **Deep** and runs the query
+- **THEN** the query includes the numeric comparison and **Research** stays unavailable until the user clears the condition
+- **AND** the next query after clearing has no metadata filters
+
 ### Requirement: Bound Query Images
 
 A query SHALL carry at most 4 images, each a GIF, JPEG, PNG or WebP file of at most 10 MB, with at most 32 MB in total. The composer SHALL refuse files outside these bounds before uploading them and SHALL explain why. The console API SHALL enforce the same bounds again when the query is admitted and SHALL additionally reject an image reference that is repeated, that does not exist, or that was not uploaded by the calling user.
@@ -302,7 +344,7 @@ A user with query permission SHALL be able to cancel a running research task wit
 
 ### Requirement: Keep a History of Records
 
-The page SHALL list past runs under **Records**, newest first, combining single-query runs and research tasks, and SHALL load older records on demand with **Load more**. The list SHALL include queries that reached the knowledge base from elsewhere, each labelled with its origin, and SHALL offer a filter by origin. Opening the page without a selection SHALL select the newest record.
+The page SHALL list the records visible to the member under **Records**, newest first, combining single-query runs and research tasks. **Load more** SHALL fetch older records. The list SHALL label queries by origin and offer a filter by origin. Opening the page without a selection SHALL select the newest record. The knowledge service determines which private tests and shared records the member can see (`knowledge-fs: openspec/specs/retrieval/spec.md`).
 
 #### Scenario: Filter to workflow queries
 
@@ -318,14 +360,27 @@ The page SHALL list past runs under **Records**, newest first, combining single-
 
 #### Scenario: Queries from other callers
 
-- **GIVEN** queries reached the knowledge base from workflow nodes, the service API, agents and MCP clients
+- **GIVEN** the member has access to records from workflow nodes, the service API, agents and MCP clients
 - **WHEN** the user opens Records
 - **THEN** those queries are listed together with the console's own runs, each labelled with its origin, and the filter offers the options **All**, **Retrieval tests** and **Workflow**
 
 #### Scenario: Read a record row
 
 - **WHEN** the user looks at a record in the list
-- **THEN** it shows its query, or "Query images" for an image-only query, the number of attached images, and either "N chunks in {duration}", the active research stage, or its failure
+- **THEN** it shows its query, or "Query images" for an image-only query, and the number of attached images
+- **AND** a completed query with both count and duration shows "N chunks in {duration}", an active research task shows its stage and a failed run shows its failure
+
+#### Scenario: Read a workflow record without timing data
+
+- **GIVEN** a completed workflow record has a known chunk count but no reliable elapsed time
+- **WHEN** the member opens Records
+- **THEN** the row shows the count, including zero, and omits the duration
+
+#### Scenario: A measured duration is zero
+
+- **GIVEN** the service reports a completed workflow query with no matches and a measured duration of zero milliseconds
+- **WHEN** the member opens Records
+- **THEN** the row displays both the zero chunk count and the zero duration
 
 #### Scenario: Open the page with existing records
 

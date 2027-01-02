@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { DocumentProcessingTask } from '../../models'
 import { createTaskRuntimeState, transitionTaskRuntimeState } from '../runtime-state'
 

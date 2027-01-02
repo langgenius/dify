@@ -29,7 +29,7 @@
   "deletePipeline.content": "La eliminación de la plantilla de canalización es irreversible.",
   "deletePipeline.title": "¿Está seguro de eliminar esta plantilla de canalización?",
   "details.createdBy": "Por {{author}}",
-  "details.structure": "Structure",
+  "details.structure": "Estructura",
   "details.structureTooltip": "La estructura de fragmentos determina cómo se dividen e indexan los documentos, ofreciendo modos General, Principal-Secundario y Preguntas y respuestas, y es única para cada base de conocimiento.",
   "documentSettings.title": "Parametrizaciones de documentos",
   "editPipelineInfo": "Editar información de canalización",

@@ -1,5 +1,3 @@
-'use client'
-
 import type { DatasourceProviderAuthListResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { InstalledSourceProviderOption, SourceProviderOption } from '../setup/provider-options'
 import type { NewKnowledgeSourceDraft, NewKnowledgeSourceType } from '../setup/source-draft'
@@ -22,14 +20,13 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Spinner } from '@langgenius/dify-ui/spinner'
-import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { SecretInput } from '@/app/components/base/secret-input'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { newKnowledgeDetailPath } from '../../routes'
@@ -203,7 +200,7 @@ function ProviderFieldControl({
             {label}
             {field.required && <span className="ms-0.5 text-text-destructive">*</span>}
           </SelectLabel>
-          <SelectTrigger aria-describedby={descriptionId} size="large">
+          <SelectTrigger aria-describedby={descriptionId} size="lg">
             <SelectValue>
               {value === 'true'
                 ? t(($) => $.booleanTrue, { ns: 'knowledgeSources' })
@@ -775,13 +772,13 @@ type AddSourcePageProps = {
 }
 
 export function AddSourcePage(props: AddSourcePageProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const canManageSources = useKnowledgeSpacePermission('knowledge_space_document_write')
   const detailPath = newKnowledgeDetailPath(props.knowledgeSpaceId)
 
   useEffect(() => {
-    if (!canManageSources) router.replace(detailPath)
-  }, [canManageSources, detailPath, router])
+    if (!canManageSources) void navigate(detailPath, { replace: true })
+  }, [canManageSources, detailPath, navigate])
 
   if (!canManageSources)
     return (
@@ -802,8 +799,8 @@ function AddSourcePageContent({
 }: AddSourcePageProps) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
   const describeRequestError = useRequestErrorDescriber()
-  const router = useRouter()
-  const initialDraftRef = useRefWithInit<NewKnowledgeSourceDraft>(
+  const navigate = useNavigate()
+  const [sourceDraft, setSourceDraft] = useState<NewKnowledgeSourceDraft>(
     () =>
       initialSourceDraft ??
       createNewKnowledgeSourceDraft(
@@ -811,7 +808,6 @@ function AddSourcePageContent({
         initialSourceProvider,
       ),
   )
-  const [sourceDraft, setSourceDraft] = useState<NewKnowledgeSourceDraft>(initialDraftRef.current)
   const [sourceDraftResolved, setSourceDraftResolved] = useState(!sourceDraftKey)
   const [websiteSetupLocked, setWebsiteSetupLocked] = useState(false)
   const sourceDraftsRef = useRef<
@@ -854,14 +850,14 @@ function AddSourcePageContent({
       active = false
     }
   }, [initialSourceProvider, initialSourceType, sourceDraftKey])
-  const clearStoredSourceDraft = useCallback(() => {
+  const clearStoredSourceDraft = () => {
     if (!sourceDraftKey) return
     try {
       globalThis.sessionStorage.removeItem(newKnowledgeSourceDraftStorageKey(sourceDraftKey))
     } catch {
       // The draft remains scoped to this browser session when storage cleanup is unavailable.
     }
-  }, [sourceDraftKey])
+  }
   const providersQuery = useQuery(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceProviders.get.queryOptions({
       // Failures, including a failed next page, are shown inline with a retry.
@@ -920,15 +916,13 @@ function AddSourcePageContent({
   const datasourceProviders = datasourceAuthQuery.data?.result ?? []
   const datasourceCredential = findDatasourceCredential(datasourceProviders, datasourceProvider)
   const difyManagedProvider = provider ? isDifyManagedProvider(provider) : false
+  const managedCredentialId = difyManagedProvider ? datasourceCredential?.id : undefined
   const datasourceIdentity = useMemo(
     () =>
       datasourceProvider
-        ? websiteDatasourceConfiguration(
-            datasourceProvider,
-            difyManagedProvider ? datasourceCredential?.id : undefined,
-          )
+        ? websiteDatasourceConfiguration(datasourceProvider, managedCredentialId)
         : undefined,
-    [datasourceCredential?.id, datasourceProvider, difyManagedProvider],
+    [datasourceProvider, managedCredentialId],
   )
   const remoteConnections =
     connectionsQuery.data?.pages.flatMap((page) => sourceConnectionListFromApi(page).items) ?? []
@@ -1027,11 +1021,9 @@ function AddSourcePageContent({
     websiteSourceSelected,
   ])
 
-  const rememberConnection = useCallback((updatedConnection: Connection) => {
-    setConnectionOverride(updatedConnection)
-  }, [])
+  const rememberConnection = setConnectionOverride
 
-  const reconcileConnection = useCallback(async () => {
+  const reconcileConnection = async () => {
     if (connection) setConnectionOverride(connection)
     const refreshed = await refetchConnections()
     if (refreshed.error) throw refreshed.error
@@ -1047,7 +1039,7 @@ function AddSourcePageContent({
       : findSourceProviderConnection(refreshedConnections, provider?.id, datasourceIdentity)
     if (updatedConnection) setConnectionOverride(updatedConnection)
     return updatedConnection
-  }, [connection, datasourceIdentity, provider?.id, refetchConnections])
+  }
 
   const loadingConnections =
     connectionsQuery.isPending ||
@@ -1071,7 +1063,7 @@ function AddSourcePageContent({
   const websitePreviewReady = sourceDraftResolved && websiteReady
   const requestExit = () => {
     clearStoredSourceDraft()
-    router.replace(detailPath)
+    void navigate(detailPath, { replace: true })
   }
 
   if (
@@ -1171,7 +1163,7 @@ function AddSourcePageContent({
                     <SourceSyncPolicyField
                       disabled={websiteSetupLocked}
                       draft={providerDraft}
-                      size="medium"
+                      size="md"
                       triggerClassName="w-full sm:w-75.25"
                       onDraftChange={updateSourceDraft}
                     />
@@ -1221,7 +1213,7 @@ function AddSourcePageContent({
               knowledgeSpaceId={knowledgeSpaceId}
               onCompleted={() => {
                 clearStoredSourceDraft()
-                router.replace(detailPath)
+                void navigate(detailPath, { replace: true })
               }}
               onDraftChange={(draft) => {
                 updateSourceDraft(draft)
@@ -1232,7 +1224,7 @@ function AddSourcePageContent({
           {sourceType === 'websiteCrawl' && !websiteReady && (
             <SourceSyncPolicyField
               draft={providerDraft}
-              size="medium"
+              size="md"
               triggerClassName="w-full sm:w-75.25"
               onDraftChange={updateSourceDraft}
             />

@@ -524,59 +524,6 @@ def test_preflight_failure_after_a_failed_cleanup_cannot_restore_a_stale_complet
 
 
 @pytest.mark.usefixtures("datasource_provider")
-def test_changed_page_starts_indexing_without_publishing_source_version_early(
-    notion_extractor: dict[str, MagicMock],
-    document: Document,
-    sqlite_session: Session,
-    dataset_id: str,
-    document_id: str,
-) -> None:
-    notion_extractor["instance"].get_notion_last_edited_time.return_value = "2024-02-01T00:00:00Z"
-    segment = DocumentSegment(
-        tenant_id=document.tenant_id,
-        dataset_id=document.dataset_id,
-        document_id=document.id,
-        position=1,
-        content="old content",
-        answer=None,
-        word_count=2,
-        tokens=2,
-        keywords=None,
-        index_node_id="old-node",
-        index_node_hash="old-hash",
-        hit_count=0,
-        enabled=True,
-        status=SegmentStatus.COMPLETED,
-        created_by=document.created_by,
-    )
-    sqlite_session.add(segment)
-    sqlite_session.commit()
-
-    indexing_service = MagicMock()
-    with (
-        patch("tasks.document_indexing_sync_task.IndexProcessorFactory") as processor_factory,
-        patch(
-            "tasks.document_indexing_sync_task.build_document_indexing_service",
-            return_value=indexing_service,
-        ),
-    ):
-        document_indexing_sync_task(dataset_id, document_id)
-
-    processor_factory.return_value.init_index_processor.return_value.clean.assert_called_once()
-    expected_ref = DatasetRef(document.tenant_id, document.dataset_id).document(document.id)
-    indexing_service.run.assert_called_once()
-    assert indexing_service.run.call_args.args == ([expected_ref],)
-    assert set(indexing_service.run.call_args.kwargs["owned_leases"]) == {document.id}
-    sqlite_session.expire_all()
-    persisted = sqlite_session.get_one(Document, document.id)
-    assert persisted.data_source_info_dict["last_edited_time"] == "2024-01-01T00:00:00Z"
-    assert "pending_last_edited_time" not in persisted.data_source_info_dict
-    assert persisted.indexing_status == IndexingStatus.PARSING
-    assert persisted.processing_started_at is not None
-    assert sqlite_session.scalars(select(DocumentSegment).where(DocumentSegment.document_id == document.id)).all() == []
-
-
-@pytest.mark.usefixtures("datasource_provider")
 def test_lease_loss_after_cleanup_boundary_retries_idempotent_cleanup(
     notion_extractor: dict[str, MagicMock],
     document: Document,

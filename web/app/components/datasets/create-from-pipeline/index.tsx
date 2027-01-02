@@ -1,4 +1,3 @@
-'use client'
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import Effect from '@/app/components/base/effect'

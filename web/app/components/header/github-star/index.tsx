@@ -1,4 +1,3 @@
-'use client'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 
 type GithubStarResponse = {

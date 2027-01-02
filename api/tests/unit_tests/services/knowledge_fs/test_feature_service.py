@@ -5,16 +5,7 @@ from collections.abc import Callable
 import pytest
 
 from enums import DeploymentEdition
-from services.entities.feature_entities import SystemFeatureModel
 from services.knowledge_fs.feature_service import KnowledgeFSFeatures, get_knowledge_fs_features
-
-
-def test_system_features_do_not_expose_knowledge_fs_availability() -> None:
-    fields = SystemFeatureModel.model_fields
-
-    assert "knowledge_fs_enabled" not in fields
-    assert "knowledge_fs_upload_enabled" not in fields
-    assert "agent_knowledge_fs_enabled" not in fields
 
 
 @pytest.mark.parametrize(

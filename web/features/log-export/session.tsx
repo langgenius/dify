@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import type { ReactNode } from 'react'
 import type { ZodType } from 'zod'
 import type {
   LastLogExportDetails,
@@ -11,18 +11,23 @@ import type {
 } from './types'
 import type { CloudSandboxPlanState } from '@/features/logs/filters/log-time-range'
 import { skipToken, useQuery } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { currentWorkspaceIdAtom } from '@/context/workspace-state'
 import { LogExportFiltersForm } from './dialog'
+import { useLogExportDownload } from './download'
 import { LogExportProgress } from './progress-content'
 import {
   logExportLatestQueryConfig,
   logExportPreviewQueryConfig,
   useLogExportCancellation,
   useLogExportCreation,
-  useLogExportFileUrl,
   useLogExportFiltersPhase,
 } from './use-log-export'
 
-type LastLogExportSummary = Omit<LastLogExportDetails, 'task' | 'fileUrl' | 'onViewProgress'>
+type LastLogExportSummary = Omit<
+  LastLogExportDetails,
+  'task' | 'onDownload' | 'downloading' | 'onViewProgress'
+>
 
 export function LogExportSession<
   TParams extends Record<string, string>,
@@ -42,7 +47,8 @@ export function LogExportSession<
   planState,
   open,
   onCanceled,
-  lastSubmissionRef,
+  lastSubmission,
+  onSubmitted,
   exportsApi,
   bodySchema,
   previewQuery,
@@ -61,7 +67,8 @@ export function LogExportSession<
   planState: CloudSandboxPlanState
   open: boolean
   onCanceled: () => void
-  lastSubmissionRef: RefObject<LogExportSubmission<{ params: TParams; body: TCreateBody }> | null>
+  lastSubmission: LogExportSubmission<{ params: TParams; body: TCreateBody }> | null
+  onSubmitted: (submission: LogExportSubmission<{ params: TParams; body: TCreateBody }>) => void
   exportsApi: LogExportProcedures<
     TParams,
     TPreviewQuery,
@@ -80,15 +87,23 @@ export function LogExportSession<
   children: (state: { disabled: boolean; requiresUpgrade: boolean }) => ReactNode
 }) {
   const requiresUpgrade = planState === 'sandbox'
-  const fileUrlForTask = useLogExportFileUrl(kind, targetId)
+  const workspaceId = useAtomValue(currentWorkspaceIdAtom) || undefined
+  const { download, pending: downloading } = useLogExportDownload()
   const cancellation = useLogExportCancellation({
     cancel: exportsApi.byTaskId.cancel.post,
     onCanceled,
   })
   const { createMutation, progressTask, retryForProgress, viewProgress } = useLogExportCreation(
     exportsApi.post,
-    lastSubmissionRef,
-    { kind, targetId, params, bodySchema, timezone: submissionTimezone },
+    {
+      kind,
+      targetId,
+      params,
+      bodySchema,
+      timezone: submissionTimezone,
+      lastSubmission,
+      onSubmitted,
+    },
   )
   const latest = useQuery(
     exportsApi.latest.get.queryOptions({
@@ -124,12 +139,12 @@ export function LogExportSession<
         key={progressTask.task_id}
         kind={kind}
         targetId={targetId}
+        workspaceId={workspaceId}
         open={open}
         byTaskId={exportsApi.byTaskId}
         params={{ ...params, task_id: progressTask.task_id }}
         appName={appName}
         initialTask={progressTask}
-        fileUrl={fileUrlForTask(progressTask.task_id)}
         cancellation={cancellation}
         retryExport={retryForProgress(
           markSubmitted,
@@ -146,7 +161,12 @@ export function LogExportSession<
     task && phase !== 'checking'
       ? {
           task,
-          fileUrl: fileUrlForTask(task.task_id),
+          onDownload: workspaceId
+            ? () => {
+                void download({ kind, workspaceId, appId: targetId, taskId: task.task_id })
+              }
+            : undefined,
+          downloading,
           onViewProgress: taskInProgress ? () => viewProgress(task) : undefined,
           ...getLastExportDetails(task),
         }

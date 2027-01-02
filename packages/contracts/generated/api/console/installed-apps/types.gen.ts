@@ -92,11 +92,6 @@ export type ProviderNotInitializeError = ErrorResponse & {
   status: 400
 }
 
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
-  status: 400
-}
-
 export type ProviderQuotaExceededError = ErrorResponse & {
   code: 'provider_quota_exceeded'
   status: 400
@@ -105,11 +100,6 @@ export type ProviderQuotaExceededError = ErrorResponse & {
 export type SpeechToTextDisabledError = ErrorResponse & {
   code: 'speech_to_text_disabled'
   status: 400
-}
-
-export type AgentVersionNotFoundError = ErrorResponse & {
-  code: 'agent_version_not_found_error'
-  status: 404
 }
 
 export type AudioTooLargeError = ErrorResponse & {
@@ -699,11 +689,6 @@ export type TextToAudioPayload = {
   voice?: string | null
 }
 
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
-  status: 400
-}
-
 export type InstalledAppWorkflowRunPayload = {
   connection_revision?: string | null
   connections?: {
@@ -1261,12 +1246,11 @@ export type PostInstalledAppsByInstalledAppIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
   403: AccessDeniedError | ErrorResponse
-  404: AgentVersionNotFoundError | InstalledAppNotFoundError | ErrorResponse
+  404: InstalledAppNotFoundError | ErrorResponse
   413: AudioTooLargeError | ErrorResponse
   415: UnsupportedAudioTypeError | ErrorResponse
   503: WebAppAccessUnavailableError | ErrorResponse
@@ -2008,11 +1992,10 @@ export type PostInstalledAppsByInstalledAppIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   403: AccessDeniedError | ErrorResponse
-  404: AgentVersionNotFoundError | InstalledAppNotFoundError | ErrorResponse
+  404: InstalledAppNotFoundError | ErrorResponse
   503: WebAppAccessUnavailableError | ErrorResponse
   default: ErrorResponse
 }
@@ -2021,7 +2004,7 @@ export type PostInstalledAppsByInstalledAppIdTextToAudioError =
   PostInstalledAppsByInstalledAppIdTextToAudioErrors[keyof PostInstalledAppsByInstalledAppIdTextToAudioErrors]
 
 export type PostInstalledAppsByInstalledAppIdTextToAudioResponses = {
-  200: Blob | File
+  200: null | Blob | File
 }
 
 export type PostInstalledAppsByInstalledAppIdTextToAudioResponse =

@@ -4,6 +4,7 @@ description: A single-line text input that takes its label and validation from F
 ---
 
 import { InputHeroDemo } from './demos/hero'
+import { InputSizesDemo } from './demos/sizes'
 import { InputStatesDemo } from './demos/states'
 import { InputToolbarSearchDemo } from './demos/toolbar-search'
 import { InputValidationDemo } from './demos/validation'
@@ -19,7 +20,8 @@ import { InputValidationDemo } from './demos/validation'
 - Use `aria-label` only when the layout has no place for a visible label, such as a search box in a toolbar. A `placeholder` shows an example value and is never the name.
 - Inputs that save together belong in a real form boundary: [`Form`](/components/form) or a native `<form>`, with a `Button` of `type="submit"`. Keep the submit button enabled while the form is incomplete; submitting runs validation.
 - Set the native attributes that describe the value: `type`, `autoComplete`, `inputMode` and `spellCheck={false}` for URLs, emails and identifiers.
-- `Input` has a single size. Use `disabled` for a value the user cannot change now, and `readOnly` for a value that can be selected and copied but not edited.
+- Match `size` to the surrounding controls. `md` is the default.
+- Use `disabled` for a value the user cannot change now, and `readOnly` for a value that can be selected and copied but not edited.
 
 ## Anatomy
 
@@ -38,6 +40,14 @@ import { Input } from '@langgenius/dify-ui/input'
 ```
 
 ## Examples
+
+### Sizes
+
+`sm`, `md` and `lg` set the height, padding, radius and text size together.
+
+<Demo preview={<InputSizesDemo />}>
+  <include meta='title="sizes.tsx"'>./demos/sizes.tsx</include>
+</Demo>
 
 ### States
 

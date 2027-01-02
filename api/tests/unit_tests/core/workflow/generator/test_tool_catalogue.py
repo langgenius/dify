@@ -515,9 +515,8 @@ class TestBuildToolCatalogue:
         assert google["plugin_unique_identifier"] == "langgenius/google:1.0@checksum"
         assert google["tool_label"] == "Google Search"
         assert google["description"] == "Search the web."
-        # Carries the provider's credential requirement so the Builder can
-        # tell a usable tool from one that will fail authorization at test
-        # time (see services/dify_builder/agent/resources.py).
+        # Carries the provider's credential requirement so callers can
+        # tell a usable tool from one that will fail authorization at runtime.
         assert google["needs_credentials"] is True
         time_entry = entries[1]
         assert time_entry["provider_type"] == "builtin"
@@ -627,7 +626,7 @@ class TestInstalledInventoryCatalogue:
     """Real hardcoded providers + plugin providers parsed from a faked daemon."""
 
     def test_a_plugin_daemon_failure_keeps_the_hardcoded_tools(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from tests.unit_tests.services.dify_builder.installed_tool_inventory import FakeToolDaemon, install_fake_daemon
+        from tests.helpers.installed_tool_inventory import FakeToolDaemon, install_fake_daemon
 
         install_fake_daemon(monkeypatch, FakeToolDaemon(fail_all=True))
 
@@ -638,7 +637,7 @@ class TestInstalledInventoryCatalogue:
         assert all(entry["plugin_id"] == "" for entry in entries)
 
     def test_entries_carry_the_provider_capability_metadata(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from tests.unit_tests.services.dify_builder.installed_tool_inventory import (
+        from tests.helpers.installed_tool_inventory import (
             FakeTool,
             FakeToolDaemon,
             install_fake_daemon,
@@ -673,7 +672,7 @@ class TestInstalledInventoryCatalogue:
         assert entry.get("provider_tags") == ["social", "productivity"]
 
     def test_routing_matches_a_tool_by_its_provider_capability_metadata(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from tests.unit_tests.services.dify_builder.installed_tool_inventory import (
+        from tests.helpers.installed_tool_inventory import (
             FakeTool,
             FakeToolDaemon,
             install_fake_daemon,

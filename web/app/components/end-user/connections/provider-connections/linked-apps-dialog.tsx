@@ -1,5 +1,3 @@
-'use client'
-
 import type { ConsumerAppResponse } from '@dify/contracts/api/web/types.gen'
 import type { EndUserConnection } from '../model'
 import { Button } from '@langgenius/dify-ui/button'
@@ -13,13 +11,14 @@ import {
   DialogTrigger,
 } from '@langgenius/dify-ui/dialog'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useId, useSyncExternalStore } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { getEndUserAppHref } from '@/app/components/end-user/app-link'
+import { useWebAppAuthSession } from '@/service/use-webapp-auth-session'
 import { webAppQuery } from '@/service/webapp'
-import { getWebAppAuthSessionSnapshot, subscribeWebAppAuthSession } from '@/service/webapp-auth'
+import { getErrorMessage } from '@/utils/error-message'
 
 type Props = {
   connection: EndUserConnection
@@ -62,11 +61,7 @@ function LinkedAppItem({ app }: { app: ConsumerAppResponse }) {
 
 function LinkedAppsContent({ connection }: { connection: EndUserConnection }) {
   const { t } = useTranslation(['app', 'common'])
-  const authSession = useSyncExternalStore(
-    subscribeWebAppAuthSession,
-    getWebAppAuthSessionSnapshot,
-    () => 0,
-  )
+  const authSession = useWebAppAuthSession()
   const input = (cursor: string | undefined) => ({
     params: { connection_key: connection.key },
     query: { limit: 20, cursor },
@@ -97,7 +92,7 @@ function LinkedAppsContent({ connection }: { connection: EndUserConnection }) {
       {apps.isError && (
         <div className="space-y-2">
           <p role="alert" className="system-sm-regular text-text-destructive">
-            {apps.error.message || t(($) => $['api.actionFailed'], { ns: 'common' })}
+            {getErrorMessage(apps.error) ?? t(($) => $['api.actionFailed'], { ns: 'common' })}
           </p>
           <Button onClick={() => apps.refetch()}>
             {t(($) => $['operation.retry'], { ns: 'common' })}

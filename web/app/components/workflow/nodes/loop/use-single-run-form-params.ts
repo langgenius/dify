@@ -5,7 +5,7 @@ import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import formatTracing from '@/app/components/workflow/run/utils/format-log'
 import { ValueType } from '@/app/components/workflow/types'
-import { useIsNodeInLoop, useWorkflow } from '../../hooks/use-workflow'
+import { useIsNodeInLoop, useWorkflowGraph } from '../../hooks/use-workflow'
 import {
   buildUsedOutVars,
   createInputVarValues,
@@ -39,7 +39,7 @@ const useSingleRunFormParams = ({
 
   const { isNodeInLoop } = useIsNodeInLoop(id)
 
-  const { getLoopNodeChildren, getBeforeNodesInSameBranch } = useWorkflow()
+  const { getLoopNodeChildren, getBeforeNodesInSameBranch } = useWorkflowGraph()
   const loopChildrenNodes = getLoopNodeChildren(id)
   const beforeNodes = getBeforeNodesInSameBranch(id)
   const canChooseVarNodes = useMemo(
@@ -82,7 +82,7 @@ const useSingleRunFormParams = ({
     [setRunInputData],
   )
 
-  const inputVarValues = useMemo(() => createInputVarValues(runInputData), [runInputData])
+  const inputVarValues = createInputVarValues(runInputData)
 
   const forms = useMemo(() => {
     const allInputs: ValueSelector[] = []
@@ -113,16 +113,13 @@ const useSingleRunFormParams = ({
     setInputVarValues,
   ])
 
-  const getDependentVars = useCallback(
-    () =>
-      getDependentVarsFromLoopPayload({
-        nodeId: id,
-        usedOutVars,
-        breakConditions: payload.break_conditions,
-        loopVariables: payload.loop_variables,
-      }),
-    [id, usedOutVars, payload.break_conditions, payload.loop_variables],
-  )
+  const getDependentVars = () =>
+    getDependentVarsFromLoopPayload({
+      nodeId: id,
+      usedOutVars,
+      breakConditions: payload.break_conditions,
+      loopVariables: payload.loop_variables,
+    })
 
   return {
     forms,

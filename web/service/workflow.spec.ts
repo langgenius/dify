@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { EnvironmentVariable } from '@/app/components/workflow/types'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { updateEnvironmentVariables } from './workflow'

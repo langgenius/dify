@@ -8,12 +8,13 @@ credentials are introduced. Original PostgreSQL remains business metadata only.
 
 import ssl
 from contextlib import suppress
-from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
-from services.knowledge_fs.text_store import TextIndexPendingError, TextPayload, TextPoint
+from cachetools.func import ttl_cache
+
+from services.knowledge_fs.text_store import TextIndexPendingError, TextPayload, TextPoint, TextResult
 from services.knowledge_fs.text_store_diagnostics import text_backend_stage
-from services.knowledge_fs.vector_store import VectorResult, VectorStoreUnavailableError
+from services.knowledge_fs.vector_store import VectorStoreUnavailableError
 
 if TYPE_CHECKING:
     import pymysql
@@ -21,8 +22,8 @@ if TYPE_CHECKING:
     from services.knowledge_fs.text_search_deadline import TextSearchDeadline
 
 
-@lru_cache(maxsize=128)
-def _sql_endpoint(cluster_id: str) -> tuple[str, int]:
+def resolve_tidb_sql_endpoint(cluster_id: str) -> tuple[str, int]:
+    """Resolve fresh SQL coordinates for a bound cluster, failing when cloud metadata is unavailable."""
     from dify_vdb_tidb_on_qdrant.tidb_service import TidbService
 
     from configs import dify_config
@@ -39,6 +40,10 @@ def _sql_endpoint(cluster_id: str) -> tuple[str, int]:
         raise VectorStoreUnavailableError("TiDB cluster endpoint metadata is unavailable")
     public = cluster["endpoints"]["public"]
     return str(public["host"]), int(public["port"])
+
+
+# Only the old HTTP bridge caches endpoint metadata here. Direct clients manage both cache tiers.
+_sql_endpoint = ttl_cache(maxsize=128, ttl=60)(resolve_tidb_sql_endpoint)
 
 
 class TidbTextStore:
@@ -157,7 +162,12 @@ class TidbTextStore:
                         raise TextIndexPendingError()
         return True
 
-    def execute(self, payload: TextPayload) -> VectorResult:
+    def execute(self, payload: TextPayload) -> TextResult:
+        """Execute one bounded operation against the tenant's ready multilingual index.
+
+        The server parses raw text. Only legacy indexes require all whitespace tokens.
+        A failed or unavailable index propagates its error instead of returning no hits.
+        """
         with text_backend_stage("index_check"):
             if not self._ensure(payload):
                 return {"points": [], "matches": []}
@@ -174,20 +184,21 @@ class TidbTextStore:
                 return {"points": self._get(payload), "matches": []}
             elif payload.operation == "search":
                 placeholders = ",".join(["%s"] * len(payload.ids))
-                # FTS_MATCH_WORD ranks with OR semantics. Preserve KnowledgeFS's
-                # all-terms matching before top-k using exact normalized token boundaries.
-                terms = sorted(set(payload.query.split()))
-                patterns = [
-                    "% " + term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + " %" for term in terms
-                ]
-                token_filter = " AND ".join(["CONCAT(' ',text,' ') LIKE %s ESCAPE '!'" for _ in terms])
+                token_filter = ""
+                patterns: list[str] = []
+                if payload.text_format is None:
+                    terms = sorted(set(payload.query.split()))
+                    patterns = [
+                        "% " + term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + " %" for term in terms
+                    ]
+                    token_filter = " AND CONCAT(' ',text,' ') LIKE %s ESCAPE '!'" * len(terms)
                 # TiDB otherwise picks Batch_Point_Get for the authorized UUID list;
                 # that TiKV plan cannot execute FTS_MATCH_WORD (error 1815).
                 cursor.execute(
                     f"SELECT /*+ READ_FROM_STORAGE(TIFLASH[{name}]) {self._search_timeout_hint()} */ "
                     "id, fts_match_word(%s,text) AS score "
                     f"FROM `{name}` IGNORE INDEX (PRIMARY) WHERE fts_match_word(%s,text) "
-                    f"AND id IN ({placeholders}) AND {token_filter} ORDER BY score DESC LIMIT %s",
+                    f"AND id IN ({placeholders}){token_filter} ORDER BY score DESC, id LIMIT %s",
                     (payload.query, payload.query, *payload.ids, *patterns, payload.limit),
                 )
                 return {

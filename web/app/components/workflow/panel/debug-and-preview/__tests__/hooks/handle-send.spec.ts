@@ -129,10 +129,8 @@ describe('useChat – handleSend', () => {
     expect(remoteFile!.url).toBe('https://example.com/img.png')
   })
 
-  it('should abort previous workflowEventsAbortController before sending', () => {
-    const controller = new AbortController()
-    handleRun.mockImplementation((_params, callbacks) => {
-      callbacks!.getAbortController!(controller)
+  it('retires the previous response when sending another message', () => {
+    handleRun.mockImplementationOnce((_params, callbacks) => {
       void callbacks!.onCompleted!(false)
     })
 
@@ -142,14 +140,14 @@ describe('useChat – handleSend', () => {
       result.current.handleSend({ query: 'first' }, {})
     })
 
-    handleRun.mockImplementation((_params, callbacks) => {
-      callbacks!.getAbortController!(new AbortController())
-    })
+    const previous = handleRun.mock.lastCall?.[1]?.ownerSignal
+    expect(previous?.aborted).toBe(false)
 
     act(() => {
       result.current.handleSend({ query: 'second' }, {})
     })
 
-    expect(controller.signal.aborted).toBe(true)
+    expect(previous?.aborted).toBe(true)
+    expect(handleRun.mock.lastCall?.[1]?.ownerSignal?.aborted).toBe(false)
   })
 })

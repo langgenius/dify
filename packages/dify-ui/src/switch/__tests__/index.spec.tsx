@@ -193,7 +193,7 @@ describe('accessibility', () => {
         </Field>
         <Switch aria-label="Disabled switch" checked={false} disabled />
         <Switch aria-label="Loading switch" size="lg" checked loading />
-        <SwitchSkeleton size="md" aria-hidden="true" />
+        <SwitchSkeleton size="md" />
       </div>
     ))
   })

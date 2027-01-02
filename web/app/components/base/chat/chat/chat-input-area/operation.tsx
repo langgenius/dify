@@ -5,7 +5,6 @@ import type { FileUpload } from '@/app/components/base/features/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import FileUploaderInChatInput from '@/app/components/base/file-uploader/file-uploader-in-chat-input'
 
@@ -83,4 +82,4 @@ const Operation = ({
 }
 Operation.displayName = 'Operation'
 
-export default memo(Operation)
+export default Operation

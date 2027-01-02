@@ -21,7 +21,7 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   editorAppIdAtom,
@@ -109,38 +109,29 @@ function BlockSelector({
   const selectorDisabled = disabled || (appId !== undefined && !isGraphReady)
   useEffect(() => collaborationManager.onGraphReadyChange(setIsGraphReady), [])
   const open = openFromProps === undefined ? localOpen : openFromProps
-  const handleOpenChange = useCallback(
-    (newOpen: boolean, details?: PopoverChangeEventDetails) => {
-      if (newOpen && selectorDisabled) return
+  const handleOpenChange = (newOpen: boolean, details?: PopoverChangeEventDetails) => {
+    if (newOpen && selectorDisabled) return
 
-      setLocalOpen(newOpen)
-      if (onOpenChange) onOpenChange(newOpen, details)
-    },
-    [selectorDisabled, onOpenChange],
-  )
+    setLocalOpen(newOpen)
+    if (onOpenChange) onOpenChange(newOpen, details)
+  }
 
-  const handleTrigger = useCallback<MouseEventHandler<HTMLElement>>((e) => {
+  const handleTrigger: MouseEventHandler<HTMLElement> = (e) => {
     e.stopPropagation()
-  }, [])
-  const handlePopupClick = useCallback<MouseEventHandler<HTMLDivElement>>((event) => {
+  }
+  const handlePopupClick: MouseEventHandler<HTMLDivElement> = (event) => {
     event.stopPropagation()
-  }, [])
+  }
 
-  const handleSelect = useCallback<OnSelectBlock>(
-    (type, pluginDefaultValue) => {
-      if (selectorDisabled) return
-      handleOpenChange(false)
-      onSelect(type, pluginDefaultValue)
-    },
-    [selectorDisabled, handleOpenChange, onSelect],
-  )
+  const handleSelect: OnSelectBlock = (type, pluginDefaultValue) => {
+    if (selectorDisabled) return
+    handleOpenChange(false)
+    onSelect(type, pluginDefaultValue)
+  }
 
-  const handlePopupKeyDown = useCallback(
-    (event: KeyboardEvent) => {
-      if (isolateKeyboardEvents) event.stopPropagation()
-    },
-    [isolateKeyboardEvents],
-  )
+  const handlePopupKeyDown = (event: KeyboardEvent) => {
+    if (isolateKeyboardEvents) event.stopPropagation()
+  }
 
   const triggerControl = trigger ? (
     <PopoverTrigger
@@ -345,4 +336,4 @@ export function BlockSelectorContent({
   )
 }
 
-export default memo(BlockSelector)
+export default BlockSelector

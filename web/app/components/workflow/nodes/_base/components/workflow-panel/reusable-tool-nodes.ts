@@ -9,6 +9,7 @@ type ReusableToolNodesParams = {
   nodes: Node[]
   nodeId: string
   toolIcon?: Collection['icon']
+  showAppUserAuth: boolean
 }
 
 const isToolNode = (node: Node | undefined): node is Node<ToolNodeType> =>
@@ -22,6 +23,7 @@ export const getReusableToolNodes = ({
   nodes,
   nodeId,
   toolIcon,
+  showAppUserAuth,
 }: ReusableToolNodesParams): ReusableNode[] => {
   const currentNode = nodes.find((node) => node.id === nodeId)
   if (!isToolNode(currentNode)) return []
@@ -29,6 +31,7 @@ export const getReusableToolNodes = ({
   return nodes.flatMap((node) => {
     if (node.id === nodeId || !isToolNode(node) || !isSameProvider(currentNode, node)) return []
     const sourceMode = getToolAuthorizationTab(node.data)
+    if (!showAppUserAuth && sourceMode === 'app-user-auth') return []
     return [
       {
         id: node.id,

@@ -21,7 +21,7 @@ const NodeErrorFallback = ({ onRetry }: { onRetry: () => void }) => {
         </span>
       </div>
       <div className="flex justify-end">
-        <Button variant="secondary" size="small" onClick={onRetry}>
+        <Button variant="secondary" size="sm" onClick={onRetry}>
           {t(($) => $['errorBoundary.tryAgain'], { ns: 'common' })}
         </Button>
       </div>
@@ -35,7 +35,7 @@ const NodeContent = (props: NodeProps) => {
 
   return (
     <BaseNode id={props.id} data={props.data}>
-      <NodeComponent />
+      <NodeComponent id={props.id} data={nodeData} />
     </BaseNode>
   )
 }

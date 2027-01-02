@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeBaseOption } from './knowledge-base-options'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
@@ -114,7 +112,7 @@ export function KnowledgeBasePicker({
         {hasMore && (
           <div className="flex justify-center p-2">
             <Button
-              size="small"
+              size="sm"
               variant="ghost"
               disabled={disabled}
               loading={loadingMore}

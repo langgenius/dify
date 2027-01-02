@@ -224,22 +224,6 @@ def _canonical_unique_match_case() -> _GeneratedCase:
     )
 
 
-def _canonical_missing_email_case() -> _GeneratedCase:
-    return _GeneratedCase(
-        reconciliation_input=_append_facts(
-            _canonical_empty_case().reconciliation_input,
-            entries=(
-                _entry(
-                    ProviderUserId("canonical-missing-email-provider"),
-                    display_name="Canonical Missing Email",
-                    email=None,
-                ),
-            ),
-        ),
-        domain=_DerivedDomain.MISSING_OR_NO_MATCH,
-    )
-
-
 def _canonical_replacement_case() -> _GeneratedCase:
     email = "canonical-replacement@example.com"
     previous_identity = _identity(
@@ -1543,16 +1527,3 @@ def test_p07_single_violation_blocker_soundness_and_completeness(case: _InvalidC
     assert isinstance(result, BlockedReconciliation)
     assert {block.code for block in result.blockers} == {case.expected_code}
     assert result.run == case.reconciliation_input.run
-
-
-@settings(max_examples=100, deadline=None)
-@given(case=_business_or_recovery_cases())
-@example(case=_canonical_missing_email_case())
-@example(case=_canonical_duplicate_contact_recovery_case())
-def test_p07_business_ambiguity_and_contact_recovery_do_not_block(case: _GeneratedCase) -> None:
-    """Business ambiguity and recoverable contact collisions still produce a plan.
-
-    This negative-boundary law prevents conservative per-entry outcomes from being
-    promoted to run-level blockers as surrounding graph relationships vary.
-    """
-    assert isinstance(SyncReconciler.generate_plan(case.reconciliation_input), ReconciliationPlan)

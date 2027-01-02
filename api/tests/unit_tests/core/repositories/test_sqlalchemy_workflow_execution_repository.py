@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -12,7 +13,7 @@ from core.repositories.celery_workflow_execution_repository import CeleryWorkflo
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.file_reference import build_file_reference
-from enums.creator import CreatorUserRole as _sqlalchemy_workflow_execution_repository_CreatorUserRole
+from enums.creator import CreatorUserRole
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.repositories.logstore_api_workflow_node_execution_repository import (
     LogstoreAPIWorkflowNodeExecutionRepository,
@@ -22,26 +23,19 @@ from extensions.logstore.repositories.logstore_workflow_execution_repository imp
 from extensions.logstore.repositories.logstore_workflow_node_execution_repository import (
     LogstoreWorkflowNodeExecutionRepository,
 )
-from graphon.entities import WorkflowExecution as _sqlalchemy_workflow_execution_repository_WorkflowExecution
-from graphon.entities import WorkflowNodeExecution
+from graphon.entities import WorkflowExecution, WorkflowNodeExecution
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
 from libs.datetime_utils import naive_utc_now
 from models import Account, EndUser, Tenant, WorkflowRun
-from models.enums import CreatorUserRole as _workflow_control_persistence_CreatorUserRole
 from models.enums import EndUserType, WorkflowRunTriggeredFrom
 from models.tools import ToolFile
 from models.workflow import WorkflowNodeExecutionTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.entities.workflow_execution import WorkflowExecution as TimedWorkflowExecution
-from repositories.entities.workflow_execution import (
-    WorkflowExecution as _workflow_control_persistence_WorkflowExecution,
-)
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow_run_control import apply_workflow_stop_to_node
 from services.file_adapters import build_file_service
 from tasks.workflow_execution_tasks import _update_workflow_run_from_execution
-
-TABLES = (WorkflowRun,)
 
 RESOURCE_TENANT_ID = "resource-tenant-id"
 
@@ -56,20 +50,43 @@ def _make_account(*, tenant_id: str | None = None) -> Account:
     return account
 
 
+def _make_end_user() -> EndUser:
+    return EndUser(
+        id=str(uuid4()),
+        tenant_id=str(uuid4()),
+        app_id=None,
+        type=EndUserType.SERVICE_API,
+        external_user_id=None,
+        name="Repository End User",
+        session_id=str(uuid4()),
+    )
+
+
+def _repository(
+    session_factory: sessionmaker[Session] | Engine,
+    user: Account | EndUser,
+    *,
+    tenant_id: str = RESOURCE_TENANT_ID,
+    app_id: str | None = "test_app",
+    triggered_from: WorkflowRunTriggeredFrom | None = WorkflowRunTriggeredFrom.APP_RUN,
+) -> SQLAlchemyWorkflowExecutionRepository:
+    return SQLAlchemyWorkflowExecutionRepository(
+        session_factory=session_factory,
+        tenant_id=tenant_id,
+        user=user,
+        app_id=app_id,
+        triggered_from=triggered_from,
+    )
+
+
 class TestSqlalchemyWorkflowExecutionRepositoryCases:
     @staticmethod
     def test_save_terminal_workflow_result_with_tool_reference_in_text(
         sqlite_session_factory: sessionmaker[Session],
         account: Account,
-        sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
+        sample_workflow_execution: WorkflowExecution,
     ) -> None:
-        repository = SQLAlchemyWorkflowExecutionRepository(
-            session_factory=sqlite_session_factory,
-            tenant_id=RESOURCE_TENANT_ID,
-            user=account,
-            app_id="app-1",
-            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-        )
+        repository = _repository(sqlite_session_factory, account, app_id="app-1")
         repository.save_synchronously(
             sample_workflow_execution.model_copy(
                 update={"status": WorkflowExecutionStatus.RUNNING, "finished_at": None, "outputs": {}}
@@ -99,15 +116,9 @@ class TestSqlalchemyWorkflowExecutionRepositoryCases:
     def test_save_preserves_accumulated_duration_without_double_counting(
         sqlite_session_factory: sessionmaker[Session],
         account: Account,
-        sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
+        sample_workflow_execution: WorkflowExecution,
     ) -> None:
-        repository = SQLAlchemyWorkflowExecutionRepository(
-            session_factory=sqlite_session_factory,
-            tenant_id=RESOURCE_TENANT_ID,
-            user=account,
-            app_id="app-1",
-            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-        )
+        repository = _repository(sqlite_session_factory, account, app_id="app-1")
         execution = TimedWorkflowExecution(
             **(
                 sample_workflow_execution.model_dump()
@@ -148,22 +159,9 @@ class TestSqlalchemyWorkflowExecutionRepositoryCases:
 
     @staticmethod
     @pytest.fixture
-    def end_user() -> EndUser:
-        return EndUser(
-            id=str(uuid4()),
-            tenant_id=str(uuid4()),
-            app_id=None,
-            type=EndUserType.SERVICE_API,
-            external_user_id=None,
-            name="Repository End User",
-            session_id=str(uuid4()),
-        )
-
-    @staticmethod
-    @pytest.fixture
-    def sample_workflow_execution() -> _sqlalchemy_workflow_execution_repository_WorkflowExecution:
+    def sample_workflow_execution() -> WorkflowExecution:
         """Sample WorkflowExecution for testing."""
-        return _sqlalchemy_workflow_execution_repository_WorkflowExecution(
+        return WorkflowExecution(
             id_=str(uuid4()),
             workflow_id=str(uuid4()),
             workflow_type=WorkflowType.WORKFLOW,
@@ -181,90 +179,17 @@ class TestSqlalchemyWorkflowExecutionRepositoryCases:
         )
 
     class TestSQLAlchemyWorkflowExecutionRepository:
-        def test_init_with_sessionmaker(self, sqlite_session_factory: sessionmaker[Session], account: Account) -> None:
-            app_id = "test_app_id"
-            triggered_from = WorkflowRunTriggeredFrom.APP_RUN
-
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id=app_id,
-                triggered_from=triggered_from,
-            )
-
-            assert repo._session_factory is sqlite_session_factory
-            assert repo._tenant_id == RESOURCE_TENANT_ID
-            assert repo._app_id == app_id
-            assert repo._triggered_from == triggered_from
-            assert repo._creator_user_id == account.id
-            assert repo._creator_user_role == _sqlalchemy_workflow_execution_repository_CreatorUserRole.ACCOUNT
-
-        def test_init_with_engine(self, sqlite_engine: Engine, account: Account) -> None:
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_engine,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id="test_app_id",
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            )
-
-            assert isinstance(repo._session_factory, sessionmaker)
-            assert repo._session_factory.kw["bind"] is sqlite_engine
-
         def test_init_no_tenant_id(self, sqlite_session_factory: sessionmaker[Session]) -> None:
-            user = _make_account()
-
             with pytest.raises(ValueError, match="tenant_id is required"):
-                SQLAlchemyWorkflowExecutionRepository(
-                    session_factory=sqlite_session_factory,
-                    tenant_id="",
-                    user=user,
-                    app_id=None,
-                    triggered_from=None,
-                )
+                _repository(sqlite_session_factory, _make_account(), tenant_id="", app_id=None, triggered_from=None)
 
-        def test_init_uses_resource_tenant_when_account_has_no_current_tenant(
-            self, sqlite_session_factory: sessionmaker[Session]
-        ) -> None:
-            user = _make_account()
-
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=user,
-                app_id="test-app",
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            )
-
-            assert repo._tenant_id == RESOURCE_TENANT_ID
-            assert repo._creator_user_id == user.id
-
-        def test_init_with_end_user(self, sqlite_session_factory: sessionmaker[Session], end_user: EndUser) -> None:
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=end_user,
-                app_id=None,
-                triggered_from=None,
-            )
-            assert repo._tenant_id == RESOURCE_TENANT_ID
-            assert repo._creator_user_role == _sqlalchemy_workflow_execution_repository_CreatorUserRole.END_USER
-
-        @pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
         def test_to_domain_model(
             self,
             sqlite_session_factory: sessionmaker[Session],
             sqlite_session: Session,
             account: Account,
         ) -> None:
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id=None,
-                triggered_from=None,
-            )
+            repo = _repository(sqlite_session_factory, account, app_id=None, triggered_from=None)
 
             tenant_id = account.current_tenant_id
             assert tenant_id is not None
@@ -285,7 +210,7 @@ class TestSqlalchemyWorkflowExecutionRepositoryCases:
                 total_tokens=50,
                 total_steps=3,
                 exceptions_count=1,
-                created_by_role=_sqlalchemy_workflow_execution_repository_CreatorUserRole.ACCOUNT,
+                created_by_role=CreatorUserRole.ACCOUNT,
                 created_by=account.id,
                 finished_at=datetime.now(UTC),
             )
@@ -304,47 +229,13 @@ class TestSqlalchemyWorkflowExecutionRepositoryCases:
             assert domain_model.inputs == {"in": "val"}
             assert domain_model.error_message == "some error"
 
-        def test_to_db_model(
-            self,
-            sqlite_session_factory: sessionmaker[Session],
-            account: Account,
-            sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
-        ) -> None:
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id="test_app",
-                triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
-            )
-
-            # Make elapsed time deterministic to avoid flaky tests
-            sample_workflow_execution.started_at = datetime(2023, 1, 1, 0, 0, 0, tzinfo=UTC)
-            sample_workflow_execution.finished_at = datetime(2023, 1, 1, 0, 0, 10, tzinfo=UTC)
-
-            db_model = repo._to_db_model(sample_workflow_execution)
-
-            assert db_model.id == sample_workflow_execution.id_
-            assert db_model.tenant_id == repo._tenant_id
-            assert db_model.app_id == "test_app"
-            assert db_model.triggered_from == WorkflowRunTriggeredFrom.DEBUGGING
-            assert db_model.status == sample_workflow_execution.status.value
-            assert db_model.total_tokens == sample_workflow_execution.total_tokens
-            assert db_model.elapsed_time == 10.0
-
         def test_to_db_model_edge_cases(
             self,
             sqlite_session_factory: sessionmaker[Session],
             account: Account,
-            sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
+            sample_workflow_execution: WorkflowExecution,
         ) -> None:
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id="test_app",
-                triggered_from=WorkflowRunTriggeredFrom.DEBUGGING,
-            )
+            repo = _repository(sqlite_session_factory, account, triggered_from=WorkflowRunTriggeredFrom.DEBUGGING)
             # Falsy payloads are what a real execution carries before anything has
             # been populated; the conversion must still degrade them to NULL columns.
             sample_workflow_execution.graph = {}
@@ -365,15 +256,9 @@ class TestSqlalchemyWorkflowExecutionRepositoryCases:
             self,
             sqlite_session_factory: sessionmaker[Session],
             account: Account,
-            sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
+            sample_workflow_execution: WorkflowExecution,
         ) -> None:
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id=None,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            )
+            repo = _repository(sqlite_session_factory, account, app_id=None)
 
             db_model = repo._to_db_model(sample_workflow_execution)
             assert not hasattr(db_model, "app_id") or db_model.app_id is None
@@ -383,15 +268,9 @@ class TestSqlalchemyWorkflowExecutionRepositoryCases:
             self,
             sqlite_session_factory: sessionmaker[Session],
             account: Account,
-            sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
+            sample_workflow_execution: WorkflowExecution,
         ) -> None:
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id=None,
-                triggered_from=None,
-            )
+            repo = _repository(sqlite_session_factory, account, app_id=None, triggered_from=None)
 
             with pytest.raises(ValueError, match="triggered_from is required"):
                 repo._to_db_model(sample_workflow_execution)
@@ -399,19 +278,13 @@ class TestSqlalchemyWorkflowExecutionRepositoryCases:
         def test_to_db_model_requires_created_by(
             self,
             sqlite_session_factory: sessionmaker[Session],
-            sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
+            sample_workflow_execution: WorkflowExecution,
         ) -> None:
             # A freshly built Account without a persisted id is a state the
             # application really reaches, and the guard must reject it.
             id_less_creator = _make_account()
             id_less_creator.id = ""
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=id_less_creator,
-                app_id=None,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            )
+            repo = _repository(sqlite_session_factory, id_less_creator, app_id=None)
 
             with pytest.raises(ValueError, match="created_by is required"):
                 repo._to_db_model(sample_workflow_execution)
@@ -420,16 +293,10 @@ class TestSqlalchemyWorkflowExecutionRepositoryCases:
             self,
             sqlite_session_factory: sessionmaker[Session],
             account: Account,
-            sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
+            sample_workflow_execution: WorkflowExecution,
             monkeypatch: pytest.MonkeyPatch,
         ) -> None:
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id=None,
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            )
+            repo = _repository(sqlite_session_factory, account, app_id=None)
             # The constructor derives the role from the user type, so the defensive
             # guard is reached by clearing the derived value on a built repository.
             monkeypatch.setattr(repo, "_creator_user_role", None)
@@ -437,75 +304,86 @@ class TestSqlalchemyWorkflowExecutionRepositoryCases:
             with pytest.raises(ValueError, match="created_by_role is required"):
                 repo._to_db_model(sample_workflow_execution)
 
-        @pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
-        def test_save(
+        @pytest.mark.parametrize(
+            ("make_user", "tenant_id", "app_id", "from_engine", "triggered_from", "created_by_role"),
+            [
+                pytest.param(
+                    lambda: _make_account(tenant_id="current-tenant"),
+                    "tenant-a",
+                    "app-a",
+                    False,
+                    WorkflowRunTriggeredFrom.APP_RUN,
+                    CreatorUserRole.ACCOUNT,
+                    id="account-in-another-workspace",
+                ),
+                pytest.param(
+                    _make_account,
+                    "tenant-b",
+                    "app-b",
+                    True,
+                    WorkflowRunTriggeredFrom.DEBUGGING,
+                    CreatorUserRole.ACCOUNT,
+                    id="account-without-current-workspace-on-engine",
+                ),
+                pytest.param(
+                    _make_end_user,
+                    "tenant-c",
+                    "app-c",
+                    False,
+                    WorkflowRunTriggeredFrom.APP_RUN,
+                    CreatorUserRole.END_USER,
+                    id="end-user",
+                ),
+            ],
+        )
+        def test_save_stores_the_execution_for_the_resource_owner(
             self,
+            sqlite_engine: Engine,
             sqlite_session_factory: sessionmaker[Session],
-            sqlite_session: Session,
-            account: Account,
-            sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
+            sample_workflow_execution: WorkflowExecution,
+            make_user: Callable[[], Account | EndUser],
+            tenant_id: str,
+            app_id: str,
+            from_engine: bool,
+            triggered_from: WorkflowRunTriggeredFrom,
+            created_by_role: CreatorUserRole,
         ) -> None:
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id="test_app",
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            user = make_user()
+            user_id = user.id
+            sample_workflow_execution.started_at = datetime(2023, 1, 1, 0, 0, 0, tzinfo=UTC)
+            sample_workflow_execution.finished_at = datetime(2023, 1, 1, 0, 0, 10, tzinfo=UTC)
+            repo = _repository(
+                sqlite_engine if from_engine else sqlite_session_factory,
+                user,
+                tenant_id=tenant_id,
+                app_id=app_id,
+                triggered_from=triggered_from,
             )
 
             repo.save(sample_workflow_execution)
 
-            persisted_model = sqlite_session.get(WorkflowRun, sample_workflow_execution.id_)
-            assert persisted_model is not None
-            assert persisted_model.tenant_id == RESOURCE_TENANT_ID
-            assert persisted_model.inputs_dict == sample_workflow_execution.inputs
-            assert persisted_model.outputs_dict == sample_workflow_execution.outputs
+            with sqlite_session_factory() as session:
+                stored = session.get(WorkflowRun, sample_workflow_execution.id_)
+                assert stored is not None
+                assert (stored.tenant_id, stored.app_id, stored.triggered_from) == (tenant_id, app_id, triggered_from)
+                assert (stored.created_by, stored.created_by_role) == (user_id, created_by_role)
+                assert stored.status == WorkflowExecutionStatus.SUCCEEDED
+                assert stored.inputs_dict == {"input1": "value1"}
+                assert stored.outputs_dict == {"output1": "result1"}
+                assert stored.total_tokens == 100
+                assert stored.elapsed_time == 10.0
+                assert stored.created_at == datetime(2023, 1, 1, 0, 0, 0)
+                assert stored.finished_at == datetime(2023, 1, 1, 0, 0, 10)
+            assert repo._execution_cache[sample_workflow_execution.id_].id == sample_workflow_execution.id_
 
-            # Check cache
-            assert sample_workflow_execution.id_ in repo._execution_cache
-            cached_model = repo._execution_cache[sample_workflow_execution.id_]
-            assert cached_model.id == sample_workflow_execution.id_
-
-        @pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
-        def test_save_uses_execution_started_at_when_record_does_not_exist(
-            self,
-            sqlite_session_factory: sessionmaker[Session],
-            sqlite_session: Session,
-            account: Account,
-            sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
-        ) -> None:
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id="test_app",
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            )
-
-            started_at = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
-            sample_workflow_execution.started_at = started_at
-
-            repo.save(sample_workflow_execution)
-
-            persisted_model = sqlite_session.get(WorkflowRun, sample_workflow_execution.id_)
-            assert persisted_model is not None
-            assert persisted_model.created_at == started_at.replace(tzinfo=None)
-
-        @pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
         def test_save_preserves_existing_created_at_when_record_already_exists(
             self,
             sqlite_session_factory: sessionmaker[Session],
             sqlite_session: Session,
             account: Account,
-            sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
+            sample_workflow_execution: WorkflowExecution,
         ) -> None:
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id="test_app",
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            )
+            repo = _repository(sqlite_session_factory, account)
 
             execution_id = sample_workflow_execution.id_
             existing_created_at = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
@@ -520,32 +398,19 @@ class TestSqlalchemyWorkflowExecutionRepositoryCases:
             assert persisted_model is not None
             assert persisted_model.created_at == existing_created_at.replace(tzinfo=None)
 
-        @pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
         def test_save_rejects_execution_owned_by_another_tenant(
             self,
             sqlite_session_factory: sessionmaker[Session],
             sqlite_session: Session,
             account: Account,
-            sample_workflow_execution: _sqlalchemy_workflow_execution_repository_WorkflowExecution,
+            sample_workflow_execution: WorkflowExecution,
         ) -> None:
             other_tenant_id = str(uuid4())
             other_account = _make_account(tenant_id=str(uuid4()))
-            other_repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=other_tenant_id,
-                user=other_account,
-                app_id="test_app",
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            )
+            other_repo = _repository(sqlite_session_factory, other_account, tenant_id=other_tenant_id)
             other_repo.save(sample_workflow_execution)
 
-            repo = SQLAlchemyWorkflowExecutionRepository(
-                session_factory=sqlite_session_factory,
-                tenant_id=RESOURCE_TENANT_ID,
-                user=account,
-                app_id="test_app",
-                triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
-            )
+            repo = _repository(sqlite_session_factory, account)
             with pytest.raises(ValueError, match="Unauthorized access to workflow run"):
                 repo.save(sample_workflow_execution)
 
@@ -598,7 +463,7 @@ class TestWorkflowControlPersistenceCases:
         )
         if isinstance(repository, LogstoreWorkflowExecutionRepository):
             repository._enable_dual_write = False
-        execution = _workflow_control_persistence_WorkflowExecution(
+        execution = TimedWorkflowExecution(
             id_="run-1",
             workflow_id="workflow-1",
             workflow_type=WorkflowType.WORKFLOW,
@@ -616,7 +481,7 @@ class TestWorkflowControlPersistenceCases:
             assert run is not None
             assert run.task_id == "task-1"
             assert (run.created_by_role, run.created_by) == (
-                _workflow_control_persistence_CreatorUserRole.ACCOUNT,
+                CreatorUserRole.ACCOUNT,
                 "account-1",
             )
         execution.status = WorkflowExecutionStatus.PAUSED
@@ -666,7 +531,7 @@ class TestWorkflowControlPersistenceCases:
             triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
         )
         sql.save_synchronously(
-            _workflow_control_persistence_WorkflowExecution(
+            TimedWorkflowExecution(
                 id_="run-1",
                 workflow_id="workflow-1",
                 workflow_type=WorkflowType.WORKFLOW,
@@ -706,7 +571,7 @@ class TestWorkflowControlPersistenceCases:
     ) -> None:
         user = Account(name="Test", email="test@example.com")
         user.id = "account-1"
-        run = _workflow_control_persistence_WorkflowExecution(
+        run = TimedWorkflowExecution(
             accumulated_elapsed_time=3.5,
             id_="run-1",
             workflow_id="workflow-1",
@@ -847,7 +712,7 @@ class TestWorkflowControlPersistenceCases:
             triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
             version="1",
             status=WorkflowExecutionStatus.STOPPED,
-            created_by_role=_workflow_control_persistence_CreatorUserRole.ACCOUNT,
+            created_by_role=CreatorUserRole.ACCOUNT,
             created_by="account-1",
             error="User requested stop",
             finished_at=finished_at,

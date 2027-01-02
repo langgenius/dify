@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { MutationFilters } from '@tanstack/react-query'
 import type { PublishedWorkflow } from '../shared/utils'

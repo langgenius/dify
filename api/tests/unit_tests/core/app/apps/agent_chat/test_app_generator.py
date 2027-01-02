@@ -8,7 +8,7 @@ import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 from sqlalchemy.orm import Session
 
 from core.app.apps.agent_chat.app_generator import AgentChatAppGenerator
@@ -136,43 +136,30 @@ def _raise_in_runner(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
 
 
 class TestAgentChatAppGeneratorGenerate:
-    def test_generate_rejects_blocking_mode(self, generator: AgentChatAppGenerator, sqlite_session: Session) -> None:
-        app_model = _app()
-        user = _account()
-        with pytest.raises(ValueError, match="Agent Chat App does not support blocking mode"):
+    @pytest.mark.parametrize(
+        ("args", "streaming", "message"),
+        [
+            pytest.param({}, False, "Agent Chat App does not support blocking mode", id="blocking"),
+            pytest.param({"inputs": {}}, True, "query is required", id="missing-query"),
+            pytest.param({"query": 123, "inputs": {}}, True, "query must be a string", id="non-string-query"),
+        ],
+    )
+    def test_generate_rejects_invalid_request(
+        self,
+        generator: AgentChatAppGenerator,
+        sqlite_session: Session,
+        args: dict[str, JsonValue],
+        streaming: bool,
+        message: str,
+    ) -> None:
+        with pytest.raises(ValueError, match=f"^{message}$"):
             generator.generate(
                 session=sqlite_session,
-                app_model=app_model,
-                user=user,
-                args={},
+                app_model=_app(),
+                user=_account(),
+                args=args,
                 invoke_from=InvokeFrom.WEB_APP,
-                streaming=False,
-            )
-
-    def test_generate_requires_query(self, generator: AgentChatAppGenerator, sqlite_session: Session) -> None:
-        app_model = _app()
-        user = _account()
-        with pytest.raises(ValueError, match="query is required"):
-            generator.generate(
-                session=sqlite_session,
-                app_model=app_model,
-                user=user,
-                args={"inputs": {}},
-                invoke_from=InvokeFrom.WEB_APP,
-                streaming=True,
-            )
-
-    def test_generate_rejects_non_string_query(self, generator: AgentChatAppGenerator, sqlite_session: Session) -> None:
-        app_model = _app()
-        user = _account()
-        with pytest.raises(ValueError, match="query must be a string"):
-            generator.generate(
-                session=sqlite_session,
-                app_model=app_model,
-                user=user,
-                args={"query": 123, "inputs": {}},
-                invoke_from=InvokeFrom.WEB_APP,
-                streaming=True,
+                streaming=streaming,
             )
 
     def test_generate_override_requires_debugger(
@@ -403,56 +390,33 @@ class TestAgentChatAppGeneratorWorker:
         assert agent_queue_manager._q.empty()
 
     @pytest.mark.parametrize(
-        "error",
+        ("error", "debug", "logged"),
         [
-            InvokeAuthorizationError("bad"),
-            ValidationError.from_exception_data("TestModel", []),
-            ValueError("bad"),
-            Exception("bad"),
+            (InvokeAuthorizationError("bad"), False, []),
+            (ValidationError.from_exception_data("TestModel", []), False, ["Validation Error when generating"]),
+            (ValueError("bad"), False, []),
+            (ValueError("bad"), True, ["Error when generating"]),
+            (Exception("bad"), False, ["Unknown Error when generating"]),
         ],
+        ids=["authorization", "validation", "value", "value-debug", "unknown"],
     )
     def test_generate_worker_publishes_errors(
         self,
         generator: AgentChatAppGenerator,
         monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
         error: Exception,
+        debug: bool,
+        logged: list[str],
         agent_generate_entity: AgentChatAppGenerateEntity,
         agent_queue_manager: MessageBasedAppQueueManager,
         agent_runtime_app: Flask,
     ) -> None:
         _raise_in_runner(monkeypatch, error)
+        apply_config_overrides(monkeypatch, DEBUG=debug)
+        logger_name = "core.app.apps.agent_chat.app_generator"
 
-        generator._generate_worker(
-            flask_app=agent_runtime_app,
-            context=contextvars.copy_context(),
-            application_generate_entity=agent_generate_entity,
-            queue_manager=agent_queue_manager,
-            conversation_id="conv",
-            message_id="msg",
-        )
-
-        messages = list(agent_queue_manager.listen())
-        assert len(messages) == 1
-        assert isinstance(messages[0].event, QueueErrorEvent)
-        assert isinstance(messages[0].event.error, type(error))
-        if isinstance(error, InvokeAuthorizationError):
-            assert str(messages[0].event.error) == "Incorrect API key provided"
-        else:
-            assert messages[0].event.error is error
-
-    def test_generate_worker_logs_value_error_when_debug(
-        self,
-        generator: AgentChatAppGenerator,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-        agent_generate_entity: AgentChatAppGenerateEntity,
-        agent_queue_manager: MessageBasedAppQueueManager,
-        agent_runtime_app: Flask,
-    ) -> None:
-        _raise_in_runner(monkeypatch, ValueError("bad"))
-        apply_config_overrides(monkeypatch, DEBUG=True)
-
-        with caplog.at_level(logging.ERROR, logger="core.app.apps.agent_chat.app_generator"):
+        with caplog.at_level(logging.ERROR, logger=logger_name):
             generator._generate_worker(
                 flask_app=agent_runtime_app,
                 context=contextvars.copy_context(),
@@ -462,8 +426,14 @@ class TestAgentChatAppGeneratorWorker:
                 message_id="msg",
             )
 
-        assert "Error when generating" in caplog.messages
+        assert [record for record in caplog.record_tuples if record[0] == logger_name] == [
+            (logger_name, logging.ERROR, text) for text in logged
+        ]
         messages = list(agent_queue_manager.listen())
         assert len(messages) == 1
         assert isinstance(messages[0].event, QueueErrorEvent)
-        assert isinstance(messages[0].event.error, ValueError)
+        assert isinstance(messages[0].event.error, type(error))
+        if isinstance(error, InvokeAuthorizationError):
+            assert str(messages[0].event.error) == "Incorrect API key provided"
+        else:
+            assert messages[0].event.error is error

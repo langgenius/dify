@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, load_only, sessionmaker
 
 from configs import dify_config
 from core.app.file_access import DatabaseFileAccessController
+from core.logging import security_audit
 from core.model_manager import ModelManager
 from core.rag.data_post_processor.data_post_processor import DataPostProcessor
 from core.rag.datasource.keyword.keyword_factory import Keyword
@@ -97,7 +98,7 @@ _file_access_controller = DatabaseFileAccessController()
 class RetrievalService:
     # Cache precompiled regular expressions to avoid repeated compilation
     @classmethod
-    @trace_span()
+    @trace_span(security_audit.MetadataSpanHandler)
     def retrieve(
         cls,
         retrieval_method: RetrievalMethod,
@@ -279,7 +280,7 @@ class RetrievalService:
             return session.scalar(select(Dataset).where(Dataset.id == dataset_id).limit(1))
 
     @classmethod
-    @trace_span()
+    @trace_span(security_audit.MetadataSpanHandler)
     def keyword_search(
         cls,
         flask_app: Flask,
@@ -307,11 +308,11 @@ class RetrievalService:
                     )
                 all_documents.extend(documents)
             except Exception as e:
-                logger.error(e, exc_info=True)
+                security_audit.failure(logger, "rag.retrieval_failed", e, dataset_id=dataset_id)
                 exceptions.append(str(e))
 
     @classmethod
-    @trace_span()
+    @trace_span(security_audit.MetadataSpanHandler)
     def embedding_search(
         cls,
         flask_app: Flask,
@@ -437,11 +438,11 @@ class RetrievalService:
                     else:
                         all_documents.extend(documents)
             except Exception as e:
-                logger.error(e, exc_info=True)
+                security_audit.failure(logger, "rag.retrieval_failed", e, dataset_id=dataset_id)
                 exceptions.append(str(e))
 
     @classmethod
-    @trace_span()
+    @trace_span(security_audit.MetadataSpanHandler)
     def full_text_index_search(
         cls,
         flask_app: Flask,
@@ -501,7 +502,7 @@ class RetrievalService:
                     else:
                         all_documents.extend(documents)
             except Exception as e:
-                logger.error(e, exc_info=True)
+                security_audit.failure(logger, "rag.retrieval_failed", e, dataset_id=dataset_id)
                 exceptions.append(str(e))
 
     @staticmethod
@@ -886,7 +887,7 @@ class RetrievalService:
             session.rollback()
             raise e
 
-    @trace_span()
+    @trace_span(security_audit.MetadataSpanHandler)
     def _retrieve(
         self,
         flask_app: Flask,
@@ -906,7 +907,10 @@ class RetrievalService:
     ):
         if not query and not attachment_id:
             return
-        with flask_app.app_context():
+        with (
+            flask_app.app_context(),
+            security_audit.embedding_context(tenant_id=dataset.tenant_id, dataset_id=dataset.id),
+        ):
             all_documents_item: list[Document] = []
             # Optimize multithreading with thread pools
             with ThreadPoolExecutor(max_workers=dify_config.RETRIEVAL_SERVICE_EXECUTORS) as executor:  # type: ignore

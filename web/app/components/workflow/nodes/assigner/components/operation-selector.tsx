@@ -22,7 +22,6 @@ type OperationSelectorProps = {
   placeholder?: string
   disabled?: boolean
   className?: string
-  popupClassName?: string
   assignedVarType?: VarType
   writeModeTypes?: WriteMode[]
   writeModeTypesArr?: WriteMode[]
@@ -34,7 +33,6 @@ function OperationSelector({
   onSelect,
   disabled = false,
   className,
-  popupClassName,
   assignedVarType,
   writeModeTypes,
   writeModeTypesArr,
@@ -81,7 +79,7 @@ function OperationSelector({
         />
       </MenuTrigger>
 
-      <MenuContent align="start" className={cn('w-35', popupClassName)}>
+      <MenuContent align="start" className="w-35">
         <MenuGroup>
           <MenuGroupLabel>
             {t(($) => $['nodes.assigner.operations.title'], { ns: 'workflowLogic' })}

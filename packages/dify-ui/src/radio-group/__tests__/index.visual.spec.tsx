@@ -91,7 +91,7 @@ describeVisual('radio-group', {
                 </FieldLabel>
               </FieldItem>
               <div className="flex items-center gap-2 system-sm-regular text-text-tertiary">
-                <RadioSkeleton aria-hidden="true" />
+                <RadioSkeleton />
                 Skeleton
               </div>
             </Fieldset>

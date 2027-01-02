@@ -1,7 +1,7 @@
 import type { RAGPipelineVariables } from '@/models/pipeline'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useId, useMemo, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAppForm } from '@/app/components/base/form'
 import BaseField from '@/app/components/base/form/form-scenarios/base/field'
@@ -27,9 +27,7 @@ const Options = ({ variables, step, runDisabled, onSubmit }: OptionsProps) => {
   const runButtonLabelId = useId()
   const initialData = useInitialData(variables)
   const configurations = useConfigurations(variables)
-  const schema = useMemo(() => {
-    return generateZodSchema(configurations)
-  }, [configurations])
+  const schema = generateZodSchema(configurations)
 
   const form = useAppForm({
     defaultValues: initialData,

@@ -11,6 +11,7 @@ from Crypto.PublicKey import RSA
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from core.helper import encrypter
 from extensions.ext_key_provider import key_provider_manager
 from factories import variable_factory
 from libs import gmpy2_pkcs10aep_cipher
@@ -175,15 +176,25 @@ class _Connections:
 
 
 class _RecordingRSAKeyProvider(RSAKeyProvider):
-    """The default key provider, recording each key lookup made ahead of a write."""
+    """The default key provider, recording each key lookup and decrypting with an in-memory key."""
 
-    def __init__(self) -> None:
+    def __init__(self, private_key: RSA.RsaKey) -> None:
         self.lookups: list[str] = []
+        self._private_key = private_key
 
     @override
     def get_encrypt_encoding(self, tenant_id: str) -> _TenantPublicKey:
         self.lookups.append(tenant_id)
         return super().get_encrypt_encoding(tenant_id)
+
+    @override
+    def get_decrypt_decoding(self, tenant_id: str) -> tuple[RSA.RsaKey, object]:
+        del tenant_id
+        return self._private_key, gmpy2_pkcs10aep_cipher.new(self._private_key)
+
+    @override
+    def decrypt(self, tenant_id: str, encrypted_text: bytes) -> str:
+        return self.decrypt_with_decoding(encrypted_text, self.get_decrypt_decoding(tenant_id))
 
 
 @dataclass(frozen=True)
@@ -197,9 +208,13 @@ class _SecretWorkspace:
     def stored_names(self, session_factory: sessionmaker[Session]) -> list[str]:
         return list(json.loads(_stored(session_factory)._environment_variables))
 
+    def stored_ciphertext(self, session_factory: sessionmaker[Session], name: str) -> str:
+        raw_value = json.loads(_stored(session_factory)._environment_variables)[name]["value"]
+        assert isinstance(raw_value, str)
+        return raw_value
+
     def stored_secret(self, session_factory: sessionmaker[Session], name: str) -> str:
-        stored = json.loads(_stored(session_factory)._environment_variables)
-        encrypted = base64.b64decode(stored[name]["value"])
+        encrypted = base64.b64decode(self.stored_ciphertext(session_factory, name))
         decoding = (self.private_key, gmpy2_pkcs10aep_cipher.new(self.private_key))
         return RSAKeyProvider().decrypt_with_decoding(encrypted, decoding)
 
@@ -213,7 +228,7 @@ def secret_workspace(
         session.add(
             make_tenant(tenant_id=TARGET.workspace_id, encrypt_public_key=private_key.publickey().export_key().decode())
         )
-    provider = _RecordingRSAKeyProvider()
+    provider = _RecordingRSAKeyProvider(private_key)
     monkeypatch.setattr(key_provider_manager, "_provider", provider)
     connections = _Connections()
     event.listen(sqlite_engine, "checkout", connections.checked_out)
@@ -254,3 +269,59 @@ def test_replacing_without_a_secret_looks_no_key_up(
 
     repository.replace_environment_variables(TARGET, [_secret("s", "TOKEN", "hunter2")])
     assert secret_workspace.key_lookups == [TARGET.workspace_id]
+
+
+def test_masked_secret_preserves_stored_secret_on_replace_and_patch(
+    repository: SQLAlchemyAppDraftDefinitionRepository, draft: sessionmaker[Session], secret_workspace: _SecretWorkspace
+) -> None:
+    repository.replace_environment_variables(TARGET, [_secret("s", "TOKEN", "hunter2"), _definition("a", "A", "one")])
+    original_ciphertext = secret_workspace.stored_ciphertext(draft, "TOKEN")
+
+    repository.replace_environment_variables(
+        TARGET,
+        [
+            {
+                "id": "s",
+                "name": "API_TOKEN",
+                "description": "updated",
+                "value_type": "secret",
+                "value": encrypter.full_mask_token(),
+            },
+            _definition("a", "A", "one"),
+            _definition("b", "B", "two"),
+        ],
+    )
+    assert secret_workspace.stored_ciphertext(draft, "API_TOKEN") == original_ciphertext
+    assert secret_workspace.stored_secret(draft, "API_TOKEN") == "hunter2"
+
+    repository.patch_environment_variables(
+        TARGET,
+        [
+            {
+                "id": "s",
+                "name": "API_TOKEN",
+                "description": "patched",
+                "value_type": "secret",
+                "value": encrypter.full_mask_token(),
+            },
+            _definition("c", "C", "three"),
+        ],
+        [],
+    )
+    assert secret_workspace.stored_ciphertext(draft, "API_TOKEN") == original_ciphertext
+    assert secret_workspace.stored_secret(draft, "API_TOKEN") == "hunter2"
+    assert secret_workspace.stored_names(draft) == ["API_TOKEN", "A", "B", "C"]
+
+    repository.patch_environment_variables(TARGET, [_secret("s", "API_TOKEN", "rotated")], [])
+    assert secret_workspace.stored_secret(draft, "API_TOKEN") == "rotated"
+
+
+def test_non_secret_variable_keeps_literal_mask_value(
+    repository: SQLAlchemyAppDraftDefinitionRepository, draft: sessionmaker[Session]
+) -> None:
+    mask = encrypter.full_mask_token()
+    repository.replace_environment_variables(TARGET, [_definition("a", "STARS", mask)])
+    assert _environment(draft) == [("a", "STARS", mask)]
+
+    repository.patch_environment_variables(TARGET, [_definition("b", "MORE_STARS", mask)], [])
+    assert _environment(draft) == [("a", "STARS", mask), ("b", "MORE_STARS", mask)]

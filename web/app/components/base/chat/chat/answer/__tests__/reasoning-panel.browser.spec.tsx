@@ -51,16 +51,14 @@ it('keeps historical reasoning collapsed without starting a timer', async () => 
   await expect.element(screen.getByText('done thinking')).toBeVisible()
 })
 
-it('renders in-place streaming deltas from separate nodes as readable reasoning', async () => {
-  const content: Record<string, string> = {}
-  const screen = await renderChat(<ReasoningPanel content={content} done={false} />)
+it('renders streaming deltas from separate nodes as readable reasoning', async () => {
+  const screen = await renderChat(<ReasoningPanel content={{}} done={false} />)
   await expect.element(screen.getByText(/^Thinking/)).not.toBeInTheDocument()
-  content.llm = 'first'
-  await screen.rerender(<ReasoningPanel content={content} done={false} />)
+  await screen.rerender(<ReasoningPanel content={{ llm: 'first' }} done={false} />)
   await expect.element(screen.getByText('first', { exact: true })).toBeVisible()
-  content.llm = 'first delta'
-  content.second = 'another node'
-  await screen.rerender(<ReasoningPanel content={content} done={false} />)
+  await screen.rerender(
+    <ReasoningPanel content={{ llm: 'first delta', second: 'another node' }} done={false} />,
+  )
   const first = screen.getByText('first delta', { exact: true })
   const second = screen.getByText('another node', { exact: true })
   await expect.element(first).toBeVisible()

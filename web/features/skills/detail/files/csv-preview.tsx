@@ -1,5 +1,3 @@
-'use client'
-
 export function SkillCsvPreview({ rows }: { rows: string[][] }) {
   const columnCount = rows.reduce((count, row) => Math.max(count, row.length), 0)
 

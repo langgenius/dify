@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from services.data_migration.entities import DependencyKind
+from services.data_migration.workflow_dsl import AgentToolLists
 
 
 @dataclass(frozen=True)
@@ -46,27 +47,11 @@ class DependencyDiscoveryService:
             if dependency:
                 dependencies.append(dependency)
         if node_type == "agent":
-            for tool_config in self._agent_tool_configs(data):
-                if isinstance(tool_config, dict):
-                    dependency = self._from_tool_config(tool_config, source="agent_node")
-                    if dependency:
-                        dependencies.append(dependency)
+            for tool_config in AgentToolLists.model_validate(data).configs:
+                dependency = self._from_tool_config(tool_config, source="agent_node")
+                if dependency:
+                    dependencies.append(dependency)
         return dependencies
-
-    def _agent_tool_configs(self, data: dict[str, Any]) -> list[dict[str, Any]]:
-        configs = data.get("tools")
-        if isinstance(configs, list):
-            return [config for config in configs if isinstance(config, dict)]
-        agent_parameters = data.get("agent_parameters")
-        if not isinstance(agent_parameters, dict):
-            return []
-        tools_parameter = agent_parameters.get("tools")
-        if not isinstance(tools_parameter, dict):
-            return []
-        value = tools_parameter.get("value", [])
-        if not isinstance(value, list):
-            return []
-        return [config for config in value if isinstance(config, dict)]
 
     def _from_tool_config(self, config: dict[str, Any], *, source: str) -> DiscoveredDependency | None:
         provider_id = config.get("provider_id") or config.get("provider_name") or config.get("provider")

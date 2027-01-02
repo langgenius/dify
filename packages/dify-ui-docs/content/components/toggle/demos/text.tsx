@@ -6,7 +6,7 @@ export function ToggleTextDemo() {
     <Toggle
       defaultPressed
       className="group data-pressed:bg-state-accent-active data-pressed:text-text-accent data-pressed:hover:bg-state-accent-active-alt"
-      render={<Button size="small" variant="tertiary" />}
+      render={<Button size="sm" variant="tertiary" />}
     >
       <span
         aria-hidden="true"

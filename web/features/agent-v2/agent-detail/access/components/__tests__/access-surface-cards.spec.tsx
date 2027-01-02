@@ -8,6 +8,7 @@ import { MutationCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { toast } from '@/app/notifications'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { AccessMode } from '@/models/access-control'
@@ -90,9 +91,9 @@ vi.mock('@/service/console', async (importOriginal) => {
   return {
     ...actual,
     consoleQuery: withConsoleResponses(actual.consoleQuery, {
-      'enterprise.webAppAuth.getWebAppWhitelistSubjects': mocks.accessSubjectsQueryFn,
+      'apps.byAppId.webappAccess.subjects.get': mocks.accessSubjectsQueryFn,
       'enterprise.webAppAuth.isUserAllowedToAccessWebApp': mocks.isUserAllowedToAccessWebApp,
-      'enterprise.webAppAuth.updateWebAppWhitelistSubjects': mocks.updateAccessMutation,
+      'apps.byAppId.webappAccess.put': mocks.updateAccessMutation,
       'apps.byAppId.siteEnable.post': mocks.siteEnableMutation,
       'apps.byAppId.site.post': mocks.siteMutation,
       'apps.byAppId.site.accessTokenReset.post': mocks.siteAccessTokenResetMutation,
@@ -374,7 +375,8 @@ describe('Agent access surface cards', () => {
 
       await waitFor(() =>
         expect(mocks.updateAccessMutation).toHaveBeenCalledExactlyOnceWith({
-          body: { appId: 'app-1', accessMode: AccessMode.ORGANIZATION },
+          params: { app_id: 'app-1' },
+          body: { access_mode: AccessMode.ORGANIZATION },
         }),
       )
       expect(await screen.findByRole('link', { name: /webApp\.actions\.open/ })).toHaveAttribute(
@@ -619,6 +621,32 @@ describe('Agent access surface cards', () => {
       await waitFor(() => {
         expect(dialog).toHaveTextContent("routeSegment: 'agent'")
       })
+    })
+
+    it('should offer Agent Faces for the web app icon', async () => {
+      const user = userEvent.setup()
+      const agent = createAgent({
+        site: {
+          ...createAgent().site!,
+          icon_type: 'emoji',
+          icon: 'face:f000',
+          icon_background: '#F37200',
+        },
+      })
+      const queryClient = renderWithQueryClient(
+        <WebAppAccessCard agent={agent} agentId="agent-1" isLoading={false} />,
+        { agent },
+      )
+      queryClient.setQueryData(emojiCatalogOptions.queryKey, [])
+      await user.click(
+        screen.getByRole('button', { name: 'agentV2.agentDetail.access.webApp.actions.settings' }),
+      )
+      await user.click(await screen.findByRole('button', { name: 'app.iconPicker.title' }))
+
+      expect(await screen.findByRole('tab', { name: 'app.iconPicker.faces' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      )
     })
 
     it('should save settings through the backing app id and invalidate agent detail', async () => {
@@ -1082,6 +1110,7 @@ describe('Agent access surface cards', () => {
       const dialog = await screen.findByRole('dialog', { name: 'appApi.apiKeyModal.apiSecretKey' })
       const keyTable = await within(dialog).findByRole('table', {
         name: 'appApi.apiKeyModal.apiSecretKey',
+        busy: false,
       })
       expect(
         within(keyTable).getByRole('columnheader', { name: 'appApi.apiKeyModal.secretKey' }),
@@ -1279,7 +1308,8 @@ describe('Agent access surface cards', () => {
       await user.click(within(dialog).getByRole('button', { name: 'common.operation.confirm' }))
       await waitFor(() =>
         expect(mocks.updateAccessMutation).toHaveBeenCalledExactlyOnceWith({
-          body: { appId: 'backing-app-1', accessMode: AccessMode.EXTERNAL_MEMBERS },
+          params: { app_id: 'backing-app-1' },
+          body: { access_mode: AccessMode.EXTERNAL_MEMBERS },
         }),
       )
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

@@ -338,73 +338,79 @@ def test_document_cleanup_storage_failure_keeps_an_unowned_blob_after_committing
 
 @pytest.mark.parametrize("kind", ["single", "batch", "dataset"])
 @pytest.mark.parametrize("shared", [False, True])
-@pytest.mark.parametrize("reference_kind", ["markdown", "canonical"])
 def test_cleanup_reclaims_answer_only_files_unless_another_dataset_references_them(
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
     shared: bool,
-    reference_kind: str,
 ) -> None:
-    upload = _upload_file(key="uploads/qa-answer-only")
-    image = (
-        f"![answer](/files/{upload.id}/image-preview)"
-        if reference_kind == "markdown"
-        else build_file_reference(record_id=upload.id)
-    )
-    document_ids = ["qa-one", "qa-two"] if kind == "batch" else ["qa-one"]
-    with sqlite_session_factory.begin() as session:
-        session.add_all([_dataset("dataset-1", "workspace-1"), upload])
-        for document_id in document_ids:
-            document = _document(document_id)
-            document.doc_form = IndexStructureType.QA_INDEX
-            session.add(document)
-            session.add(
-                DocumentSegment(
-                    tenant_id="workspace-1",
-                    dataset_id="dataset-1",
-                    document_id=document_id,
-                    position=1,
-                    content="Question",
-                    answer=image,
-                    word_count=1,
-                    tokens=1,
-                    created_by="account-1",
-                )
-            )
-        if shared:
-            session.add_all(
-                [
-                    _dataset("dataset-2", "workspace-1"),
-                    _document("shared", dataset_id="dataset-2"),
+    deleted: list[str] = []
+    monkeypatch.setattr(task_module.storage, "delete", deleted.append)
+    for reference_kind in ("markdown", "canonical"):
+        deleted.clear()
+        dataset_id = f"dataset-1-{reference_kind}"
+        shared_dataset_id = f"dataset-2-{reference_kind}"
+        upload = _upload_file(key=f"uploads/qa-answer-only-{reference_kind}")
+        image = (
+            f"![answer](/files/{upload.id}/image-preview)"
+            if reference_kind == "markdown"
+            else build_file_reference(record_id=upload.id)
+        )
+        document_ids = (
+            [f"qa-one-{reference_kind}", f"qa-two-{reference_kind}"]
+            if kind == "batch"
+            else [f"qa-one-{reference_kind}"]
+        )
+        with sqlite_session_factory.begin() as session:
+            session.add_all([_dataset(dataset_id, "workspace-1"), upload])
+            for document_id in document_ids:
+                document = _document(document_id, dataset_id=dataset_id)
+                document.doc_form = IndexStructureType.QA_INDEX
+                session.add(document)
+                session.add(
                     DocumentSegment(
                         tenant_id="workspace-1",
-                        dataset_id="dataset-2",
-                        document_id="shared",
+                        dataset_id=dataset_id,
+                        document_id=document_id,
                         position=1,
-                        content=image,
+                        content="Question",
+                        answer=image,
                         word_count=1,
                         tokens=1,
                         created_by="account-1",
-                    ),
-                ]
+                    )
+                )
+            if shared:
+                session.add_all(
+                    [
+                        _dataset(shared_dataset_id, "workspace-1"),
+                        _document(f"shared-{reference_kind}", dataset_id=shared_dataset_id),
+                        DocumentSegment(
+                            tenant_id="workspace-1",
+                            dataset_id=shared_dataset_id,
+                            document_id=f"shared-{reference_kind}",
+                            position=1,
+                            content=image,
+                            word_count=1,
+                            tokens=1,
+                            created_by="account-1",
+                        ),
+                    ]
+                )
+
+        if kind == "dataset":
+            task_module._delete_segments(tenant_id="workspace-1", dataset_id=dataset_id)
+            task_module._delete_documents(tenant_id="workspace-1", dataset_id=dataset_id)
+        else:
+            _delete_document_rows_and_unreferenced_files(
+                tenant_id="workspace-1",
+                dataset_id=dataset_id,
+                document_ids=document_ids,
+                file_ids=(),
             )
-    deleted: list[str] = []
-    monkeypatch.setattr(task_module.storage, "delete", deleted.append)
 
-    if kind == "dataset":
-        task_module._delete_segments(tenant_id="workspace-1", dataset_id="dataset-1")
-        task_module._delete_documents(tenant_id="workspace-1", dataset_id="dataset-1")
-    else:
-        _delete_document_rows_and_unreferenced_files(
-            tenant_id="workspace-1",
-            dataset_id="dataset-1",
-            document_ids=document_ids,
-            file_ids=(),
-        )
-
-    with sqlite_session_factory() as session:
-        for document_id in document_ids:
-            assert session.get(Document, document_id) is None
-        assert (session.get(UploadFile, upload.id) is not None) is shared
-    assert deleted == ([] if shared else [upload.key])
+        with sqlite_session_factory() as session:
+            for document_id in document_ids:
+                assert session.get(Document, document_id) is None
+            assert (session.get(UploadFile, upload.id) is not None) is shared
+        assert deleted == ([] if shared else [upload.key])

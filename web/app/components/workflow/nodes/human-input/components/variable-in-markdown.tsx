@@ -49,7 +49,7 @@ const SelectPreview = ({ label, options }: { label: string; options: string[] })
   return (
     <div data-testid="human-input-note-select-preview" className="my-3">
       <Select value={value} onValueChange={(nextValue) => nextValue && setValue(nextValue)}>
-        <SelectTrigger size="large" aria-label="human-input-note-select">
+        <SelectTrigger size="lg" aria-label="human-input-note-select">
           <SelectValue />
           <SelectIcon />
         </SelectTrigger>

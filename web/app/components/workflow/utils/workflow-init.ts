@@ -30,7 +30,7 @@ import { branchNameCorrect } from '../nodes/if-else/utils'
 import { CUSTOM_ITERATION_START_NODE } from '../nodes/iteration-start/constants'
 import { CUSTOM_LOOP_START_NODE } from '../nodes/loop-start/constants'
 import { BlockEnum, ErrorHandleMode } from '../types'
-import { getIterationStartNode, getLoopStartNode } from './node'
+import { getIterationStartNode, getLoopStartNode } from './node-start'
 
 const normalizeModelProvider = (provider: unknown) =>
   typeof provider === 'string' ? correctModelProvider(provider) : ''
@@ -379,6 +379,8 @@ export const initialEdges = (originEdges: Edge[], originNodes: Node[]) => {
   )
 
   const cycleEdges = getCycleEdges(nodes, edges)
+  // Reserve explicit DSL IDs before generating keys shared by React Flow and collaboration.
+  const edgeIds = new Set(edges.map((edge) => edge.id))
   return edges
     .filter((edge) => {
       return !cycleEdges.find(
@@ -391,6 +393,14 @@ export const initialEdges = (originEdges: Edge[], originNodes: Node[]) => {
       if (!edge.sourceHandle) edge.sourceHandle = 'source'
 
       if (!edge.targetHandle) edge.targetHandle = 'target'
+
+      if (typeof edge.id !== 'string' || !edge.id.trim()) {
+        const baseId = `${edge.source}-${edge.sourceHandle}-${edge.target}-${edge.targetHandle}`
+        edge.id = baseId
+        let suffix = 1
+        while (edgeIds.has(edge.id)) edge.id = `${baseId}-${suffix++}`
+        edgeIds.add(edge.id)
+      }
 
       if (!edge.data?.sourceType && edge.source && nodesMap[edge.source]) {
         edge.data = {

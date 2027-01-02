@@ -5,14 +5,12 @@ import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { AuthCategory, CredentialTypeEnum } from '../../types'
+import { AuthCategory } from '../../types'
 import {
   useAddPluginCredentialHook,
   useDeletePluginCredentialHook,
   useDeletePluginOAuthCustomClientHook,
   useGetPluginCredentialInfoHook,
-  useGetPluginCredentialSchemaHook,
-  useGetPluginOAuthClientSchemaHook,
   useGetPluginOAuthUrlHook,
   useInvalidPluginCredentialInfoHook,
   useSetPluginDefaultCredentialHook,
@@ -34,9 +32,6 @@ const toolPayload = {
 
 const credentialInfo =
   consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.info.get
-const oauthClientSchema =
-  consoleQuery.workspaces.current.toolProvider.builtin.byProvider.oauth.clientSchema.get
-
 const categories = [
   {
     category: AuthCategory.tool,
@@ -144,52 +139,6 @@ describe('use-credential hooks', () => {
       expect(queryClient.getQueryState(includedInfoKey)?.isInvalidated).toBe(true)
       expect(queryClient.getQueryState(builtInToolsKey)?.isInvalidated).toBe(true)
       expect(queryClient.getQueryState(customToolsKey)?.isInvalidated).toBe(false)
-    })
-  })
-
-  describe('useGetPluginCredentialSchemaHook', () => {
-    it.each([CredentialTypeEnum.API_KEY, CredentialTypeEnum.OAUTH2])(
-      'should load the %s credential schema',
-      async (credentialType) => {
-        mockRequest.mockReturnValue(new Promise<Response>(() => {}))
-        const { queryClient } = renderWithClient(() =>
-          useGetPluginCredentialSchemaHook(toolPayload, credentialType),
-        )
-        await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(1))
-        expect(
-          queryClient.getQueryState(
-            consoleQuery.workspaces.current.toolProvider.builtin.byProvider.credential.schema.byCredentialType.get.queryKey(
-              {
-                input: {
-                  params: { provider: toolPayload.provider, credential_type: credentialType },
-                },
-              },
-            ),
-          ),
-        ).toBeDefined()
-      },
-    )
-  })
-
-  describe('useGetPluginOAuthClientSchemaHook', () => {
-    it('should load the OAuth client schema', async () => {
-      mockRequest.mockReturnValue(new Promise<Response>(() => {}))
-      const { queryClient } = renderWithClient(() => useGetPluginOAuthClientSchemaHook(toolPayload))
-      await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(1))
-      expect(
-        queryClient.getQueryState(
-          oauthClientSchema.queryKey({ input: { params: { provider: toolPayload.provider } } }),
-        ),
-      ).toBeDefined()
-    })
-
-    it('should disable the service query when OAuth data is provided by the caller', () => {
-      const { result } = renderWithClient(() =>
-        useGetPluginOAuthClientSchemaHook(toolPayload, false),
-      )
-
-      expect(result.current.fetchStatus).toBe('idle')
-      expect(mockRequest).not.toHaveBeenCalled()
     })
   })
 

@@ -1,0 +1,93 @@
+name: Agent plugin release
+
+# Publishes the Claude Code / Codex plugin to the agent-plugin-stable branch.
+# cli-release.yml calls this after each Dify release. Run it by hand from main to
+# publish a fix, or to roll back with rollback_to. release/resolve.py decides the
+# version and whether this run may publish.
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Dify release whose difyctl the plugin installs
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      rollback_to:
+        description: Earlier published plugin version to republish unchanged (blank = build main)
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: Build and test only, publish nothing
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    permissions:
+      contents: read
+    uses: ./.github/workflows/agent-plugin-build.yml
+    with:
+      release_tag: ${{ inputs.release_tag || '' }}
+      rollback_to: ${{ inputs.rollback_to || '' }}
+      dry_run: ${{ inputs.dry_run == true }}
+
+  publish:
+    name: Publish to agent-plugin-stable
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: agent-plugin-publish
+      cancel-in-progress: false
+    env:
+      STABLE_BRANCH: agent-plugin-stable
+      STABLE_HEAD: ${{ needs.build.outputs.stable_head }}
+      VERSION: ${{ needs.build.outputs.version }}
+      DIFYCTL_TAG: ${{ needs.build.outputs.difyctl_tag }}
+      SOURCE_COMMIT: ${{ needs.build.outputs.source_commit }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agent-plugin
+          path: ${{ runner.temp }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.stable_head || github.sha }}
+          fetch-depth: 1
+
+      - name: Commit and push
+        run: |
+          if [ -z "$STABLE_HEAD" ]; then git checkout --quiet --orphan "$STABLE_BRANCH"; fi
+          # Replace everything, so files a newer version or a rollback target lacks don't linger.
+          git rm -rqf .
+          tar -xf "$RUNNER_TEMP/agent-plugin.tar"
+          git add connectors
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit --quiet -m "Publish agent plugin $VERSION" \
+            -m "Dify release: $DIFYCTL_TAG" \
+            -m "Source: $SOURCE_COMMIT" \
+            -m "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            # Checked last, right before the push, to keep the window for a new commit on main small.
+            main_head="$(git ls-remote origin refs/heads/main | cut -f1)"
+            if [ "$main_head" != "$GITHUB_SHA" ]; then
+              echo "::error::main moved since this run started; start a new run"
+              exit 1
+            fi
+          fi
+          # No force: if the branch moved since the build started, the push is rejected and nothing changes.
+          git push origin "HEAD:refs/heads/$STABLE_BRANCH"
+          echo "Published $VERSION to $STABLE_BRANCH" >> "$GITHUB_STEP_SUMMARY"

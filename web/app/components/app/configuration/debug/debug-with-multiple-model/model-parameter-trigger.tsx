@@ -4,7 +4,6 @@ import type { FormValue } from '@/app/components/header/account-setting/model-pr
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   DERIVED_MODEL_STATUS_BADGE_I18N,
@@ -160,4 +159,4 @@ const ModelParameterTrigger = ({ modelAndParameter }: ModelParameterTriggerProps
   )
 }
 
-export default memo(ModelParameterTrigger)
+export default ModelParameterTrigger

@@ -105,7 +105,6 @@ const panelProps: NodePanelProps<KnowledgeRetrievalNodeType>['panelProps'] = {
   getInputVars: () => [],
   toVarInputs: () => [],
   runInputData: {},
-  runInputDataRef: { current: {} },
   setRunInputData: vi.fn(),
   runResult: undefined,
 }

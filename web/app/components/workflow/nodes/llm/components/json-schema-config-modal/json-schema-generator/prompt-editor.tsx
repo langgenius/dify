@@ -3,7 +3,7 @@ import type { Model } from '@/types/app'
 import { Button } from '@langgenius/dify-ui/button'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { memo, useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 
@@ -37,12 +37,9 @@ const PromptEditor = ({
 
   const { t } = useTranslation(['common', 'modelProvider', 'workflowModels'])
 
-  const handleInstructionChange = useCallback(
-    (value: string) => {
-      onInstructionChange(value)
-    },
-    [onInstructionChange],
-  )
+  const handleInstructionChange = (value: string) => {
+    onInstructionChange(value)
+  }
 
   return (
     <div className="relative flex w-120 flex-col rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg shadow-2xl shadow-shadow-shadow-9">
@@ -69,7 +66,7 @@ const PromptEditor = ({
           {t(($) => $['modelProvider.model'], { ns: 'modelProvider' })}
         </div>
         <ModelParameterModal
-          popupClassName="w-[448px]!"
+          popupClassName="w-md!"
           isAdvancedMode={true}
           provider={model.provider}
           completionParams={model.completion_params}
@@ -94,7 +91,7 @@ const PromptEditor = ({
         <div className="flex items-center">
           <Textarea
             aria-label={t(($) => $['nodes.llm.jsonSchema.instruction'], { ns: 'workflowModels' })}
-            className="h-91 resize-none px-2 py-1"
+            className="h-91 resize-none"
             value={instruction}
             placeholder={t(($) => $['nodes.llm.jsonSchema.promptPlaceholder'], {
               ns: 'workflowModels',
@@ -117,4 +114,4 @@ const PromptEditor = ({
   )
 }
 
-export default memo(PromptEditor)
+export default PromptEditor

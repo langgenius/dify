@@ -41,27 +41,7 @@ type ContextMenuSubmenuChangeEventDetails = BaseContextMenu.SubmenuRoot.ChangeEv
 type ContextMenuGroupProps = BaseContextMenu.Group.Props
 type ContextMenuRadioGroupChangeEventReason = BaseContextMenu.RadioGroup.ChangeEventReason
 type ContextMenuRadioGroupChangeEventDetails = BaseContextMenu.RadioGroup.ChangeEventDetails
-type ContextMenuRadioGroupProps<Value = unknown> = Omit<
-  BaseContextMenu.RadioGroup.Props,
-  'defaultValue' | 'onValueChange' | 'value'
-> & {
-  /**
-   * The uncontrolled value of the radio item that should be initially selected.
-   *
-   * To render a controlled radio group, use the `value` prop instead.
-   */
-  defaultValue?: Value
-  /**
-   * Callback fired when the selected value changes.
-   */
-  onValueChange?: (value: Value, eventDetails: ContextMenuRadioGroupChangeEventDetails) => void
-  /**
-   * The controlled value of the radio item that should be currently selected.
-   *
-   * To render an uncontrolled radio group, use the `defaultValue` prop instead.
-   */
-  value?: Value
-}
+type ContextMenuRadioGroupProps<Value = unknown> = BaseContextMenu.RadioGroup.Props<Value>
 type ContextMenuItemVariant = MenuItemVariant
 // Intentionally no public Backdrop export; Base UI handles context-menu modal dismissal internally.
 

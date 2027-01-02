@@ -1,17 +1,15 @@
-'use client'
-
 import type { PropsWithChildren } from 'react'
 import { Button } from '@langgenius/dify-ui/button'
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
-import { useSearchParams } from '@/next/navigation'
 import { resolveWebAppAddress } from '@/service/webapp-address'
 import useWebAppSignIn, { WEBAPP_SIGN_IN_HANDOFF } from './use-webapp-sign-in'
 import { useWebAppEntry } from './webapp-entry'
 
 export default function WebAppSignInHandoff({ children }: PropsWithChildren) {
-  const params = useSearchParams()
+  const [params] = useSearchParams()
   const entry = useWebAppEntry()
   const { signIn, error } = useWebAppSignIn()
   const { t } = useTranslation(['common'])

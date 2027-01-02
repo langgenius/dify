@@ -151,9 +151,11 @@ export function useTidySettings(spaceId: string) {
   const input = { params }
   const client = useQueryClient()
   // How often each query is read depends on what the other returned, so both intervals are worked
-  // out from the cache; a change to either renders this hook again.
-  const enabled = client.getQueryData(api.settings.get.queryKey({ input }))?.enabled ?? false
-  const scanning = enabled && scanIsActive(client.getQueryData(api.summary.get.queryKey({ input })))
+  // out from what the cache already holds.
+  const cachedSettings = useQuery(api.settings.get.queryOptions({ input, enabled: false })).data
+  const cachedSummary = useQuery(api.summary.get.queryOptions({ input, enabled: false })).data
+  const enabled = cachedSettings?.enabled ?? false
+  const scanning = enabled && scanIsActive(cachedSummary)
   const settings = useQuery(
     api.settings.get.queryOptions({
       input,

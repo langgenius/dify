@@ -4,11 +4,11 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import { act } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
 import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError, hold, installFakeApi } from '@/test/fake-api'
 import { createPluginEntity } from '@/test/fixtures/plugin'
+import { render } from '@/test/render-with-router'
 import { SwitchPluginVersion } from '../switch-plugin-version'
 
 const installed = createPluginEntity()

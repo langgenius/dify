@@ -110,7 +110,6 @@ export default function ConnectionDetailsForm({
             </span>
           </FieldLabel>
           <Input
-            className="h-8"
             value={name}
             onValueChange={setName}
             disabled={!canEdit || saving}

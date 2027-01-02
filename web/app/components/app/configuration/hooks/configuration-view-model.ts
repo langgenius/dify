@@ -11,7 +11,7 @@ import type ModelParameterModal from '@/app/components/header/account-setting/mo
 import type ConfigContext from '@/context/debug-configuration'
 import type { ModelConfig, PromptVariable } from '@/models/debug'
 
-export type DebugConfigurationValue = ComponentProps<typeof ConfigContext.Provider>['value']
+export type DebugConfigurationValue = ComponentProps<typeof ConfigContext>['value']
 
 export type ConfigurationViewModel = {
   appPublisherProps: ComponentProps<typeof AppPublisher>
@@ -20,7 +20,6 @@ export type ConfigurationViewModel = {
   isAgent: boolean
   isAdvancedMode: boolean
   isBelowSm: boolean
-  isShowDebugPanel: boolean
   isShowHistoryModal: boolean
   isShowSelectDataSet: boolean
   modelConfig: ModelConfig
@@ -34,11 +33,9 @@ export type ConfigurationViewModel = {
   onConfirmUseGPT4: () => void
   onEnableMultipleModelDebug: () => void
   onFeaturesChange: OnFeaturesChange
-  onHideDebugPanel: () => void
   onModelChange: ComponentProps<typeof ModelParameterModal>['setModel']
   onMultipleModelConfigsChange: (multiple: boolean, modelConfigs: ModelAndParameter[]) => void
   onOpenAccountSettings: () => void
-  onOpenDebugPanel: () => void
   onSaveHistory: (
     data: DebugConfigurationValue['completionPromptConfig']['conversation_histories_role'],
   ) => void

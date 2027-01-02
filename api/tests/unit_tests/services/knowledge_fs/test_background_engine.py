@@ -15,6 +15,7 @@ from services.knowledge_fs.background_contract import (
     MAINTENANCE_QUEUE,
     OPERATION_QUEUES,
     PRIORITY_DOCUMENT_QUEUE,
+    RESEARCH_QUEUE,
     SOURCE_QUEUE,
     BackgroundJobPayload,
 )
@@ -111,6 +112,11 @@ def test_dispatch_and_source_waits_cannot_share_the_document_execution_queue() -
     assert DISPATCH_QUEUE != DOCUMENT_QUEUE
 
 
+def test_index_rebuild_and_tidy_sweeps_use_their_native_worker_roles() -> None:
+    assert OPERATION_QUEUES["profile.rebuild"] == DOCUMENT_QUEUE
+    assert OPERATION_QUEUES["tidy.scan"] == RESEARCH_QUEUE
+
+
 def test_worker_does_not_inherit_control_plane_signing_keys_or_shell_hooks() -> None:
     env = engine_environment(
         {
@@ -139,6 +145,71 @@ def test_worker_does_not_inherit_control_plane_signing_keys_or_shell_hooks() -> 
     assert env["KNOWLEDGE_MODEL_RUNTIME_GLOBAL_CONCURRENCY"] == "4"
     assert env["NODE_ENV"] == "production"
     assert env["DIFY_ROOT_KNOWLEDGE_BACKGROUND_EXECUTION_OVERRIDE"] == "celery"
+
+
+@pytest.mark.parametrize(
+    "provider",
+    ["qdrant", "weaviate", "elasticsearch", "tidb_on_qdrant", "pgvector", ""],
+)
+def test_engine_receives_only_the_selected_vector_client_settings(provider: str) -> None:
+    clients = {
+        "qdrant": {"QDRANT_URL": "https://qdrant.example", "QDRANT_API_KEY": ""},
+        "weaviate": {"WEAVIATE_ENDPOINT": "http://weaviate:8080", "WEAVIATE_API_KEY": "client-key"},
+        "tidb_on_qdrant": {
+            "KNOWLEDGE_TIDB_BINDING_KEY": "ab" * 32,
+            "KNOWLEDGE_TIDB_REDIS_URL": "rediss://redis.example/0",
+            "KNOWLEDGE_TIDB_REDIS_PREFIX": "test",
+        },
+        "pgvector": {
+            "PGVECTOR_HOST": "vectors.example",
+            "PGVECTOR_PORT": "5432",
+            "PGVECTOR_USER": "indexer",
+            "PGVECTOR_PASSWORD": "client-password",
+            "PGVECTOR_DATABASE": "vectors",
+            "PGVECTOR_MAX_CONNECTION": "4",
+            "PGVECTOR_PG_BIGM": "true",
+            "PGVECTOR_SSLMODE": "verify-full",
+        },
+        "elasticsearch": {
+            "ELASTICSEARCH_HOST": "search.example",
+            "ELASTICSEARCH_PORT": "9200",
+            "ELASTICSEARCH_USERNAME": "indexer",
+            "ELASTICSEARCH_PASSWORD": "client-password",
+            "ELASTICSEARCH_USE_CLOUD": "true",
+            "ELASTICSEARCH_CLOUD_URL": "https://cloud.example",
+            "ELASTICSEARCH_API_KEY": "cloud-key",
+        },
+    }
+    credentials = {
+        **clients["qdrant"],
+        **clients["weaviate"],
+        **clients["elasticsearch"],
+        "WEAVIATE_AUTHENTICATION_APIKEY_ALLOWED_KEYS": "admin-list",
+        "TIDB_ON_QDRANT_API_KEY": "tenant-key",
+        **clients["pgvector"],
+        **clients["tidb_on_qdrant"],
+        "KNOWLEDGE_TIDB_ROOT_PASSWORD": "never-forward",
+        "TIDB_PUBLIC_KEY": "control-plane",
+        "TIDB_PRIVATE_KEY": "control-plane",
+        "TIDB_ON_QDRANT_URL": "https://gateway.test",
+        "PGVECTOR_POSTGRES_PASSWORD": "database-password",
+        "PGVECTOR_POSTGRES_DB": "admin-database",
+        "PGVECTOR_PGUSER": "superuser",
+        "POSTGRES_USER": "admin",
+        "POSTGRES_PASSWORD": "server-secret",
+        "POSTGRES_DB": "postgres",
+        "QDRANT__SERVICE__API_KEY": "server-key",
+        "VECTOR_STORE_WHITELIST_ENABLE": "true",
+    }
+    pool_settings = {
+        "POSTGRES_POOL_MAX": "4",
+        "POSTGRES_IDLE_TIMEOUT_MS": "60000",
+        "POSTGRES_CONNECTION_TIMEOUT_MS": "5000",
+    }
+    env = engine_environment({**credentials, **pool_settings, "VECTOR_STORE": provider})
+    assert env["VECTOR_STORE"] == provider
+    assert {key: env[key] for key in pool_settings} == pool_settings
+    assert {key: env[key] for key in credentials.keys() & env.keys()} == clients.get(provider, {})
 
 
 def test_publisher_readiness_checks_broker_without_publish_retry(config_overrides: Callable[..., None]) -> None:

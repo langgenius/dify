@@ -27,12 +27,6 @@ const getDisplayLabel = (value: string | null, options: Option[], placeholder: s
   return options.find((option) => option.value === value)?.label ?? placeholder
 }
 
-type SelectFieldPopupProps = {
-  className?: string
-  title?: string
-  titleClassName?: string
-}
-
 type SelectFieldProps = {
   label: string
   labelOptions?: Omit<LabelProps, 'htmlFor' | 'label'>
@@ -41,7 +35,6 @@ type SelectFieldProps = {
   className?: string
   placeholder?: string
   disabled?: boolean
-  popupProps?: SelectFieldPopupProps
 }
 
 const SelectField = ({
@@ -52,7 +45,6 @@ const SelectField = ({
   className,
   placeholder,
   disabled,
-  popupProps,
 }: SelectFieldProps) => {
   const { t } = useTranslation(['common'])
   const field = useFieldContext<string>()
@@ -77,17 +69,7 @@ const SelectField = ({
           </SelectValue>
           <SelectIcon />
         </SelectTrigger>
-        <SelectContent className={cn('bg-components-panel-bg-blur', popupProps?.className)}>
-          {popupProps?.title && (
-            <div
-              className={cn(
-                'flex h-5.5 items-center px-3 system-xs-medium-uppercase text-text-tertiary',
-                popupProps.titleClassName,
-              )}
-            >
-              {popupProps.title}
-            </div>
-          )}
+        <SelectContent className="bg-components-panel-bg-blur">
           {options.map((option) => (
             <SelectItem key={option.value} value={option.value}>
               <SelectItemText>{option.label}</SelectItemText>

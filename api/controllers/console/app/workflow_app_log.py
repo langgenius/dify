@@ -6,6 +6,7 @@ from uuid import UUID
 from dateutil.parser import isoparse
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from werkzeug.exceptions import NotFound
 
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import (
@@ -19,7 +20,7 @@ from controllers.console.app.error import (
     AppNotFoundError,
 )
 from controllers.console.app.wraps import get_app_model
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import LOG_READER_ROLES, console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -33,6 +34,7 @@ from libs.helper import dump_response, to_timestamp
 from machinery.context import RequestContext
 from models import App
 from models.model import AppMode
+from services.agent_calls.contracts import CallNotFoundError
 from services.app.console_service import ConsoleAppNotFoundError
 from services.entities.log_identity import ConsoleLogIdentitySource
 from services.workflow_app_log_contracts import WorkflowLogScope
@@ -236,11 +238,47 @@ def get_workflow_log_scope(request_context: RequestContext, app_id: UUID) -> Wor
         raise AppNotFoundError(str(exc)) from exc
 
 
+class WorkflowAppLogAgentCallNodeResponse(ResponseModel):
+    node_execution_id: str = Field(description="Persisted node execution record ID used in Agent Call logs")
+    node_id: str
+    title: str
+
+
+class WorkflowAppLogAgentCallNodesResponse(ResponseModel):
+    data: list[WorkflowAppLogAgentCallNodeResponse]
+
+
 register_response_schema_models(
     console_ns,
+    WorkflowAppLogAgentCallNodesResponse,
     WorkflowLogExportIdentityResponse,
     WorkflowLogExportIdentitySearchResponse,
 )
+
+
+@console_ns.route("/apps/<uuid:app_id>/workflow-app-logs/<uuid:workflow_run_id>/agent-call-node-executions")
+class WorkflowAppLogAgentCallNodesApi(Resource):
+    @console_ns.doc("get_workflow_app_log_agent_call_nodes")
+    @console_ns.doc(description="List Agent node executions with Calls in a Workflow log or published Chatflow turn")
+    @console_ns.doc(params={"app_id": "Application ID", "workflow_run_id": "Workflow run ID"})
+    @console_ns.response(
+        HTTPStatus.OK,
+        "Agent node execution addresses in this Workflow log",
+        console_ns.models[WorkflowAppLogAgentCallNodesResponse.__name__],
+    )
+    @console_ns.response(HTTPStatus.NOT_FOUND, "Workflow run not found in this app's Logs")
+    @console_account_admission(
+        allowed_roles=LOG_READER_ROLES, rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),)
+    )
+    def get(self, request_context: RequestContext, app_id: UUID, workflow_run_id: UUID) -> dict[str, object]:
+        """Expose only node addresses in the admitted app's published log."""
+        try:
+            nodes = application_services().agent_call_log_sources.workflow_call_nodes(
+                tenant_id=request_context.active_workspace_id, app_id=str(app_id), workflow_run_id=str(workflow_run_id)
+            )
+        except CallNotFoundError as exc:
+            raise NotFound() from exc
+        return dump_response(WorkflowAppLogAgentCallNodesResponse, {"data": nodes})
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-app-logs/identity-options")

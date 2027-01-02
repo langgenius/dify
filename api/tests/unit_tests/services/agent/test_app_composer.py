@@ -5,9 +5,11 @@ from extensions.application_services.agent import build_agent_knowledge_authoriz
 from machinery.context import RequestContext
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
+from repositories.agent.tool_catalog import AgentToolCatalogRepository
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.errors import InvalidComposerConfigError
+from services.agent.tool_catalog_gateway import AgentToolCatalog
 from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
 from services.evaluation_service import EvaluationService
 
@@ -27,6 +29,7 @@ def test_save_agent_app_composer_rejects_version_save_strategy(
         authorize_knowledge=knowledge.authorize,
         authorize_publication_bindings=knowledge.authorize_publication,
         workspace_tools=list_workspace_dify_tools,
+        tool_catalog=AgentToolCatalog(AgentToolCatalogRepository(sqlite_session_factory)),
     )
     payload = ComposerSavePayload.model_validate(
         {

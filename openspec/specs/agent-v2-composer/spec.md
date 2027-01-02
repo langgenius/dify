@@ -24,6 +24,31 @@ Composer SHALL distinguish saving a draft from checking whether it is publishabl
 - **WHEN** a caller checks publication readiness for a configuration that still references a missing asset
 - **THEN** validation rejects it without changing the saved draft or publishing a new snapshot
 
+### Requirement: Preserve and check enabled Dify tools
+
+Composer SHALL retain model and app selections, disabled tools and whole providers across edits. Drafts MAY keep incomplete settings for repair. Validation SHALL identify unavailable operations, missing settings, invalid selections, unsupported inputs and temporary catalog failures without revealing values or invoking tools. Preview and publication SHALL stop on confirmed errors.
+
+#### Scenario: Select a tool model and reopen the draft
+
+- **WHEN** an editor saves a tool with a selected model and reopens the draft
+- **THEN** the model and its settings are available for editing and execution
+
+#### Scenario: Repair a draft with a missing operation
+
+- **WHEN** a provider still exists but a selected operation no longer does
+- **THEN** the draft remains editable and validation identifies the unavailable operation before publication
+
+#### Scenario: Check a required selection
+
+- **WHEN** an enabled tool has an invalid saved selection or would use an invalid default
+- **THEN** the editor must choose a valid option before running or publishing
+- **AND** an omitted required selection without a declared default can still use the first available option
+
+#### Scenario: Research requires an Agent Knowledge Base
+
+- **WHEN** the last available Agent Knowledge Base is removed while the research tool is enabled
+- **THEN** the editor is prompted to bind an Agent Knowledge Base before running or publishing
+
 ### Requirement: Keep Roster Configuration Separate From the Node Job
 
 Saving only the node job on a Roster-bound node, without requesting a binding conversion, SHALL update the draft node job without editing the shared Roster Agent configuration or replacing its binding.

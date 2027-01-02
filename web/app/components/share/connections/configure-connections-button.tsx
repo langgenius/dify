@@ -1,5 +1,3 @@
-'use client'
-
 import type { ButtonProps } from '@langgenius/dify-ui/button'
 import type { RequiredConnectionService } from './required-services'
 import { Badge } from '@langgenius/dify-ui/badge'

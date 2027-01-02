@@ -1,7 +1,8 @@
 import { screen } from '@testing-library/react'
 import { onTestFinished, vi } from 'vite-plus/test'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { InviteButton } from '../invite-button'
 
 vi.mock('@/context/workspace-state', async () => {

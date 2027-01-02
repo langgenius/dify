@@ -1,11 +1,13 @@
 import type { Edge, Node } from '../../types'
 import type { FlowHandle } from './workflow-canvas-fixture'
 import { detectPlatform } from '@tanstack/react-hotkeys'
+import { createRef } from 'react'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { createNode } from '../../__tests__/fixtures'
 import { renderWorkflowBrowserComponent as render } from '../../__tests__/workflow-browser-test-env'
+import { controlModeStorage } from '../../persistence/local-storage-options'
 import { ControlMode } from '../../types'
 import { WorkflowCanvasFixture } from './workflow-canvas-fixture'
 
@@ -53,10 +55,11 @@ export async function setupWorkflowCanvas(props: CanvasProps = {}, commentMode =
   const { queryClient } = createConsoleQueryWrapper({ appDslVersion: '0.6.0' })
   // Draft persistence is supplied by the owning editor; graph mutations and history stay real.
   const save = vi.fn(async () => undefined)
-  const flowHandle: FlowHandle = {}
+  const flowHandle: FlowHandle = createRef()
   const nodes = props.nodes ?? initialNodes
   const edges = props.edges ?? []
   const { NavigationProvider } = createTestNavigation({ url: '/app/app-1/workflow' })
+  controlModeStorage.set(ControlMode.Hand)
   const screen = await render(
     <NavigationProvider>
       <button type="button">Before canvas</button>
@@ -75,7 +78,6 @@ export async function setupWorkflowCanvas(props: CanvasProps = {}, commentMode =
         mode: 'workflow',
         collaborationEnabled: commentMode,
       },
-      initialStoreState: { controlMode: ControlMode.Hand },
       hooksStoreProps: { doSyncWorkflowDraft: save },
       historyStore: { nodes, edges },
     },

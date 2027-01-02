@@ -61,6 +61,7 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageSkill,
 )
 from services.agent.roster_package_reader import RosterAgentPackageReader
+from services.app.initial_access import InitialAccessNotSavedError
 from services.app_dsl_service import AppDslService
 from services.app_service import AppService
 from services.entities.app_entities import AppEvent
@@ -410,6 +411,38 @@ def test_template_url_rejects_embedded_credentials(
             account_id=_ACCOUNT_ID,
             interface_language=_INTERFACE_LANGUAGE,
         )
+
+
+# spec: agent-v2-lifecycle/reject-oversized-roster-agent-details
+def test_import_rejects_oversized_agent_metadata_before_staging(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """Validate package roles and icon overrides before materializing any resource."""
+    storage = _MemoryStorage()
+    importer = _make_importer(sqlite_session_factory, storage_backend=storage)
+    with zipfile.ZipFile(io.BytesIO(_package())) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    app = yaml.safe_load(members["app.yaml"])
+    app["agent_packages"]["agent_1"]["metadata"]["role"] = "r" * 256
+    members["app.yaml"] = yaml.safe_dump(app).encode()
+    manifest = yaml.safe_load(members["manifest.yaml"])
+    manifest["apps"][0].update(size=len(members["app.yaml"]), sha256=hashlib.sha256(members["app.yaml"]).hexdigest())
+    members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
+    for source, icon, background in [
+        (_zip(members), None, None),
+        (_package(), "x" * 256, None),
+        (_package(), None, "x" * 256),
+    ]:
+        with pytest.raises(InvalidRosterAgentPackageError):
+            importer.import_package(
+                source=io.BytesIO(source),
+                tenant_id="tenant-1",
+                account_id=_ACCOUNT_ID,
+                interface_language=_INTERFACE_LANGUAGE,
+                icon=icon,
+                icon_background=background,
+            )
+    assert storage.save_count == 0
+    with sqlite_session_factory() as session:
+        assert _count(session, App) == _count(session, Agent) == 0
 
 
 def test_package_icon_override_rejects_foreign_file_before_staging(
@@ -1063,6 +1096,22 @@ def test_uploads_do_not_hold_database_transactions(
     finally:
         event.remove(sqlite_engine, "checkout", checkout)
         event.remove(sqlite_engine, "checkin", checkin)
+
+
+def test_import_warns_when_the_new_apps_access_was_not_saved(sqlite_session_factory: sessionmaker[Session]) -> None:
+    def fail_access(_app: AppEvent, _account_id: str, _agent_id: str) -> None:
+        raise InitialAccessNotSavedError("down")
+
+    result = _make_importer(
+        sqlite_session_factory, storage_backend=_MemoryStorage(), notify_created=fail_access
+    ).import_package(
+        source=io.BytesIO(_package()),
+        tenant_id="tenant-1",
+        account_id=_ACCOUNT_ID,
+        interface_language=_INTERFACE_LANGUAGE,
+    )
+
+    assert [warning.code for warning in result.warnings] == ["web_app_access_not_saved"]
 
 
 def test_import_succeeds_when_post_commit_initialization_fails(

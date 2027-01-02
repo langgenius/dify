@@ -17,7 +17,7 @@ import {
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useChatContextSelector } from '@/app/components/base/chat/chat/context'
+import { useChatConfigContext } from '@/app/components/base/chat/chat/context'
 import {
   DatePicker,
   DatePickerClear,
@@ -45,7 +45,7 @@ import {
 } from '@/app/components/base/date-time-picker/time-picker'
 import { SecretInput } from '@/app/components/base/secret-input'
 import { MARKDOWN_FORM_FIELD_NAME_EXTRA_CHARS, MARKDOWN_FORM_FIELD_NAME_MAX_LENGTH } from '@/config'
-import { getBrowserTimezone } from '@/utils/timezone'
+import { getBrowserTimezone } from '@/utils/browser-timezone'
 import { getMarkdownButtonAppearance } from './button-appearance'
 import { parseFormInstant, parseFormTime } from './date-values'
 
@@ -207,13 +207,10 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
   const { t } = useTranslation(['common'])
   const timeZone = getBrowserTimezone() ?? 'UTC'
   const typedNode = node
-  const onSend = useChatContextSelector((value) => value.onSend)
+  const { onSend } = useChatConfigContext()
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const elementChildren = useMemo(
-    () => typedNode.children.filter((c): c is HastElement => c.type === 'element'),
-    [typedNode.children],
-  )
+  const elementChildren = typedNode.children.filter((c): c is HastElement => c.type === 'element')
 
   const baseFormValues = useMemo(() => computeInitialFormValues(elementChildren), [elementChildren])
 
@@ -227,19 +224,16 @@ const MarkdownForm = ({ node }: { node: HastElement }) => {
     return baseFormValues
   }, [editState, baseFormValues, elementChildren])
 
-  const updateValue = useCallback(
-    (name: string, value: FormValue) => {
-      if (!isSafeName(name)) return
-      setEditState((prev) => ({
-        source: elementChildren,
-        edits: {
-          ...(prev.source === elementChildren ? prev.edits : {}),
-          [name]: value,
-        },
-      }))
-    },
-    [elementChildren],
-  )
+  const updateValue = (name: string, value: FormValue) => {
+    if (!isSafeName(name)) return
+    setEditState((prev) => ({
+      source: elementChildren,
+      edits: {
+        ...(prev.source === elementChildren ? prev.edits : {}),
+        [name]: value,
+      },
+    }))
+  }
 
   const getFormOutput = useCallback((): Record<string, string | boolean | undefined> => {
     const out = Object.create(null) as Record<string, string | boolean | undefined>

@@ -142,9 +142,9 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     # Ensure resource modules are imported so route decorators are evaluated.
     # Import other controllers
     from . import (
+        agent_call_files,
+        agent_call_logs,
         apikey,
-        dify_builder,
-        dify_builder_policy,
         evaluation,
         extension,
         feature,
@@ -162,6 +162,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     )
     from . import knowledge_fs as knowledge_fs_controllers
     from .agent import api_access as agent_api_access
+    from .agent import audio as agent_audio
     from .agent import composer as agent_composer
     from .agent import difyctl_pat as agent_difyctl_pat
     from .agent import external as external_agents
@@ -193,6 +194,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         ops_trace,
         site,
         statistic,
+        webapp_access,
         workflow,
         workflow_app_log,
         workflow_comment,
@@ -213,6 +215,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         email_register,
         forgot_password,
         login,
+        mcp_authorize,
         oauth,
         oauth_server,
     )
@@ -283,8 +286,6 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
     return (
         apikey,
-        dify_builder,
-        dify_builder_policy,
         evaluation,
         extension,
         file_scan,
@@ -302,6 +303,9 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         system,
         workflow_run_archive,
         agent_api_access,
+        agent_audio,
+        agent_call_files,
+        agent_call_logs,
         agent_composer,
         agent_difyctl_pat,
         external_agents,
@@ -332,6 +336,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         ops_trace,
         site,
         statistic,
+        webapp_access,
         workflow,
         workflow_app_log,
         workflow_comment,
@@ -348,6 +353,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         email_register,
         forgot_password,
         login,
+        mcp_authorize,
         oauth,
         oauth_server,
         billing,
@@ -402,8 +408,6 @@ def _register_controllers() -> tuple[ModuleType, ...]:
 
 (
     apikey,
-    dify_builder,
-    dify_builder_policy,
     evaluation,
     extension,
     file_scan,
@@ -421,6 +425,9 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     system,
     workflow_run_archive,
     agent_api_access,
+    agent_audio,
+    agent_call_files,
+    agent_call_logs,
     agent_composer,
     agent_difyctl_pat,
     external_agents,
@@ -451,6 +458,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     ops_trace,
     site,
     statistic,
+    webapp_access,
     workflow,
     workflow_app_log,
     workflow_comment,
@@ -467,6 +475,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     email_register,
     forgot_password,
     login,
+    mcp_authorize,
     oauth,
     oauth_server,
     billing,
@@ -529,6 +538,9 @@ __all__ = [
     "agent_app_access",
     "agent_app_feature",
     "agent_app_sandbox",
+    "agent_audio",
+    "agent_call_files",
+    "agent_call_logs",
     "agent_composer",
     "agent_config_inspector",
     "agent_difyctl_pat",
@@ -559,8 +571,6 @@ __all__ = [
     "datasets_segments",
     "datasource_auth",
     "datasource_content_preview",
-    "dify_builder",
-    "dify_builder_policy",
     "email_register",
     "endpoint",
     "evaluation",
@@ -587,6 +597,7 @@ __all__ = [
     "load_balancing_config",
     "log_export_results",
     "login",
+    "mcp_authorize",
     "mcp_server",
     "members",
     "message",
@@ -626,6 +637,7 @@ __all__ = [
     "tool_providers",
     "trial",
     "trigger_providers",
+    "webapp_access",
     "website",
     "workflow",
     "workflow_app_log",

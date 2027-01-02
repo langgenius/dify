@@ -84,7 +84,7 @@ def test_proxy_fix_preserves_trusted_socket_even_after_remote_addr_rewrite() -> 
     assert resolve_network_access_client_ip(environ, TRUSTED) == "203.0.113.42"
 
 
-@pytest.mark.parametrize("original", ["invalid", {}, {"REMOTE_ADDR": None}])
+@pytest.mark.parametrize("original", ["invalid", {}, {"REMOTE_ADDR": None}, {"REMOTE_ADDR": b"172.18.0.2"}])
 def test_malformed_proxy_fix_original_is_unavailable(original: object) -> None:
     with pytest.raises(NetworkAccessClientIPUnavailableError):
         resolve_network_access_client_ip({"REMOTE_ADDR": "203.0.113.42", "werkzeug.proxy_fix.orig": original}, TRUSTED)

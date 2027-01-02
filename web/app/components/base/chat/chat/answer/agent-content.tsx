@@ -43,13 +43,15 @@ const AgentContent = ({ item, responding, content }: AgentContentProps) => {
             {!!thought.message_files?.length && (
               <FileList
                 files={thought.message_files.flatMap(
-                  (file: FileEntity | (FileResponse & { id?: string })) =>
+                  (file: FileEntity | (FileResponse & { id?: string }) | undefined) => {
+                    if (typeof file !== 'object' || file === null) return []
                     // Streaming files are normalized already; historical thoughts can carry API metadata.
-                    'transferMethod' in file
+                    return 'transferMethod' in file
                       ? [file]
                       : getProcessedFilesFromResponse([
                           { ...file, related_id: file.id ?? file.related_id },
-                        ]),
+                        ])
+                  },
                 )}
                 showDeleteAction={false}
                 showDownloadAction={true}

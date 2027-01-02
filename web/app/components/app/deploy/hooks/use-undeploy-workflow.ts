@@ -1,5 +1,3 @@
-'use client'
-
 import type { EnvironmentDeployment } from '@dify/contracts/enterprise-app-deploy/types.gen'
 import { useMutation } from '@tanstack/react-query'
 import { useCallback } from 'react'

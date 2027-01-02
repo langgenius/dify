@@ -20,7 +20,7 @@ import {
   PluginCategory,
   RuntimeState,
 } from '@dify/contracts/enterprise-app-deploy/types.gen'
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, waitFor as rtlWaitFor, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
@@ -30,14 +30,12 @@ import {
   appWorkflowQueryOptions,
   appWorkflowVersionsInfiniteQueryOptions,
 } from '@/service/workflow-queries'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedAppDetail,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedAppDetail } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAppDetailFixture } from '@/test/fixtures/app'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { AppACLPermission } from '@/utils/permission'
 import AppDeploy from '..'
 import { EnvironmentTable } from '../environment-table'
@@ -48,10 +46,14 @@ import {
   shouldPollEnvironmentDeployment,
 } from '../utils/environment-deployment'
 
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-1' }),
-}))
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, vi.isFakeTimers() ? options : { interval: 1, ...options })
+
+const testNavigation = createTestNavigation({ url: '/app/app-1', params: { appId: 'app-1' } })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  testNavigation,
+)
 
 const APP_ID = 'app-1'
 const ACTIVITY_AT = 1_784_941_200
@@ -710,6 +712,7 @@ function render(
     environmentDeployments = APP_ENVIRONMENT_DEPLOYMENTS,
     publishedWorkflowVersions = PUBLISHED_WORKFLOW_VERSIONS,
     seedAppEnvironments = true,
+    enableAppDeploy = true,
     seedLatestPublishedWorkflow = true,
     errorToasts = false,
   }: {
@@ -717,6 +720,7 @@ function render(
     environmentDeployments?: EnvironmentDeployment[]
     publishedWorkflowVersions?: WorkflowResponse[]
     seedAppEnvironments?: boolean
+    enableAppDeploy?: boolean
     seedLatestPublishedWorkflow?: boolean
     errorToasts?: boolean
   } = {},
@@ -740,9 +744,11 @@ function render(
       data: appEnvironments,
     })
   }
-  queryClient.setQueryData(appEnvironmentDeploymentsQueryOptions.queryKey, {
-    environment_deployments: environmentDeployments,
-  })
+  if (enableAppDeploy) {
+    queryClient.setQueryData(appEnvironmentDeploymentsQueryOptions.queryKey, {
+      environment_deployments: environmentDeployments,
+    })
+  }
   if (seedLatestPublishedWorkflow) {
     queryClient.setQueryData(
       latestPublishedWorkflowQuery.queryKey,
@@ -795,7 +801,10 @@ function render(
     }),
   )
 
-  return renderWithConsoleQuery(ui, { queryClient })
+  return renderWithConsoleQuery(ui, {
+    queryClient,
+    systemFeatures: { enable_app_deploy: enableAppDeploy },
+  })
 }
 
 function environmentTableProps(
@@ -1223,6 +1232,16 @@ describe('AppDeploy', () => {
     expect(builtInEnvironment.getByText('Updated at 03-09 16:03 by --')).toBeInTheDocument()
   })
 
+  it('does not mount or fetch deployment data when deployment is disabled', () => {
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    const { container } = render(<AppDeploy />, {
+      enableAppDeploy: false,
+      seedAppEnvironments: false,
+    })
+    expect(container).toBeEmptyDOMElement()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('does not render deployment controls without app deploy ACL permission', () => {
     appPermissionKeys = []
 
@@ -1339,7 +1358,7 @@ describe('AppDeploy', () => {
     render(<AppDeploy />)
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -1453,7 +1472,7 @@ describe('AppDeploy', () => {
     const view = render(<AppDeploy />)
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -1562,7 +1581,7 @@ describe('AppDeploy', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -1656,7 +1675,7 @@ describe('AppDeploy', () => {
     render(<AppDeploy />)
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -1883,7 +1902,7 @@ describe('AppDeploy', () => {
     render(<AppDeploy />, { errorToasts: true })
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -1992,7 +2011,7 @@ describe('AppDeploy', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'common.appMenus.deploy' }))
-    await user.click(screen.getByRole('menuitem', { name: /Dev/ }))
+    await user.click(await screen.findByRole('menuitem', { name: /Dev/ }))
     const versionDialog = await screen.findByRole('dialog', {
       name: 'deployments.versions.deployTo:{"name":"Dev"}',
     })
@@ -2486,30 +2505,50 @@ describe('AppDeploy', () => {
   })
 
   it('shows the version description from the deployment contract on hover', async () => {
-    const user = userEvent.setup()
-    render(<AppDeploy />)
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
+    try {
+      render(<AppDeploy />)
 
-    const canaryRow = screen.getByRole('row', { name: /Canary/ })
-    await user.hover(within(canaryRow).getByRole('button', { name: 'Sprint-42' }))
+      const canaryRow = screen.getByRole('row', { name: /Canary/ })
+      await user.hover(within(canaryRow).getByRole('button', { name: 'Sprint-42' }))
+      await act(() => vi.advanceTimersByTimeAsync(600))
 
-    expect(
-      await screen.findByText(
-        'Fixed several critical bugs affecting data synchronization and optimized page loading speed. Enhanced system stability and user experience through backend improvements.',
-      ),
-    ).toBeInTheDocument()
+      expect(
+        await screen.findByText(
+          'Fixed several critical bugs affecting data synchronization and optimized page loading speed. Enhanced system stability and user experience through backend improvements.',
+        ),
+      ).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows the built-in published workflow details on hover', async () => {
-    const user = userEvent.setup()
-    render(<AppDeploy />)
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+      advanceTimeDelta: 1,
+    })
+    const user = userEvent.setup({ delay: null })
+    try {
+      render(<AppDeploy />)
 
-    const builtInSection = screen
-      .getByRole('heading', { name: 'deployments.studio.builtInTitle' })
-      .closest('section')
-    if (!builtInSection) throw new Error('Built-in environment section was not rendered')
-    await user.hover(within(builtInSection).getByRole('button', { name: 'Release 7' }))
+      const builtInSection = screen
+        .getByRole('heading', { name: 'deployments.studio.builtInTitle' })
+        .closest('section')
+      if (!builtInSection) throw new Error('Built-in environment section was not rendered')
+      await user.hover(within(builtInSection).getByRole('button', { name: 'Release 7' }))
+      await act(() => vi.advanceTimersByTimeAsync(600))
 
-    expect(await screen.findByText('Published 17 days ago by Alice')).toBeInTheDocument()
-    expect(screen.getByText('Production-ready workflow')).toBeInTheDocument()
+      expect(await screen.findByText('Published 17 days ago by Alice')).toBeInTheDocument()
+      expect(screen.getByText('Production-ready workflow')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

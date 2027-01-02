@@ -19,7 +19,8 @@ export function EditAgentDialog({ agent, open, onOpenChange }: AgentDialogHarnes
       open={open}
       disablePointerDismissal
       onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && agentUpdate.isPending) details.cancel()
+        if (!nextOpen && details.reason !== 'imperative-action' && agentUpdate.isPending)
+          details.cancel()
         else onOpenChange(nextOpen)
       }}
     >
@@ -45,7 +46,8 @@ export function DuplicateAgentDialog({ agent, open, onOpenChange }: AgentDialogH
       open={open}
       disablePointerDismissal
       onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && agentCopy.isPending) details.cancel()
+        if (!nextOpen && details.reason !== 'imperative-action' && agentCopy.isPending)
+          details.cancel()
         else onOpenChange(nextOpen)
       }}
     >

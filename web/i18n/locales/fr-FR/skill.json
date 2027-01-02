@@ -142,6 +142,7 @@
   "skillManagement.detail.uploadFailureTitle": "Certains téléchargements ont échoué",
   "skillManagement.detail.uploadFileSuccess": "Fichier téléversé.",
   "skillManagement.detail.uploadFilesButton": "Téléchargez des fichiers {{count}}",
+  "skillManagement.detail.uploadFilesFailedStatus_many": "Échec du téléversement de {{count}} de fichiers.",
   "skillManagement.detail.uploadFilesFailedStatus_one": "Échec du téléchargement du fichier {{count}}.",
   "skillManagement.detail.uploadFilesFailedStatus_other": "Les téléchargements du fichier {{count}} ont échoué.",
   "skillManagement.detail.uploadFilesMenu": "Télécharger des fichiers...",

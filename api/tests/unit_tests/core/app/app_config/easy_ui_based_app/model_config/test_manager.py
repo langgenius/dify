@@ -1,6 +1,8 @@
-from types import SimpleNamespace
+import json
+import re
+from collections.abc import Mapping
+from itertools import starmap
 from typing import cast
-from unittest.mock import patch
 
 import pytest
 from pytest_mock import MockerFixture
@@ -14,363 +16,261 @@ from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from models.model import AppModelConfigDict
-from models.provider_ids import ModelProviderID
 
-# Target
+OPENAI = "langgenius/openai/openai"
+ANTHROPIC = "langgenius/anthropic/anthropic"
 
 
-class TestModelConfigManagerCases:
-    # -----------------------------
-    # Fixtures
-    # -----------------------------
+def _app_model_config(config: Mapping[str, object]) -> AppModelConfigDict:
+    """App model configs are JSON loaded from the database; these tests build partial ones."""
+    return cast(AppModelConfigDict, config)
 
-    @staticmethod
-    @pytest.fixture
-    def valid_completion_params() -> dict[str, object]:
-        return {"temperature": 0.7, "stop": ["\n"]}
 
-    @staticmethod
-    @pytest.fixture
-    def valid_model_list(provider_entities: list[ProviderEntity]) -> list[ModelWithProviderEntity]:
-        return [
-            ModelWithProviderEntity(
-                model="gpt-4",
-                label=I18nObject(en_US="GPT-4"),
-                model_type=ModelType.LLM,
-                fetch_from=FetchFrom.PREDEFINED_MODEL,
-                model_properties={ModelPropertyKey.MODE: "chat"},
-                status=ModelStatus.ACTIVE,
-                provider=SimpleModelProviderEntity(provider_entities[0]),
-            )
-        ]
+def _provider(provider: str) -> ProviderEntity:
+    return ProviderEntity(
+        provider=provider,
+        label=I18nObject(en_US=provider),
+        supported_model_types=[ModelType.LLM],
+        configurate_methods=[],
+    )
 
-    @staticmethod
-    @pytest.fixture
-    def provider_entities() -> list[ProviderEntity]:
-        return [
-            ProviderEntity(
-                provider="langgenius/openai/openai",
-                label=I18nObject(en_US="OpenAI"),
-                supported_model_types=[ModelType.LLM],
-                configurate_methods=[],
-            )
-        ]
 
-    @staticmethod
-    @pytest.fixture
-    def valid_config() -> AppModelConfigDict:
-        return cast(
-            AppModelConfigDict,
-            {
-                "model": {
-                    "provider": "langgenius/openai/openai",
+def _model(name: str, mode: str | None) -> ModelWithProviderEntity:
+    """Build an OpenAI model; ``mode=None`` means its schema declares no mode."""
+    model_properties: dict[ModelPropertyKey, object] = {}
+    if mode is not None:
+        model_properties[ModelPropertyKey.MODE] = mode
+    return ModelWithProviderEntity(
+        model=name,
+        label=I18nObject(en_US=name),
+        model_type=ModelType.LLM,
+        fetch_from=FetchFrom.PREDEFINED_MODEL,
+        model_properties=model_properties,
+        status=ModelStatus.ACTIVE,
+        provider=SimpleModelProviderEntity(_provider(OPENAI)),
+    )
+
+
+def _patch_model_assembly(
+    mocker: MockerFixture, *, models: Mapping[str, str | None], tenant_id: str = "tenant1"
+) -> None:
+    """Serve ``models`` (name to mode) as the OpenAI models of ``tenant_id``, through one assembly only."""
+    provider_entities = [_provider(OPENAI), _provider(ANTHROPIC)]
+    model_list = list(starmap(_model, models.items()))
+    assembly = PluginModelAssembly(tenant_id=tenant_id)
+    unused_assemblies = [assembly]
+    configurations = ProviderConfigurations(tenant_id=tenant_id)
+
+    def get_providers() -> list[ProviderEntity]:
+        return provider_entities
+
+    def get_configurations(tenant_id: str) -> ProviderConfigurations:
+        assert tenant_id == assembly.tenant_id
+        return configurations
+
+    def get_models(
+        self: ProviderConfigurations, *, provider: str, model_type: ModelType
+    ) -> list[ModelWithProviderEntity]:
+        assert self is configurations
+        assert provider == OPENAI
+        assert model_type == ModelType.LLM
+        return model_list
+
+    def create_assembly(*, tenant_id: str) -> PluginModelAssembly:
+        assert tenant_id == assembly.tenant_id
+        assert unused_assemblies, "provider discovery and model listing must share one assembly"
+        return unused_assemblies.pop()
+
+    mocker.patch.object(assembly.model_provider_factory, "get_providers", new=get_providers)
+    mocker.patch.object(assembly.provider_manager, "get_configurations", new=get_configurations)
+    mocker.patch.object(ProviderConfigurations, "get_models", new=get_models)
+    mocker.patch(
+        "core.app.app_config.easy_ui_based_app.model_config.manager.create_plugin_model_assembly",
+        new=create_assembly,
+    )
+
+
+class TestConvert:
+    @pytest.mark.parametrize(
+        ("model_config", "expected"),
+        [
+            (
+                {
+                    "provider": OPENAI,
                     "name": "gpt-4",
                     "completion_params": {"temperature": 0.5, "stop": ["END"]},
-                }
-            },
-        )
+                },
+                {
+                    "provider": OPENAI,
+                    "model": "gpt-4",
+                    "mode": None,
+                    "parameters": {"temperature": 0.5},
+                    "stop": ["END"],
+                },
+            ),
+            (
+                {
+                    "provider": "openai",
+                    "name": "gpt-4o-mini",
+                    "mode": "chat",
+                    "completion_params": {"temperature": 0.3, "stop": ["END", "\n", "END"]},
+                },
+                {
+                    "provider": "openai",
+                    "model": "gpt-4o-mini",
+                    "mode": "chat",
+                    "parameters": {"temperature": 0.3},
+                    "stop": ["END", "\n", "END"],
+                },
+            ),
+            (
+                {"provider": OPENAI, "name": "gpt-4", "completion_params": {"temperature": 0.9}},
+                {"provider": OPENAI, "model": "gpt-4", "parameters": {"temperature": 0.9}, "stop": list[str]()},
+            ),
+            (
+                {"provider": OPENAI, "name": "gpt-4", "mode": "completion"},
+                {"provider": OPENAI, "model": "gpt-4", "mode": "completion"},
+            ),
+        ],
+        ids=["mode-missing", "all-fields", "stop-missing", "params-missing"],
+    )
+    def test_convert_success(self, model_config: dict[str, object], expected: dict[str, object]) -> None:
+        result = ModelConfigManager.convert(_app_model_config({"model": model_config}))
 
-    # -----------------------------
-    # Test Class
-    # -----------------------------
+        assert result == ModelConfigEntity.model_validate(expected)
 
-    class TestModelConfigManager:
-        @staticmethod
-        def _patch_model_assembly(
-            mocker: MockerFixture, *, provider_entities: list[ProviderEntity], model_list: list[ModelWithProviderEntity]
-        ) -> PluginModelAssembly:
-            assembly = PluginModelAssembly(tenant_id="tenant1")
-            configurations = ProviderConfigurations(tenant_id="tenant1")
+    def test_convert_missing_model(self) -> None:
+        with pytest.raises(ValueError, match="^model is required$"):
+            ModelConfigManager.convert(_app_model_config({}))
 
-            def get_providers() -> list[ProviderEntity]:
-                return provider_entities
 
-            def get_configurations(tenant_id: str) -> ProviderConfigurations:
-                assert tenant_id == assembly.tenant_id
-                return configurations
+class TestValidateModelCompletionParams:
+    @pytest.mark.parametrize("raw_params", ["null", '"string"', "123", "[]"])
+    def test_invalid_type(self, raw_params: str) -> None:
+        with pytest.raises(ValueError, match="^model.completion_params must be of object type$"):
+            ModelConfigManager.validate_model_completion_params(json.loads(raw_params))
 
-            def get_models(
-                self: ProviderConfigurations, *, provider: str, model_type: ModelType
-            ) -> list[ModelWithProviderEntity]:
-                assert self is configurations
-                assert provider in [entity.provider for entity in provider_entities]
-                assert model_type == ModelType.LLM
-                return model_list
+    def test_default_stop(self) -> None:
+        result = ModelConfigManager.validate_model_completion_params({"temperature": 0.2})
 
-            def create_assembly(*, tenant_id: str) -> PluginModelAssembly:
-                assert tenant_id == assembly.tenant_id
-                return assembly
+        assert result == {"temperature": 0.2, "stop": []}
 
-            mocker.patch.object(assembly.model_provider_factory, "get_providers", new=get_providers)
-            mocker.patch.object(assembly.provider_manager, "get_configurations", new=get_configurations)
-            mocker.patch.object(ProviderConfigurations, "get_models", new=get_models)
-            mocker.patch(
-                "core.app.app_config.easy_ui_based_app.model_config.manager.create_plugin_model_assembly",
-                new=create_assembly,
-            )
-            return assembly
+    def test_accepts_four_stop_sequences(self) -> None:
+        result = ModelConfigManager.validate_model_completion_params({"stop": ["d", "a", "c", "a"]})
 
-        # ==========================================================
-        # convert
-        # ==========================================================
+        assert result == {"stop": ["d", "a", "c", "a"]}
 
-        def test_convert_success(self, valid_config: AppModelConfigDict) -> None:
-            result = ModelConfigManager.convert(valid_config)
+    @pytest.mark.parametrize(
+        ("stop", "error"),
+        [
+            ("invalid", "stop in model.completion_params must be of list type"),
+            ([1, 2, 3, 4, 5], "stop sequences must be less than 4"),
+        ],
+    )
+    def test_invalid_stop(self, stop: list[int] | str, error: str) -> None:
+        with pytest.raises(ValueError, match=f"^{error}$"):
+            ModelConfigManager.validate_model_completion_params({"stop": stop})
 
-            assert result.provider == "langgenius/openai/openai"
-            assert result.model == "gpt-4"
-            assert result.parameters == {"temperature": 0.5}
-            assert result.stop == ["END"]
 
-        def test_convert_missing_model(self) -> None:
-            with pytest.raises(ValueError, match="model is required"):
-                ModelConfigManager.convert(cast(AppModelConfigDict, {}))
-
-        def test_convert_without_stop(self) -> None:
-            config = {
-                "model": {
-                    "provider": "langgenius/openai/openai",
+class TestValidateAndSetDefaults:
+    @pytest.mark.parametrize(
+        ("tenant_id", "models", "model_config", "expected"),
+        [
+            (
+                "tenant1",
+                {"gpt-4": "chat"},
+                {"provider": OPENAI, "name": "gpt-4", "completion_params": {"temperature": 0.5, "stop": ["END"]}},
+                {
+                    "provider": OPENAI,
                     "name": "gpt-4",
-                    "completion_params": {"temperature": 0.9},
-                }
-            }
-            result = ModelConfigManager.convert(cast(AppModelConfigDict, config))
-            assert result.stop == []
-            assert result.parameters == {"temperature": 0.9}
-
-        # ==========================================================
-        # validate_model_completion_params
-        # ==========================================================
-
-        @pytest.mark.parametrize(
-            "invalid_cp",
-            [None, "string", 123, []],
-        )
-        def test_validate_model_completion_params_invalid_type(self, invalid_cp: object) -> None:
-            with pytest.raises(ValueError, match="must be of object type"):
-                ModelConfigManager.validate_model_completion_params(invalid_cp)  # pyrefly: ignore[bad-argument-type]
-
-        def test_validate_model_completion_params_default_stop(self) -> None:
-            cp = {"temperature": 0.2}
-            result = ModelConfigManager.validate_model_completion_params(cp)
-            assert result["stop"] == []
-
-        def test_validate_model_completion_params_invalid_stop_type(self) -> None:
-            cp = {"stop": "invalid"}
-            with pytest.raises(ValueError, match="must be of list type"):
-                ModelConfigManager.validate_model_completion_params(cp)
-
-        def test_validate_model_completion_params_stop_length_exceeded(self) -> None:
-            cp = {"stop": [1, 2, 3, 4, 5]}
-            with pytest.raises(ValueError, match="less than 4"):
-                ModelConfigManager.validate_model_completion_params(cp)
-
-        # ==========================================================
-        # validate_and_set_defaults
-        # ==========================================================
-
-        def test_validate_and_set_defaults_success(
-            self,
-            mocker: MockerFixture,
-            valid_config: AppModelConfigDict,
-            provider_entities: list[ProviderEntity],
-            valid_model_list: list[ModelWithProviderEntity],
-        ) -> None:
-            self._patch_model_assembly(
-                mocker,
-                provider_entities=provider_entities,
-                model_list=valid_model_list,
-            )
-
-            updated_config, keys = ModelConfigManager.validate_and_set_defaults("tenant1", valid_config)
-
-            assert updated_config["model"]["mode"] == "chat"
-            assert keys == ["model"]
-
-        def test_validate_and_set_defaults_missing_model(self) -> None:
-            with pytest.raises(ValueError, match="model is required"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", {})
-
-        def test_validate_and_set_defaults_model_not_dict(self) -> None:
-            with pytest.raises(ValueError, match="object type"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", {"model": "invalid"})
-
-        def test_validate_and_set_defaults_missing_provider(
-            self, mocker: MockerFixture, provider_entities: list[ProviderEntity]
-        ) -> None:
-            config = {"model": {"name": "gpt-4", "completion_params": dict[str, object]()}}
-            self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=[])
-
-            with pytest.raises(ValueError, match="model.provider is required"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
-
-        def test_validate_and_set_defaults_invalid_provider(
-            self, mocker: MockerFixture, provider_entities: list[ProviderEntity]
-        ) -> None:
-            config = {
-                "model": {"provider": "invalid/provider", "name": "gpt-4", "completion_params": dict[str, object]()}
-            }
-            self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=[])
-
-            with pytest.raises(ValueError, match="model.provider is required"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
-
-        def test_validate_and_set_defaults_missing_name(
-            self, mocker: MockerFixture, provider_entities: list[ProviderEntity]
-        ) -> None:
-            config = {"model": {"provider": "langgenius/openai/openai", "completion_params": dict[str, object]()}}
-            self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=[])
-
-            with pytest.raises(ValueError, match="model.name is required"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
-
-        def test_validate_and_set_defaults_empty_models(
-            self, mocker: MockerFixture, provider_entities: list[ProviderEntity]
-        ) -> None:
-            config = {
-                "model": {
-                    "provider": "langgenius/openai/openai",
+                    "mode": "chat",
+                    "completion_params": {"temperature": 0.5, "stop": ["END"]},
+                },
+            ),
+            (
+                "tenant-1",
+                {"gpt-3.5-turbo-instruct": "completion", "gpt-4o-mini": "chat", "davinci": "completion"},
+                {"provider": "openai", "name": "gpt-4o-mini", "completion_params": {"stop": list[str]()}},
+                {
+                    "provider": OPENAI,
+                    "name": "gpt-4o-mini",
+                    "mode": "chat",
+                    "completion_params": {"stop": list[str]()},
+                },
+            ),
+            (
+                "tenant1",
+                {"gpt-4": None},
+                {"provider": OPENAI, "name": "gpt-4", "completion_params": dict[str, object]()},
+                {
+                    "provider": OPENAI,
                     "name": "gpt-4",
-                    "completion_params": dict[str, object](),
-                }
-            }
-            self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=[])
+                    "mode": "completion",
+                    "completion_params": {"stop": list[str]()},
+                },
+            ),
+        ],
+        ids=["one-model", "short-provider-and-several-models", "model-without-mode"],
+    )
+    def test_success(
+        self,
+        mocker: MockerFixture,
+        tenant_id: str,
+        models: dict[str, str | None],
+        model_config: dict[str, object],
+        expected: dict[str, object],
+    ) -> None:
+        _patch_model_assembly(mocker, models=models, tenant_id=tenant_id)
 
-            with pytest.raises(ValueError, match="must be in the specified model list"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
+        updated_config, keys = ModelConfigManager.validate_and_set_defaults(tenant_id, {"model": model_config})
 
-        def test_validate_and_set_defaults_invalid_model_name(
-            self,
-            mocker: MockerFixture,
-            provider_entities: list[ProviderEntity],
-            valid_model_list: list[ModelWithProviderEntity],
-        ) -> None:
-            config = {
-                "model": {
-                    "provider": "langgenius/openai/openai",
-                    "name": "invalid",
-                    "completion_params": dict[str, object](),
-                }
-            }
-            self._patch_model_assembly(
-                mocker,
-                provider_entities=provider_entities,
-                model_list=valid_model_list,
-            )
-
-            with pytest.raises(ValueError, match="must be in the specified model list"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
-
-        def test_validate_and_set_defaults_default_mode_when_missing(
-            self,
-            mocker: MockerFixture,
-            provider_entities: list[ProviderEntity],
-            valid_model_list: list[ModelWithProviderEntity],
-        ) -> None:
-            model = valid_model_list[0]
-            model.model_properties = dict[ModelPropertyKey, object]()
-
-            config = {
-                "model": {
-                    "provider": "langgenius/openai/openai",
-                    "name": "gpt-4",
-                    "completion_params": dict[str, object](),
-                }
-            }
-            self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=[model])
-
-            updated_config, _ = ModelConfigManager.validate_and_set_defaults("tenant1", config)
-
-            assert updated_config["model"]["mode"] == "completion"
-
-        def test_validate_and_set_defaults_missing_completion_params(
-            self,
-            mocker: MockerFixture,
-            provider_entities: list[ProviderEntity],
-            valid_model_list: list[ModelWithProviderEntity],
-        ) -> None:
-            config = {"model": {"provider": "langgenius/openai/openai", "name": "gpt-4"}}
-            self._patch_model_assembly(
-                mocker,
-                provider_entities=provider_entities,
-                model_list=valid_model_list,
-            )
-
-            with pytest.raises(ValueError, match="completion_params is required"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
-
-        def test_validate_and_set_defaults_provider_without_slash_converted(
-            self,
-            mocker: MockerFixture,
-            provider_entities: list[ProviderEntity],
-            valid_model_list: list[ModelWithProviderEntity],
-        ) -> None:
-            """
-            Covers branch where provider does not contain '/' and
-            ModelProviderID conversion is triggered (line 64).
-            """
-            config = {
-                "model": {
-                    "provider": "openai",  # no slash -> triggers conversion
-                    "name": "gpt-4",
-                    "completion_params": dict[str, object](),
-                }
-            }
-
-            self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=valid_model_list)
-
-            updated_config, _ = ModelConfigManager.validate_and_set_defaults("tenant1", config)
-
-            assert updated_config["model"]["provider"] == "langgenius/openai/openai"
-
-
-class TestEasyUiModelConfigManagerCases:
-    @staticmethod
-    def test_validate_and_set_defaults_reuses_single_model_assembly() -> None:
-        provider_name = str(ModelProviderID("openai"))
-        provider_entity = SimpleNamespace(provider=provider_name)
-        model = SimpleNamespace(model="gpt-4o-mini", model_properties={ModelPropertyKey.MODE: "chat"})
-        provider_configurations = SimpleNamespace(get_models=lambda **kwargs: [model])
-        assembly = SimpleNamespace(
-            model_provider_factory=SimpleNamespace(get_providers=lambda: [provider_entity]),
-            provider_manager=SimpleNamespace(get_configurations=lambda tenant_id: provider_configurations),
-        )
-        config = {
-            "model": {
-                "provider": "openai",
-                "name": "gpt-4o-mini",
-                "completion_params": {"stop": []},  # pyrefly: ignore[implicit-any-empty-container]
-            }
-        }
-
-        with patch(
-            "core.app.app_config.easy_ui_based_app.model_config.manager.create_plugin_model_assembly",
-            return_value=assembly,
-        ) as mock_assembly:
-            result, keys = ModelConfigManager.validate_and_set_defaults("tenant-1", config)
-
-        assert result["model"]["provider"] == provider_name
-        assert result["model"]["mode"] == "chat"
+        assert updated_config == {"model": expected}
         assert keys == ["model"]
-        mock_assembly.assert_called_once_with(tenant_id="tenant-1")
 
-    @staticmethod
-    def test_convert_keeps_model_config_shape() -> None:
-        config = {
-            "model": {
-                "provider": "openai",
-                "name": "gpt-4o-mini",
-                "mode": "chat",
-                "completion_params": {"temperature": 0.3, "stop": ["END"]},
-            }
-        }
+    @pytest.mark.parametrize(
+        ("config", "error"),
+        [({}, "model is required"), ({"model": "invalid"}, "model must be of object type")],
+    )
+    def test_invalid_model_raises(self, config: dict[str, object], error: str) -> None:
+        with pytest.raises(ValueError, match=f"^{error}$"):
+            ModelConfigManager.validate_and_set_defaults("tenant1", config)
 
-        result = ModelConfigManager.convert(config)  # pyrefly: ignore[bad-argument-type]
+    @pytest.mark.parametrize(
+        ("models", "model_config", "error"),
+        [
+            (
+                {},
+                {"name": "gpt-4", "completion_params": dict[str, object]()},
+                f"model.provider is required and must be in ['{OPENAI}', '{ANTHROPIC}']",
+            ),
+            (
+                {},
+                {"provider": "invalid/provider", "name": "gpt-4", "completion_params": dict[str, object]()},
+                f"model.provider is required and must be in ['{OPENAI}', '{ANTHROPIC}']",
+            ),
+            ({}, {"provider": OPENAI, "completion_params": dict[str, object]()}, "model.name is required"),
+            (
+                {},
+                {"provider": OPENAI, "name": "gpt-4", "completion_params": dict[str, object]()},
+                "model.name must be in the specified model list",
+            ),
+            (
+                {"gpt-4": "chat"},
+                {"provider": OPENAI, "name": "invalid", "completion_params": dict[str, object]()},
+                "model.name must be in the specified model list",
+            ),
+            ({"gpt-4": "chat"}, {"provider": OPENAI, "name": "gpt-4"}, "model.completion_params is required"),
+        ],
+        ids=["provider-missing", "provider-unknown", "name-missing", "no-models", "name-unknown", "params-missing"],
+    )
+    def test_invalid_model_config_raises(
+        self,
+        mocker: MockerFixture,
+        models: dict[str, str | None],
+        model_config: dict[str, object],
+        error: str,
+    ) -> None:
+        _patch_model_assembly(mocker, models=models)
 
-        assert result == ModelConfigEntity(
-            provider="openai",
-            model="gpt-4o-mini",
-            mode="chat",
-            parameters={"temperature": 0.3},
-            stop=["END"],
-        )
+        with pytest.raises(ValueError, match=f"^{re.escape(error)}$"):
+            ModelConfigManager.validate_and_set_defaults("tenant1", {"model": model_config})

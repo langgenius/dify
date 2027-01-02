@@ -186,7 +186,7 @@
   "skillManagement.importDialog.invalidFile": "請選擇一個 .zip 或 .skill 壓縮檔。",
   "skillManagement.importDialog.title": "匯入 Skill",
   "skillManagement.importFailed": "Skill 匯入失敗。",
-  "skillManagement.listLabel": "Workspace Skills",
+  "skillManagement.listLabel": "工作區 Skill",
   "skillManagement.loadingError": "Skill 載入失敗",
   "skillManagement.moreActions": "{{name}} 的更多操作",
   "skillManagement.noDescription": "還沒有描述",

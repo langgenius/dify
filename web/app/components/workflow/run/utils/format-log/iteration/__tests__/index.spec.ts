@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { NodeTracing } from '@/types/workflow'
 import { createNodeTracing } from '@/app/components/workflow/__tests__/fixtures'
 import { addChildrenToIterationNode } from '..'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { Plugin } from '@/app/components/plugins/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
@@ -9,6 +7,7 @@ import { getMarketplaceReleaseIcons } from '@/app/components/plugins/install-plu
 import { TaskStatus } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
 import { rememberStartedTaskIcon } from '@/service/console/plugin-task-cache'
+import { getErrorMessage } from '@/utils/error-message'
 
 export type SilentMarketplaceInstallResult =
   | { status: 'failed'; error?: string }
@@ -18,8 +17,7 @@ const inFlightInstalls = new Map<string, Promise<SilentMarketplaceInstallResult>
 
 const toErrorMessage = (error: unknown) => {
   if (typeof error === 'string' && error) return error
-  if (error instanceof Error && error.message) return error.message
-  return undefined
+  return getErrorMessage(error)
 }
 
 export const useSilentMarketplaceInstall = () => {

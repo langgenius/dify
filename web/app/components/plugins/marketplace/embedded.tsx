@@ -1,5 +1,3 @@
-'use client'
-
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import type { MarketplaceViewProps } from './view'
 import { useQuery } from '@tanstack/react-query'

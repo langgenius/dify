@@ -3,7 +3,7 @@ import type {
   TriggerDefaultValue,
 } from '@/app/components/workflow/block-selector/types'
 import type { CommonNodeType, NodePanelProps } from '@/app/components/workflow/types'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PluginSearchInput } from '@/app/components/plugins/plugin-search-input'
 import AllStartBlocks from '@/app/components/workflow/block-selector/all-start-blocks'
@@ -54,83 +54,71 @@ const Panel = ({ id }: NodePanelProps<CommonNodeType>) => {
   const autoGenerateWebhookUrl = useAutoGenerateWebhookUrl()
   const { handleSyncWorkflowDraft } = useNodesSyncDraft()
 
-  const handleSelectStartNode = useCallback(
-    (nodeType: BlockEnum, toolConfig?: PluginDefaultValue) => {
-      const nodeDefault = availableNodesMetaData?.nodesMap?.[nodeType]
-      if (!nodeDefault?.defaultValue) return
+  const handleSelectStartNode = (nodeType: BlockEnum, toolConfig?: PluginDefaultValue) => {
+    const nodeDefault = availableNodesMetaData?.nodesMap?.[nodeType]
+    if (!nodeDefault?.defaultValue) return
 
-      const baseNodeData = { ...nodeDefault.defaultValue }
-      const mergedNodeData = (() => {
-        if (nodeType !== BlockEnum.TriggerPlugin || !toolConfig) {
-          return {
-            ...baseNodeData,
-            ...toolConfig,
-          }
-        }
-
-        const triggerNodeData = getTriggerPluginNodeData(
-          toolConfig as TriggerDefaultValue,
-          baseNodeData.title,
-          baseNodeData.desc,
-        )
-
+    const baseNodeData = { ...nodeDefault.defaultValue }
+    const mergedNodeData = (() => {
+      if (nodeType !== BlockEnum.TriggerPlugin || !toolConfig) {
         return {
           ...baseNodeData,
-          ...triggerNodeData,
-          config: {
-            ...(baseNodeData as { config?: Record<string, unknown> }).config,
-            ...triggerNodeData.config,
-          },
+          ...toolConfig,
         }
-      })()
+      }
 
-      const { nodes, setNodes } = collaborativeWorkflow.getState()
-      const nextNodes = nodes.map((node) => {
-        if (node.id !== id) {
-          return {
-            ...node,
-            data: {
-              ...node.data,
-              selected: false,
-            },
-          }
-        }
+      const triggerNodeData = getTriggerPluginNodeData(
+        toolConfig as TriggerDefaultValue,
+        baseNodeData.title,
+        baseNodeData.desc,
+      )
 
+      return {
+        ...baseNodeData,
+        ...triggerNodeData,
+        config: {
+          ...(baseNodeData as { config?: Record<string, unknown> }).config,
+          ...triggerNodeData.config,
+        },
+      }
+    })()
+
+    const { nodes, setNodes } = collaborativeWorkflow.getState()
+    const nextNodes = nodes.map((node) => {
+      if (node.id !== id) {
         return {
           ...node,
           data: {
-            ...mergedNodeData,
-            type: nodeType,
-            selected: true,
+            ...node.data,
+            selected: false,
           },
         }
-      })
+      }
 
-      if (!setNodes(nextNodes)) return
-      saveStateToHistory(WorkflowHistoryEvent.NodeChange, { nodeId: id })
-      setHasSelectedStartNode?.(true)
-      setShouldAutoOpenStartNodeSelector?.(true)
+      return {
+        ...node,
+        data: {
+          ...mergedNodeData,
+          type: nodeType,
+          selected: true,
+        },
+      }
+    })
 
-      handleSyncWorkflowDraft(true, false, {
-        onSuccess: () => {
-          autoGenerateWebhookUrl(id)
-        },
-        onError: () => {
-          console.error('Failed to save start node selection to draft')
-        },
-      })
-    },
-    [
-      autoGenerateWebhookUrl,
-      availableNodesMetaData?.nodesMap,
-      collaborativeWorkflow,
-      handleSyncWorkflowDraft,
-      id,
-      saveStateToHistory,
-      setHasSelectedStartNode,
-      setShouldAutoOpenStartNodeSelector,
-    ],
-  )
+    if (!setNodes(nextNodes)) return
+    saveStateToHistory(WorkflowHistoryEvent.NodeChange, { nodeId: id })
+    setHasSelectedStartNode?.(true)
+    setShouldAutoOpenStartNodeSelector?.(true)
+
+    handleSyncWorkflowDraft(true, false, {
+      onSuccess: () => {
+        autoGenerateWebhookUrl(id)
+      },
+      onError: () => {
+        console.error('Failed to save start node selection to draft')
+      },
+    })
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -163,4 +151,4 @@ const Panel = ({ id }: NodePanelProps<CommonNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

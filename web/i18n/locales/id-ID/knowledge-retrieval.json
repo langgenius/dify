@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Kualitas",
   "retrievalTest.queryImages": "Gambar kueri",
   "retrievalTest.queryPlaceholder": "Masukkan kueri untuk menguji pengambilan…",
+  "retrievalTest.recordCount": "{{count}} potongan",
   "retrievalTest.recordSummary": "{{count}} potongan dalam {{duration}}",
   "retrievalTest.records": "Riwayat",
   "retrievalTest.removeImage": "Hapus {{name}}",

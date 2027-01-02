@@ -4,7 +4,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from libs.uuid_utils import filter_uuid_strings
+from libs.uuid_utils import canonical_uuid_strings
 from models.agent_config_entities import AgentSoulConfig
 from repositories.knowledge.dataset_read_repository import list_datasets_by_ids
 
@@ -16,7 +16,7 @@ def get_tenant_knowledge_dataset_rows(*, session: Session, tenant_id: str, datas
     a dataset row, so they are treated as missing instead of breaking the
     UUID-typed dataset lookup.
     """
-    valid_ids = filter_uuid_strings(dataset_ids)
+    valid_ids = canonical_uuid_strings(dataset_ids)
     if not valid_ids:
         return {}
 

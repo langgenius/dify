@@ -1,5 +1,4 @@
 import type { InputFieldEditorProps } from '../components/panel/input-field/editor'
-import { useCallback } from 'react'
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 
 export const useInputFieldPanel = () => {
@@ -7,29 +6,26 @@ export const useInputFieldPanel = () => {
   const isPreviewing = useStore((state) => state.showInputFieldPreviewPanel)
   const isEditing = useStore((state) => !!state.inputFieldEditPanelProps)
 
-  const closeAllInputFieldPanels = useCallback(() => {
+  const closeAllInputFieldPanels = () => {
     const { setShowInputFieldPanel, setShowInputFieldPreviewPanel, setInputFieldEditPanelProps } =
       workflowStore.getState()
 
     setShowInputFieldPanel?.(false)
     setShowInputFieldPreviewPanel?.(false)
     setInputFieldEditPanelProps?.(null)
-  }, [workflowStore])
+  }
 
-  const toggleInputFieldPreviewPanel = useCallback(() => {
+  const toggleInputFieldPreviewPanel = () => {
     const { showInputFieldPreviewPanel, setShowInputFieldPreviewPanel } = workflowStore.getState()
 
     setShowInputFieldPreviewPanel?.(!showInputFieldPreviewPanel)
-  }, [workflowStore])
+  }
 
-  const toggleInputFieldEditPanel = useCallback(
-    (editContent: InputFieldEditorProps | null) => {
-      const { setInputFieldEditPanelProps } = workflowStore.getState()
+  const toggleInputFieldEditPanel = (editContent: InputFieldEditorProps | null) => {
+    const { setInputFieldEditPanelProps } = workflowStore.getState()
 
-      setInputFieldEditPanelProps?.(editContent)
-    },
-    [workflowStore],
-  )
+    setInputFieldEditPanelProps?.(editContent)
+  }
 
   return {
     closeAllInputFieldPanels,

@@ -1,5 +1,3 @@
-'use client'
-
 import type { CoachmarkSide } from '@langgenius/dify-ui/coachmark'
 import type { StepByStepTourGuide, StepByStepTourGuideInteractionPolicy } from './target-registry'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
@@ -94,7 +92,7 @@ export function StepByStepTourCoachmark({
                       target="_blank"
                       rel="noopener noreferrer"
                       className={cn(
-                        buttonVariants({ variant: 'ghost', size: 'medium' }),
+                        buttonVariants({ variant: 'ghost', size: 'md' }),
                         'text-text-tertiary',
                       )}
                     >
@@ -106,7 +104,7 @@ export function StepByStepTourCoachmark({
                     <Button
                       ref={primaryActionRef}
                       variant="primary"
-                      size="medium"
+                      size="md"
                       className="min-w-20 px-3 in-data-pending:opacity-50"
                       onClick={onComplete}
                     >

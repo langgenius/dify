@@ -1,4 +1,3 @@
-'use client'
 import type { PluginDetail } from '@/app/components/plugins/types'
 import type { TriggerSubscription } from '@/app/components/workflow/block-selector/types'
 import { TriggerCredentialType } from '@/app/components/workflow/block-selector/types'
@@ -10,7 +9,7 @@ type Props = {
   open?: boolean
   onClose: () => void
   subscription: TriggerSubscription
-  pluginDetail?: PluginDetail
+  pluginDetail: PluginDetail
 }
 
 export const EditModal = ({ open = true, onClose, subscription, pluginDetail }: Props) => {

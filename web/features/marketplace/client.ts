@@ -1,5 +1,3 @@
-'use client'
-
 import type { MarketplacePlugin } from '@dify/contracts/marketplace'
 import type { QueryClient } from '@tanstack/react-query'
 import { keepPreviousData, skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'

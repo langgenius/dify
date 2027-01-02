@@ -80,15 +80,6 @@
     "expectedToolCalls": "Agent가 사용해야 할 도구와 인수를 JSON 배열로 입력하세요.",
     "notice": "이 행은 예시 설명입니다. 평가용 데이터셋을 업로드하기 전에 이 행을 삭제하세요."
   },
-  "lo-LA": {
-    "index": "ໃສ່ຈຳນວນເຕັມທີ່ບໍ່ຊ້ຳກັນ ເພື່ອລະບຸແຖວທົດສອບ ແລະ ຄົ້ນຫາຜົນ.",
-    "input": "ໃສ່ຂໍ້ມູນເຂົ້າຂອງແຖວນີ້ ເຊັ່ນ ຄຳຖາມ, ຄຳສັ່ງ ຫຼື ຄ່າທີ່ຊ່ອງນີ້ຕ້ອງການ.",
-    "expectedOutput": "ໃສ່ຄຳຕອບອ້າງອີງທີ່ໂນດນີ້ຄວນສົ່ງອອກສຳລັບແຖວທົດສອບນີ້ ເພື່ອທຽບກັບຜົນຈິງ.",
-    "retrievalExpectedOutput": "ໃສ່ຄຳຕອບອ້າງອີງ ຫຼື ຂໍ້ເທັດຈິງສຳຄັນຂອງຄຳຄົ້ນຫານີ້ ເພື່ອປະເມີນຄວາມກ່ຽວຂ້ອງ ແລະ ຄວາມຄອບຄຸມຂອງເນື້ອຫາທີ່ຄົ້ນຄືນມາ.",
-    "successCriteria": "ໃສ່ເງື່ອນໄຂທີ່ Agent ຕ້ອງບັນລຸ ໜຶ່ງຂໍ້ຕໍ່ແຖວ. ແຕ່ລະຂໍ້ຈະຖືກປະເມີນແຍກກັນ. ປ່ອຍວ່າງຖ້າບໍ່ມີ.",
-    "expectedToolCalls": "ໃສ່ເຄື່ອງມື ແລະ ອາກິວເມນທີ່ຄາດວ່າ Agent ຈະໃຊ້ໃນຮູບແບບອາເຣ JSON.",
-    "notice": "ແຖວນີ້ແມ່ນຄຳອະທິບາຍຕົວຢ່າງ. ກະລຸນາລຶບແຖວນີ້ກ່ອນອັບໂຫຼດຊຸດຂໍ້ມູນເພື່ອປະເມີນ."
-  },
   "ru-RU": {
     "index": "Укажите уникальное целое число, чтобы обозначить строку теста и найти её результат.",
     "input": "Введите данные для этой строки: вопрос, инструкцию или значение, необходимое для этого поля.",
@@ -106,15 +97,6 @@
     "successCriteria": "Inserisci le condizioni che l'Agent deve soddisfare, una per riga. Ognuna viene valutata separatamente. Lascia vuoto se non ce ne sono.",
     "expectedToolCalls": "Inserisci gli strumenti e gli argomenti che l'Agent dovrebbe usare come array JSON.",
     "notice": "Questa riga contiene spiegazioni di esempio. Eliminala prima di caricare i dati per la valutazione."
-  },
-  "uk-UA": {
-    "index": "Укажіть унікальне ціле число, щоб позначити цей тестовий рядок і знайти його результат.",
-    "input": "Введіть дані для цього рядка: запитання, інструкцію або значення, потрібне для цього поля.",
-    "expectedOutput": "Введіть еталонну відповідь, яку цей вузол має надати для цього тестового рядка. Її порівняють із фактичним результатом.",
-    "retrievalExpectedOutput": "Введіть еталонну відповідь або ключові факти для цього запиту, щоб оцінити доречність і повноту знайденого вмісту.",
-    "successCriteria": "Укажіть умови, які Агент має виконати, по одній у рядку. Кожну оцінюють окремо. Якщо умов немає, залиште поле порожнім.",
-    "expectedToolCalls": "Укажіть інструменти й аргументи, які Агент має використати, у форматі масиву JSON.",
-    "notice": "Цей рядок містить приклади пояснень. Видаліть його перед завантаженням набору даних для оцінювання."
   },
   "vi-VN": {
     "index": "Dùng một số nguyên không trùng lặp để xác định dòng kiểm thử này và tìm kết quả.",
@@ -143,15 +125,6 @@
     "expectedToolCalls": "Wpisz narzędzia i argumenty, których Agent powinien użyć, jako tablicę JSON.",
     "notice": "Ten wiersz zawiera przykładowe objaśnienia. Usuń go przed przesłaniem zbioru danych do oceny."
   },
-  "hi-IN": {
-    "index": "इस परीक्षण पंक्ति और उसके परिणाम की पहचान के लिए एक अद्वितीय पूर्णांक दर्ज करें।",
-    "input": "इस पंक्ति का इनपुट दर्ज करें, जैसे प्रश्न, निर्देश या इस फ़ील्ड के लिए आवश्यक मान।",
-    "expectedOutput": "इस परीक्षण पंक्ति के लिए इस नोड से अपेक्षित संदर्भ उत्तर दर्ज करें। इसकी तुलना वास्तविक आउटपुट से की जाती है।",
-    "retrievalExpectedOutput": "पुनर्प्राप्ति की प्रासंगिकता और कवरेज जाँचने के लिए इस क्वेरी का संदर्भ उत्तर या मुख्य तथ्य दर्ज करें।",
-    "successCriteria": "वे शर्तें दर्ज करें जिन्हें एजेंट को पूरा करना है, हर पंक्ति में एक। प्रत्येक का अलग से मूल्यांकन होगा। कोई शर्त न हो तो खाली छोड़ें।",
-    "expectedToolCalls": "एजेंट से अपेक्षित टूल और आर्ग्युमेंट JSON ऐरे के रूप में दर्ज करें।",
-    "notice": "इस पंक्ति में उदाहरण के रूप में स्पष्टीकरण दिए गए हैं। मूल्यांकन के लिए डेटा सेट अपलोड करने से पहले इस पंक्ति को हटा दें।"
-  },
   "tr-TR": {
     "index": "Bu test satırını ve sonucunu belirlemek için benzersiz bir tam sayı kullanın.",
     "input": "Bu satırın girdisini girin; örneğin bir soru, talimat veya bu alanın gerektirdiği değer.",
@@ -160,24 +133,6 @@
     "successCriteria": "Agent'ın karşılaması gereken koşulları her satıra bir tane yazın. Her biri ayrı değerlendirilir. Koşul yoksa boş bırakın.",
     "expectedToolCalls": "Agent'ın kullanması beklenen araçları ve bağımsız değişkenleri JSON dizisi olarak girin.",
     "notice": "Bu satır örnek açıklamalar içerir. Veri kümesini değerlendirme için yüklemeden önce bu satırı silin."
-  },
-  "fa-IR": {
-    "index": "برای شناسایی این ردیف آزمون و یافتن نتیجه‌اش، یک عدد صحیح یکتا وارد کنید.",
-    "input": "ورودی این ردیف را وارد کنید؛ مانند پرسش، دستور یا مقداری که این فیلد نیاز دارد.",
-    "expectedOutput": "پاسخ مرجعی را که این گره باید برای این ردیف تولید کند وارد کنید تا با خروجی واقعی مقایسه شود.",
-    "retrievalExpectedOutput": "پاسخ مرجع یا نکات کلیدی این پرس‌وجو را برای سنجش ارتباط و پوشش نتایج بازیابی وارد کنید.",
-    "successCriteria": "شرایطی را که عامل باید برآورده کند، هر کدام در یک خط وارد کنید. هر شرط جداگانه ارزیابی می‌شود. اگر شرطی نیست، خالی بگذارید.",
-    "expectedToolCalls": "ابزارها و آرگومان‌هایی را که انتظار می‌رود عامل استفاده کند به صورت آرایه JSON وارد کنید.",
-    "notice": "این ردیف شامل توضیحات نمونه است. پیش از بارگذاری مجموعه‌داده برای ارزیابی، این ردیف را حذف کنید."
-  },
-  "sl-SI": {
-    "index": "Uporabite enolično celo število, da označite testno vrstico in poiščete njen rezultat.",
-    "input": "Vnesite vhod za to vrstico, na primer vprašanje, navodilo ali vrednost, ki jo zahteva to polje.",
-    "expectedOutput": "Vnesite referenčni odgovor, ki ga mora to vozlišče podati za to testno vrstico. Primerja se z dejanskim izhodom.",
-    "retrievalExpectedOutput": "Vnesite referenčni odgovor ali ključna dejstva za to poizvedbo, da ocenite ustreznost in pokritost pridobljene vsebine.",
-    "successCriteria": "Vnesite pogoje, ki jih mora Agent izpolniti, po enega v vsako vrstico. Vsak se oceni posebej. Če jih ni, pustite prazno.",
-    "expectedToolCalls": "Vnesite orodja in argumente, ki naj bi jih Agent uporabil, kot tabelo JSON.",
-    "notice": "Ta vrstica vsebuje primer pojasnil. Pred nalaganjem nabora podatkov za vrednotenje jo izbrišite."
   },
   "th-TH": {
     "index": "ใช้จำนวนเต็มที่ไม่ซ้ำกันเพื่อระบุแถวทดสอบนี้และค้นหาผลลัพธ์",
@@ -214,14 +169,5 @@
     "successCriteria": "Vul de voorwaarden in waaraan de Agent moet voldoen, één per regel. Elke voorwaarde wordt apart beoordeeld. Laat leeg als er geen zijn.",
     "expectedToolCalls": "Vul de tools en argumenten in die de Agent naar verwachting gebruikt, als JSON-array.",
     "notice": "Deze rij bevat voorbeelduitleg. Verwijder deze rij voordat je de dataset uploadt voor evaluatie."
-  },
-  "az-AZ": {
-    "index": "Test sətrini və nəticəsini müəyyən etmək üçün təkrarlanmayan tam ədəd daxil edin.",
-    "input": "Bu test sətrinin girişini, məsələn, sual, təlimat və ya bu sahənin tələb etdiyi dəyəri daxil edin.",
-    "expectedOutput": "Bu test sətri üçün düyünün verməli olduğu istinad cavabını daxil edin. O, faktiki çıxışla müqayisə olunur.",
-    "retrievalExpectedOutput": "Axtarışın uyğunluğunu və əhatəsini qiymətləndirmək üçün sorğuya aid istinad cavabını və ya əsas faktları daxil edin.",
-    "successCriteria": "Agentin yerinə yetirməli olduğu şərtləri hər sətirdə bir şərt olmaqla daxil edin. Hər biri ayrıca qiymətləndirilir. Yoxdursa boş saxlayın.",
-    "expectedToolCalls": "Agentin istifadə etməsi gözlənilən alətləri və arqumentləri JSON massivi kimi daxil edin.",
-    "notice": "Bu sətirdə nümunə izahlar var. Məlumat dəstini qiymətləndirmə üçün yükləməzdən əvvəl bu sətri silin."
   }
 }

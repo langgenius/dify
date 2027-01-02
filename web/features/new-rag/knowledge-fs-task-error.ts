@@ -16,6 +16,7 @@ export type KnowledgeFsTaskFailureMessageKey =
   | 'taskFailure.documentCountQuotaUnavailable'
   | 'taskFailure.documentSourceMissing'
   | 'taskFailure.embeddingDimension'
+  | 'taskFailure.embeddingModelChanged'
   | 'taskFailure.internal'
   | 'taskFailure.invalid'
   | 'taskFailure.leaseLost'
@@ -71,7 +72,7 @@ type KnowledgeFsTaskFailureStageKey =
   | 'taskFailure.stage.upload'
 
 const failureMessageKeyByCode = {
-  DOCUMENT_COMPILATION_PROFILE_CHANGED: 'taskFailure.modelConfiguration',
+  DOCUMENT_COMPILATION_PROFILE_CHANGED: 'taskFailure.embeddingModelChanged',
   DOCUMENT_COMPILATION_FAILED: 'taskFailure.documentProcessing',
   DOCUMENT_COMPILATION_LEASE_LOST: 'taskFailure.leaseLost',
   DOCUMENT_COMPILATION_RETRYABLE: 'taskFailure.storageTemporary',

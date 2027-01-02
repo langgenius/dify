@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import type { InputVar } from '@/models/pipeline'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import RemoveEffectVarConfirm from '@/app/components/workflow/nodes/_base/components/remove-effect-var-confirm'
 import FieldListContainer from './field-list-container'
@@ -28,12 +27,9 @@ const FieldList = ({
   allVariableNames,
 }: FieldListProps) => {
   const { t } = useTranslation(['common'])
-  const onInputFieldsChange = useCallback(
-    (value: InputVar[]) => {
-      handleInputFieldsChange(nodeId, value)
-    },
-    [handleInputFieldsChange, nodeId],
-  )
+  const onInputFieldsChange = (value: InputVar[]) => {
+    handleInputFieldsChange(nodeId, value)
+  }
 
   const {
     inputFields,
@@ -79,4 +75,4 @@ const FieldList = ({
   )
 }
 
-export default memo(FieldList)
+export default FieldList

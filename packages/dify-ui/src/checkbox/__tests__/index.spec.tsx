@@ -149,7 +149,7 @@ describe('accessibility', () => {
           Disabled checked
         </label>
         <div className="flex items-center gap-2 system-sm-medium text-text-secondary">
-          <CheckboxSkeleton aria-hidden="true" />
+          <CheckboxSkeleton />
           Skeleton
         </div>
       </div>

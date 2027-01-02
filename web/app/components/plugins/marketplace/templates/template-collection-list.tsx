@@ -1,13 +1,11 @@
-'use client'
-
 import type {
   MarketplaceTemplate,
   MarketplaceTemplateCollection,
 } from '@dify/contracts/marketplace'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useId } from 'react'
+import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
-import Link from '@/next/link'
 import { trackMarketplaceSiteEvent } from '@/utils/marketplace-site-track'
 import Carousel from '../list/carousel'
 import {
@@ -118,7 +116,7 @@ export default function TemplateCollectionList({
           {collection.searchable && (
             <TextLink
               className="flex shrink-0 items-center system-xs-medium"
-              render={<Link href={getViewMoreHref(collection)} />}
+              render={<Link to={getViewMoreHref(collection)} />}
             >
               {viewMoreText}
               <span aria-hidden className="i-ri-arrow-right-s-line size-4" />

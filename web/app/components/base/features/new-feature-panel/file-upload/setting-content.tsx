@@ -2,7 +2,7 @@ import type { OnFeaturesChange } from '@/app/components/base/features/types'
 import type { UploadFileSetting } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { produce } from 'immer'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
 import { FILE_EXTS } from '@/app/components/base/prompt-editor/constants'
@@ -18,21 +18,16 @@ const SettingContent = ({ imageUpload, onClose, onChange }: SettingContentProps)
   const { t } = useTranslation(['common', 'fileUpload'])
   const featuresStore = useFeaturesStore()
   const file = useFeatures((state) => state.features.file)
-  const fileSettingPayload = useMemo(() => {
-    return {
-      allowed_file_upload_methods: file?.allowed_file_upload_methods || [
-        'local_file',
-        'remote_url',
-      ],
-      allowed_file_types: file?.allowed_file_types || [SupportUploadFileTypes.image],
-      allowed_file_extensions:
-        file?.allowed_file_extensions || FILE_EXTS[SupportUploadFileTypes.image],
-      max_length: file?.number_limits || 3,
-    } as UploadFileSetting
-  }, [file])
+  const fileSettingPayload = {
+    allowed_file_upload_methods: file?.allowed_file_upload_methods || ['local_file', 'remote_url'],
+    allowed_file_types: file?.allowed_file_types || [SupportUploadFileTypes.image],
+    allowed_file_extensions:
+      file?.allowed_file_extensions || FILE_EXTS[SupportUploadFileTypes.image],
+    max_length: file?.number_limits || 3,
+  } as UploadFileSetting
   const [tempPayload, setTempPayload] = useState<UploadFileSetting>(fileSettingPayload)
 
-  const handleChange = useCallback(() => {
+  const handleChange = () => {
     const { features, setFeatures } = featuresStore!.getState()
 
     const newFeatures = produce(features, (draft) => {
@@ -47,7 +42,7 @@ const SettingContent = ({ imageUpload, onClose, onChange }: SettingContentProps)
 
     setFeatures(newFeatures)
     if (onChange) onChange()
-  }, [featuresStore, onChange, tempPayload])
+  }
 
   return (
     <>
@@ -89,4 +84,4 @@ const SettingContent = ({ imageUpload, onClose, onChange }: SettingContentProps)
   )
 }
 
-export default memo(SettingContent)
+export default SettingContent

@@ -4,7 +4,7 @@ import WorkflowWithDefaultContext from '@/app/components/workflow'
 import { WorkflowContextProvider } from '@/app/components/workflow/context'
 import { EditorResourceScope } from '@/app/components/workflow/editor-resource/provider'
 import { initialEdges, initialNodes } from '@/app/components/workflow/utils/workflow-init'
-import { useDatasetDetailContextWithSelector } from '@/context/dataset-detail'
+import { useDatasetDetailContext } from '@/context/dataset-detail'
 import Conversion from './components/conversion'
 import RagPipelineMain from './components/rag-pipeline-main'
 import { usePipelineInit } from './hooks/use-pipeline-init'
@@ -44,7 +44,8 @@ const RagPipeline = () => {
 }
 
 const RagPipelineWrapper = () => {
-  const pipelineId = useDatasetDetailContextWithSelector((s) => s.dataset?.pipeline_id)
+  const { dataset } = useDatasetDetailContext()
+  const pipelineId = dataset?.pipeline_id
 
   if (!pipelineId) return <Conversion />
 

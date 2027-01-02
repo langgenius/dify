@@ -11,11 +11,11 @@ export function buttonTypeContracts(
     'primary' | 'secondary' | 'secondary-accent' | 'tertiary' | 'ghost' | 'ghost-accent' | undefined
   >()
   expectTypeOf<ButtonProps['tone']>().toEqualTypeOf<'default' | 'destructive' | undefined>()
-  expectTypeOf<ButtonProps['size']>().toEqualTypeOf<'small' | 'medium' | 'large' | undefined>()
+  expectTypeOf<ButtonProps['size']>().toEqualTypeOf<'sm' | 'md' | 'lg' | undefined>()
   expectTypeOf<ButtonProps['loading']>().toEqualTypeOf<boolean | undefined>()
   expectTypeOf<ButtonProps['focusableWhenDisabled']>().toEqualTypeOf<boolean | undefined>()
   expectTypeOf(
-    buttonVariants({ variant: 'primary', size: 'small', tone: 'destructive' }),
+    buttonVariants({ variant: 'primary', size: 'sm', tone: 'destructive' }),
   ).toEqualTypeOf<string>()
 
   const validAppearances = [

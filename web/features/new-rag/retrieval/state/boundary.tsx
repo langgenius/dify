@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { ScopeProvider } from 'jotai-scope'
 import { retrievalCanQueryAtom, retrievalKnowledgeSpaceIdAtom } from './inputs'

@@ -12,6 +12,8 @@ export async function HydrateQueryClient({
   prefetchedState?: DehydratedState
   children: React.ReactNode
 }) {
+  // An async server component: it renders once on the server, where React Compiler's hook cannot run.
+  'use no memo'
   const dehydratedState =
     prefetchedState === undefined
       ? await prefetchMarketplaceDehydratedState(searchParams)

@@ -1,4 +1,3 @@
-import type { RefObject } from 'react'
 import type { VariableAssignerNodeType } from './types'
 import type { InputVar, ValueSelector, Variable } from '@/app/components/workflow/types'
 import { useCallback } from 'react'
@@ -7,7 +6,6 @@ type Params = {
   id: string
   payload: VariableAssignerNodeType
   runInputData: Record<string, unknown>
-  runInputDataRef: RefObject<Record<string, unknown>>
   getInputVars: (textList: string[]) => InputVar[]
   setRunInputData: (data: Record<string, unknown>) => void
   toVarInputs: (variables: Variable[]) => InputVar[]

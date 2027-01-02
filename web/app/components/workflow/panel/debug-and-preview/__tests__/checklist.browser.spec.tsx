@@ -6,7 +6,7 @@ import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { TEST_APP_ID } from '@/test/console/ids'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import {
   createStoresFromOptions,

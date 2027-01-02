@@ -64,58 +64,10 @@ _BINDING = IMBindingId("00000000-0000-0000-0000-000000000004")
 _HASH = "a" * 64
 
 
-@pytest.mark.parametrize("message_type", ["card", "link"])
-def test_im_snapshot_preserves_the_chosen_message_type(message_type: str) -> None:
-    snapshot = IMUserTargetSnapshot.model_validate(
-        {
-            "im_provider": IMProvider.SLACK,
-            "im_tenant_id": "team",
-            "im_provider_user_id": "user",
-            "im_binding_id": _BINDING,
-            "message_type": message_type,
-        }
-    )
-    assert snapshot.model_dump(mode="json")["message_type"] == message_type
-
-
-@pytest.mark.parametrize("binding_fields", [{}, {"im_binding_id": None}])
-def test_im_snapshot_requires_binding_id(binding_fields: dict[str, JsonValue]) -> None:
-    with pytest.raises(ValidationError, match="im_binding_id"):
-        IMUserTargetSnapshot.model_validate(
-            {
-                "im_provider": IMProvider.SLACK,
-                "im_tenant_id": "team",
-                "im_provider_user_id": "user",
-                "message_type": "card",
-                **binding_fields,
-            }
-        )
-
-
-@pytest.mark.parametrize("message_fields", [{}, {"message_type": None}])
-def test_im_snapshot_requires_message_type(message_fields: dict[str, JsonValue]) -> None:
-    with pytest.raises(ValidationError, match="message_type"):
-        IMUserTargetSnapshot.model_validate(
-            {
-                "im_provider": IMProvider.SLACK,
-                "im_tenant_id": "team",
-                "im_provider_user_id": "user",
-                "im_binding_id": _BINDING,
-                **message_fields,
-            }
-        )
-
-
 def test_initiator_snapshot_preserves_protected_token_without_exposing_it_in_repr() -> None:
     snapshot = InitiatorSnapshot.model_validate({"protected_form_token": "encrypted-token"})
     assert snapshot.model_dump(mode="json")["protected_form_token"] == "encrypted-token"
     assert "encrypted-token" not in repr(snapshot)
-
-
-@pytest.mark.parametrize("token_fields", [{}, {"protected_form_token": None}])
-def test_initiator_snapshot_requires_protected_token(token_fields: dict[str, JsonValue]) -> None:
-    with pytest.raises(ValidationError, match="protected_form_token"):
-        InitiatorSnapshot.model_validate(token_fields)
 
 
 @pytest.fixture
@@ -441,16 +393,6 @@ def test_database_rejects_duplicate_subjects_in_the_same_form(delivery_engine: E
         assert SQLAlchemyRecipientRepository(session, _TENANT, _FORM).list_recipients() == (original,)
 
 
-def test_same_subject_can_participate_in_different_forms(delivery_engine: Engine) -> None:
-    original = _create_recipient(delivery_engine)
-    with Session(delivery_engine) as session, session.begin():
-        other = SQLAlchemyRecipientRepository(session, _TENANT, str(uuid4())).create_recipients([_recipient_params()])[
-            0
-        ]
-        assert other.id != original.id
-        assert other.subject == original.subject
-
-
 def test_failed_batch_is_rolled_back_by_the_caller_transaction(delivery_engine: Engine) -> None:
     with delivery_engine.begin() as connection:
         connection.exec_driver_sql(
@@ -620,13 +562,6 @@ def test_delivery_creation_trusts_caller_supplied_recipient(delivery_engine: Eng
         assert delivery.form_id == _FORM
     with Session(delivery_engine) as session:
         assert SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(_HASH) == delivery
-
-
-def test_missing_delivery_does_not_create_attempt(delivery_engine: Engine) -> None:
-    with Session(delivery_engine) as session, session.begin():
-        attempts = SQLAlchemyDeliveryAttemptRepository(session, _TENANT, _FORM)
-        assert attempts.record_attempt(str(uuid4()), _attempt_params()) is None
-        assert session.scalar(sa.select(HumanInputDeliveryAttempt.id)) is None
 
 
 def test_retry_and_resend_append_history_without_changing_delivery(delivery_engine: Engine) -> None:

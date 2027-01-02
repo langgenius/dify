@@ -11,7 +11,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from machinery.context import RequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
-from models.agent import Agent, WorkflowAgentBindingType, WorkflowAgentNodeBinding
+from models.agent import (
+    Agent,
+    AgentConfigDraft,
+    AgentConfigRevision,
+    AgentConfigSnapshot,
+    WorkflowAgentBindingType,
+    WorkflowAgentNodeBinding,
+)
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.base import TypeBase
 from models.external_agent import (
@@ -66,6 +73,9 @@ def domain() -> Iterator[AssetDomain]:
                 App,
                 Workflow,
                 WorkflowAgentNodeBinding,
+                AgentConfigDraft,
+                AgentConfigRevision,
+                AgentConfigSnapshot,
                 # Asset archival retires shared Agent bindings in this transaction.
                 Tag,
                 TagBinding,

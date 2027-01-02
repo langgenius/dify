@@ -1,10 +1,9 @@
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import { REGISTRATION_SUCCESS_STORAGE_KEY } from '@/app/components/base/amplitude/registration-session-state'
-import { consoleQueryKey } from '@/test/console/operation-hooks'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 
 let queryClient: QueryClient
-const systemFeaturesQueryKey = consoleQueryKey('systemFeatures.get')
 
 type ConfigState = {
   cookieYesSiteKey: string
@@ -13,19 +12,14 @@ type ConfigState = {
   webPrefix: string | undefined
 }
 
-const { configState, mockHeadersGet, mockBoundary } = vi.hoisted(() => ({
+const { configState, mockBoundary } = vi.hoisted(() => ({
   configState: {
     cookieYesSiteKey: 'console-site-key',
     webAppCookieYesSiteKey: 'webapp-site-key',
     isProd: true,
     webPrefix: 'https://cloud.dify.ai',
   } as ConfigState,
-  mockHeadersGet: vi.fn(),
   mockBoundary: vi.fn(),
-}))
-
-vi.mock('@/features/system-features/server', () => ({
-  getOptionalSystemFeatures: async () => queryClient.getQueryData(systemFeaturesQueryKey),
 }))
 
 vi.mock('@/config', () => ({
@@ -43,10 +37,6 @@ vi.mock('@/config', () => ({
   },
 }))
 
-vi.mock('@/next/headers', () => ({
-  headers: async () => ({ get: mockHeadersGet }),
-}))
-
 vi.mock('../cloud-analytics-layout-boundary', () => ({
   CloudAnalyticsLayoutBoundary: (props: {
     cookieYesSiteKey: string
@@ -59,17 +49,25 @@ vi.mock('../cloud-analytics-layout-boundary', () => ({
   },
 }))
 
-async function getCloudAnalyticsResult() {
-  const { CloudAnalytics } = await import('../cloud-analytics')
-  return CloudAnalytics()
+function setLocationHost(host: string) {
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: new URL(`https://${host}/`),
+  })
 }
 
 async function renderCloudAnalytics() {
-  return render(await getCloudAnalyticsResult())
+  const { CloudAnalytics } = await import('../cloud-analytics')
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <CloudAnalytics />
+    </QueryClientProvider>,
+  )
 }
 
 describe('CloudAnalytics', () => {
   let previousRegistration: string | null
+  const originalLocation = window.location
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -78,23 +76,25 @@ describe('CloudAnalytics', () => {
     configState.webAppCookieYesSiteKey = 'webapp-site-key'
     configState.isProd = true
     configState.webPrefix = 'https://cloud.dify.ai'
-    queryClient = new QueryClient()
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { enabled: false, retry: false, staleTime: Infinity } },
+    })
     previousRegistration = window.sessionStorage.getItem(REGISTRATION_SUCCESS_STORAGE_KEY)
     window.sessionStorage.removeItem(REGISTRATION_SUCCESS_STORAGE_KEY)
-    queryClient.setQueryData(systemFeaturesQueryKey, {
+    queryClient.setQueryData(systemFeaturesQueryOptions().queryKey, {
       deployment_edition: 'CLOUD',
       webapp_url: 'https://udify.app',
-    })
-    mockHeadersGet.mockImplementation((name: string) => {
-      const values: Record<string, string> = {
-        host: 'cloud.dify.ai',
-        'x-nonce': 'test-nonce',
-      }
-      return values[name] ?? null
-    })
+    } as never)
+    setLocationHost('cloud.dify.ai')
+    document.documentElement.dataset.cspNonce = 'test-nonce'
   })
 
   afterEach(() => {
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: originalLocation,
+    })
+    delete document.documentElement.dataset.cspNonce
     if (previousRegistration === null)
       window.sessionStorage.removeItem(REGISTRATION_SUCCESS_STORAGE_KEY)
     else window.sessionStorage.setItem(REGISTRATION_SUCCESS_STORAGE_KEY, previousRegistration)
@@ -118,14 +118,13 @@ describe('CloudAnalytics', () => {
     },
   )
 
-  it('uses the Web App site key and consumer analytics on the forwarded Web App host', async () => {
-    mockHeadersGet.mockImplementation((name: string) => {
-      if (name === 'x-forwarded-host') return 'udify.app, internal-proxy:3000'
-      return name === 'host' ? 'internal-proxy:3000' : null
-    })
+  it('uses the Web App site key and consumer analytics on the Web App host', async () => {
+    delete document.documentElement.dataset.cspNonce
+    setLocationHost('udify.app')
     await renderCloudAnalytics()
     expect(mockBoundary).toHaveBeenCalledWith({
       cookieYesSiteKey: 'webapp-site-key',
+      nonce: undefined,
       webAppOnly: true,
       isEmbedded: false,
     })
@@ -133,7 +132,7 @@ describe('CloudAnalytics', () => {
 
   it('disables Web App analytics when only the Console site key is configured', async () => {
     configState.webAppCookieYesSiteKey = ''
-    mockHeadersGet.mockImplementation((name: string) => (name === 'host' ? 'udify.app' : null))
+    setLocationHost('udify.app')
 
     await renderCloudAnalytics()
 
@@ -146,7 +145,7 @@ describe('CloudAnalytics', () => {
     'disables analytics on %s without the Console site key',
     async (host) => {
       configState.cookieYesSiteKey = ''
-      mockHeadersGet.mockImplementation((name: string) => (name === 'host' ? host : null))
+      setLocationHost(host)
 
       await renderCloudAnalytics()
 
@@ -156,39 +155,12 @@ describe('CloudAnalytics', () => {
     },
   )
 
-  it.each(['iframe', 'frame'])(
-    'passes the %s document context to the layout boundary',
-    async (destination) => {
-      mockHeadersGet.mockImplementation((name: string) => {
-        const values: Record<string, string> = {
-          host: 'udify.app',
-          'sec-fetch-dest': destination,
-        }
-        return values[name] ?? null
-      })
-
-      await renderCloudAnalytics()
-      expect(mockBoundary).toHaveBeenCalledWith({
-        cookieYesSiteKey: 'webapp-site-key',
-        webAppOnly: true,
-        isEmbedded: true,
-      })
-    },
-  )
-
   it('does not render on a different host', async () => {
-    mockHeadersGet.mockImplementation((name: string) => {
-      const values: Record<string, string> = {
-        host: 'customer.example.com',
-      }
-      return values[name] ?? null
-    })
+    setLocationHost('customer.example.com')
 
-    const result = await getCloudAnalyticsResult()
-    render(result)
+    await renderCloudAnalytics()
 
     expect(mockBoundary).not.toHaveBeenCalled()
-    expect(result).not.toBeNull()
     const { getAnalyticsConsent } = await import('../consent-store')
     expect(getAnalyticsConsent()).toBe('disabled')
   })
@@ -196,7 +168,9 @@ describe('CloudAnalytics', () => {
   it.each(['COMMUNITY', 'ENTERPRISE'] as const)(
     'disables analytics when deployment edition is %s',
     async (deploymentEdition) => {
-      queryClient.setQueryData(systemFeaturesQueryKey, { deployment_edition: deploymentEdition })
+      queryClient.setQueryData(systemFeaturesQueryOptions().queryKey, {
+        deployment_edition: deploymentEdition,
+      } as never)
       await renderCloudAnalytics()
 
       expect(mockBoundary).not.toHaveBeenCalled()
@@ -204,11 +178,10 @@ describe('CloudAnalytics', () => {
   )
 
   it('suspends analytics without deleting pending registration state when System Features are unavailable', async () => {
-    queryClient.removeQueries({ queryKey: systemFeaturesQueryKey })
+    queryClient.removeQueries({ queryKey: systemFeaturesQueryOptions().queryKey })
     window.sessionStorage.setItem(REGISTRATION_SUCCESS_STORAGE_KEY, 'pending-marker')
 
-    const result = await getCloudAnalyticsResult()
-    render(result)
+    await renderCloudAnalytics()
 
     expect(mockBoundary).not.toHaveBeenCalled()
     const { getAnalyticsConsent } = await import('../consent-store')

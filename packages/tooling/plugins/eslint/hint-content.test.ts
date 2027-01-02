@@ -194,18 +194,124 @@ it('checks Infotip class helpers and same-file props without restricting unrelat
   expect(diagnostics.some(({ message }) => message.includes('"p-2"'))).toBe(true)
 })
 
-it('keeps centered dialogs on DialogContent while DialogPopup places custom surfaces', () => {
+it('keeps centered dialogs on DialogContent and side panels on Sheet while DialogPopup places custom surfaces', () => {
   const diagnostics = lintFixture(`
     import { DialogContent, DialogPopup } from '@langgenius/dify-ui/dialog'
     const examples = <>
       <DialogContent className="w-160 overflow-hidden" />
-      <DialogPopup className="fixed top-2 right-2 bottom-2 flex w-160 flex-col overflow-hidden rounded-xl" />
+      <DialogPopup className="fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden p-8" />
+      <DialogPopup className="fixed inset-y-2 inset-e-2 flex w-120 flex-col overflow-hidden rounded-xl" />
       <DialogPopup className="fixed top-1/2 left-1/2 w-120 -translate-x-1/2 -translate-y-1/2" />
     </>
   `)
-  expect(diagnostics).toHaveLength(4)
-  for (const className of ['top-1/2', 'left-1/2', '-translate-x-1/2', '-translate-y-1/2'])
+  expect(diagnostics).toHaveLength(5)
+  for (const className of [
+    'inset-y-2',
+    'top-1/2',
+    'left-1/2',
+    '-translate-x-1/2',
+    '-translate-y-1/2',
+  ])
     expect(diagnostics.some(({ message }) => message.includes(`"${className}"`))).toBe(true)
+})
+
+it('keeps the sheet edge, inset, radius and chrome owned by SheetContent', () => {
+  const diagnostics = lintFixture(`
+    import { SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '@langgenius/dify-ui/sheet'
+    const examples = <>
+      <SheetContent className="w-100 sm:w-160" />
+      <SheetContent className="top-16 right-0 rounded-2xl w-[420px] w-(--custom-width) [&>*]:w-10 shadow-none max-w-[calc(100vw-2rem)]" />
+      <SheetTitle className="sr-only" />
+      <SheetTitle className="system-md-semibold" />
+      <SheetHeader className="px-6" />
+      <SheetFooter className="flex-col items-stretch" />
+      <SheetBody className="gap-3 overflow-visible" />
+    </>
+  `)
+  const rejected = [
+    'top-16',
+    'right-0',
+    'rounded-2xl',
+    'w-[420px]',
+    'w-(--custom-width)',
+    '[&>*]:w-10',
+    'shadow-none',
+    'max-w-[calc(100vw-2rem)]',
+    'system-md-semibold',
+    'px-6',
+    'overflow-visible',
+  ]
+  expect(diagnostics).toHaveLength(rejected.length)
+  for (const className of rejected)
+    expect(diagnostics.some(({ message }) => message.includes(`"${className}"`))).toBe(true)
+})
+
+it('blocks margin, positioning, flex-item, sizing, visibility and overscroll overrides on overlay bodies', () => {
+  const diagnostics = lintFixture(`
+    import { AlertDialogBody } from '@langgenius/dify-ui/alert-dialog'
+    import { DialogBody } from '@langgenius/dify-ui/dialog'
+    import { SheetBody } from '@langgenius/dify-ui/sheet'
+    const examples = <>
+      <DialogBody className="flex flex-col gap-4 grid space-y-3 min-w-0 min-h-65 max-h-94 @container overscroll-contain" />
+      <AlertDialogBody className="flex flex-col items-start gap-2" />
+      <SheetBody className="flex flex-col gap-4 space-y-6" />
+      <DialogBody className="-mx-6 sm:mx-4 m-2! mt-2 [margin:8px] absolute [position:fixed] top-0 z-10 [z-index:10] flex-1 flex-none grow-0 shrink-0 basis-0 flex-[2] [flex:1] w-full [width:100%] h-40 hidden [overflow:visible] before:block [&>div]:hidden" />
+      <AlertDialogBody className="mbs-2 fixed w-80" />
+      <SheetBody className="overscroll-contain overscroll-auto md:overscroll-auto overscroll-y-none max-h-40 min-h-40 contents order-first -mx-4 relative inset-0 size-full invisible sr-only [overscroll-behavior:auto]" />
+    </>
+  `)
+  const rejected = [
+    '-mx-6',
+    'sm:mx-4',
+    'm-2!',
+    'mt-2',
+    '[margin:8px]',
+    'absolute',
+    '[position:fixed]',
+    'top-0',
+    'z-10',
+    '[z-index:10]',
+    'flex-1',
+    'flex-none',
+    'grow-0',
+    'shrink-0',
+    'basis-0',
+    'flex-[2]',
+    '[flex:1]',
+    'w-full',
+    '[width:100%]',
+    'h-40',
+    'hidden',
+    '[overflow:visible]',
+    'before:block',
+    '[&>div]:hidden',
+    'mbs-2',
+    'fixed',
+    'w-80',
+    'overscroll-contain',
+    'overscroll-auto',
+    'md:overscroll-auto',
+    'overscroll-y-none',
+    'max-h-40',
+    'min-h-40',
+    'contents',
+    'order-first',
+    '-mx-4',
+    'relative',
+    'inset-0',
+    'size-full',
+    'invisible',
+    'sr-only',
+    '[overscroll-behavior:auto]',
+  ]
+  expect(diagnostics).toHaveLength(rejected.length)
+  for (const className of rejected)
+    expect(diagnostics.some(({ message }) => message.includes(`"${className}"`))).toBe(true)
+  expect(
+    diagnostics.some(
+      ({ message }) => message.includes('"overscroll-contain"') && message.includes('SheetBody'),
+    ),
+  ).toBe(true)
 })
 
 it('keeps dialog sizes within the viewport bound owned by the surface', () => {
@@ -344,12 +450,106 @@ it('allows focus placement, state visibility and decoration without adding an in
       <DialogTrigger className="rounded-sm focus-visible:-outline-offset-2" />
       <Toggle className="rounded-lg outline-offset-2" />
       <Input className="-outline-offset-2" />
-      <InputGroup className="max-w-80" ><InputGroupInput className="px-0" /></InputGroup>
+      <InputGroup className="max-w-80" ><InputGroupInput className="min-w-24" /></InputGroup>
       <TooltipTrigger className="focus-visible:outline-2" />
       <button className="focus-visible:outline-2" />
     </>
   `)
   expect(diagnostics).toEqual([])
+})
+
+it('keeps height, padding, radius and type scale on the Input family size prop', () => {
+  const diagnostics = lintFixture(`
+    import { Input } from '@langgenius/dify-ui/input'
+    import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@langgenius/dify-ui/input-group'
+    import { PasswordFieldGroup, PasswordFieldInput, PasswordFieldToggle } from '@langgenius/dify-ui/password-field'
+    const examples = <>
+      <Input className="h-9 w-full min-w-24 grow" />
+      <Input className="sm:size-9 body-md-regular max-h-6" />
+      <PasswordFieldToggle aria-label="Show" className="end-3 size-6 mt-1" />
+      <InputGroup className="min-w-0 rounded-[10px]"><InputGroupInput className="system-md-regular" /></InputGroup>
+      <InputGroupAddon className="ps-2 pe-1 text-text-tertiary *:size-5" />
+      <InputGroupButton aria-label="Clear" className="size-5 -me-1 absolute text-text-quaternary hover:bg-transparent" />
+      <PasswordFieldGroup className="mt-1 py-2" />
+      <PasswordFieldInput className="pe-4" />
+    </>
+  `)
+
+  expect(diagnostics.map(({ message }) => message.match(/^"([^"]+)"/)?.[1])).toEqual([
+    'h-9',
+    'sm:size-9',
+    'body-md-regular',
+    'max-h-6',
+    'end-3',
+    'size-6',
+    'rounded-[10px]',
+    'system-md-regular',
+    'ps-2',
+    'pe-1',
+    '*:size-5',
+    'size-5',
+    '-me-1',
+    'absolute',
+    'py-2',
+    'pe-4',
+  ])
+})
+
+it('keeps height, padding, radius and type scale on the NumberFieldGroup size prop', () => {
+  const diagnostics = lintFixture(`
+    import { NumberField, NumberFieldGroup, NumberFieldInput } from '@langgenius/dify-ui/number-field'
+    const examples = <NumberField>
+      <NumberFieldGroup className="w-18 shrink-0 h-6 rounded-md">
+        <NumberFieldInput className="min-w-0 text-center px-2 text-xs" />
+      </NumberFieldGroup>
+    </NumberField>
+  `)
+
+  expect(diagnostics.map(({ message }) => message.match(/^"([^"]+)"/)?.[1])).toEqual([
+    'h-6',
+    'rounded-md',
+    'px-2',
+    'text-xs',
+  ])
+})
+
+it('keeps NumberField unit, stepper column and stepper button sizing on the group size prop', () => {
+  const diagnostics = lintFixture(`
+    import { NumberFieldControls, NumberFieldDecrement, NumberFieldIncrement, NumberFieldUnit } from '@langgenius/dify-ui/number-field'
+    const examples = <>
+      <NumberFieldUnit className="text-text-secondary pe-2 text-xs" />
+      <NumberFieldControls className="hidden sm:flex w-8" />
+      <NumberFieldIncrement className="opacity-50 py-0" />
+      <NumberFieldDecrement className="focus-visible:outline-none h-3" />
+    </>
+  `)
+
+  expect(diagnostics.map(({ message }) => message.match(/^"([^"]+)"/)?.[1])).toEqual([
+    'pe-2',
+    'text-xs',
+    'w-8',
+    'py-0',
+    'focus-visible:outline-none',
+    'h-3',
+  ])
+})
+
+it('keeps padding, radius and type scale on the Textarea size prop while callers set its height', () => {
+  const diagnostics = lintFixture(`
+    import { Textarea } from '@langgenius/dify-ui/textarea'
+    const examples = <>
+      <Textarea className="h-20 min-h-32 max-h-60 w-full resize-none" />
+      <Textarea className="pb-8 rounded-none sm:text-xs leading-6 focus:outline-none" />
+    </>
+  `)
+
+  expect(diagnostics.map(({ message }) => message.match(/^"([^"]+)"/)?.[1])).toEqual([
+    'pb-8',
+    'rounded-none',
+    'sm:text-xs',
+    'leading-6',
+    'focus:outline-none',
+  ])
 })
 
 it('rejects nested focus variants while keeping relative feature imports outside the web contract', () => {

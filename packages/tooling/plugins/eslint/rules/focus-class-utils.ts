@@ -94,22 +94,34 @@ export function areBranchesMutuallyExclusive(
   return false
 }
 
-function getPropertyKeyName(key: TSESTree.PropertyName, computed: boolean): string | undefined {
+export function getPropertyKeyName(
+  key: TSESTree.PropertyName,
+  computed: boolean,
+): string | undefined {
   if (!computed && key.type === 'Identifier') return key.name
   if (key.type === 'Literal' && (typeof key.value === 'string' || typeof key.value === 'number'))
     return String(key.value)
   return undefined
 }
 
+/** The value a name stands for, for rules that follow constants. Without it, names are skipped. */
+type ResolveClassValue = (
+  node: TSESTree.Identifier | TSESTree.MemberExpression,
+) => TSESTree.Node | undefined
+
+/** A key written as a plain name is not a reference to a constant of that name. */
+const isClassKey = ({ computed, key }: TSESTree.Property) => computed || key.type === 'Literal'
+
 function collectCvaConfigStrings(
   config: TSESTree.ObjectExpression,
   seen: Set<TSESTree.Node>,
   branches: readonly BranchMarker[],
   out: CollectedClassString[],
+  resolve?: ResolveClassValue,
 ) {
   for (const property of config.properties) {
     if (property.type !== 'Property') {
-      collectClassStrings(property.argument, seen, branches, out)
+      collectClassStrings(property.argument, seen, branches, out, resolve)
       continue
     }
     const keyName = getPropertyKeyName(property.key, property.computed)
@@ -121,13 +133,14 @@ function collectCvaConfigStrings(
             seen,
             branches,
             out,
+            resolve,
           )
           continue
         }
         const groupObj = group.value
         for (const variantProp of groupObj.properties) {
           if (variantProp.type !== 'Property') {
-            collectClassStrings(variantProp.argument, seen, branches, out)
+            collectClassStrings(variantProp.argument, seen, branches, out, resolve)
             continue
           }
           const optionName = getPropertyKeyName(variantProp.key, variantProp.computed)
@@ -135,7 +148,7 @@ function collectCvaConfigStrings(
             optionName !== undefined
               ? [...branches, { owner: groupObj, branch: optionName }]
               : branches
-          collectClassStrings(variantProp.value, seen, nextBranches, out)
+          collectClassStrings(variantProp.value, seen, nextBranches, out, resolve)
         }
       }
       continue
@@ -147,13 +160,13 @@ function collectCvaConfigStrings(
           if (field.type !== 'Property') continue
           const fieldName = getPropertyKeyName(field.key, field.computed)
           if (fieldName === 'class' || fieldName === 'className')
-            collectClassStrings(field.value, seen, branches, out)
+            collectClassStrings(field.value, seen, branches, out, resolve)
         }
       }
       continue
     }
     if (keyName === 'defaultVariants') continue
-    collectClassStrings(property.value, seen, branches, out)
+    collectClassStrings(property.value, seen, branches, out, resolve)
   }
 }
 
@@ -162,8 +175,14 @@ export function collectClassStrings(
   seen: Set<TSESTree.Node>,
   branches: readonly BranchMarker[],
   out: CollectedClassString[],
+  resolve?: ResolveClassValue,
 ) {
   if (!node || seen.has(node)) return
+  if (node.type === 'Identifier' || node.type === 'MemberExpression') {
+    seen.add(node)
+    collectClassStrings(resolve?.(node), seen, branches, out, resolve)
+    return
+  }
   if (node.type === 'Literal') {
     if (typeof node.value === 'string') {
       seen.add(node)
@@ -177,23 +196,24 @@ export function collectClassStrings(
       seen.add(quasi)
       out.push({ node: quasi, value: quasi.value.cooked ?? quasi.value.raw, branches })
     }
-    for (const expression of node.expressions) collectClassStrings(expression, seen, branches, out)
+    for (const expression of node.expressions)
+      collectClassStrings(expression, seen, branches, out, resolve)
     return
   }
   if (node.type === 'JSXExpressionContainer') {
     if (node.expression.type !== 'JSXEmptyExpression')
-      collectClassStrings(node.expression, seen, branches, out)
+      collectClassStrings(node.expression, seen, branches, out, resolve)
     return
   }
   if (node.type === 'CallExpression') {
     const calleeName = getCalleeName(node.callee)
     if (calleeName === 'cva') {
       const [base, config] = node.arguments
-      collectClassStrings(base, seen, branches, out)
+      collectClassStrings(base, seen, branches, out, resolve)
       if (config?.type === 'ObjectExpression') {
-        collectCvaConfigStrings(config, seen, branches, out)
+        collectCvaConfigStrings(config, seen, branches, out, resolve)
       } else {
-        collectClassStrings(config, seen, branches, out)
+        collectClassStrings(config, seen, branches, out, resolve)
       }
       return
     }
@@ -201,13 +221,14 @@ export function collectClassStrings(
       if (argument.type === 'ObjectExpression') {
         for (const property of argument.properties) {
           if (property.type === 'Property') {
-            collectClassStrings(property.key, seen, branches, out)
+            if (isClassKey(property))
+              collectClassStrings(property.key, seen, branches, out, resolve)
           } else if (property.type === 'SpreadElement') {
-            collectClassStrings(property.argument, seen, branches, out)
+            collectClassStrings(property.argument, seen, branches, out, resolve)
           }
         }
       } else {
-        collectClassStrings(argument, seen, branches, out)
+        collectClassStrings(argument, seen, branches, out, resolve)
       }
     }
     return
@@ -218,41 +239,44 @@ export function collectClassStrings(
       seen,
       [...branches, { owner: node, branch: 'consequent' }],
       out,
+      resolve,
     )
     collectClassStrings(
       node.alternate,
       seen,
       [...branches, { owner: node, branch: 'alternate' }],
       out,
+      resolve,
     )
     return
   }
   if (node.type === 'LogicalExpression') {
-    collectClassStrings(node.left, seen, branches, out)
-    collectClassStrings(node.right, seen, branches, out)
+    // The left side of `&&` is a condition.
+    if (node.operator !== '&&') collectClassStrings(node.left, seen, branches, out, resolve)
+    collectClassStrings(node.right, seen, branches, out, resolve)
     return
   }
   if (node.type === 'ArrayExpression') {
-    for (const element of node.elements) collectClassStrings(element, seen, branches, out)
+    for (const element of node.elements) collectClassStrings(element, seen, branches, out, resolve)
     return
   }
   if (node.type === 'SpreadElement') {
-    collectClassStrings(node.argument, seen, branches, out)
+    collectClassStrings(node.argument, seen, branches, out, resolve)
     return
   }
   if (node.type === 'BinaryExpression' && node.operator === '+') {
-    collectClassStrings(node.left, seen, branches, out)
-    collectClassStrings(node.right, seen, branches, out)
+    collectClassStrings(node.left, seen, branches, out, resolve)
+    collectClassStrings(node.right, seen, branches, out, resolve)
     return
   }
   if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') {
     if (node.body.type === 'BlockStatement') {
       for (const statement of node.body.body) {
         if (statement.type === 'ReturnStatement')
-          collectClassStrings(statement.argument, seen, branches, out)
+          collectClassStrings(statement.argument, seen, branches, out, resolve)
       }
     } else {
-      collectClassStrings(node.body, seen, branches, out)
+      collectClassStrings(node.body, seen, branches, out, resolve)
     }
     return
   }
@@ -261,10 +285,11 @@ export function collectClassStrings(
       if (property.type === 'Property') {
         const keyName = getPropertyKeyName(property.key, property.computed) ?? String(index)
         const nextBranches = [...branches, { owner: node, branch: keyName }]
-        collectClassStrings(property.key, seen, nextBranches, out)
-        collectClassStrings(property.value, seen, nextBranches, out)
+        if (isClassKey(property))
+          collectClassStrings(property.key, seen, nextBranches, out, resolve)
+        collectClassStrings(property.value, seen, nextBranches, out, resolve)
       } else if (property.type === 'SpreadElement') {
-        collectClassStrings(property.argument, seen, branches, out)
+        collectClassStrings(property.argument, seen, branches, out, resolve)
       }
     }
     return
@@ -274,6 +299,6 @@ export function collectClassStrings(
     node.type === 'TSSatisfiesExpression' ||
     node.type === 'TSNonNullExpression'
   ) {
-    collectClassStrings(node.expression, seen, branches, out)
+    collectClassStrings(node.expression, seen, branches, out, resolve)
   }
 }

@@ -6,7 +6,7 @@ from datetime import datetime
 import pytest
 
 from services import account_errors
-from services.account.login_service import ConsoleAuthenticationService
+from services.account.login_service import ConsoleAuthenticationService, ConsoleAuthInvitationGateway
 from services.entities.account_entities import AccountPasswordDigest, AccountSessionTokens, AccountSnapshot
 from services.entities.account_login_entities import (
     AccountSessionPreparation,
@@ -342,11 +342,12 @@ class Dependencies:
         turnstile_enabled: bool = False,
         turnstile_verify_required: bool = False,
         defer_workspace_creation: bool = False,
+        invitations: ConsoleAuthInvitationGateway | None = None,
     ) -> ConsoleAuthenticationService:
         return ConsoleAuthenticationService(
             accounts=self.accounts,
             workspaces=self.workspaces,
-            invitations=self.invitations,
+            invitations=self.invitations if invitations is None else invitations,
             policies=self.policies,
             security=self.security,
             passwords=self.passwords,
@@ -409,6 +410,10 @@ def _email_code_command(**changes: str | None) -> EmailCodeLoginCommand:
     return EmailCodeLoginCommand(**values)  # type: ignore[arg-type]
 
 
+def _invitation(email: str = "user@example.com") -> LoginInvitation:
+    return LoginInvitation(account_id="account-1", workspace_id="workspace-1", email=email)
+
+
 def test_cloud_password_login_does_not_issue_a_session_if_workspace_activation_is_denied() -> None:
     dependencies = Dependencies()
     dependencies.accounts.candidates = [_account(status="uninitialized")]
@@ -433,6 +438,107 @@ def test_cloud_email_login_prepares_a_workspace_for_the_console_session(existing
     assert dependencies.accounts_provisioning.calls == []
     if not existing_account:
         assert dependencies.accounts_provisioning.account_only_calls[0]["status"] == "uninitialized"
+
+
+@pytest.mark.parametrize("defer_workspace_creation", [False, True])
+def test_console_password_login_activates_uninitialized_account_that_already_has_a_workspace(
+    defer_workspace_creation: bool,
+) -> None:
+    dependencies = Dependencies()
+    dependencies.accounts.candidates = [_account(status="uninitialized")]
+    dependencies.workspaces.active = True
+
+    result = dependencies.service(defer_workspace_creation=defer_workspace_creation).login_with_password(
+        _password_command()
+    )
+
+    assert result.workspace_found is True
+    assert result.tokens == TOKENS
+    assert dependencies.workspaces_provisioning.account_ids == []
+    assert dependencies.accounts.session_preparations == [
+        (
+            "account-1",
+            AccountSessionPreparation(
+                logged_in_at=LOGIN_TIME,
+                ip_address="127.0.0.1",
+                activate_pending_account=False,
+                activate_uninitialized_account=True,
+            ),
+        )
+    ]
+
+
+@pytest.mark.parametrize("defer_workspace_creation", [False, True])
+def test_console_email_code_login_activates_uninitialized_account_that_already_has_a_workspace(
+    defer_workspace_creation: bool,
+) -> None:
+    dependencies = Dependencies()
+    dependencies.accounts.candidates = [_account(status="uninitialized")]
+    dependencies.workspaces.active = True
+
+    result = dependencies.service(defer_workspace_creation=defer_workspace_creation).login_with_email_code(
+        _email_code_command()
+    )
+
+    assert result == TOKENS
+    assert dependencies.workspaces_provisioning.account_ids == []
+    assert dependencies.accounts.session_preparations == [
+        (
+            "account-1",
+            AccountSessionPreparation(
+                logged_in_at=LOGIN_TIME,
+                ip_address="127.0.0.1",
+                activate_pending_account=False,
+                activate_uninitialized_account=True,
+            ),
+        )
+    ]
+
+
+@pytest.mark.parametrize("method", ["password", "email-code"])
+@pytest.mark.parametrize("has_workspace", [False, True])
+def test_invitation_login_activates_uninitialized_account_only_when_workspace_exists(
+    method: str,
+    has_workspace: bool,
+) -> None:
+    dependencies = Dependencies()
+    dependencies.accounts.candidates = [_account(status="uninitialized")]
+    dependencies.invitations.invitation = _invitation()
+    dependencies.workspaces.active = has_workspace
+    dependencies.policies.workspace_creation_allowed = False
+
+    if method == "password":
+        result = dependencies.service(defer_workspace_creation=True).login_with_password(
+            _password_command(invite_token="invite")
+        )
+        assert result.tokens == TOKENS
+    else:
+        tokens = dependencies.service(defer_workspace_creation=True).login_with_email_code(
+            _email_code_command(invite_token="invite")
+        )
+        assert tokens == TOKENS
+
+    assert dependencies.accounts.session_preparations[0][1].activate_uninitialized_account is has_workspace
+
+
+@pytest.mark.parametrize("method", ["password", "email-code"])
+def test_end_user_login_never_activates_uninitialized_account_even_with_workspace(method: str) -> None:
+    dependencies = Dependencies()
+    dependencies.accounts.candidates = [_account(status="uninitialized")]
+    dependencies.workspaces.active = True
+
+    if method == "password":
+        result = dependencies.service(defer_workspace_creation=True).login_with_password(
+            _password_command(mode=LoginMode.END_USER)
+        )
+        assert result.tokens == TOKENS
+    else:
+        tokens = dependencies.service(defer_workspace_creation=True).login_with_email_code(
+            _email_code_command(mode=LoginMode.END_USER)
+        )
+        assert tokens == TOKENS
+
+    assert dependencies.accounts.session_preparations[0][1].activate_uninitialized_account is False
 
 
 def test_password_login_issues_session_and_resets_failures() -> None:
@@ -482,9 +588,7 @@ def test_password_login_rejects_account_removed_during_session_preparation() -> 
 def test_invitation_login_sets_missing_password() -> None:
     dependencies = Dependencies()
     dependencies.accounts.candidates = [_account(password=False, status="pending")]
-    dependencies.invitations.invitation = LoginInvitation(
-        email="USER@example.com", account_id="account-1", workspace_id="workspace-1"
-    )
+    dependencies.invitations.invitation = _invitation("USER@example.com")
     dependencies.workspaces.active = True
 
     dependencies.service().login_with_password(_password_command(password="password123", invite_token="invite"))
@@ -502,9 +606,7 @@ def test_invitation_login_sets_missing_password() -> None:
 def test_invitation_login_rejects_empty_password_without_completing_account() -> None:
     dependencies = Dependencies()
     dependencies.accounts.candidates = [_account(password=False, status="pending")]
-    dependencies.invitations.invitation = LoginInvitation(
-        email="USER@example.com", account_id="account-1", workspace_id="workspace-1"
-    )
+    dependencies.invitations.invitation = _invitation("USER@example.com")
 
     with pytest.raises(account_errors.InvalidLoginCredentialsError):
         dependencies.service().login_with_password(_password_command(password="", invite_token="invite"))
@@ -528,9 +630,7 @@ def test_invitation_login_does_not_initialize_password_when_token_is_unknown() -
 def test_invitation_login_applies_new_password_policy_before_completion() -> None:
     dependencies = Dependencies()
     dependencies.accounts.candidates = [_account(password=False, status="pending")]
-    dependencies.invitations.invitation = LoginInvitation(
-        email="USER@example.com", account_id="account-1", workspace_id="workspace-1"
-    )
+    dependencies.invitations.invitation = _invitation("USER@example.com")
     dependencies.passwords.hash_error = account_errors.InvalidAccountPasswordError(
         "Password must contain letters and numbers"
     )
@@ -557,9 +657,7 @@ def test_invalid_password_records_rate_limit_and_audit() -> None:
 def test_wrong_password_does_not_restore_invited_membership() -> None:
     dependencies = Dependencies()
     dependencies.accounts.candidates = [_account()]
-    dependencies.invitations.invitation = LoginInvitation(
-        email="user@example.com", account_id="account-1", workspace_id="workspace-1"
-    )
+    dependencies.invitations.invitation = _invitation()
     dependencies.passwords.valid = False
 
     with pytest.raises(account_errors.InvalidLoginCredentialsError):
@@ -613,9 +711,7 @@ def test_password_login_rejects_banned_account() -> None:
 
 def test_password_login_rejects_invitation_for_another_email() -> None:
     dependencies = Dependencies()
-    dependencies.invitations.invitation = LoginInvitation(
-        email="invited@example.com", account_id="account-1", workspace_id="workspace-1"
-    )
+    dependencies.invitations.invitation = _invitation("invited@example.com")
 
     with pytest.raises(account_errors.InvalidLoginInvitationEmailError):
         dependencies.service().login_with_password(_password_command(invite_token="invite"))
@@ -693,9 +789,7 @@ def test_password_login_does_not_restore_membership_for_an_existing_workspace(in
     dependencies.accounts.candidates = [_account()]
     dependencies.workspaces.active = True
     if invite_token is not None:
-        dependencies.invitations.invitation = LoginInvitation(
-            email="user@example.com", account_id="account-1", workspace_id="workspace-1"
-        )
+        dependencies.invitations.invitation = _invitation()
 
     result = dependencies.service().login_with_password(_password_command(invite_token=invite_token))
 
@@ -989,9 +1083,7 @@ def test_email_code_login_with_invitation_provisions_workspace_only_when_allowed
     dependencies.accounts.candidates = [_account(status="pending", password=False)]
     dependencies.policies.workspace_creation_allowed = workspace_creation_allowed
     dependencies.policies.workspace_capacity = workspace_capacity
-    dependencies.invitations.invitation = LoginInvitation(
-        email="user@example.com", account_id="account-1", workspace_id="workspace-1"
-    )
+    dependencies.invitations.invitation = _invitation()
 
     result = dependencies.service().login_with_email_code(_email_code_command(invite_token="invite-token"))
 
@@ -1004,9 +1096,7 @@ def test_email_code_login_ignores_invitation_when_account_already_has_a_workspac
     dependencies = Dependencies()
     dependencies.accounts.candidates = [_account()]
     dependencies.workspaces.active = True
-    dependencies.invitations.invitation = LoginInvitation(
-        email="user@example.com", account_id="account-1", workspace_id="workspace-1"
-    )
+    dependencies.invitations.invitation = _invitation()
 
     dependencies.service().login_with_email_code(_email_code_command(invite_token="invite-token"))
 
@@ -1029,9 +1119,7 @@ def test_email_code_login_does_not_provision_when_invitation_is_stale() -> None:
 def test_email_code_login_rejects_invitation_for_another_email() -> None:
     dependencies = Dependencies()
     dependencies.accounts.candidates = [_account()]
-    dependencies.invitations.invitation = LoginInvitation(
-        email="other@example.com", account_id="account-1", workspace_id="workspace-1"
-    )
+    dependencies.invitations.invitation = _invitation("other@example.com")
 
     with pytest.raises(account_errors.InvalidLoginInvitationEmailError):
         dependencies.service().login_with_email_code(_email_code_command(invite_token="invite-token"))
@@ -1104,10 +1192,6 @@ def test_refresh_rejects_invalid_account_state(
         dependencies.service().refresh("old-refresh")
 
     assert dependencies.sessions.rotations == []
-
-
-def _invitation(email: str = "user@example.com") -> LoginInvitation:
-    return LoginInvitation(account_id="account-1", workspace_id="workspace-1", email=email)
 
 
 def test_invitation_login_only_initializes_the_account_named_by_the_invitation() -> None:

@@ -1,5 +1,3 @@
-'use client'
-
 import type { TourOutcome } from '../analytics'
 import type { DemoEndState } from '../end-state'
 import { Button } from '@langgenius/dify-ui/button'

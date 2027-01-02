@@ -1,7 +1,6 @@
 import type { OnSend } from '../types'
 import { Button } from '@langgenius/dify-ui/button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type TryToAskProps = {
@@ -23,7 +22,7 @@ const TryToAsk = ({ suggestedQuestions, onSend }: TryToAskProps) => {
       <div className="flex flex-wrap justify-center">
         {suggestedQuestions.map((suggestQuestion, index) => (
           <Button
-            size="small"
+            size="sm"
             key={index}
             variant="secondary-accent"
             className="pointer-events-auto me-1 mb-1 last:me-0"
@@ -39,4 +38,4 @@ const TryToAsk = ({ suggestedQuestions, onSend }: TryToAskProps) => {
   )
 }
 
-export default memo(TryToAsk)
+export default TryToAsk

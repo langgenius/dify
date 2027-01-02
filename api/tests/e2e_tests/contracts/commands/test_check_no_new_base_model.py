@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -28,14 +29,22 @@ def commit(repo: Path) -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
+@pytest.fixture(scope="module")
+def _template_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    repo = tmp_path_factory.mktemp("guard-template")
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.name", "Guard Tests")
+    git(repo, "config", "user.email", "guard@example.com")
+    write_source(repo, "value = 1\n")
+    commit(repo)
+    return repo
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    git(tmp_path, "init", "-b", "main")
-    git(tmp_path, "config", "user.name", "Guard Tests")
-    git(tmp_path, "config", "user.email", "guard@example.com")
-    write_source(tmp_path, "value = 1\n")
-    commit(tmp_path)
-    return tmp_path
+def repo(_template_repo: Path, tmp_path: Path) -> Path:
+    dest = tmp_path / "repo"
+    shutil.copytree(_template_repo, dest)
+    return dest
 
 
 def run_guard(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:

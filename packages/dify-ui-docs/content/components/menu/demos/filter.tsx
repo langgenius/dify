@@ -15,14 +15,10 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 
-const blockGroups = [
-  { label: 'Logic', blocks: ['If/Else', 'Iteration', 'Loop', 'Question classifier'] },
-  {
-    label: 'Transform',
-    blocks: ['Code', 'Template', 'Variable aggregator', 'Parameter extractor'],
-  },
-  { label: 'Knowledge', blocks: ['Knowledge retrieval', 'Document extractor'] },
-  { label: 'Output', blocks: ['Answer', 'End', 'HTTP request'] },
+const actionGroups = [
+  { label: 'File', actions: ['New file', 'Open', 'Save', 'Save as', 'Duplicate'] },
+  { label: 'Edit', actions: ['Undo', 'Redo', 'Cut', 'Copy', 'Paste'] },
+  { label: 'Share', actions: ['Copy link', 'Export as PDF', 'Send by email', 'Print'] },
 ]
 
 export function MenuFilterDemo() {
@@ -37,8 +33,7 @@ export function MenuFilterDemo() {
             />
           }
         >
-          <span aria-hidden className="i-ri-add-line size-4" />
-          Add block
+          Actions
         </MenuTrigger>
         <MenuContent className="w-60">
           <MenuInputGroup>
@@ -46,17 +41,17 @@ export function MenuFilterDemo() {
               aria-hidden
               className="i-ri-search-line size-4 shrink-0 text-components-input-text-placeholder"
             />
-            <MenuInput aria-label="Search blocks" placeholder="e.g. Knowledge retrieval" />
+            <MenuInput aria-label="Search actions" placeholder="e.g. Export" />
             <MenuClear />
           </MenuInputGroup>
-          <MenuEmpty>No blocks match</MenuEmpty>
+          <MenuEmpty>No actions match</MenuEmpty>
           <MenuList>
-            {blockGroups.map((group, index) => (
+            {actionGroups.map((group, index) => (
               <MenuGroup key={group.label}>
                 {index > 0 && <MenuSeparator />}
                 <MenuGroupLabel>{group.label}</MenuGroupLabel>
-                {group.blocks.map((block) => (
-                  <MenuItem key={block}>{block}</MenuItem>
+                {group.actions.map((action) => (
+                  <MenuItem key={action}>{action}</MenuItem>
                 ))}
               </MenuGroup>
             ))}

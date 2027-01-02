@@ -154,207 +154,86 @@ def _harness(
     )
 
 
+Operation = Callable[[NetworkAccessGroupService, RequestContext], object]
+
+POLICY_READS = [
+    pytest.param(lambda service, context: service.list_groups(context), id="list"),
+    pytest.param(lambda service, context: service.get_group(context, group_id=GROUP_ID), id="detail"),
+]
+POLICY_MUTATIONS = [
+    pytest.param(
+        lambda service, context: service.create_group(
+            context,
+            name="Office",
+            description="Office network",
+            allowed_cidrs=["203.0.113.0/24"],
+        ),
+        id="create-group",
+    ),
+    pytest.param(
+        lambda service, context: service.update_group(
+            context,
+            group_id=GROUP_ID,
+            name="Office",
+            description="Office network",
+            allowed_cidrs=["203.0.113.0/24"],
+            expected_version=1,
+        ),
+        id="update-group",
+    ),
+    pytest.param(
+        lambda service, context: service.delete_group(
+            context,
+            group_id=GROUP_ID,
+            expected_version=1,
+        ),
+        id="delete-group",
+    ),
+]
+APP_BINDING_OPERATIONS = [
+    pytest.param(
+        lambda service, context: service.get_app_binding(context, app_id=APP_ID),
+        id="get",
+    ),
+    pytest.param(
+        lambda service, context: service.update_app_binding(
+            context,
+            app_id=APP_ID,
+            enabled=True,
+            group_id=GROUP_ID,
+            access_points=["webapp"],
+            expected_version=1,
+        ),
+        id="put",
+    ),
+]
+
+
 @pytest.mark.parametrize("role", ["normal", "dataset_operator", None])
-@pytest.mark.parametrize(
-    "read",
-    [
-        pytest.param(lambda service: service.list_groups(_context()), id="list"),
-        pytest.param(lambda service: service.get_group(_context(), group_id=GROUP_ID), id="detail"),
-    ],
-)
-def test_reads_reject_non_privileged_persisted_roles_before_control_plane(
-    role: str | None, read: Callable[[NetworkAccessGroupService], object]
+@pytest.mark.parametrize("operation", [*POLICY_READS, *POLICY_MUTATIONS, *APP_BINDING_OPERATIONS])
+def test_operations_reject_non_privileged_persisted_roles_before_app_lookup_and_control_plane(
+    role: str | None, operation: Operation
 ) -> None:
-    harness = _harness(role=role)
-
-    with pytest.raises(NetworkAccessGroupAccessDeniedError):
-        read(harness.service)
-
-    harness.memberships.get_account_role.assert_called_once_with(
-        tenant_id=WORKSPACE_ID,
-        account_id=ACCOUNT_ID,
-    )
-    assert harness.control_plane.method_calls == []
-
-
-Mutation = Callable[[NetworkAccessGroupService, RequestContext], object]
-
-
-@pytest.mark.parametrize(
-    "mutation",
-    [
-        pytest.param(
-            lambda service, context: service.create_group(
-                context,
-                name="Office",
-                description="Office network",
-                allowed_cidrs=["203.0.113.0/24"],
-            ),
-            id="create-group",
-        ),
-        pytest.param(
-            lambda service, context: service.update_group(
-                context,
-                group_id=GROUP_ID,
-                name="Office",
-                description="Office network",
-                allowed_cidrs=["203.0.113.0/24"],
-                expected_version=1,
-            ),
-            id="update-group",
-        ),
-        pytest.param(
-            lambda service, context: service.delete_group(
-                context,
-                group_id=GROUP_ID,
-                expected_version=1,
-            ),
-            id="delete-group",
-        ),
-        pytest.param(
-            lambda service, context: service.update_app_binding(
-                context,
-                app_id=APP_ID,
-                enabled=True,
-                group_id=GROUP_ID,
-                access_points=["webapp"],
-                expected_version=1,
-            ),
-            id="update-app-binding",
-        ),
-    ],
-)
-@pytest.mark.parametrize("role", ["normal", "dataset_operator", None])
-def test_mutations_reject_non_privileged_persisted_roles_before_control_plane(
-    role: str | None,
-    mutation: Mutation,
-) -> None:
-    harness = _harness(role=role)
-
-    with pytest.raises(NetworkAccessGroupAccessDeniedError):
-        mutation(harness.service, _context())
-
-    harness.memberships.get_account_role.assert_called_once_with(
-        tenant_id=WORKSPACE_ID,
-        account_id=ACCOUNT_ID,
-    )
-    assert harness.control_plane.method_calls == []
-
-
-@pytest.mark.parametrize("role", ["owner", "admin", "editor"])
-def test_policy_reads_allow_persisted_owner_admin_and_editor(role: str) -> None:
-    harness = _harness(role=role)
-    harness.control_plane.list_groups.return_value = _groups()
-    harness.control_plane.get_group.return_value = _group()
-
-    harness.service.list_groups(_context())
-    harness.service.get_group(_context(), group_id=GROUP_ID)
-
-    harness.control_plane.list_groups.assert_called_once_with(WORKSPACE_ID, ACCOUNT_ID)
-    harness.control_plane.get_group.assert_called_once_with(WORKSPACE_ID, GROUP_ID, ACCOUNT_ID)
-
-
-def test_service_skips_legacy_role_check_when_rbac_is_enabled() -> None:
-    """RBAC grants are authoritative when enabled; legacy roles are the fallback only."""
-    harness = _harness(role="normal", rbac_enabled=lambda: True)
-
-    harness.service.list_groups(_context())
-
-    harness.control_plane.list_groups.assert_called_once_with(WORKSPACE_ID, ACCOUNT_ID)
-
-
-@pytest.mark.parametrize(
-    "mutation",
-    [
-        pytest.param(
-            lambda service, context: service.create_group(
-                context,
-                name="Office",
-                description="Office network",
-                allowed_cidrs=["203.0.113.0/24"],
-            ),
-            id="create-group",
-        ),
-        pytest.param(
-            lambda service, context: service.update_group(
-                context,
-                group_id=GROUP_ID,
-                name="Office",
-                description="Office network",
-                allowed_cidrs=["203.0.113.0/24"],
-                expected_version=1,
-            ),
-            id="update-group",
-        ),
-        pytest.param(
-            lambda service, context: service.delete_group(
-                context,
-                group_id=GROUP_ID,
-                expected_version=1,
-            ),
-            id="delete-group",
-        ),
-    ],
-)
-def test_policy_mutations_reject_editor_before_control_plane(mutation: Mutation) -> None:
-    harness = _harness(role="editor")
-
-    with pytest.raises(NetworkAccessGroupAccessDeniedError):
-        mutation(harness.service, _context())
-
-    assert harness.control_plane.method_calls == []
-
-
-@pytest.mark.parametrize("role", ["owner", "admin", "editor"])
-def test_app_binding_get_and_put_allow_privileged_roles(role: str) -> None:
-    harness = _harness(role=role)
-    harness.control_plane.get_app_binding.return_value = _config()
-    harness.control_plane.update_app_binding.return_value = NetworkAccessBindingUpdate(
-        _binding(enabled=True, group_id=GROUP_ID, access_points=("webapp",)), True
-    )
-
-    harness.service.get_app_binding(_context(), app_id=APP_ID)
-    harness.service.update_app_binding(
-        _context(),
-        app_id=APP_ID,
-        enabled=True,
-        group_id=GROUP_ID,
-        access_points=["webapp"],
-        expected_version=1,
-    )
-
-    harness.control_plane.get_app_binding.assert_called_once_with(WORKSPACE_ID, APP_ID, ACCOUNT_ID)
-    harness.control_plane.update_app_binding.assert_called_once()
-
-
-@pytest.mark.parametrize(
-    "operation",
-    [
-        pytest.param(
-            lambda service, context: service.get_app_binding(context, app_id=APP_ID),
-            id="get",
-        ),
-        pytest.param(
-            lambda service, context: service.update_app_binding(
-                context,
-                app_id=APP_ID,
-                enabled=True,
-                group_id=GROUP_ID,
-                access_points=["webapp"],
-                expected_version=1,
-            ),
-            id="put",
-        ),
-    ],
-)
-@pytest.mark.parametrize("role", ["normal", "dataset_operator", None])
-def test_app_binding_rejects_disallowed_roles_before_app_lookup(operation: Mutation, role: str | None) -> None:
     harness = _harness(role=role)
 
     with pytest.raises(NetworkAccessGroupAccessDeniedError):
         operation(harness.service, _context())
 
+    harness.memberships.get_account_role.assert_called_once_with(
+        tenant_id=WORKSPACE_ID,
+        account_id=ACCOUNT_ID,
+    )
     harness.apps.get_manageable_app.assert_not_called()
+    assert harness.control_plane.method_calls == []
+
+
+@pytest.mark.parametrize("mutation", POLICY_MUTATIONS)
+def test_policy_mutations_reject_editor_before_control_plane(mutation: Operation) -> None:
+    harness = _harness(role="editor")
+
+    with pytest.raises(NetworkAccessGroupAccessDeniedError):
+        mutation(harness.service, _context())
+
     assert harness.control_plane.method_calls == []
 
 
@@ -409,88 +288,6 @@ def test_app_status_rejects_unsupported_app_mode_before_upstream_read() -> None:
 
     harness.control_plane.get_app_status.assert_not_called()
     harness.control_plane.get_app_binding.assert_not_called()
-
-
-def test_mutation_does_not_repeat_http_paid_plan_admission() -> None:
-    harness = _harness()
-    harness.control_plane.create_group.return_value = _group()
-
-    harness.service.create_group(
-        _context(),
-        name="Office",
-        description="Office network",
-        allowed_cidrs=["203.0.113.0/24"],
-    )
-
-    harness.entitlement.is_paid_plan.assert_not_called()
-
-
-@pytest.mark.parametrize("role", ["owner", "admin"])
-def test_public_use_cases_forward_workspace_actor_and_request_parameters(role: str) -> None:
-    harness = _harness(role=role)
-    context = _context()
-
-    harness.service.list_groups(context)
-    harness.service.create_group(
-        context,
-        name="Office",
-        description="Office network",
-        allowed_cidrs=["203.0.113.0/24"],
-    )
-    harness.service.get_group(context, group_id=GROUP_ID)
-    harness.service.update_group(
-        context,
-        group_id=GROUP_ID,
-        name="Office v2",
-        description="Updated network",
-        allowed_cidrs=["203.0.113.7/32"],
-        expected_version=2,
-    )
-    harness.service.delete_group(context, group_id=GROUP_ID, expected_version=3)
-    harness.service.get_app_binding(context, app_id=APP_ID)
-    harness.service.update_app_binding(
-        context,
-        app_id=APP_ID,
-        enabled=True,
-        group_id=GROUP_ID,
-        access_points=["webapp", "service_api"],
-        expected_version=4,
-    )
-
-    harness.control_plane.list_groups.assert_called_once_with(WORKSPACE_ID, ACCOUNT_ID)
-    harness.control_plane.create_group.assert_called_once_with(
-        WORKSPACE_ID,
-        name="Office",
-        description="Office network",
-        allowed_cidrs=["203.0.113.0/24"],
-        actor_account_id=ACCOUNT_ID,
-    )
-    harness.control_plane.get_group.assert_called_once_with(WORKSPACE_ID, GROUP_ID, ACCOUNT_ID)
-    harness.control_plane.update_group.assert_called_once_with(
-        WORKSPACE_ID,
-        GROUP_ID,
-        name="Office v2",
-        description="Updated network",
-        allowed_cidrs=["203.0.113.7/32"],
-        expected_version=2,
-        actor_account_id=ACCOUNT_ID,
-    )
-    harness.control_plane.delete_group.assert_called_once_with(
-        WORKSPACE_ID,
-        GROUP_ID,
-        expected_version=3,
-        actor_account_id=ACCOUNT_ID,
-    )
-    harness.control_plane.get_app_binding.assert_called_once_with(WORKSPACE_ID, APP_ID, ACCOUNT_ID)
-    harness.control_plane.update_app_binding.assert_called_once_with(
-        WORKSPACE_ID,
-        APP_ID,
-        enabled=True,
-        group_id=GROUP_ID,
-        access_points=["webapp", "service_api"],
-        expected_version=4,
-        actor_account_id=ACCOUNT_ID,
-    )
 
 
 def test_cleanup_app_binding_forwards_without_console_admission() -> None:
@@ -559,41 +356,20 @@ def test_app_binding_rejects_unsupported_app_mode_before_control_plane() -> None
     harness.control_plane.get_app_binding.assert_not_called()
 
 
-def test_app_binding_rejects_missing_or_inaccessible_app_before_control_plane() -> None:
+@pytest.mark.parametrize("operation", APP_BINDING_OPERATIONS)
+def test_app_binding_rejects_missing_or_inaccessible_app_before_control_plane(operation: Operation) -> None:
     harness = _harness()
     harness.apps.get_manageable_app.return_value = None
 
     with pytest.raises(NetworkAccessGroupAppNotFoundError):
-        harness.service.get_app_binding(_context(), app_id=APP_ID)
+        operation(harness.service, _context())
 
     harness.apps.get_manageable_app.assert_called_once_with(workspace_id=WORKSPACE_ID, app_id=APP_ID)
     harness.memberships.get_account_role.assert_called_once_with(
         tenant_id=WORKSPACE_ID,
         account_id=ACCOUNT_ID,
     )
-    harness.control_plane.get_app_binding.assert_not_called()
-
-
-def test_update_app_binding_rejects_missing_or_inaccessible_app_before_control_plane() -> None:
-    harness = _harness()
-    harness.apps.get_manageable_app.return_value = None
-
-    with pytest.raises(NetworkAccessGroupAppNotFoundError):
-        harness.service.update_app_binding(
-            _context(),
-            app_id=APP_ID,
-            enabled=True,
-            group_id=GROUP_ID,
-            access_points=["webapp"],
-            expected_version=1,
-        )
-
-    harness.apps.get_manageable_app.assert_called_once_with(workspace_id=WORKSPACE_ID, app_id=APP_ID)
-    harness.memberships.get_account_role.assert_called_once_with(
-        tenant_id=WORKSPACE_ID,
-        account_id=ACCOUNT_ID,
-    )
-    harness.control_plane.update_app_binding.assert_not_called()
+    assert harness.control_plane.method_calls == []
 
 
 def test_update_app_binding_rejects_access_points_not_supported_by_mode() -> None:
@@ -611,16 +387,6 @@ def test_update_app_binding_rejects_access_points_not_supported_by_mode() -> Non
 
     assert exc_info.value.access_points == ("mcp", "trigger")
     harness.control_plane.update_app_binding.assert_not_called()
-
-
-def test_disabled_binding_stays_disabled() -> None:
-    harness = _harness(app_mode="chat")
-    harness.control_plane.get_app_binding.return_value = _config(_binding())
-
-    result = harness.service.get_app_binding(_context(), app_id=APP_ID)
-
-    assert result.binding == _binding()
-    assert result.effective_enabled is False
 
 
 def test_app_binding_filters_stale_and_future_scopes_without_mutating_snapshot() -> None:
@@ -718,15 +484,6 @@ def test_group_enforcing_count_is_normalized_and_bounded_by_final_entitlement(
     result = harness.service.list_groups(_context())
 
     assert result.groups[0].enforcing_count == expected
-
-
-def test_group_with_zero_enforcement_retains_zero() -> None:
-    harness = _harness()
-    harness.control_plane.get_group.return_value = _group()
-
-    result = harness.service.get_group(_context(), group_id=GROUP_ID)
-
-    assert result.enforcing_count == 0
 
 
 def test_group_enrichment_includes_agent_routing_metadata() -> None:

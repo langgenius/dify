@@ -1,5 +1,3 @@
-'use client'
-
 import type { RadioGroupProps } from '@langgenius/dify-ui/radio-group'
 import type { ScopeOption, ScopeSelection } from '../command-options'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'

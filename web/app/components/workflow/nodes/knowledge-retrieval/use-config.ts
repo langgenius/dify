@@ -2,7 +2,7 @@ import type { ValueSelector } from '../../types'
 import type { KnowledgeRetrievalNodeType } from './types'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
   useCurrentProviderAndModel,
@@ -11,7 +11,7 @@ import {
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { useDatasetsDetailStore } from '../../datasets-detail-store/store'
-import { useNodesReadOnly, useWorkflow } from '../../hooks/use-workflow'
+import { useNodesReadOnly, useWorkflowGraph } from '../../hooks/use-workflow'
 import { BlockEnum } from '../../types'
 import useKnowledgeDatasetSelection from './hooks/use-knowledge-dataset-selection'
 import useKnowledgeInputManager from './hooks/use-knowledge-input-manager'
@@ -21,7 +21,7 @@ import useKnowledgeModelConfig from './hooks/use-knowledge-model-config'
 const useConfig = (id: string, payload: KnowledgeRetrievalNodeType) => {
   const { nodesReadOnly: readOnly } = useNodesReadOnly()
   const isChatflow = useAtomValue(isChatflowAtom)
-  const { getBeforeNodesInSameBranch } = useWorkflow()
+  const { getBeforeNodesInSameBranch } = useWorkflowGraph()
   const startNode = getBeforeNodesInSameBranch(id).find(
     (node) => node.data.type === BlockEnum.Start,
   )
@@ -52,13 +52,10 @@ const useConfig = (id: string, payload: KnowledgeRetrievalNodeType) => {
         : undefined,
     )
 
-  const fallbackRerankModel = useMemo(
-    () => ({
-      provider: currentRerankProvider?.provider,
-      model: currentRerankModel?.model,
-    }),
-    [currentRerankModel?.model, currentRerankProvider?.provider],
-  )
+  const fallbackRerankModel = {
+    provider: currentRerankProvider?.provider,
+    model: currentRerankModel?.model,
+  }
 
   const {
     selectedDatasets,

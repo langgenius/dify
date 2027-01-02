@@ -158,6 +158,16 @@ export type WorkflowOnlineUsersResponse = {
   data: Array<WorkflowOnlineUsersByApp>
 }
 
+export type AppInUseError = ErrorResponse & {
+  code: 'app_in_use'
+  status: 409
+}
+
+export type AppDeployUnavailableError = ErrorResponse & {
+  code: 'app_deploy_unavailable'
+  status: 503
+}
+
 export type UpdateAppPayload = {
   description?: string | null
   icon?: string | null
@@ -526,11 +536,6 @@ export type ProviderNotInitializeError = ErrorResponse & {
   status: 400
 }
 
-export type ProviderNotSupportSpeechToTextError = ErrorResponse & {
-  code: 'provider_not_support_speech_to_text'
-  status: 400
-}
-
 export type ProviderQuotaExceededError = ErrorResponse & {
   code: 'provider_quota_exceeded'
   status: 400
@@ -712,7 +717,10 @@ export type LogExportTaskNotCancelableError = ErrorResponse & {
   status: 409
 }
 
-export type BinaryFileResponse = Blob | File
+export type LogExportDownloadUrlResponse = {
+  download_url: string
+  expires_at: string
+}
 
 export type ConversationLogExportFileNotFoundError = ErrorResponse & {
   code: 'conversation_log_export_file_not_found'
@@ -763,21 +771,6 @@ export type AppImportResponse = {
   warnings?: Array<DslImportWarning>
 }
 
-export type DifyBuilderAvailabilityResponse = {
-  available: boolean
-  default_model_id: string | null
-  enabled: boolean
-  fallback_model_ids: Array<string>
-  models: Array<CognitionModelResponse>
-  reason_code: 'builder_disabled' | 'model_availability_unknown' | 'model_unavailable' | null
-  revision: number
-  source: 'explicit' | 'workspace_default'
-}
-
-export type DifyBuilderFeatureUnavailableResponse = {
-  code: 'feature_unavailable'
-}
-
 export type AppExportResponse = {
   data: string
 }
@@ -811,6 +804,7 @@ export type AppIconPayload = {
 }
 
 export type MessageDetailResponse = {
+  agent_calls?: Array<CallLogExchange>
   agent_thoughts: Array<AgentThought>
   annotation?: ConversationAnnotation | null
   annotation_hit_history?: ConversationAnnotationHitHistory | null
@@ -1064,11 +1058,6 @@ export type TextToSpeechPayload = {
   voice?: string | null
 }
 
-export type ProviderNotSupportTextToSpeechError = ErrorResponse & {
-  code: 'provider_not_support_text_to_speech'
-  status: 400
-}
-
 export type TextToSpeechVoiceListResponse = Array<TextToSpeechVoiceResponse>
 
 export type AppTraceResponse = {
@@ -1249,6 +1238,27 @@ export type WorkflowTriggerListResponse = {
   data: Array<WorkflowTriggerResponse>
 }
 
+export type WebAppAccessUpdatePayload = {
+  access_mode: WebAppAccessMode
+  group_ids?: Array<string>
+  member_ids?: Array<string>
+}
+
+export type WebappPublicAccessDisabledError = ErrorResponse & {
+  code: 'webapp_public_access_disabled'
+  status: 403
+}
+
+export type WebappAccessUnavailableError = ErrorResponse & {
+  code: 'webapp_access_unavailable'
+  status: 503
+}
+
+export type WebAppAllowedSubjectsResponse = {
+  groups: Array<WebAppAllowedGroupResponse>
+  members: Array<WebAppAllowedMemberResponse>
+}
+
 export type WorkflowAppLogPaginationResponse = {
   data: Array<WorkflowAppLogPartialResponse>
   has_more: boolean
@@ -1260,6 +1270,50 @@ export type WorkflowAppLogPaginationResponse = {
 export type WorkflowLogExportIdentitySearchResponse = {
   data: Array<WorkflowLogExportIdentityResponse>
 }
+
+export type WorkflowAppLogAgentCallNodesResponse = {
+  data: Array<WorkflowAppLogAgentCallNodeResponse>
+}
+
+export type BinaryFileResponse = Blob | File
+
+export type ConsoleCallLogsResponse = {
+  caller_location?: CallLogLocation | null
+  detail?: ConsoleCallLogDetail | null
+  page?: CallLogPage | null
+  raw?: ExternalTraceRawResponse | null
+  target_execution?: NativeCallLogResponse | null
+  trace?: ExternalTraceResponse | null
+  usage_summary?: AgentCallUsageSummary | null
+  workflow?: WorkflowCallSource | null
+}
+
+export type FragmentPayload = {
+  apply_error?: string
+  available_types?: Array<string>
+  conversation_variables?: Array<CanvasVariableSummary>
+  draft?: DraftGraph | null
+  environment_variables?: Array<CanvasVariableSummary>
+  focused_id?: string
+  focused_settings?: {
+    [key: string]: unknown
+  }
+  instruction: string
+  links: Array<CanvasLink>
+  nodes: Array<CanvasNodeSummary>
+  origin: CanvasPoint
+  previous_turns?: Array<ClarificationTurn>
+  reasoning_effort?: string
+}
+
+export type FragmentStreamEventResponse =
+  | FragmentBatch
+  | FragmentResult
+  | FragmentFailure
+  | FragmentOutline
+  | FragmentProgress
+  | FragmentToolStarted
+  | FragmentToolFinished
 
 export type WorkflowLogExportCreatePayload = {
   account_ids?: Array<string>
@@ -1340,6 +1394,12 @@ export type WorkflowRunNodeExecutionListResponse = {
 
 export type WorkflowToolNodeExecutionListResponse = {
   data: Array<WorkflowToolNodeExecutionResponse>
+}
+
+export type PreviewCallStatusPage = {
+  items: Array<PreviewCallStatus>
+  next_call_id: string | null
+  workflow_run_id: string
 }
 
 export type SandboxListResponse = {
@@ -1548,6 +1608,11 @@ export type DraftWorkflowNotSyncError = ErrorResponse & {
   status: 409
 }
 
+export type CallAgentChecklistResponse = {
+  findings: Array<PublicationFindingResponse>
+  status: PublicationCheckStatus
+}
+
 export type WorkflowDraftVariableListResponse = {
   items: Array<WorkflowDraftVariableResponse>
 }
@@ -1603,13 +1668,16 @@ export type WorkflowAgentComposerResponse = {
   app_id?: string | null
   backing_app_id?: string | null
   binding?: AgentComposerBindingResponse | null
+  candidate_operation?: ComposerCandidateReceipt | null
   chat_endpoint?: string | null
+  config_revision?: string
   debug_conversation_has_messages?: boolean
   debug_conversation_id?: string | null
   debug_conversation_message_count?: number
   effective_declared_outputs?: Array<DeclaredOutputConfig>
   hidden_app_backed?: boolean
   impact_summary?: AgentComposerImpactResponse | null
+  invalid_call_agent_ids?: Array<string>
   node_id?: string | null
   node_job: WorkflowNodeJobConfig
   save_options: Array<ComposerSaveStrategy>
@@ -1622,8 +1690,11 @@ export type WorkflowAgentComposerResponse = {
 export type ComposerSavePayload = {
   agent_soul?: AgentSoulConfig | null
   binding?: ComposerBindingPayload | null
+  candidate_agent_id?: string | null
+  candidate_kind?: AgentCallCandidateKind
   client_revision_id?: string | null
   description?: string | null
+  expected_config_revision?: string | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: AgentIconType | null
@@ -1657,6 +1728,32 @@ export type AgentVersionConflictError = ErrorResponse & {
   status: 409
 }
 
+export type InternalServerError = ErrorResponse & {
+  code: 'internal_server_error'
+  status: 503
+}
+
+export type CallTargetListResponse = {
+  can_connect_external: boolean
+  has_more: boolean
+  items: Array<CallTargetListItem>
+}
+
+export type CallTargetReferencesResponse = {
+  items: Array<CallTargetReferenceStatus>
+}
+
+export type CallTargetCardResponse = {
+  can_edit: boolean
+  card: CallTargetCard
+  target: CallTargetIdentity
+}
+
+export type NotFoundError = ErrorResponse & {
+  code: 'not_found'
+  status: 404
+}
+
 export type AgentComposerCandidatesResponse = {
   allowed_node_job_candidates?: AgentComposerNodeJobCandidatesResponse
   allowed_soul_candidates?: AgentComposerSoulCandidatesResponse
@@ -1680,7 +1777,8 @@ export type AgentComposerImpactResponse = {
 export type AgentComposerValidateResponse = {
   errors?: Array<string>
   knowledge_retrieval_placeholder?: Array<ComposerKnowledgePlaceholderResponse>
-  result: 'success'
+  result: ComposerValidationResult
+  tool_issues?: Array<AgentToolIssueResponse>
   warnings?: Array<ComposerValidationWarningResponse>
 }
 
@@ -2281,6 +2379,7 @@ export type Conversation = {
 }
 
 export type MessageDetail = {
+  agent_calls?: Array<CallLogExchange>
   agent_thoughts: Array<AgentThought>
   annotation?: ConversationAnnotation | null
   annotation_hit_history?: ConversationAnnotationHitHistory | null
@@ -2349,17 +2448,6 @@ export type ConversationVariableResponse = {
   value_type: string
 }
 
-export type CognitionModelResponse = {
-  completion_params: {
-    [key: string]: unknown
-  }
-  health: 'configured' | 'unavailable' | 'unknown'
-  id: string
-  mode: string
-  name: string
-  provider: string
-}
-
 export type ExternalTraceTargetCaptureResponse = {
   capture_content: boolean
   capture_policy: ExternalTraceCapturePolicy | null
@@ -2371,6 +2459,30 @@ export type ExternalTraceTargetCaptureResponse = {
   status: ExternalTraceCaptureStatus
   target_id: string
   target_kind: ExternalTraceTargetKind
+}
+
+export type CallLogExchange = {
+  call_id: string
+  context_id?: string | null
+  created_at: string
+  has_more?: boolean
+  input?: JsonValue
+  input_gap?: CallInputGap | null
+  last_sequence?: number
+  messages?: Array<CallLogMessage>
+  next_sequence?: number
+  output?: JsonValue
+  previous_call_id?: string | null
+  reply_state: CallReplyState
+  status: CallLogStatus
+  status_details: CallLogStatusDetails
+  status_message?: string | null
+  target_icon?: CallTargetIcon | null
+  target_id: string
+  target_kind: TargetKind
+  target_name?: string | null
+  task_name?: string | null
+  task_title?: string | null
 }
 
 export type AgentThought = {
@@ -2730,6 +2842,19 @@ export type TraceProviderSupportResponse = {
 
 export type TraceSourceKind = 'message' | 'node' | 'workflow'
 
+export type WebAppAllowedGroupResponse = {
+  id: string
+  name: string
+  size: number
+}
+
+export type WebAppAllowedMemberResponse = {
+  avatar: string
+  email: string
+  id: string
+  name: string
+}
+
 export type WorkflowAppLogPartialResponse = {
   created_at?: number | null
   created_by_account?: SimpleAccountResponse | null
@@ -2746,6 +2871,186 @@ export type WorkflowLogExportIdentityResponse = {
   id: string
   label: string
   source: ConsoleLogIdentitySource
+}
+
+export type WorkflowAppLogAgentCallNodeResponse = {
+  node_execution_id: string
+  node_id: string
+  title: string
+}
+
+export type CallLogLocation = {
+  agent_id?: string | null
+  app_id?: string | null
+  call_id?: string | null
+  conversation_id?: string | null
+  message_id?: string | null
+  node_execution_id?: string | null
+  node_id?: string | null
+  source_call_id?: string | null
+  surface: CallLogSurface
+  workflow_run_id?: string | null
+}
+
+export type ConsoleCallLogDetail = {
+  call_id: string
+  context_id?: string | null
+  created_at: string
+  error_message?: string | null
+  files?: Array<ConsoleCallLogFile>
+  has_more?: boolean
+  input?: JsonValue
+  input_gap?: CallInputGap | null
+  internal_trace?: CallLogTraceResponse | null
+  last_sequence?: number
+  messages?: Array<CallLogMessage>
+  next_sequence?: number
+  output?: JsonValue
+  previous_call_id?: string | null
+  previous_location?: CallLogLocation | null
+  reply_state: CallReplyState
+  status: CallLogStatus
+  status_details: CallLogStatusDetails
+  status_message?: string | null
+  target_execution?: NativeCallLogResponse | null
+  target_icon?: CallTargetIcon | null
+  target_id: string
+  target_kind: TargetKind
+  target_name?: string | null
+  task_name?: string | null
+  task_title?: string | null
+  third_party_trace?: AgentCallTraceLink | null
+  usage?: AgentCallUsageView | null
+}
+
+export type CallLogPage = {
+  items?: Array<CallLogSummary>
+  next_call_id?: string | null
+}
+
+export type ExternalTraceRawResponse = {
+  data: {
+    [key: string]: unknown
+  }
+}
+
+export type NativeCallLogResponse = {
+  agent_id: string
+  conversation_id: string
+  execution_id: string
+  message_id: string
+  status: CallStatus
+  usage?: AgentCallUsageView | null
+}
+
+export type ExternalTraceResponse = {
+  diagnostics: Array<string>
+  invocation_id: string
+  next_offset: number | null
+  received_steps: number
+  revision: number
+  state: string
+  steps: Array<ExternalTraceStepResponse>
+}
+
+export type AgentCallUsageSummary = {
+  external_reported_tokens?: number | null
+  native_cost_by_currency?: {
+    [key: string]: string
+  }
+  native_tokens?: number | null
+  reported_executions: number
+  unconfirmed_calls: number
+  unknown_executions: number
+}
+
+export type WorkflowCallSource = {
+  app_id: string
+  run_id: string
+}
+
+export type CanvasVariableSummary = {
+  name: string
+  value_type: string
+}
+
+export type DraftGraph = {
+  conversation_variables?: Array<DraftVariable>
+  environment_variables?: Array<DraftVariable>
+  links: Array<DraftLink>
+  nodes: Array<DraftNode>
+}
+
+export type CanvasLink = {
+  handle: string
+  source: string
+  target: string
+}
+
+export type CanvasNodeSummary = {
+  distance?: number | null
+  handles?: Array<string>
+  id: string
+  outputs: Array<string>
+  parent?: string
+  position: CanvasPoint
+  references?: Array<Array<string>>
+  title: string
+  type: string
+}
+
+export type CanvasPoint = {
+  x: number
+  y: number
+}
+
+export type ClarificationTurn = {
+  clarification: string
+  instruction: string
+}
+
+export type FragmentBatch = {
+  event?: 'plan'
+  model: string
+  plan: ResolvedFragmentPlan
+  provider: string
+}
+
+export type FragmentResult = {
+  event?: 'result'
+  model: string
+  plan: ResolvedFragmentPlan
+  provider: string
+}
+
+export type FragmentFailure = {
+  event?: 'error'
+  message: string
+  repairable?: boolean
+}
+
+export type FragmentOutline = {
+  event?: 'outline'
+  steps: Array<string>
+}
+
+export type FragmentProgress = {
+  event?: 'generation_progress'
+  tokens_per_second: number | null
+  updates: number
+}
+
+export type FragmentToolStarted = {
+  event?: 'tool_started'
+  sequence: number
+  tool: string
+}
+
+export type FragmentToolFinished = {
+  elapsed_ms: number
+  event?: 'tool_finished'
+  sequence: number
+  success: boolean
 }
 
 export type WorkflowExecutionStatus =
@@ -2819,6 +3124,17 @@ export type WorkflowToolNodeExecutionResponse = {
   retry_index?: number | null
   status?: string | null
   title?: string | null
+}
+
+export type PreviewCallStatus = {
+  call_id: string
+  graph_node_execution_id: string | null
+  node_execution_id: string
+  node_id: string
+  status: CallStatus
+  stop_confirmed_at: string | null
+  stop_requested_at: string | null
+  terminal_at: string | null
 }
 
 export type SandboxFileEntryResponse = {
@@ -2948,6 +3264,20 @@ export type SyncEnvironmentVariablePatchPayload = {
   }>
 }
 
+export type PublicationFindingResponse = {
+  can_edit: boolean
+  fix: PublicationFixResponse
+  node_id?: string | null
+  node_title?: string | null
+  reason: CallAgentFindingReason
+  reference?: PublicationReferenceResponse | null
+  source_agent_id?: string | null
+  source_agent_name?: string | null
+  source_snapshot_id?: string | null
+}
+
+export type PublicationCheckStatus = 'incomplete' | 'invalid' | 'valid'
+
 export type ConversationVariableItemPayload = {
   description?: string | null
   id?: string | null
@@ -3021,8 +3351,10 @@ export type AgentComposerAgentResponse = {
 }
 
 export type AgentSoulConfig = {
+  allow_temporary_agents?: boolean
   app_features?: AgentSoulAppFeaturesConfig
   app_variables?: Array<AppVariableConfig>
+  call_agents?: Array<AgentCallCandidateRef>
   config_files?: Array<AgentConfigFileRefConfig>
   config_note?: string
   config_skills?: Array<AgentConfigSkillRefConfig>
@@ -3045,6 +3377,14 @@ export type AgentComposerBindingResponse = {
   id: string
   node_id: string
   workflow_id: string
+}
+
+export type ComposerCandidateReceipt = {
+  applied: boolean
+  candidate_agent_id: string
+  candidate_kind?: AgentCallCandidateKind
+  config_revision: string
+  idempotency_key: string
 }
 
 export type DeclaredOutputConfig = {
@@ -3093,6 +3433,7 @@ export type WorkflowNodeJobConfig = {
 }
 
 export type ComposerSaveStrategy =
+  | 'add_call_agent'
   | 'node_job_only'
   | 'save_as_new_agent'
   | 'save_as_new_version'
@@ -3116,6 +3457,8 @@ export type ComposerBindingPayload = {
   current_snapshot_id?: string | null
 }
 
+export type AgentCallCandidateKind = 'dify' | 'external'
+
 export type AgentIconType = 'emoji' | 'image' | 'link'
 
 export type ComposerSoulLockPayload = {
@@ -3124,6 +3467,35 @@ export type ComposerSoulLockPayload = {
 }
 
 export type ComposerVariant = 'agent_app' | 'workflow'
+
+export type CallTargetListItem = {
+  name: string
+  target: CallTargetIdentity
+  version_id: string
+}
+
+export type CallTargetReferenceStatus = {
+  name?: string | null
+  state: TargetState
+  target: CallTargetIdentity
+  version_id?: string | null
+}
+
+export type CallTargetCard = {
+  description: string
+  input_modes: Array<string>
+  inputs: Array<CallTargetInputResponse>
+  name: string
+  output_modes: Array<string>
+  skills: Array<CallTargetSkillResponse>
+  version?: string | null
+  version_id: string
+}
+
+export type CallTargetIdentity = {
+  id: string
+  kind: AgentCallCandidateKind
+}
 
 export type AgentComposerNodeJobCandidatesResponse = {
   declare_output_types?: Array<DeclaredOutputType>
@@ -3151,6 +3523,19 @@ export type AgentComposerImpactBindingResponse = {
 export type ComposerKnowledgePlaceholderResponse = {
   id: string
   placeholder_name: string
+}
+
+export type ComposerValidationResult = 'invalid' | 'success'
+
+export type AgentToolIssueResponse = {
+  code: string
+  parameter: string | null
+  provider_id: string
+  provider_type: string
+  remediation: string
+  retryable: boolean
+  severity: string
+  tool_name: string | null
 }
 
 export type ComposerValidationWarningResponse = {
@@ -3542,6 +3927,61 @@ export type ExternalTraceCaptureStatus =
 
 export type ExternalTraceTargetKind = 'app' | 'asset'
 
+export type CallInputGap = {
+  artifacts: Array<JsonValue>
+  completed_work: string
+  missing_input: string
+  reason: 'parent_input_timeout' | 'parent_input_unavailable' | 'parent_input_unconfirmed'
+}
+
+export type CallLogMessage = {
+  created_at: string
+  payload?: JsonValue
+  role: CallLogMessageRole
+  sequence: number
+  type: CallLogMessageType
+}
+
+export type CallReplyState = 'no_reply' | 'pending' | 'received'
+
+export type CallLogStatus =
+  | 'authorization_required'
+  | 'dispatching'
+  | 'failed'
+  | 'input_required'
+  | 'not_executed'
+  | 'outcome_unknown'
+  | 'queued'
+  | 'running'
+  | 'stop_unconfirmed'
+  | 'stopped'
+  | 'succeeded'
+
+export type CallLogStatusDetails = {
+  authorization?: CallLogAuthorization | null
+  cancel_dispatched_at?: string | null
+  deadline_at?: string | null
+  last_execution_state?: string | null
+  lifecycle_status: CallStatus
+  reason?: string | null
+  stop_confirmed_at?: string | null
+  stop_confirmed_source?: string | null
+  stop_requested_at?: string | null
+  stop_requested_reason?: string | null
+  terminal_at?: string | null
+  wait_ended_at?: string | null
+  wait_ended_reason?: string | null
+}
+
+export type CallTargetIcon = {
+  icon?: string | null
+  icon_background?: string | null
+  icon_type: IconType
+  icon_url?: string | null
+}
+
+export type TargetKind = 'dify' | 'external' | 'temporary'
+
 export type AgentToolActivity = {
   call_limit?: ToolCallLimitMetadata | null
   error?: string | null
@@ -3858,6 +4298,115 @@ export type WorkflowRunForLogResponse = {
   version?: string | null
 }
 
+export type CallLogSurface = 'agent_app' | 'native_agent' | 'workflow' | 'workflow_last_run'
+
+export type ConsoleCallLogFile = {
+  availability: CallLogFileAvailability
+  download_url?: string | null
+  mime_type: string
+  name: string
+  reference: string
+  size: number
+  source_url?: string | null
+  variable_name?: string | null
+  variable_type?: CallFileVariableType | null
+}
+
+export type CallLogTraceResponse = {
+  reason?: string | null
+  state: string
+}
+
+export type AgentCallTraceLink = {
+  span_id: string
+  url: string
+}
+
+export type AgentCallUsageView = {
+  completion_tokens?: number | null
+  cost?: string | null
+  currency?: string | null
+  prompt_tokens?: number | null
+  source: TargetKind
+  total_tokens: number
+  usage_id: string
+}
+
+export type CallLogSummary = {
+  call_id: string
+  context_id?: string | null
+  created_at: string
+  last_sequence?: number
+  previous_call_id?: string | null
+  reply_state: CallReplyState
+  status: CallLogStatus
+  status_details: CallLogStatusDetails
+  target_id: string
+  target_kind: TargetKind
+  task_name?: string | null
+  task_title?: string | null
+}
+
+export type CallStatus =
+  | 'dispatching'
+  | 'failed'
+  | 'not_executed'
+  | 'outcome_unknown'
+  | 'queued'
+  | 'running'
+  | 'stop_unconfirmed'
+  | 'stopped'
+  | 'succeeded'
+
+export type ExternalTraceStepResponse = {
+  duration_seconds: number | null
+  ended_at: string | null
+  error: string | null
+  key: string
+  kind: string | null
+  name: string | null
+  parent_step_id: string | null
+  resolved_parent_key: string | null
+  started_at: string | null
+  status: string | null
+  step_id: string
+  total_tokens: number | null
+  trace_id: string
+  trace_path: Array<string>
+}
+
+export type DraftVariable = {
+  description?: string
+  id?: string
+  name: string
+  value?: unknown
+  value_type: string
+}
+
+export type DraftLink = {
+  handle?: string
+  source: string
+  target: string
+}
+
+export type DraftNode = {
+  data: {
+    [key: string]: unknown
+  }
+  handles?: Array<string>
+  id: string
+  outputs?: Array<string>
+  parent?: string
+  protected?: boolean
+}
+
+export type ResolvedFragmentPlan = {
+  changes?: GraphChanges | null
+  clarification?: string
+  dependencies?: Array<FragmentDependency>
+  operations: Array<FragmentOperation>
+}
+
 export type WorkflowLogExportFiltersResponse = {
   account_ids: Array<string>
   created_at__after: string | null
@@ -3870,6 +4419,28 @@ export type WorkflowLogExportFiltersResponse = {
 export type MemberRoleSummaryResponse = {
   id: string
   name: string
+}
+
+export type PublicationFixResponse = {
+  agent_id?: string | null
+  kind: CallAgentFixKind
+  maintainer_id?: string | null
+  node_id?: string | null
+}
+
+export type CallAgentFindingReason =
+  | 'check_incomplete'
+  | 'deleted'
+  | 'disabled'
+  | 'forbidden'
+  | 'not_configured'
+  | 'not_connected'
+  | 'unpublished'
+
+export type PublicationReferenceResponse = {
+  id: string
+  kind?: AgentCallCandidateKind | null
+  name?: string | null
 }
 
 export type WorkflowFileUploadPayload = {
@@ -3945,6 +4516,11 @@ export type AppVariableConfig = {
   name: string
   required?: boolean
   type: string
+}
+
+export type AgentCallCandidateRef = {
+  agent_id: string
+  kind: AgentCallCandidateKind
 }
 
 export type AgentConfigFileRefConfig = {
@@ -4093,6 +4669,32 @@ export type WorkflowPreviousNodeOutputRef = {
   variable?: string | null
   variable_selector?: Array<string | number | number | boolean | null> | null
   [key: string]: unknown
+}
+
+export type TargetState =
+  | 'available'
+  | 'deleted'
+  | 'disabled'
+  | 'forbidden'
+  | 'not_connected'
+  | 'unavailable'
+  | 'unpublished'
+  | 'version_unavailable'
+
+export type CallTargetInputResponse = {
+  label: string
+  name: string
+  required: boolean
+  type: string
+}
+
+export type CallTargetSkillResponse = {
+  description: string
+  examples: Array<string>
+  id: string
+  input_modes: Array<string>
+  name: string
+  output_modes: Array<string>
 }
 
 export type AgentCliToolConfig = {
@@ -4324,6 +4926,22 @@ export type ConversationAnnotationStatus = 'all' | 'annotated' | 'not_annotated'
 
 export type ConversationSort = '-created_at' | '-updated_at' | 'created_at' | 'updated_at'
 
+export type CallLogMessageRole = 'parent' | 'subagent'
+
+export type CallLogMessageType =
+  | 'authorization_required'
+  | 'input_required'
+  | 'input_unavailable'
+  | 'needs_input'
+  | 'progress'
+  | 'supplement'
+
+export type CallLogAuthorization = {
+  path?: string | null
+  path_available: boolean
+  reason?: string | null
+}
+
 export type ToolCallLimitMetadata = {
   execution_status: 'executed' | 'not_executed' | 'unconfirmed'
   limit: number
@@ -4421,7 +5039,7 @@ export type AppMetadataConditionPayload = {
   id?: string
   metadata_id?: string
   name: string
-  value?: string | Array<string> | number | number | null
+  value?: string | number | number | Array<string> | null
   [key: string]:
     | AppConfigJsonValue
     | '<'
@@ -4444,9 +5062,9 @@ export type AppMetadataConditionPayload = {
     | '≥'
     | string
     | string
+    | number
+    | number
     | Array<string>
-    | number
-    | number
     | null
     | undefined
 }
@@ -4567,6 +5185,50 @@ export type WorkflowAppLogEvaluationNodeInfoResponse = {
   title: string
   type: string
 }
+
+export type CallLogFileAvailability = 'available' | 'deleted' | 'permission_denied'
+
+export type CallFileVariableType = 'array[file]' | 'file'
+
+export type GraphChanges = {
+  conversation_variables?: Array<DraftVariable>
+  environment_variables?: Array<DraftVariable>
+  links: Array<DraftLink>
+  nodes: Array<DraftNode>
+  placements: Array<Placement>
+  removed: Array<string>
+  unlinked: Array<DraftLink>
+}
+
+export type FragmentDependency = {
+  identifier: string
+  plugin_id: string
+  provider: string
+  tools: Array<FragmentTool>
+}
+
+export type FragmentOperation = {
+  code?: string
+  config?: {
+    [key: string]: unknown
+  }
+  dx?: number
+  dy?: number
+  fields?: Array<FragmentField>
+  handle?: string
+  id: string
+  inputs?: Array<FragmentInput>
+  kind: string
+  node_type?: string
+  parent?: string
+  prompt?: string
+  provider?: string
+  target?: string
+  title?: string
+  tool?: string
+}
+
+export type CallAgentFixKind = 'agent_config' | 'contact_maintainer' | 'retry' | 'workflow_node'
 
 export type WorkflowFileUploadTransferPayload = {
   enabled?: boolean | null
@@ -4752,6 +5414,8 @@ export type AgentSoulDifyToolConfig = {
       | Array<number>
       | Array<number>
       | Array<boolean>
+      | AgentToolModelSelection
+      | AgentToolAppSelection
       | null
   }
   tool_name?: string | null
@@ -4904,6 +5568,30 @@ export type AppDatasetSelectionPayload = {
   [key: string]: AppConfigJsonValue | boolean | string | undefined
 }
 
+export type Placement = {
+  dx?: number
+  dy?: number
+  id: string
+  target?: string
+}
+
+export type FragmentTool = {
+  name: string
+  parameters: Array<MarketplaceParameter>
+}
+
+export type FragmentField = {
+  name: string
+  type: string
+}
+
+export type FragmentInput = {
+  name: string
+  output?: string
+  source?: string
+  value?: string
+}
+
 export type AgentFileUploadImageFeatureConfig = {
   enabled?: boolean
   [key: string]: unknown
@@ -4964,6 +5652,33 @@ export type AgentSoulDifyToolCredentialRef = {
   id?: string | null
   provider?: string | null
   type?: 'provider' | 'tool'
+}
+
+export type AgentToolModelSelection = {
+  completion_params?: {
+    [key: string]: unknown
+  }
+  language?: string
+  mode?: string
+  model: string
+  model_type: string
+  provider: string
+  voice?: string
+}
+
+export type AgentToolAppSelection = {
+  app_id: string
+  files?: Array<unknown>
+  inputs?: {
+    [key: string]: unknown
+  }
+}
+
+export type MarketplaceParameter = {
+  default?: string | number | number | boolean | null
+  form: string
+  name: string
+  type: string
 }
 
 export type AgentModerationIoConfig = {
@@ -5118,13 +5833,16 @@ export type WorkflowAgentComposerResponseWritable = {
   app_id?: string | null
   backing_app_id?: string | null
   binding?: AgentComposerBindingResponse | null
+  candidate_operation?: ComposerCandidateReceipt | null
   chat_endpoint?: string | null
+  config_revision?: string
   debug_conversation_has_messages?: boolean
   debug_conversation_id?: string | null
   debug_conversation_message_count?: number
   effective_declared_outputs?: Array<DeclaredOutputConfig>
   hidden_app_backed?: boolean
   impact_summary?: AgentComposerImpactResponse | null
+  invalid_call_agent_ids?: Array<string>
   node_id?: string | null
   node_job: WorkflowNodeJobConfigWritable
   save_options: Array<ComposerSaveStrategy>
@@ -5137,8 +5855,11 @@ export type WorkflowAgentComposerResponseWritable = {
 export type ComposerSavePayloadWritable = {
   agent_soul?: AgentSoulConfig | null
   binding?: ComposerBindingPayload | null
+  candidate_agent_id?: string | null
+  candidate_kind?: AgentCallCandidateKind
   client_revision_id?: string | null
   description?: string | null
+  expected_config_revision?: string | null
   icon?: string | null
   icon_background?: string | null
   icon_type?: AgentIconType | null
@@ -5564,6 +6285,8 @@ export type DeleteAppsByAppIdData = {
 
 export type DeleteAppsByAppIdErrors = {
   403: ErrorResponse
+  409: AppInUseError | ErrorResponse
+  503: AppDeployUnavailableError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -6744,7 +7467,6 @@ export type PostAppsByAppIdAudioToTextErrors = {
     | ModelCurrentlyNotSupportError
     | NoAudioUploadedError
     | ProviderNotInitializeError
-    | ProviderNotSupportSpeechToTextError
     | ProviderQuotaExceededError
     | SpeechToTextDisabledError
     | ErrorResponse
@@ -7285,7 +8007,7 @@ export type PostAppsByAppIdConversationLogExportsByTaskIdCancelResponses = {
 export type PostAppsByAppIdConversationLogExportsByTaskIdCancelResponse =
   PostAppsByAppIdConversationLogExportsByTaskIdCancelResponses[keyof PostAppsByAppIdConversationLogExportsByTaskIdCancelResponses]
 
-export type GetAppsByAppIdConversationLogExportsByTaskIdFileData = {
+export type PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlData = {
   body?: never
   path: {
     app_id: string
@@ -7294,10 +8016,10 @@ export type GetAppsByAppIdConversationLogExportsByTaskIdFileData = {
   query?: {
     workspace_id?: string
   }
-  url: '/apps/{app_id}/conversation-log-exports/{task_id}/file'
+  url: '/apps/{app_id}/conversation-log-exports/{task_id}/download-url'
 }
 
-export type GetAppsByAppIdConversationLogExportsByTaskIdFileErrors = {
+export type PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlErrors = {
   403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
   404:
     | AppNotFoundError
@@ -7308,15 +8030,15 @@ export type GetAppsByAppIdConversationLogExportsByTaskIdFileErrors = {
   default: ErrorResponse
 }
 
-export type GetAppsByAppIdConversationLogExportsByTaskIdFileError =
-  GetAppsByAppIdConversationLogExportsByTaskIdFileErrors[keyof GetAppsByAppIdConversationLogExportsByTaskIdFileErrors]
+export type PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlError =
+  PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlErrors[keyof PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlErrors]
 
-export type GetAppsByAppIdConversationLogExportsByTaskIdFileResponses = {
-  200: BinaryFileResponse
+export type PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlResponses = {
+  200: LogExportDownloadUrlResponse
 }
 
-export type GetAppsByAppIdConversationLogExportsByTaskIdFileResponse =
-  GetAppsByAppIdConversationLogExportsByTaskIdFileResponses[keyof GetAppsByAppIdConversationLogExportsByTaskIdFileResponses]
+export type PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlResponse =
+  PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlResponses[keyof PostAppsByAppIdConversationLogExportsByTaskIdDownloadUrlResponses]
 
 export type GetAppsByAppIdConversationVariablesData = {
   body?: never
@@ -7394,30 +8116,6 @@ export type PostAppsByAppIdCopyResponses = {
 
 export type PostAppsByAppIdCopyResponse =
   PostAppsByAppIdCopyResponses[keyof PostAppsByAppIdCopyResponses]
-
-export type GetAppsByAppIdDifyBuilderAvailabilityData = {
-  body?: never
-  path: {
-    app_id: string
-  }
-  query?: never
-  url: '/apps/{app_id}/dify-builder/availability'
-}
-
-export type GetAppsByAppIdDifyBuilderAvailabilityErrors = {
-  403: DifyBuilderFeatureUnavailableResponse | ErrorResponse
-  default: ErrorResponse
-}
-
-export type GetAppsByAppIdDifyBuilderAvailabilityError =
-  GetAppsByAppIdDifyBuilderAvailabilityErrors[keyof GetAppsByAppIdDifyBuilderAvailabilityErrors]
-
-export type GetAppsByAppIdDifyBuilderAvailabilityResponses = {
-  200: DifyBuilderAvailabilityResponse
-}
-
-export type GetAppsByAppIdDifyBuilderAvailabilityResponse =
-  GetAppsByAppIdDifyBuilderAvailabilityResponses[keyof GetAppsByAppIdDifyBuilderAvailabilityResponses]
 
 export type GetAppsByAppIdExportData = {
   body?: never
@@ -8168,7 +8866,6 @@ export type PostAppsByAppIdTextToAudioErrors = {
     | CompletionRequestError
     | ModelCurrentlyNotSupportError
     | ProviderNotInitializeError
-    | ProviderNotSupportTextToSpeechError
     | ProviderQuotaExceededError
     | ErrorResponse
   404: AppNotFoundError | ErrorResponse
@@ -8179,9 +8876,7 @@ export type PostAppsByAppIdTextToAudioError =
   PostAppsByAppIdTextToAudioErrors[keyof PostAppsByAppIdTextToAudioErrors]
 
 export type PostAppsByAppIdTextToAudioResponses = {
-  200: {
-    [key: string]: unknown
-  }
+  200: null | Blob | File
 }
 
 export type PostAppsByAppIdTextToAudioResponse =
@@ -8534,6 +9229,57 @@ export type GetAppsByAppIdTriggersResponses = {
 export type GetAppsByAppIdTriggersResponse =
   GetAppsByAppIdTriggersResponses[keyof GetAppsByAppIdTriggersResponses]
 
+export type PutAppsByAppIdWebappAccessData = {
+  body: WebAppAccessUpdatePayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/webapp-access'
+}
+
+export type PutAppsByAppIdWebappAccessErrors = {
+  403: WebappPublicAccessDisabledError | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  503: WebappAccessUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PutAppsByAppIdWebappAccessError =
+  PutAppsByAppIdWebappAccessErrors[keyof PutAppsByAppIdWebappAccessErrors]
+
+export type PutAppsByAppIdWebappAccessResponses = {
+  200: SimpleResultResponse
+}
+
+export type PutAppsByAppIdWebappAccessResponse =
+  PutAppsByAppIdWebappAccessResponses[keyof PutAppsByAppIdWebappAccessResponses]
+
+export type GetAppsByAppIdWebappAccessSubjectsData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/webapp-access/subjects'
+}
+
+export type GetAppsByAppIdWebappAccessSubjectsErrors = {
+  404: AppNotFoundError | ErrorResponse
+  503: WebappAccessUnavailableError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWebappAccessSubjectsError =
+  GetAppsByAppIdWebappAccessSubjectsErrors[keyof GetAppsByAppIdWebappAccessSubjectsErrors]
+
+export type GetAppsByAppIdWebappAccessSubjectsResponses = {
+  200: WebAppAllowedSubjectsResponse
+}
+
+export type GetAppsByAppIdWebappAccessSubjectsResponse =
+  GetAppsByAppIdWebappAccessSubjectsResponses[keyof GetAppsByAppIdWebappAccessSubjectsResponses]
+
 export type GetAppsByAppIdWorkflowAppLogsData = {
   body?: never
   path: {
@@ -8604,6 +9350,161 @@ export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses = {
 
 export type GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponse =
   GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses[keyof GetAppsByAppIdWorkflowAppLogsIdentityOptionsResponses]
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsData = {
+  body?: never
+  path: {
+    app_id: string
+    workflow_run_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-call-node-executions'
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsErrors = {
+  404: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsError =
+  GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsErrors[keyof GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsErrors]
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsResponses = {
+  200: WorkflowAppLogAgentCallNodesResponse
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsResponse =
+  GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsResponses[keyof GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallNodeExecutionsResponses]
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdData = {
+  body?: never
+  path: {
+    app_id: string
+    call_id: string
+    file_id: string
+    workflow_run_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-app-logs/{workflow_run_id}/agent-calls/{call_id}/files/{file_id}'
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdErrors = {
+  403: Blob | File
+  404: Blob | File
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdError =
+  GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdErrors[keyof GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdErrors]
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponses = {
+  200: BinaryFileResponse
+}
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponse =
+  GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponses[keyof GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdAgentCallsByCallIdFilesByFileIdResponses]
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsData =
+  {
+    body?: never
+    path: {
+      app_id: string
+      node_execution_id: string
+      workflow_run_id: string
+    }
+    query?: {
+      after_call_id?: string
+      after_sequence?: number
+      call_id?: string
+      historical?: boolean
+      limit?: number
+      offset?: number
+      revision?: number
+      step_key?: string
+      view?: 'handoff' | 'internal_trace' | 'internal_trace_raw' | 'usage_summary'
+    }
+    url: '/apps/{app_id}/workflow-app-logs/{workflow_run_id}/node-executions/{node_execution_id}/agent-calls'
+  }
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsErrors =
+  {
+    default: ErrorResponse
+  }
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsError =
+  GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsErrors[keyof GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsErrors]
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsResponses =
+  {
+    200: ConsoleCallLogsResponse
+  }
+
+export type GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsResponse =
+  GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsResponses[keyof GetAppsByAppIdWorkflowAppLogsByWorkflowRunIdNodeExecutionsByNodeExecutionIdAgentCallsResponses]
+
+export type PostAppsByAppIdWorkflowDictationData = {
+  body: {
+    file: Blob | File
+  }
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-dictation'
+}
+
+export type PostAppsByAppIdWorkflowDictationErrors = {
+  400:
+    | CompletionRequestError
+    | ModelCurrentlyNotSupportError
+    | NoAudioUploadedError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  413: AudioTooLargeError | ErrorResponse
+  415: UnsupportedAudioTypeError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowDictationError =
+  PostAppsByAppIdWorkflowDictationErrors[keyof PostAppsByAppIdWorkflowDictationErrors]
+
+export type PostAppsByAppIdWorkflowDictationResponses = {
+  200: AudioTranscriptResponse
+}
+
+export type PostAppsByAppIdWorkflowDictationResponse =
+  PostAppsByAppIdWorkflowDictationResponses[keyof PostAppsByAppIdWorkflowDictationResponses]
+
+export type PostAppsByAppIdWorkflowFragmentData = {
+  body: FragmentPayload
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflow-fragment'
+}
+
+export type PostAppsByAppIdWorkflowFragmentErrors = {
+  400:
+    | CompletionRequestError
+    | ProviderNotInitializeError
+    | ProviderQuotaExceededError
+    | ErrorResponse
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type PostAppsByAppIdWorkflowFragmentError =
+  PostAppsByAppIdWorkflowFragmentErrors[keyof PostAppsByAppIdWorkflowFragmentErrors]
+
+export type PostAppsByAppIdWorkflowFragmentResponses = {
+  200: FragmentStreamEventResponse
+}
+
+export type PostAppsByAppIdWorkflowFragmentResponse =
+  PostAppsByAppIdWorkflowFragmentResponses[keyof PostAppsByAppIdWorkflowFragmentResponses]
 
 export type PostAppsByAppIdWorkflowLogExportsData = {
   body: WorkflowLogExportCreatePayload
@@ -8776,7 +9677,7 @@ export type PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponses = {
 export type PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponse =
   PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponses[keyof PostAppsByAppIdWorkflowLogExportsByTaskIdCancelResponses]
 
-export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileData = {
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlData = {
   body?: never
   path: {
     app_id: string
@@ -8785,10 +9686,10 @@ export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileData = {
   query?: {
     workspace_id?: string
   }
-  url: '/apps/{app_id}/workflow-log-exports/{task_id}/file'
+  url: '/apps/{app_id}/workflow-log-exports/{task_id}/download-url'
 }
 
-export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileErrors = {
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlErrors = {
   403: ForbiddenError | PaidPlanRequiredError | ErrorResponse
   404:
     | AppNotFoundError
@@ -8799,15 +9700,15 @@ export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileErrors = {
   default: ErrorResponse
 }
 
-export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileError =
-  GetAppsByAppIdWorkflowLogExportsByTaskIdFileErrors[keyof GetAppsByAppIdWorkflowLogExportsByTaskIdFileErrors]
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlError =
+  PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlErrors[keyof PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlErrors]
 
-export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponses = {
-  200: BinaryFileResponse
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlResponses = {
+  200: LogExportDownloadUrlResponse
 }
 
-export type GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponse =
-  GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponses[keyof GetAppsByAppIdWorkflowLogExportsByTaskIdFileResponses]
+export type PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlResponse =
+  PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlResponses[keyof PostAppsByAppIdWorkflowLogExportsByTaskIdDownloadUrlResponses]
 
 export type GetAppsByAppIdWorkflowRunsData = {
   body?: never
@@ -8967,6 +9868,36 @@ export type GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsByNodeExecutionIdChil
 
 export type GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsByNodeExecutionIdChildrenResponse =
   GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsByNodeExecutionIdChildrenResponses[keyof GetAppsByAppIdWorkflowRunsByRunIdNodeExecutionsByNodeExecutionIdChildrenResponses]
+
+export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesData = {
+  body?: never
+  path: {
+    app_id: string
+    workflow_run_id: string
+  }
+  query?: {
+    after_call_id?: string
+    limit?: number
+  }
+  url: '/apps/{app_id}/workflow-runs/{workflow_run_id}/agent-call-statuses'
+}
+
+export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesErrors = {
+  400: ErrorResponse
+  403: ErrorResponse
+  404: ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesError =
+  GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesErrors[keyof GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesErrors]
+
+export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesResponses = {
+  200: PreviewCallStatusPage
+}
+
+export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesResponse =
+  GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesResponses[keyof GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentCallStatusesResponses]
 
 export type GetAppsByAppIdWorkflowRunsByWorkflowRunIdAgentNodesByNodeIdSandboxFilesData = {
   body?: never
@@ -9585,6 +10516,30 @@ export type PostAppsByAppIdWorkflowsDraftResponses = {
 export type PostAppsByAppIdWorkflowsDraftResponse =
   PostAppsByAppIdWorkflowsDraftResponses[keyof PostAppsByAppIdWorkflowsDraftResponses]
 
+export type GetAppsByAppIdWorkflowsDraftCallAgentChecklistData = {
+  body?: never
+  path: {
+    app_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflows/draft/call-agent-checklist'
+}
+
+export type GetAppsByAppIdWorkflowsDraftCallAgentChecklistErrors = {
+  404: AppNotFoundError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftCallAgentChecklistError =
+  GetAppsByAppIdWorkflowsDraftCallAgentChecklistErrors[keyof GetAppsByAppIdWorkflowsDraftCallAgentChecklistErrors]
+
+export type GetAppsByAppIdWorkflowsDraftCallAgentChecklistResponses = {
+  200: CallAgentChecklistResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftCallAgentChecklistResponse =
+  GetAppsByAppIdWorkflowsDraftCallAgentChecklistResponses[keyof GetAppsByAppIdWorkflowsDraftCallAgentChecklistResponses]
+
 export type GetAppsByAppIdWorkflowsDraftConversationVariablesData = {
   body?: never
   path: {
@@ -9923,11 +10878,13 @@ export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerData = {
 export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerErrors = {
   400:
     | AgentSoulLockedError
+    | BadRequestError
     | InvalidComposerConfigError
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | AppNotFoundError | ErrorResponse
   409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -9940,6 +10897,91 @@ export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses = {
 
 export type PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponse =
   PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses[keyof PutAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerResponses]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsData = {
+  body?: never
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: {
+    keyword?: string
+    kind?: 'dify' | 'external'
+    limit?: number
+    page?: number
+  }
+  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents'
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsErrors = {
+  503: InternalServerError | ErrorResponse
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsError =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsErrors[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsErrors]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsResponses = {
+  200: CallTargetListResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsResponse =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsResponses]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesData = {
+  body?: never
+  path: {
+    app_id: string
+    node_id: string
+  }
+  query?: never
+  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/references'
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesErrors = {
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesError =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesErrors[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesErrors]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesResponses = {
+  200: CallTargetReferencesResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesResponse =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsReferencesResponses]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardData =
+  {
+    body?: never
+    path: {
+      app_id: string
+      kind: string
+      node_id: string
+      target_id: string
+    }
+    query?: never
+    url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/agent-composer/call-agents/{kind}/{target_id}/card'
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardErrors =
+  {
+    404: NotFoundError | ErrorResponse
+    503: InternalServerError | ErrorResponse
+    default: ErrorResponse
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardError =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardErrors[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardErrors]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardResponses =
+  {
+    200: CallTargetCardResponse
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardResponse =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCallAgentsByKindByTargetIdCardResponses]
 
 export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerCandidatesData = {
   body?: never
@@ -10031,11 +11073,13 @@ export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterD
 export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdAgentComposerSaveToRosterErrors = {
   400:
     | AgentSoulLockedError
+    | BadRequestError
     | InvalidComposerConfigError
     | PlaintextSecretNotAllowedError
     | ErrorResponse
   404: AgentNotFoundError | AgentVersionNotFoundError | AppNotFoundError | ErrorResponse
   409: AgentNameConflictError | AgentVersionConflictError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -10104,6 +11148,73 @@ export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunResponses = {
 
 export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunResponse =
   GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunResponses]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsData = {
+  body?: never
+  path: {
+    app_id: string
+    node_execution_id: string
+    node_id: string
+  }
+  query?: {
+    after_call_id?: string
+    after_sequence?: number
+    call_id?: string
+    historical?: boolean
+    limit?: number
+    offset?: number
+    revision?: number
+    step_key?: string
+    view?: 'handoff' | 'internal_trace' | 'internal_trace_raw' | 'usage_summary'
+  }
+  url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls'
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsErrors = {
+  default: ErrorResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsError =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsErrors[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsErrors]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsResponses = {
+  200: ConsoleCallLogsResponse
+}
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsResponse =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsResponses]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdData =
+  {
+    body?: never
+    path: {
+      app_id: string
+      call_id: string
+      file_id: string
+      node_execution_id: string
+      node_id: string
+    }
+    query?: never
+    url: '/apps/{app_id}/workflows/draft/nodes/{node_id}/last-run/{node_execution_id}/agent-calls/{call_id}/files/{file_id}'
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdErrors =
+  {
+    403: Blob | File
+    404: Blob | File
+    default: ErrorResponse
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdError =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdErrors[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdErrors]
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdResponses =
+  {
+    200: BinaryFileResponse
+  }
+
+export type GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdResponse =
+  GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdResponses[keyof GetAppsByAppIdWorkflowsDraftNodesByNodeIdLastRunByNodeExecutionIdAgentCallsByCallIdFilesByFileIdResponses]
 
 export type PostAppsByAppIdWorkflowsDraftNodesByNodeIdRunData = {
   body: DraftWorkflowNodeRunPayload
@@ -10637,8 +11748,10 @@ export type PostAppsByAppIdWorkflowsPublishData = {
 }
 
 export type PostAppsByAppIdWorkflowsPublishErrors = {
+  400: BadRequestError | ErrorResponse
   403: PaidPlanRequiredError | TriggerNodeLimitExceededError | ErrorResponse
   404: AppNotFoundError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 
@@ -10662,8 +11775,10 @@ export type PostAppsByAppIdWorkflowsPublishEvaluationData = {
 }
 
 export type PostAppsByAppIdWorkflowsPublishEvaluationErrors = {
+  400: BadRequestError | ErrorResponse
   403: PaidPlanRequiredError | ErrorResponse
   404: AppNotFoundError | ErrorResponse
+  503: InternalServerError | ErrorResponse
   default: ErrorResponse
 }
 

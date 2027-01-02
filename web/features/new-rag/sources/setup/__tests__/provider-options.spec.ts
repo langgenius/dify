@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { SourceProviderOption } from '../provider-options'
 import { sourceDraftForProviderOption, sourceProviderPresentation } from '../provider-options'
 

@@ -1,17 +1,13 @@
-'use client'
-
 import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.gen'
 import type { AccessPolicyMemberBindingRemoval } from '@/app/components/access-rules-editor'
-import { useMutation, useQuery, useSuspenseQueries } from '@tanstack/react-query'
+import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import AccessRulesEditor from '@/app/components/access-rules-editor'
 import { RESOURCE_ACCESS_SETTINGS_PAGE_SIZE } from '@/app/components/access-rules-editor/constants'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { getAccessControlTemplateLanguage } from '@/i18n/language'
 import { consoleQuery } from '@/service/console'
 import { keepPreviousDataForKey } from '@/service/query-placeholder'
@@ -84,146 +80,110 @@ const AppAccessConfigContent = ({ appId, maintainerId }: AppAccessConfigContentP
     optimisticAutomaticIncludeWorkspaceMembers ??
     appResourceWhitelistConfig?.automatic_include_workspace_members
 
-  const handleAutomaticIncludeWorkspaceMembersChange = useCallback(
-    (nextValue: boolean) => {
-      if (nextValue === automaticIncludeWorkspaceMembers) return
+  const handleAutomaticIncludeWorkspaceMembersChange = (nextValue: boolean) => {
+    if (nextValue === automaticIncludeWorkspaceMembers) return
 
-      if (!nextValue) setCurrentPage(1)
-      setOptimisticAutomaticIncludeWorkspaceMembers(nextValue)
-      updateAppAutomaticIncludeWorkspaceMembers(
-        {
-          params: { app_id: appId },
-          body: { automatic_include_workspace_members: nextValue },
-        },
-        {
-          onError: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
-          onSuccess: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
-        },
-      )
-    },
-    [appId, automaticIncludeWorkspaceMembers, updateAppAutomaticIncludeWorkspaceMembers],
-  )
+    if (!nextValue) setCurrentPage(1)
+    setOptimisticAutomaticIncludeWorkspaceMembers(nextValue)
+    updateAppAutomaticIncludeWorkspaceMembers(
+      {
+        params: { app_id: appId },
+        body: { automatic_include_workspace_members: nextValue },
+      },
+      {
+        onError: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
+        onSuccess: () => setOptimisticAutomaticIncludeWorkspaceMembers(null),
+      },
+    )
+  }
 
-  const handleUserAccessPoliciesChange = useCallback(
-    (accountId: string, accessPolicyIds: string[]) => {
-      setUpdatingAccountId(accountId)
-      updateAppUserAccessSettings(
-        {
-          params: { app_id: appId, target_account_id: accountId },
-          body: { access_policy_ids: accessPolicyIds },
-        },
-        { onSettled: () => setUpdatingAccountId(null) },
-      )
-    },
-    [appId, updateAppUserAccessSettings],
-  )
+  const handleUserAccessPoliciesChange = (accountId: string, accessPolicyIds: string[]) => {
+    setUpdatingAccountId(accountId)
+    updateAppUserAccessSettings(
+      {
+        params: { app_id: appId, target_account_id: accountId },
+        body: { access_policy_ids: accessPolicyIds },
+      },
+      { onSettled: () => setUpdatingAccountId(null) },
+    )
+  }
 
-  const handleAddAccessSubject = useCallback(
-    (accountId: string, accessPolicyIds: string[]) => {
-      if (automaticIncludeWorkspaceMembers) return
+  const handleAddAccessSubject = (accountId: string, accessPolicyIds: string[]) => {
+    if (automaticIncludeWorkspaceMembers) return
 
-      const existingAccountCount =
-        appUserAccessSettingsPagination?.total_count ??
-        appResourceWhitelist?.account_ids?.length ??
-        0
-      const lastPageAfterAdd = Math.max(Math.ceil((existingAccountCount + 1) / pageSize), 1)
+    const existingAccountCount =
+      appUserAccessSettingsPagination?.total_count ?? appResourceWhitelist?.account_ids?.length ?? 0
+    const lastPageAfterAdd = Math.max(Math.ceil((existingAccountCount + 1) / pageSize), 1)
 
-      setUpdatingAccountId(accountId)
-      updateAppUserAccessSettings(
-        {
-          params: { app_id: appId, target_account_id: accountId },
-          body: { access_policy_ids: accessPolicyIds },
-        },
-        {
-          onSuccess: () => setCurrentPage(lastPageAfterAdd),
-          onSettled: () => setUpdatingAccountId(null),
-        },
-      )
-    },
-    [
-      appId,
-      appResourceWhitelist?.account_ids?.length,
-      appUserAccessSettingsPagination?.total_count,
-      automaticIncludeWorkspaceMembers,
-      pageSize,
-      updateAppUserAccessSettings,
-    ],
-  )
+    setUpdatingAccountId(accountId)
+    updateAppUserAccessSettings(
+      {
+        params: { app_id: appId, target_account_id: accountId },
+        body: { access_policy_ids: accessPolicyIds },
+      },
+      {
+        onSuccess: () => setCurrentPage(lastPageAfterAdd),
+        onSettled: () => setUpdatingAccountId(null),
+      },
+    )
+  }
 
-  const handlePageSizeChange = useCallback((nextPageSize: number) => {
+  const handlePageSizeChange = (nextPageSize: number) => {
     setCurrentPage(1)
     setPageSize(nextPageSize)
-  }, [])
+  }
 
-  const handleRemoveAccessPolicyMemberBinding = useCallback(
-    (accountId: string, accessPolicyId: string) => {
-      if (automaticIncludeWorkspaceMembers) return
+  const handleRemoveAccessPolicyMemberBinding = (accountId: string, accessPolicyId: string) => {
+    if (automaticIncludeWorkspaceMembers) return
 
-      const shouldReturnToPreviousPage =
-        currentPage > 1 &&
-        currentPage === appUserAccessSettingsPagination?.total_pages &&
-        appUserAccessSettings.length === 1
+    const shouldReturnToPreviousPage =
+      currentPage > 1 &&
+      currentPage === appUserAccessSettingsPagination?.total_pages &&
+      appUserAccessSettings.length === 1
 
-      setUpdatingAccountId(accountId)
-      removeAppAccessPolicyMemberBinding(
-        {
+    setUpdatingAccountId(accountId)
+    removeAppAccessPolicyMemberBinding(
+      {
+        params: { app_id: appId, policy_id: accessPolicyId },
+        body: { account_ids: [accountId] },
+      },
+      {
+        onSuccess: () => {
+          if (shouldReturnToPreviousPage) {
+            setCurrentPage((page) => (page === currentPage ? page - 1 : page))
+          }
+        },
+        onSettled: () => setUpdatingAccountId(null),
+      },
+    )
+  }
+
+  const handleBatchRemoveAccessPolicyMemberBindings = async (
+    removals: AccessPolicyMemberBindingRemoval[],
+  ) => {
+    if (automaticIncludeWorkspaceMembers) return
+
+    const removedAccountCount = removals.reduce(
+      (count, removal) => count + removal.accountIds.length,
+      0,
+    )
+    const shouldReturnToPreviousPage =
+      currentPage > 1 &&
+      currentPage === appUserAccessSettingsPagination?.total_pages &&
+      removedAccountCount >= appUserAccessSettings.length
+
+    await Promise.all(
+      removals.map(({ accessPolicyId, accountIds }) =>
+        removeAppAccessPolicyMemberBindingAsync({
           params: { app_id: appId, policy_id: accessPolicyId },
-          body: { account_ids: [accountId] },
-        },
-        {
-          onSuccess: () => {
-            if (shouldReturnToPreviousPage) {
-              setCurrentPage((page) => (page === currentPage ? page - 1 : page))
-            }
-          },
-          onSettled: () => setUpdatingAccountId(null),
-        },
-      )
-    },
-    [
-      appId,
-      appUserAccessSettings.length,
-      appUserAccessSettingsPagination?.total_pages,
-      automaticIncludeWorkspaceMembers,
-      currentPage,
-      removeAppAccessPolicyMemberBinding,
-    ],
-  )
-
-  const handleBatchRemoveAccessPolicyMemberBindings = useCallback(
-    async (removals: AccessPolicyMemberBindingRemoval[]) => {
-      if (automaticIncludeWorkspaceMembers) return
-
-      const removedAccountCount = removals.reduce(
-        (count, removal) => count + removal.accountIds.length,
-        0,
-      )
-      const shouldReturnToPreviousPage =
-        currentPage > 1 &&
-        currentPage === appUserAccessSettingsPagination?.total_pages &&
-        removedAccountCount >= appUserAccessSettings.length
-
-      await Promise.all(
-        removals.map(({ accessPolicyId, accountIds }) =>
-          removeAppAccessPolicyMemberBindingAsync({
-            params: { app_id: appId, policy_id: accessPolicyId },
-            body: { account_ids: accountIds },
-          }),
-        ),
-      )
-      if (shouldReturnToPreviousPage) {
-        setCurrentPage((page) => (page === currentPage ? page - 1 : page))
-      }
-    },
-    [
-      appId,
-      appUserAccessSettings.length,
-      appUserAccessSettingsPagination?.total_pages,
-      automaticIncludeWorkspaceMembers,
-      currentPage,
-      removeAppAccessPolicyMemberBindingAsync,
-    ],
-  )
+          body: { account_ids: accountIds },
+        }),
+      ),
+    )
+    if (shouldReturnToPreviousPage) {
+      setCurrentPage((page) => (page === currentPage ? page - 1 : page))
+    }
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background-default-subtle">
@@ -266,35 +226,15 @@ const AppAccessConfigContent = ({ appId, maintainerId }: AppAccessConfigContentP
 }
 
 const AppAccessConfigPage = ({ appId }: AppAccessConfigPageProps) => {
-  const [{ data: systemFeatures }, { data: userProfile }, { data: appDetail }] = useSuspenseQueries(
-    {
-      queries: [
-        systemFeaturesQueryOptions(),
-        userProfileQueryOptions(),
-        consoleQuery.apps.byAppId.get.queryOptions({
-          input: { params: { app_id: appId } },
-        }),
-      ],
-    },
+  const { data: appDetail } = useSuspenseQuery(
+    consoleQuery.apps.byAppId.get.queryOptions({
+      input: { params: { app_id: appId } },
+    }),
   )
-  const currentUserId = userProfile.profile.id
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const isRbacEnabled = systemFeatures.rbac_enabled
+  const permissionContext = useAtomValue(permissionContextAtom)
   const appACLCapabilities = useMemo(
-    () =>
-      getAppACLCapabilities(appDetail.permission_keys, {
-        currentUserId,
-        resourceMaintainer: appDetail.maintainer,
-        workspacePermissionKeys,
-        isRbacEnabled,
-      }),
-    [
-      appDetail.maintainer,
-      appDetail.permission_keys,
-      currentUserId,
-      isRbacEnabled,
-      workspacePermissionKeys,
-    ],
+    () => getAppACLCapabilities(appDetail, permissionContext),
+    [appDetail, permissionContext],
   )
 
   if (appDetail.mode === 'agent' || !appACLCapabilities.canAccessConfig) return null

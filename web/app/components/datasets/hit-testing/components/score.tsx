@@ -1,13 +1,11 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 
 type ScoreProps = {
   readonly value: number | null
   readonly besideChunkName?: boolean
 }
 
-export const Score = memo(({ value, besideChunkName }: ScoreProps) => {
+export const Score = ({ value, besideChunkName }: ScoreProps) => {
   if (!value || Number.isNaN(value)) return null
   return (
     <span
@@ -33,4 +31,4 @@ export const Score = memo(({ value, besideChunkName }: ScoreProps) => {
       </span>
     </span>
   )
-})
+}

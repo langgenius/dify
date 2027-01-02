@@ -8,7 +8,7 @@ import {
   ScrollAreaViewport,
 } from '@langgenius/dify-ui/scroll-area'
 import { useTranslation } from 'react-i18next'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import ErrorPluginItem from './error-plugin-item'
 import PluginSection from './plugin-section'
 
@@ -80,7 +80,7 @@ function PluginTaskList({
                   <Button
                     aria-label={`${successSectionTitle} ${t(($) => $['task.clearAll'], { ns: 'plugin' })}`}
                     className="shrink-0"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={onClearAll}
                   >
@@ -100,7 +100,7 @@ function PluginTaskList({
                   <Button
                     aria-label={`${errorSectionTitle} ${t(($) => $['task.clearAll'], { ns: 'plugin' })}`}
                     className="shrink-0"
-                    size="small"
+                    size="sm"
                     variant="ghost"
                     onClick={onClearErrors}
                   >

@@ -86,6 +86,25 @@ it('preserves physical geometry and described exceptions while rejecting ordinar
   }
 })
 
+it('checks prefixed class name variables and props but leaves React Flow handles physical', () => {
+  const test = fixture()
+  try {
+    for (const source of [
+      "const rowClassName = 'pl-2'",
+      "const rowClassName = { compact: 'pl-2' }",
+      '<Row labelClassName="pl-2" />',
+      "<Row labelClassName={compact ? 'pl-2' : 'ps-3'} />",
+    ]) {
+      const result = test.lint(source)
+      expect(result.status, source).toBe(1)
+      expect(result.output).toContain('enforce-logical-properties')
+    }
+    expect(test.lint('<Handle handleClassName="-right-[9px]!" />').status).toBe(0)
+  } finally {
+    test.close()
+  }
+})
+
 it('baselines Web debt, rejects additional violations, and fixes baselined classes', () => {
   const test = fixture()
   try {

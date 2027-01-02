@@ -41,10 +41,8 @@ type ZendeskReadyOptions = {
   theme?: ResolvedTheme
 }
 
-const idleSnapshot: ZendeskRuntimeSnapshot = { attempt: 0, status: 'idle' }
-
 export function createZendeskRuntime(getApi: () => ZendeskApi | undefined) {
-  let snapshot = idleSnapshot
+  let snapshot: ZendeskRuntimeSnapshot = { attempt: 0, status: 'idle' }
   let loadDeferred: LoadDeferred | undefined
   let openPromise: Promise<void> | undefined
   let appliedLocale: ZendeskLocale | undefined
@@ -179,7 +177,6 @@ export function createZendeskRuntime(getApi: () => ZendeskApi | undefined) {
   }
 
   return {
-    getServerSnapshot: () => idleSnapshot,
     getSnapshot: () => snapshot,
     markFailed: () => rejectLoad(new Error('Failed to load Zendesk')),
     markReady,

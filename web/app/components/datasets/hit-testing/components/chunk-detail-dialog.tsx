@@ -1,4 +1,3 @@
-'use client'
 import type { HitTestingRecord } from '@dify/contracts/api/console/datasets/types.gen'
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { FileAppearanceTypeEnum } from '@/app/components/base/file-uploader/types'

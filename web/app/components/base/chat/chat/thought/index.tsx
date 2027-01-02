@@ -1,4 +1,3 @@
-'use client'
 import type { ThoughtItem, ToolInfoInThought } from '../type'
 import { memo } from 'react'
 import { useLocale } from '#i18n'

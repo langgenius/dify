@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TFunction } from 'i18next'
 import { describe, expect, it } from 'vite-plus/test'
 import { VarType } from '@/app/components/workflow/types'

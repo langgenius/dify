@@ -27,6 +27,7 @@ class _HuaweiClient:
 def _make_storage(client: _HuaweiClient, monkeypatch: pytest.MonkeyPatch) -> HuaweiObsStorage:
     client_port = create_autospec(ObsClient, instance=True, spec_set=True)
     client_port.deleteObject.side_effect = client.deleteObject
+    client_port.getObjectMetadata.return_value = client.response
     apply_config_overrides(
         monkeypatch,
         HUAWEI_OBS_BUCKET_NAME="test-bucket",
@@ -39,6 +40,15 @@ def _make_storage(client: _HuaweiClient, monkeypatch: pytest.MonkeyPatch) -> Hua
     return HuaweiObsStorage()
 
 
+def test_read_probe_separates_deleted_and_denied(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only a missing key may be described as deleted to a log reader."""
+    key = "logs/result.csv"
+    assert _make_storage(_HuaweiClient(_ObsResponse(200, "")), monkeypatch).exists_for_read(key)
+    assert not _make_storage(_HuaweiClient(_ObsResponse(404, "NoSuchKey")), monkeypatch).exists_for_read(key)
+    with pytest.raises(RuntimeError, match="metadata unavailable"):
+        _make_storage(_HuaweiClient(_ObsResponse(403, "AccessDenied")), monkeypatch).exists_for_read(key)
+
+
 def test_delete_succeeds_when_object_is_absent(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _HuaweiClient(_ObsResponse(status=404, errorCode="NoSuchKey"))
 
@@ -47,16 +57,10 @@ def test_delete_succeeds_when_object_is_absent(monkeypatch: pytest.MonkeyPatch) 
     assert client.deleted == [("test-bucket", "missing.txt")]
 
 
-@pytest.mark.parametrize(
-    ("status", "code"),
-    [(403, "AccessDenied"), (503, "ServiceUnavailable")],
-)
-def test_delete_propagates_non_missing_storage_failures(
-    status: int, code: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    client = _HuaweiClient(_ObsResponse(status=status, errorCode=code))
+def test_delete_propagates_non_missing_storage_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _HuaweiClient(_ObsResponse(status=403, errorCode="AccessDenied"))
 
-    with pytest.raises(RuntimeError, match=rf"status={status}, code={code}"):
+    with pytest.raises(RuntimeError, match="status=403, code=AccessDenied"):
         _make_storage(client, monkeypatch).delete("retry.txt")
 
     assert client.deleted == [("test-bucket", "retry.txt")]

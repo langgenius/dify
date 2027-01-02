@@ -211,8 +211,7 @@ let patched = 0
 for (const job of apiJobs) {
   if (job.plugins) continue // the console entry job writes loaders, not contracts
   const errors = orpcErrorMaps(job.document)
-  if (!process.argv.includes('--errors-only'))
-    patched += patchContractFile(path.join(contractsDir, job.outputPath), errors)
+  patched += patchContractFile(path.join(contractsDir, job.outputPath), errors)
   writeErrorMaps(job, errors)
 }
 fs.writeFileSync(

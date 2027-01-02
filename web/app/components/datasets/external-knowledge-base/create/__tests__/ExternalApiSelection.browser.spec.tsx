@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
 import { createConfigurationModalTestWrapper } from '@/test/configuration-modals-browser'
 import { setupFakeApi } from '@/test/fake-api'
-import { createTestNavigation } from '@/test/next-navigation'
+import { createTestNavigation } from '@/test/navigation'
 import ExternalApiSelection from '../ExternalApiSelection'
 
 const response: ExternalKnowledgeApiListResponse = {

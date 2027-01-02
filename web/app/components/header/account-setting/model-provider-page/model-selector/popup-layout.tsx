@@ -80,7 +80,7 @@ export function ShowIncompatibleModelsButton({
   return (
     <Button
       variant="ghost"
-      size="medium"
+      size="md"
       className="h-10 w-full justify-start rounded-none px-4 text-start system-xs-regular text-text-tertiary"
       onClick={onClick}
     >
@@ -104,7 +104,7 @@ export function ModelProviderSettingsFooter({ onOpenSettings }: ModelProviderSet
     <div className="shrink-0 border-t border-divider-subtle p-1">
       <Button
         variant="ghost"
-        size="medium"
+        size="md"
         className="w-full justify-start gap-2 px-3 py-1 text-text-tertiary"
         onClick={onOpenSettings}
       >

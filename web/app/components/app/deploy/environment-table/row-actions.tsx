@@ -124,7 +124,7 @@ export function EnvironmentRowActions({
     <div className="flex items-center justify-end gap-1">
       <Button
         ref={primaryTriggerRef}
-        size="small"
+        size="sm"
         variant="secondary"
         disabled={primaryAction.disabled}
         focusableWhenDisabled

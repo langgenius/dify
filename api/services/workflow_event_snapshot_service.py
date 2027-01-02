@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -59,6 +59,8 @@ from services.app_task_service import AppTaskService
 from services.workflow_pause_service import WorkflowPauseSnapshot, load_workflow_pause_snapshot
 
 logger = logging.getLogger(__name__)
+
+_PUBLISHED_APP_SURFACES: Final = frozenset({HumanInputSurface.WEB_APP, HumanInputSurface.OPENAPI})
 
 
 @dataclass(frozen=True)
@@ -471,6 +473,7 @@ def _build_paused_snapshot_events(
             task_id=task_id,
             pause_snapshot=pause_snapshot,
             legacy_forms=legacy_forms,
+            show_details=human_input_surface not in _PUBLISHED_APP_SURFACES,
         )
     )
     for event in pause_events:
@@ -729,6 +732,7 @@ def _build_pause_event(
     task_id: str,
     pause_snapshot: WorkflowPauseSnapshot,
     legacy_forms: _LegacyFormSnapshot,
+    show_details: bool,
 ) -> dict[str, Any]:
     state = pause_snapshot.runtime_state
     outputs = dict(WorkflowRuntimeTypeConverter().to_json_encodable(state.outputs or {}))
@@ -783,7 +787,7 @@ def _build_pause_event(
             total_steps=int(workflow_run.total_steps or 0),
         ),
     )
-    payload = response.model_dump(mode="json")
+    payload = response.model_dump(mode="json") if show_details else response.to_ignore_detail_dict()
     payload["event"] = response.event.value
     return payload
 

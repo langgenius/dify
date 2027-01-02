@@ -246,7 +246,10 @@ class OpenSearchVector(BaseVector):
 
     @override
     def search_by_full_text(self, query: str, **kwargs: Any) -> list[Document]:
-        full_text_query = {"query": {"bool": {"must": [{"match": {Field.CONTENT_KEY.value: query}}]}}}
+        full_text_query: dict[str, Any] = {
+            "size": kwargs.get("top_k", 4),
+            "query": {"bool": {"must": [{"match": {Field.CONTENT_KEY.value: query}}]}},
+        }
         document_ids_filter = kwargs.get("document_ids_filter")
         if document_ids_filter:
             full_text_query["query"]["bool"]["filter"] = [{"terms": {"metadata.document_id": document_ids_filter}}]

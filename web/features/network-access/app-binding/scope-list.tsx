@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessControlDraft } from './draft'
 import type { AccessControlAppIcon } from './index'
 import type { AccessPoint } from '@/models/app-access-point'

@@ -1,16 +1,18 @@
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from typing import Any, Protocol
 
 import click
-from celery import current_app, shared_task
+from celery import current_app, current_task, shared_task
 from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from configs import dify_config
 from core.db.session_factory import session_factory
 from core.entities.document_task import DocumentTask
+from core.logging import security_audit
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from enums import CloudPlan, DeploymentEdition
@@ -18,7 +20,7 @@ from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, Document
 from models.enums import IndexingStatus
 from services.feature_service import FeatureService
-from services.knowledge.entities.resource_scope import DatasetRef
+from services.knowledge.entities.resource_scope import DatasetRef, DocumentRef
 from services.knowledge.indexing.adapters.execution import build_document_indexing_service
 from services.knowledge.indexing.errors import DocumentIsPausedError
 from services.knowledge.indexing.locks import KnowledgeIndexingLeaseLostError, KnowledgeIndexingLockBusyError
@@ -60,6 +62,22 @@ def document_indexing_task(dataset_id: str, document_ids: list):
     """
     logger.warning("document indexing legacy mode received: %s - %s", dataset_id, document_ids)
     _document_indexing(dataset_id, document_ids)
+
+
+@contextmanager
+def document_indexing_context(ref: DocumentRef, batch_id: str | None) -> Generator[None]:
+    """Bind an already-loaded document and batch to this Celery delivery, including resumed phases."""
+    with (
+        security_audit.embedding_context(
+            tenant_id=ref.dataset.tenant_id,
+            dataset_id=ref.dataset.dataset_id,
+            document_id=ref.document_id,
+            index_task_id=current_task.request.id if current_task else None,
+            batch_id=batch_id,
+        ),
+        security_audit.operation("rag.document_indexing"),
+    ):
+        yield
 
 
 def _document_indexing(dataset_id: str, document_ids: Sequence[str]):
@@ -167,7 +185,7 @@ def _document_indexing(dataset_id: str, document_ids: Sequence[str]):
             )
 
             pending = {
-                doc.id: (DatasetRef(doc.tenant_id, doc.dataset_id).document(doc.id), doc.indexing_status)
+                doc.id: (DatasetRef(doc.tenant_id, doc.dataset_id).document(doc.id), doc.indexing_status, doc.batch)
                 for doc in documents
             }
             session.commit()
@@ -176,23 +194,24 @@ def _document_indexing(dataset_id: str, document_ids: Sequence[str]):
             for document_id in pending_document_ids:
                 if document_id not in pending:
                     continue
-                ref, status = pending[document_id]
-                if status == IndexingStatus.INDEXING:
-                    indexing_service.run_in_indexing_status(ref)
-                elif status == IndexingStatus.SPLITTING:
-                    indexing_service.run_in_splitting_status(ref)
-                else:
-                    indexing_service.run([ref])
+                ref, status, batch_id = pending[document_id]
+                with document_indexing_context(ref, batch_id):
+                    if status == IndexingStatus.INDEXING:
+                        indexing_service.run_in_indexing_status(ref)
+                    elif status == IndexingStatus.SPLITTING:
+                        indexing_service.run_in_splitting_status(ref)
+                    else:
+                        indexing_service.run([ref])
 
         end_at = time.perf_counter()
         logger.info(click.style(f"Processed dataset: {dataset_id} latency: {end_at - start_at}", fg="green"))
     except DocumentIsPausedError as ex:
-        logger.info(click.style(str(ex), fg="yellow"))
+        security_audit.failure(logger, "rag.indexing_paused", ex, level=logging.INFO, dataset_id=dataset_id)
         has_error = True
     except (KnowledgeIndexingLockBusyError, KnowledgeIndexingLeaseLostError, RedisError):
         raise
-    except Exception:
-        logger.exception("Document indexing task failed, dataset_id: %s", dataset_id)
+    except Exception as exc:
+        security_audit.failure(logger, "rag.indexing_failed", exc, dataset_id=dataset_id)
         has_error = True
 
     if not has_error:
@@ -238,11 +257,8 @@ def _queue_document_summaries(dataset_id: str, document_ids: Sequence[str]) -> N
                                 document.id,
                                 dataset.id,
                             )
-                        except Exception:
-                            logger.exception(
-                                "Failed to queue summary index generation task for document %s",
-                                document.id,
-                            )
+                        except Exception as exc:
+                            security_audit.failure(logger, "rag.summary_queue_failed", exc, document_id=document.id)
                             # Don't fail the entire indexing process if summary task queuing fails
                     else:
                         logger.info(
@@ -273,21 +289,15 @@ def _document_indexing_with_tenant_queue(
     except (KnowledgeIndexingLockBusyError, KnowledgeIndexingLeaseLostError, RedisError):
         # Retain the tenant's queue slot until this batch has actually finished.
         raise
-    except Exception:
-        logger.exception(
-            "Error processing document indexing %s for tenant %s: %s",
-            dataset_id,
-            tenant_id,
-            document_ids,
-            exc_info=True,
-        )
+    except Exception as exc:
+        security_audit.failure(logger, "rag.indexing_failed", exc, dataset_id=dataset_id, tenant_id=tenant_id)
     tenant_isolated_task_queue = TenantIsolatedTaskQueue(tenant_id, "document_indexing")
 
     # Check if there are waiting tasks in the queue
     # Use rpop to get the next task from the queue (FIFO order)
     next_tasks = tenant_isolated_task_queue.pull_tasks(count=dify_config.TENANT_ISOLATED_TASK_CONCURRENCY)
 
-    logger.info("document indexing tenant isolation queue %s next tasks: %s", tenant_id, next_tasks)
+    logger.info("document indexing tenant isolation queue %s task count: %s", tenant_id, len(next_tasks or ()))
 
     if next_tasks:
         with current_app.producer_or_acquire() as producer:  # type: ignore

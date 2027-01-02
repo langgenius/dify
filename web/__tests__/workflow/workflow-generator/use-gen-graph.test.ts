@@ -4,10 +4,8 @@ import useGenGraph from '../../../app/components/workflow/workflow-generator/use
 
 describe('useGenGraph', () => {
   beforeEach(() => {
-    for (const key of ['history', 'mode-a', 'mode-b']) {
-      sessionStorage.removeItem(`workflow-gen-${key}-versions`)
-      sessionStorage.removeItem(`workflow-gen-${key}-version-index`)
-    }
+    for (const key of ['history', 'mode-a', 'mode-b'])
+      sessionStorage.removeItem(`workflow-gen-${key}-history`)
   })
 
   const makeResponse = (label: string): WorkflowGenerateResponse => ({

@@ -1,5 +1,3 @@
-'use client'
-
 import type { Subject as ApiSubject } from '@dify/contracts/enterprise/types.gen'
 import type { InfiniteData } from '@tanstack/react-query'
 import type { AccessControlSubjects } from '../specific-groups-or-members'
@@ -171,7 +169,7 @@ export default function AddMemberOrGroupDialog({
         render={
           <Button
             variant="ghost-accent"
-            size="small"
+            size="sm"
             aria-label={t(($) => $['operation.add'], { ns: 'common' })}
             className="min-w-13 shrink-0 gap-x-0.5 px-2 data-popup-open:bg-state-accent-hover"
           >

@@ -219,9 +219,12 @@ def test_activation_survives_restarts_and_config_changes_are_rejected(
     restarted_service = make_usage_service(sqlite_session_factory)
     assert restarted_service.get_state(project_id=PROJECT) == state
     changed_service = make_usage_service(sqlite_session_factory, start_at="2026-09-21T00:00:00Z")
-    with pytest.raises(SandboxUsageError) as result:
+    with pytest.raises(SandboxUsageError) as state_result:
         changed_service.get_state(project_id=PROJECT)
-    assert result.value.reason == SandboxUsageFailure.SANDBOX_METERING_START_IS_IMMUTABLE
+    assert state_result.value.reason == SandboxUsageFailure.SANDBOX_METERING_START_IS_IMMUTABLE
+    with pytest.raises(SandboxUsageError) as ingest_result:
+        ingest(changed_service, provider_event())
+    assert ingest_result.value.reason == SandboxUsageFailure.SANDBOX_METERING_START_IS_IMMUTABLE
 
 
 def test_no_old_data_even_when_terminal_arrives_after_activation(
@@ -295,9 +298,13 @@ def test_created_without_execution_data_then_terminal_and_late_start(
     assert (row.state, row.quality, row.metered_duration_ms) == ("closed", "metered", 12345)
 
 
-def test_missing_provider_project_is_rejected(usage_service: SandboxUsageService) -> None:
+@pytest.mark.parametrize("team_id", [None, "other-project"], ids=["missing", "mismatched"])
+def test_provider_team_must_match_configured_project(usage_service: SandboxUsageService, team_id: str | None) -> None:
     event = provider_event()
-    event.payload.pop("sandboxTeamId")
+    if team_id is None:
+        event.payload.pop("sandboxTeamId")
+    else:
+        event.payload["sandboxTeamId"] = team_id
     with pytest.raises(SandboxUsageError, match="provider_project_mismatch"):
         ingest(usage_service, event)
 
@@ -363,13 +370,6 @@ def test_forbidden_project_and_reserved_application_events_fail_without_partial_
     with sqlite_session_factory() as session:
         assert session.scalar(sa.select(sa.func.count()).select_from(AgentSandboxExecution)) == 0
         assert session.scalar(sa.select(sa.func.count()).select_from(AgentSandboxUsageEvent)) == 0
-
-
-def test_provider_team_must_match_configured_project(usage_service: SandboxUsageService) -> None:
-    event = provider_event()
-    event.payload["sandboxTeamId"] = "other-project"
-    with pytest.raises(SandboxUsageError, match="provider_project_mismatch"):
-        ingest(usage_service, event)
 
 
 def test_disabled_ingestion_does_not_ack(
@@ -750,13 +750,6 @@ def test_same_sandbox_cannot_change_owner_across_executions(
     assert sum(row.metered_duration_ms or 0 for row in rows) == 24690
 
 
-@pytest.mark.parametrize("event_type", ["operation_requested", "operation_observed", "allocation_registered"])
-def test_application_operations_are_no_longer_accepted(usage_service: SandboxUsageService, event_type: str) -> None:
-    event = SandboxUsageEvent(id="legacy-operation", source="application", type=event_type, payload={})
-    with pytest.raises(SandboxUsageError, match="unsupported_application_event"):
-        ingest(usage_service, event)
-
-
 def test_steady_state_lookup_only_selects_without_locking_activation(
     usage_service: SandboxUsageService, sqlite_session: Session
 ) -> None:
@@ -799,16 +792,6 @@ def test_direct_service_ingest_rejects_batches_above_limit(
     assert result.value.reason == SandboxUsageFailure.TOO_MANY_USAGE_EVENTS
     with sqlite_session_factory() as session:
         assert session.scalar(sa.select(sa.func.count()).select_from(AgentSandboxUsageEvent)) == 0
-
-
-def test_ingest_rejects_start_change_after_activation(
-    usage_service: SandboxUsageService, sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    assert usage_service.get_state(project_id=PROJECT).started_at == START
-    changed_service = make_usage_service(sqlite_session_factory, start_at="2026-09-21T00:00:00Z")
-    with pytest.raises(SandboxUsageError) as result:
-        ingest(changed_service, provider_event())
-    assert result.value.reason == SandboxUsageFailure.SANDBOX_METERING_START_IS_IMMUTABLE
 
 
 def test_collector_events_before_activation_are_ignored_and_invalid_gap_or_mode_rejected(

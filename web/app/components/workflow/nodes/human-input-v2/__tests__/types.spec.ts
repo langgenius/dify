@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { CommonNodeType } from '@/app/components/workflow/types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { isHumanInputV2NodeData } from '../types'

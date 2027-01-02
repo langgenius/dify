@@ -258,10 +258,10 @@ async function provisionApps(
       })
 
       // Set public
-      await fetch(`${base}/console/api/enterprise/webapp/app/access-mode`, {
-        method: 'POST',
+      await fetch(`${base}/console/api/apps/${appId}/webapp-access`, {
+        method: 'PUT',
         headers: { ...mkH(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appId, accessMode: 'public' }),
+        body: JSON.stringify({ access_mode: 'public' }),
         signal: AbortSignal.timeout(10_000),
       }).catch(() => {})
 

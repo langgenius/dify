@@ -16,7 +16,7 @@ from controllers.openapi.auth.requirements import CheckWorkspaceMember
 from machinery.context import AppRequestContext
 from models import Account, App, Tenant
 from services.app_service import AppService, CreateAppParams
-from tests.e2e_tests.containers.controllers.openapi.conftest import add_tenant_for_account, context_for
+from tests.e2e_tests.containers.controllers.openapi.conftest import add_tenant_for_account, context_for, signed_in
 
 
 class _Endpoint[T](Protocol):
@@ -158,7 +158,7 @@ class TestAppDescribe:
         app_model = _create_app(db_session_with_containers, account, name="Describe Me", enable_api=True)
 
         api = AppDescribeApi()
-        with app.test_request_context(f"/openapi/v1/apps/{app_model.id}?fields=info"):
+        with app.test_request_context(f"/openapi/v1/apps/{app_model.id}?fields=info"), signed_in(account):
             result = cast(_Endpoint[AppDescribeResponse], api.get).__handler__(
                 api,
                 AppRequestContext(tenant_id=app_model.tenant_id, app_id=app_model.id),

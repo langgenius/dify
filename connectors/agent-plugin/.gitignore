@@ -1,0 +1,4 @@
+.DS_Store
+/difyctl/
+node_modules/
+__pycache__/

@@ -18,7 +18,7 @@ import { SegmentedControlTypedValueDemo } from './demos/typed-value'
 - Pass `value` or `defaultValue`. One item is always selected and the selected item cannot be cleared, so the control has no empty state.
 - Name the group with `aria-label`, or with `aria-labelledby` when visible text already labels it. Items take their name from their text; give an icon-only item an `aria-label`, mark its icon `aria-hidden` and pair it with a `Tooltip` that shows the same words.
 - Keep the caller's value type. `SegmentedControl<Value>` and `SegmentedControlItem<Value>` accept unions and numbers; type each item when its value is not a string.
-- Items render native `type="button"` elements, so they never submit a surrounding form. The control owns the track, the focus ring and the sliding selection thumb; keep its density and dimensions when adopting it.
+- Items never submit a surrounding form. Keep the control's density and dimensions when adopting it.
 - Use `RadioGroup` with `RadioItem` instead when the options need a custom single-choice surface, such as separate filter pills.
 
 ## Anatomy

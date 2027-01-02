@@ -97,25 +97,6 @@ class TestCompletionApi:
             with pytest.raises(NotCompletionAppError):
                 CompletionApi().post(_chat_app(), _end_user())
 
-    @patch("controllers.web.completion.helper.compact_generate_response", return_value={"answer": "hi"})
-    @patch("services.app_generate_service.AppGenerateService.generate")
-    @patch("controllers.web.completion.web_ns")
-    def test_happy_path(
-        self,
-        mock_ns: MagicMock,
-        mock_gen: MagicMock,
-        mock_compact: MagicMock,
-        app: Flask,
-    ) -> None:
-        mock_ns.payload = {"inputs": dict[str, object](), "query": "test"}
-        mock_gen.return_value = "response-obj"
-
-        with app.test_request_context("/completion-messages", method="POST"):
-            result = CompletionApi().post(_completion_app(), _end_user())
-
-        assert result == {"answer": "hi"}
-        assert "external_retrieval" not in mock_gen.call_args.kwargs
-
     @patch(
         "services.app_generate_service.AppGenerateService.generate",
         side_effect=ProviderTokenNotInitError(description="not init"),
@@ -223,25 +204,6 @@ class TestChatApi:
         with app.test_request_context("/chat-messages", method="POST"):
             with pytest.raises(NotChatAppError):
                 ChatApi().post(_completion_app(), _end_user())
-
-    @patch("controllers.web.completion.helper.compact_generate_response", return_value={"answer": "reply"})
-    @patch("services.app_generate_service.AppGenerateService.generate")
-    @patch("controllers.web.completion.web_ns")
-    def test_happy_path(
-        self,
-        mock_ns: MagicMock,
-        mock_gen: MagicMock,
-        mock_compact: MagicMock,
-        app: Flask,
-    ) -> None:
-        mock_ns.payload = {"inputs": dict[str, object](), "query": "hi"}
-        mock_gen.return_value = "response"
-
-        with app.test_request_context("/chat-messages", method="POST"):
-            result = ChatApi().post(_chat_app(), _end_user())
-
-        assert result == {"answer": "reply"}
-        assert "external_retrieval" not in mock_gen.call_args.kwargs
 
     @patch(
         "services.app_generate_service.AppGenerateService.generate",

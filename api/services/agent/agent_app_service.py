@@ -13,9 +13,11 @@ from services.agent.agent_app_contracts import (
     AgentAppDetail,
     AgentAppListPage,
     AgentAppNotFoundError,
+    AgentAppReference,
     AgentReferencingWorkflow,
 )
 from services.agent.agent_config_contracts import AgentConfigSelection
+from services.agent.invite_options import AgentListVisibility
 from services.entities.app_entities import (
     AppCreationSettings,
     AppDeletion,
@@ -56,6 +58,10 @@ class AgentAppAccessStore(Protocol):
     def resolve_runtime_app_id(self, *, tenant_id: str, agent_id: str) -> str:
         """Return the tenant's runtime App ID and materialize it for inline Agents if needed."""
         ...
+
+    def list_calling_apps(
+        self, *, tenant_id: str, agent_id: str, accessible_agent_ids: set[str] | None
+    ) -> list[AgentAppReference]: ...
 
     def list_referencing_workflows(self, *, tenant_id: str, agent_id: str) -> list[AgentReferencingWorkflow]: ...
 
@@ -106,6 +112,10 @@ class AgentApiAccessService:
 class AgentAppDeletionStore(Protocol):
     """Persist deletion of a tenant-owned Agent App."""
 
+    def resolve_roster_app_id(self, *, tenant_id: str, agent_id: str) -> str:
+        """Return the Agent's App ID or raise AgentAppNotFoundError."""
+        ...
+
     def delete_agent(self, context: RequestContext, agent_id: str) -> AppDeletion:
         """Commit the Agent App deletion or raise AgentAppNotFoundError."""
         ...
@@ -118,13 +128,18 @@ class AgentAppDeletionService:
         self,
         *,
         store: AgentAppDeletionStore,
+        require_undeployed: Callable[[str], None],
         notify_deleted: Callable[[RequestContext, AppDeletion], None],
     ) -> None:
         self._store = store
+        self._require_undeployed = require_undeployed
         self._notify_deleted = notify_deleted
 
     def delete(self, context: RequestContext, agent_id: str) -> None:
-        """Delete the admitted workspace's Agent App, then publish its cleanup."""
+        """Delete the admitted workspace's Agent App that no environment runs, then publish its cleanup."""
+        self._require_undeployed(
+            self._store.resolve_roster_app_id(tenant_id=context.active_workspace_id, agent_id=agent_id)
+        )
         deleted = self._store.delete_agent(context, agent_id)
         self._notify_deleted(context, deleted)
 
@@ -279,9 +294,18 @@ class AgentAppCollectionService:
 
 
 class AgentAppAccessService:
-    def __init__(self, *, store: AgentAppAccessStore) -> None:
+    def __init__(self, *, store: AgentAppAccessStore, visibility: AgentListVisibility) -> None:
         """Use the injected store to resolve tenant-scoped Agent App data."""
         self._store = store
+        self._visibility = visibility
+
+    def list_calling_apps(self, context: RequestContext, agent_id: str) -> list[AgentAppReference]:
+        """Resolve the parent's visibility separately from access to the selected target."""
+        return self._store.list_calling_apps(
+            tenant_id=context.active_workspace_id,
+            agent_id=agent_id,
+            accessible_agent_ids=self._visibility.visible_ids(context),
+        )
 
     def resolve_config_selection(
         self, context: RequestContext, agent_id: str, *, version_id: str | None, build: bool, for_write: bool

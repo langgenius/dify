@@ -406,6 +406,7 @@ it('keeps a closed test running, restores its input through the result toast, an
   const notification = page.getByRole('dialog', { name: 'Agent test finished.', exact: true })
   await expect.element(notification).toBeVisible()
   await notification.getByRole('button', { name: 'View result', exact: true }).click()
+  await expect.element(notification).not.toBeInTheDocument()
   await expect.element(task()).toHaveValue('Review this contract.')
   await expect.element(status().getByText('Success', { exact: true })).toBeVisible()
   expect(api.leave).not.toHaveBeenCalled()

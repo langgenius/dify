@@ -1,4 +1,5 @@
 import type {
+  KnowledgeFsProductPermission,
   KnowledgeFsProductRetrievalProfile,
   KnowledgeFsProfileModelSelection,
   KnowledgeFsSettingsResponse,
@@ -9,6 +10,15 @@ export const TOP_K_MIN = 1
 export const TOP_K_MAX = 10
 export const SCORE_THRESHOLD_MIN = 0
 export const SCORE_THRESHOLD_MAX = 1
+
+/** Which parts of the settings page a member gets, on the loaded page and in its skeleton. */
+export function settingsAccess(permissionKeys: KnowledgeFsProductPermission[]) {
+  const canDelete = permissionKeys.includes('knowledge_space_delete')
+  const canSave =
+    permissionKeys.includes('knowledge_space_access_config') ||
+    permissionKeys.includes('knowledge_space_edit')
+  return { canDelete, canSave, viewOnly: !canDelete && !canSave }
+}
 
 /** API Access drives two independent backend channels; keep both so mixed states survive edits. */
 export type ExternalAccessDraft = {

@@ -10,10 +10,10 @@ export function AlertActionsDemo() {
         retrieval.
       </AlertDescription>
       <AlertActions>
-        <Button size="small" variant="primary">
+        <Button size="sm" variant="primary">
           Re-index now
         </Button>
-        <Button size="small">View changes</Button>
+        <Button size="sm">View changes</Button>
       </AlertActions>
     </Alert>
   )

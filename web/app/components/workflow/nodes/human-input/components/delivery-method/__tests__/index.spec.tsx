@@ -51,8 +51,10 @@ it('opens the upgrade modal for unavailable email delivery and closes it', async
   renderMethods([], false)
   await user.click(screen.getAllByRole('button', { name: `${prefix}title` })[1]!)
   await user.click(screen.getByText(`${prefix}types.email.title`))
-  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: `${prefix}upgradeTip` })).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: `${prefix}upgradeTipHide` }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: `${prefix}upgradeTip` })).not.toBeInTheDocument(),
+  )
   expect(screen.queryByText('email')).not.toBeInTheDocument()
 })

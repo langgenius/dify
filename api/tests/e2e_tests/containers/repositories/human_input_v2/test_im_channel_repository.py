@@ -29,31 +29,17 @@ from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
     DeploymentIMChannelWriter,
     WorkspaceIMChannelWriter,
 )
-from tests.helpers.db_containers import get_test_mysql_image, get_test_postgres_image
+from tests.helpers.db_containers import separate_database
 
 type _WriterFactory = Callable[[Session], IMChannelWriter]
 
 
 @pytest.fixture(params=("postgresql", "mysql"), scope="session")
 def im_channel_engine(request: pytest.FixtureRequest) -> Generator[Engine]:
-    if request.param == "postgresql":
-        testcontainers_postgres = pytest.importorskip("testcontainers.postgres")
-        container = testcontainers_postgres.PostgresContainer(get_test_postgres_image())
-    else:
-        testcontainers_mysql = pytest.importorskip("testcontainers.mysql")
-        container = testcontainers_mysql.MySqlContainer(get_test_mysql_image())
-
-    container.start()
-    raw_url = container.get_connection_url()
-    engine = sa.create_engine(raw_url.replace("mysql://", "mysql+pymysql://", 1))
     channel_table = HumanInputIMChannel.metadata.tables[HumanInputIMChannel.__tablename__]
-    try:
+    with separate_database(request, request.param) as engine:
         HumanInputIMChannel.metadata.create_all(engine, tables=[channel_table])
         yield engine
-    finally:
-        HumanInputIMChannel.metadata.drop_all(engine, tables=[channel_table])
-        engine.dispose()
-        container.stop()
 
 
 @pytest.fixture(autouse=True)

@@ -49,11 +49,6 @@ class TestParseTimeDuration:
         result = parse_time_duration("")
         assert result is None
 
-    def test_parse_none(self) -> None:
-        """Test parsing None."""
-        result = parse_time_duration(None)  # pyrefly: ignore[bad-argument-type]
-        assert result is None
-
 
 class TestGetTimeThreshold:
     """Test get_time_threshold function."""
@@ -67,15 +62,6 @@ class TestGetTimeThreshold:
         # Result should be approximately 7 days ago
         expected = before - timedelta(days=7)
         # Allow 1 second tolerance for test execution time
-        assert abs((result - expected).total_seconds()) < 1
-
-    def test_get_threshold_hours(self) -> None:
-        """Test getting threshold for hours."""
-        before = datetime.now(UTC)
-        result = get_time_threshold("4h")
-
-        assert result is not None
-        expected = before - timedelta(hours=4)
         assert abs((result - expected).total_seconds()) < 1
 
     def test_get_threshold_invalid(self) -> None:

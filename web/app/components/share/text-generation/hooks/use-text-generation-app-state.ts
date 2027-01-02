@@ -114,34 +114,28 @@ export const useTextGenerationAppState = ({
     },
     [appId, appSourceType],
   )
-  const handleSaveMessage = useCallback(
-    async (messageId: string) => {
-      if (!appId) return
-      try {
-        await saveMessage(messageId, appSourceType, appId)
-      } catch (error) {
-        reportRequestError(error)
-        return
-      }
-      toast.success(t(($) => $['api.saved'], { ns: 'common' }))
-      await fetchSavedMessages(appId)
-    },
-    [appId, appSourceType, fetchSavedMessages, t],
-  )
-  const handleRemoveSavedMessage = useCallback(
-    async (messageId: string) => {
-      if (!appId) return
-      try {
-        await removeMessage(messageId, appSourceType, appId)
-      } catch (error) {
-        reportRequestError(error)
-        return
-      }
-      toast.success(t(($) => $['api.remove'], { ns: 'common' }))
-      await fetchSavedMessages(appId)
-    },
-    [appId, appSourceType, fetchSavedMessages, t],
-  )
+  const handleSaveMessage = async (messageId: string) => {
+    if (!appId) return
+    try {
+      await saveMessage(messageId, appSourceType, appId)
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
+    toast.success(t(($) => $['api.saved'], { ns: 'common' }))
+    await fetchSavedMessages(appId)
+  }
+  const handleRemoveSavedMessage = async (messageId: string) => {
+    if (!appId) return
+    try {
+      await removeMessage(messageId, appSourceType, appId)
+    } catch (error) {
+      reportRequestError(error)
+      return
+    }
+    toast.success(t(($) => $['api.remove'], { ns: 'common' }))
+    await fetchSavedMessages(appId)
+  }
   useEffect(() => {
     let cancelled = false
     const initialize = async () => {

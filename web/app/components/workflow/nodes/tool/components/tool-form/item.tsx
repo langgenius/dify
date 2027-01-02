@@ -1,4 +1,3 @@
-'use client'
 import type { ReactNode } from 'react'
 import type { Tool } from '@/app/components/tools/types'
 import type { FormInputSchema } from '@/app/components/workflow/nodes/_base/components/form-input-item.helpers'

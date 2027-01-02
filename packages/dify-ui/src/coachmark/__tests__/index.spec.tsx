@@ -191,6 +191,44 @@ it('keeps Tab between the popup and the target when modal allows the target', as
   await expect.element(next).toHaveFocus()
 })
 
+it('scrolls a long description back to the top when the step changes', async () => {
+  function Tour({ step }: { step: Step }) {
+    const [target, setTarget] = React.useState<HTMLElement | null>(null)
+    return (
+      <React.Fragment>
+        <button key={step} ref={setTarget} type="button">
+          Target
+        </button>
+        <Coachmark open target={target} payload={step}>
+          {({ payload }) => (
+            <CoachmarkPortal>
+              <CoachmarkPositioner>
+                <CoachmarkPopup>
+                  <CoachmarkTitle>{payload}</CoachmarkTitle>
+                  <CoachmarkDescription data-testid="description" style={{ height: 40 }}>
+                    {`${payload} `.repeat(400)}
+                  </CoachmarkDescription>
+                </CoachmarkPopup>
+              </CoachmarkPositioner>
+            </CoachmarkPortal>
+          )}
+        </Coachmark>
+      </React.Fragment>
+    )
+  }
+  const screen = await render(<Tour step="first" />)
+  await expect.element(screen.getByRole('dialog', { name: 'first' })).toBeVisible()
+  const description = screen.getByTestId('description').element()
+  description.scrollTop = 30
+  expect(description.scrollTop).toBe(30)
+
+  await screen.rerender(<Tour step="second" />)
+
+  await expect.element(screen.getByRole('dialog', { name: 'second' })).toBeVisible()
+  expect(screen.getByTestId('description').element()).toBe(description)
+  expect(description.scrollTop).toBe(0)
+})
+
 it('keeps the shown step while the next target is pending, then glides to it', async () => {
   const onNext = vi.fn()
   const screen = await render(<Demo onNext={onNext} secondTargetMounted={false} />)

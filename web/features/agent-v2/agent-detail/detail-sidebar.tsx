@@ -1,5 +1,3 @@
-'use client'
-
 import { DetailSidebarFrame } from '@/app/components/detail-sidebar'
 import { AgentDetailSection, AgentDetailTop } from './navigation'
 

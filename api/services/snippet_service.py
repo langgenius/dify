@@ -782,6 +782,11 @@ class SnippetService:
         :return: Published Workflow
         :raises ValueError: If no draft workflow exists
         """
+        from services.agent.workflow_publish_service import WorkflowAgentPublishService
+
+        tool_checks = WorkflowAgentPublishService.prepare_tool_checks(
+            session=session, tenant_id=snippet.tenant_id, app_id=snippet.id
+        )
         draft_workflow_stmt = (
             select(Workflow)
             .where(
@@ -805,9 +810,8 @@ class SnippetService:
             environment_variables=draft_workflow.environment_variables,
         )
 
-        from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
         WorkflowAgentPublishService.validate_agent_nodes_for_publish(
+            tool_checks=tool_checks,
             session=session,
             draft_workflow=draft_workflow,
         )

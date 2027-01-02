@@ -30,6 +30,7 @@
   "retrievalTest.quality": "الجودة",
   "retrievalTest.queryImages": "صور الاستعلام",
   "retrievalTest.queryPlaceholder": "أدخل استعلاماً لاختبار الاسترجاع…",
+  "retrievalTest.recordCount": "عدد المقاطع المسترجعة {{count}}",
   "retrievalTest.recordSummary": "{{count}} مقاطع في {{duration}}",
   "retrievalTest.records": "السجلات",
   "retrievalTest.removeImage": "إزالة {{name}}",

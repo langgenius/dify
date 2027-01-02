@@ -1,7 +1,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
@@ -9,7 +8,7 @@ import { useWorkflowStartRun } from '@/app/components/workflow/hooks/use-workflo
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { WorkflowRunningStatus } from '@/app/components/workflow/types'
 import { EVENT_WORKFLOW_STOP } from '@/app/components/workflow/variable-inspect/types'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
+import { useEventEmitterSubscription } from '@/context/event-emitter'
 import { RAG_PIPELINE_RUN_HOTKEY } from './hotkeys'
 
 type RunModeProps = {
@@ -29,19 +28,18 @@ export function RunMode({ text }: RunModeProps) {
   const isRunning = workflowRunningData?.result.status === WorkflowRunningStatus.Running
   const isDisabled = isPreparingDataSource || isRunning || !canRun
 
-  const handleStop = useCallback(() => {
+  const handleStop = () => {
     handleStopRun(workflowRunningData?.task_id || '')
-  }, [handleStopRun, workflowRunningData?.task_id])
+  }
 
-  const handleCancelPreparingDataSource = useCallback(() => {
+  const handleCancelPreparingDataSource = () => {
     const { setIsPreparingDataSource, setShowDebugAndPreviewPanel } = workflowStore.getState()
     setIsPreparingDataSource?.(false)
     setShowDebugAndPreviewPanel(false)
-  }, [workflowStore])
+  }
 
-  const { eventEmitter } = useEventEmitterContextContext()
-  eventEmitter?.useSubscription((v: any) => {
-    if (v.type === EVENT_WORKFLOW_STOP) handleStop()
+  useEventEmitterSubscription((event) => {
+    if (typeof event !== 'string' && event.type === EVENT_WORKFLOW_STOP) handleStop()
   })
 
   function handleRun() {

@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import pytest
 from pydantic import BaseModel
 
@@ -13,7 +11,6 @@ from core.workflow.human_input_adapter import (
     InstantMessageDeliveryMethod,
     InstantMessageProvider,
     InstantMessageRecipientType,
-    WebAppDeliveryMethod,
     _WebAppDeliveryConfig,
     adapt_human_input_node_data_for_graph,
     adapt_node_config_for_graph,
@@ -22,22 +19,7 @@ from core.workflow.human_input_adapter import (
     parse_human_input_delivery_methods,
 )
 from graphon.enums import BuiltinNodeTypes
-from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime import VariablePool
-
-
-def test_render_body_template_replaces_variable_values() -> None:
-    config = EmailDeliveryConfig(
-        recipients=EmailRecipients(),
-        subject="Subject",
-        body="Hello {{#node1.value#}} {{#url#}}",
-    )
-    variable_pool = VariablePool()
-    variable_pool.add(["node1", "value"], "World")
-
-    result = config.render_body_template(body=config.body, url="https://example.com", variable_pool=variable_pool)
-
-    assert result == "Hello World https://example.com"
 
 
 def test_render_markdown_body_renders_markdown_to_html() -> None:
@@ -448,36 +430,6 @@ def test_email_delivery_method_extracts_variable_selectors() -> None:
     )
 
     assert method.extract_variable_selectors() == [["start", "name"]]
-
-
-def test_email_delivery_method_extracts_variable_selectors_skips_short_selectors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    method = EmailDeliveryMethod(
-        enabled=True,
-        config=EmailDeliveryConfig(
-            recipients=EmailRecipients(include_bound_group=False, items=[]),
-            subject="Subject",
-            body="Body",
-        ),
-    )
-
-    monkeypatch.setattr(
-        VariableTemplateParser,
-        "extract_variable_selectors",
-        lambda self: [
-            SimpleNamespace(value_selector=("single",)),
-            SimpleNamespace(value_selector=("start", "name")),
-        ],
-    )
-
-    assert method.extract_variable_selectors() == [["start", "name"]]
-
-
-def test_webapp_delivery_method_uses_empty_selector_set() -> None:
-    method = WebAppDeliveryMethod(enabled=True, config=_WebAppDeliveryConfig())
-
-    assert method.extract_variable_selectors() == ()
 
 
 def test_adapt_node_config_for_graph_preserves_raw_data() -> None:

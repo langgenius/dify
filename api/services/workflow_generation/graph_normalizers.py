@@ -5,7 +5,7 @@ Shared by two callers that must agree:
 - ``services.workflow_generation.runner.WorkflowGenerator._postprocess_graph`` -- the
   generator used by cmd+K ``/create`` / ``/refine`` and by the Dify Builder's
   first build;
-- ``services.dify_builder.dify_port.WorkflowServiceDifyPort.apply_repair`` --
+- Graph repair paths in workflow generation --
   the Builder's single write chokepoint, which also sees the Fix / Edit
   intents the generator never produced.
 
@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, MutableMapping
 from typing import Any
 
-from services.dify_builder.native_http_output_contract import native_http_variable_types
+from services.workflow_generation.native_http_output_contract import native_http_variable_types
 
 # ---------------------------------------------------------------------------
 # Condition values (if-else/loop's Condition vs list-operator's FilterCondition)

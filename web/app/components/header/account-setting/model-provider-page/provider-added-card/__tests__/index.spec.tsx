@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import type { ModelProviderPluginSummary } from '../../index'
+import type { ModelProviderPluginSummary } from '../../model-provider-page-body'
 import type { consoleClient } from '@/service/console'
 import type { ConsoleQueryTestOptions } from '@/test/console/query-data'
 import { zModelWithProviderEntityResponse } from '@dify/contracts/api/console/workspaces/zod.gen'
@@ -13,9 +13,10 @@ import {
   createProviderSummaryFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
-import { useExpandModelProviderList } from '../../atoms'
+import { useSetModelProviderListExpanded } from '../../atoms'
 import { ConfigurationMethodEnum } from '../../declarations'
 import ProviderAddedCard from '../index'
 
@@ -76,13 +77,14 @@ const pluginSummary: ModelProviderPluginSummary = {
   version: '1.0.0',
 }
 function ExternalExpandControls() {
-  const expand = useExpandModelProviderList()
+  const setAnthropicExpanded = useSetModelProviderListExpanded('langgenius/anthropic/anthropic')
+  const setOpenAIExpanded = useSetModelProviderListExpanded(providerId)
   return (
     <>
-      <button type="button" onClick={() => expand('langgenius/anthropic/anthropic')}>
+      <button type="button" onClick={() => setAnthropicExpanded(true)}>
         Expand Anthropic
       </button>
-      <button type="button" onClick={() => expand(providerId)}>
+      <button type="button" onClick={() => setOpenAIExpanded(true)}>
         Expand OpenAI
       </button>
     </>
@@ -351,6 +353,38 @@ it('loads custom model credentials only when their management surface opens', as
   ).toBeInTheDocument()
   expect(screen.getByText('custom-gpt')).toBeInTheDocument()
   expect(screen.getByText('Production key')).toBeInTheDocument()
+  // Focus on an action would open its tooltip, which takes the first Escape.
+  expect(screen.getByRole('dialog', { name: /customModelCredentials/ })).toHaveFocus()
   await user.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByText('Production key')).not.toBeInTheDocument())
+})
+
+it('expands again when it was collapsed during a refresh', async () => {
+  const { user, queryClient } = setup()
+  await user.click(showModels())
+  expect(await screen.findByText('GPT-4')).toBeInTheDocument()
+  const refresh = createDeferred<Awaited<ReturnType<typeof api.models>>>()
+  api.models.mockReturnValue(refresh.promise)
+  void queryClient.invalidateQueries({
+    queryKey: consoleQuery.workspaces.current.modelProviders.byProvider.models.get.key(),
+  })
+  await waitFor(() => expect(api.models).toHaveBeenCalledTimes(2))
+  await user.click(modelCount())
+  await waitFor(() => expect(screen.queryByText('GPT-4')).not.toBeInTheDocument())
+  await user.click(modelCount())
+  expect(await screen.findByText('GPT-4')).toBeInTheDocument()
+  await act(async () => refresh.resolve({ data: [model] }))
+})
+
+it('keeps the models on screen when a refresh fails', async () => {
+  const { user, queryClient } = setup()
+  await user.click(showModels())
+  expect(await screen.findByText('GPT-4')).toBeInTheDocument()
+  api.models.mockRejectedValue(new Error('offline'))
+  const key = consoleQuery.workspaces.current.modelProviders.byProvider.models.get.queryKey({
+    input: { params: { provider: providerId } },
+  })
+  await act(async () => queryClient.invalidateQueries({ queryKey: key }))
+  await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe('error'))
+  expect(screen.getByText('GPT-4')).toBeInTheDocument()
 })

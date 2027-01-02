@@ -1,19 +1,17 @@
 import type { FileUpload } from '@/app/components/base/features/types'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import FileUploaderInChatInput from '@/app/components/base/file-uploader/file-uploader-in-chat-input'
 import { FileContextProvider } from '@/app/components/base/file-uploader/provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 
-const request = vi.hoisted(() => vi.fn<typeof import('@/service/base').request>())
+const render = createRouterTestRenderer(renderWithoutRouter)
 
-vi.mock('@/next/navigation', () => ({
-  useParams: () => ({}),
-  usePathname: () => '/',
-}))
+const request = vi.hoisted(() => vi.fn<typeof import('@/service/base').request>())
 
 vi.mock('@/service/base', () => ({ request }))
 

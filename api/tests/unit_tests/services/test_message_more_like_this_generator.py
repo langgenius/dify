@@ -340,7 +340,7 @@ def test_event_stream_encodes_events_and_closes_its_source(termination: str) -> 
 
     def source() -> Generator[Mapping[str, object] | str]:
         try:
-            yield {"event": "message", "answer": "hello"}
+            yield {"event": "message", "answer": "hello", "id": -(2**80)}
             yield "ping"
             if termination == "error":
                 # A real iterator failure tests this iterator wrapper's ownership.
@@ -349,7 +349,7 @@ def test_event_stream_encodes_events_and_closes_its_source(termination: str) -> 
             closed.append(True)
 
     stream = _MoreLikeThisEventStream(source())
-    assert next(stream) == 'data: {"event":"message","answer":"hello"}\n\n'
+    assert next(stream) == 'data: {"event":"message","answer":"hello","id":-1208925819614629174706176}\n\n'
     if termination == "partial":
         stream.close()
     else:

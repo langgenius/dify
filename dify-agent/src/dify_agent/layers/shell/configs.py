@@ -83,6 +83,9 @@ class DifyShellLayerConfig(BaseModel):
     env: list[DifyShellEnvVarConfig] = Field(default_factory=list)
     secret_refs: list[DifyShellSecretRefConfig] = Field(default_factory=list)
     redact_patterns: list[str] = Field(default_factory=list)
+    output_directory: str | None = Field(
+        default=None, pattern=r"^outputs/[0-9a-f-]{36}$", exclude_if=lambda value: value is None
+    )
     difyctl_token: str | None = Field(default=None, repr=False)
 
 

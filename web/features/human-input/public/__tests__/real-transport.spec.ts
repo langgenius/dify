@@ -175,6 +175,16 @@ describe('Human Input v2 transports', () => {
     expect(fetch).toHaveBeenCalledTimes(3)
   })
 
+  it('reports a request the browser could not send as a network failure', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+
+    const normalized = await realHumanInputV2FormTransport
+      .requestAccess('form-token')
+      .catch(normalizeHumanInputV2Error)
+
+    expect(normalized).toMatchObject({ category: 'network' })
+  })
+
   it('redacts raw error text and proof values during normalization', () => {
     const normalized = normalizeHumanInputV2Error({
       code: 'human_input_invalid_otp',

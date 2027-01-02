@@ -1,6 +1,5 @@
 import type { NodeProps } from 'reactflow'
 import type { QuestionClassifierNodeType } from '@/app/components/workflow/nodes/question-classifier/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getDisplayClassLabel } from '@/app/components/workflow/nodes/_base/components/branch-list/class-label-utils'
 import InfoPanel from '@/app/components/workflow/nodes/_base/components/info-panel'
@@ -31,4 +30,4 @@ const Node = (props: NodeProps<QuestionClassifierNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node

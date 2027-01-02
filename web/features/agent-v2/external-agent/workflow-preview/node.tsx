@@ -44,7 +44,6 @@ export function ExternalAgentWorkflowPreviewNode({
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
-            {/* oxlint-disable-next-line dify/require-title-for-truncated-text -- The node panel opens the full agent identity and details. */}
             <span className="truncate system-xs-regular text-text-secondary">{name}</span>
             <ExternalAgentBadge />
           </div>

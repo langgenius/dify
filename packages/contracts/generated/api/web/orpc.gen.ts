@@ -71,7 +71,6 @@ import {
   zPasswordMismatchError,
   zPasswordResetRateLimitExceededError,
   zProviderNotInitializeError,
-  zProviderNotSupportSpeechToTextError,
   zProviderQuotaExceededError,
   zRateLimitError,
   zRemoteFileAccessDeniedError,
@@ -506,10 +505,6 @@ export const post7 = oc
     model_currently_not_support: { status: 400, data: zModelCurrentlyNotSupportError },
     no_audio_uploaded: { status: 400, data: zNoAudioUploadedError },
     provider_not_initialize: { status: 400, data: zProviderNotInitializeError },
-    provider_not_support_speech_to_text: {
-      status: 400,
-      data: zProviderNotSupportSpeechToTextError,
-    },
     provider_quota_exceeded: { status: 400, data: zProviderQuotaExceededError },
     speech_to_text_disabled: { status: 400, data: zSpeechToTextDisabledError },
     unsupported_audio_type: { status: 415, data: zUnsupportedAudioTypeError },

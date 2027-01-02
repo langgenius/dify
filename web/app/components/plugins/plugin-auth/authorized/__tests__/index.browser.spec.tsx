@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createErrorToastCaches } from '@/app/query-error-toast'
+import { createConsoleQueryClient, createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createDeferred } from '@/test/deferred'
 import { installFakeApi } from '@/test/fake-api'
 import { AuthCategory, CredentialTypeEnum } from '../../types'
@@ -34,6 +35,7 @@ async function setup(
   keys = allPermissions,
 ) {
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
+    queryClient: createConsoleQueryClient({ caches: createErrorToastCaches() }),
     workspacePermissionKeys: keys,
   })
   onTestFinished(() => queryClient.clear())
@@ -212,7 +214,7 @@ it('cancels one deletion and confirms the new credential once after the owner ch
   await page.getByRole('button', { name: 'common.operation.delete' }).click()
   const confirm = confirmation().getByRole('button', { name: 'common.operation.confirm' })
   await confirm.click()
-  await expect.element(confirm).toBeDisabled()
+  await expect.element(confirm).toHaveAttribute('aria-disabled', 'true')
   await expect
     .poll(() => api.delete.post)
     .toHaveBeenCalledExactlyOnceWith(

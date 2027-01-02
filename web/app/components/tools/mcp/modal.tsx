@@ -1,20 +1,17 @@
-'use client'
-
 import type { IconPickerValue } from '@/app/components/base/icon-picker'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import type { AppIconType } from '@/types/app'
 import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -41,7 +38,7 @@ import HeadersSection from './sections/headers-section'
 // therefore can back MCP per-user identity forwarding. SAML cannot — it has
 // no refresh model and no token endpoint, so the enterprise side returns the
 // disabled stub for it.
-type MCPModalConfirmPayload = {
+type MCPFormValues = {
   name: string
   server_url: string
   icon_type: AppIconType
@@ -61,20 +58,22 @@ type MCPModalConfirmPayload = {
   identity_mode?: 'off' | 'idp_token'
 }
 
-type DuplicateAppModalProps = {
+type MCPDialogContentProps = {
+  /** The server to edit. Without it the form creates one. */
   data?: ToolWithProvider
-  show: boolean
-  onConfirm: (info: MCPModalConfirmPayload) => Promise<void> | void
-  onHide: () => void
+  isSaving: boolean
+  onSave: (info: MCPFormValues) => void
 }
 
-type MCPModalContentProps = {
-  data?: ToolWithProvider
-  onConfirm: (info: MCPModalConfirmPayload) => Promise<void> | void
-  onHide: () => void
+export function MCPDialogContent(props: MCPDialogContentProps) {
+  return (
+    <DialogContent className="w-130">
+      <MCPForm {...props} />
+    </DialogContent>
+  )
 }
 
-const MCPModalContent = ({ data, onConfirm, onHide }: MCPModalContentProps) => {
+function MCPForm({ data, isSaving, onSave }: MCPDialogContentProps) {
   const { t } = useTranslation(['common', 'tools'])
   const serverUrlInputId = useId()
   const nameInputId = useId()
@@ -104,7 +103,7 @@ const MCPModalContent = ({ data, onConfirm, onHide }: MCPModalContentProps) => {
     },
   ]
 
-  const submit = async () => {
+  const submit = () => {
     if (!isValidUrl(state.url)) {
       toast.error(t(($) => $['mcp.modal.invalidServerUrl'], { ns: 'tools' }))
       return
@@ -121,7 +120,7 @@ const MCPModalContent = ({ data, onConfirm, onHide }: MCPModalContentProps) => {
       {} as Record<string, string>,
     )
 
-    await onConfirm({
+    onSave({
       server_url: originalServerUrl === state.url ? '[__HIDDEN__]' : state.url.trim(),
       name: state.name,
       icon_type: state.appIcon.type,
@@ -142,7 +141,6 @@ const MCPModalContent = ({ data, onConfirm, onHide }: MCPModalContentProps) => {
       // longer available so a stale row can't keep forwarding configured.
       identity_mode: state.forwardUserIdentity && isForwardIdentitySupported ? 'idp_token' : 'off',
     })
-    if (isCreate) onHide()
   }
 
   const handleIconSelect = (payload: IconPickerValue) => {
@@ -167,8 +165,8 @@ const MCPModalContent = ({ data, onConfirm, onHide }: MCPModalContentProps) => {
         className="contents"
         onSubmit={(event) => {
           event.preventDefault()
-          if (isSubmitDisabled) return
-          void submit()
+          if (isSubmitDisabled || isSaving) return
+          submit()
         }}
       >
         <DialogBody className="space-y-5">
@@ -213,37 +211,25 @@ const MCPModalContent = ({ data, onConfirm, onHide }: MCPModalContentProps) => {
             <div className="pt-2">
               <IconPicker value={state.appIcon} onValueChange={handleIconSelect}>
                 <IconPickerTrigger
-                  render={
-                    <IconButton
-                      aria-label={t(($) => $['mcp.modal.changeIcon'], { ns: 'tools' })}
-                      className="group/edit-icon relative size-14 rounded-2xl p-0"
-                    >
-                      <>
-                        {state.appIcon.type === 'emoji' &&
-                        shouldUseMcpIconForAppIcon('emoji', state.appIcon.icon) ? (
-                          <PluginIdentityIcon
-                            size={56}
-                            category="mcp"
-                            src={{
-                              content: state.appIcon.icon,
-                              background: state.appIcon.background,
-                            }}
-                          />
-                        ) : state.appIcon.type === 'image' ? (
-                          <PluginIdentityIcon size={56} src={state.appIcon.url} category="mcp" />
-                        ) : (
-                          <IconPickerIcon size="xxl" />
-                        )}
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 hidden items-center justify-center rounded-[inherit] bg-background-overlay-alt group-hover/edit-icon:flex group-focus-visible/edit-icon:flex"
-                        >
-                          <span className="i-ri-edit-line size-8 text-text-primary-on-surface" />
-                        </span>
-                      </>
-                    </IconButton>
-                  }
-                />
+                  size="2xl"
+                  aria-label={t(($) => $['mcp.modal.changeIcon'], { ns: 'tools' })}
+                >
+                  {state.appIcon.type === 'emoji' &&
+                  shouldUseMcpIconForAppIcon('emoji', state.appIcon.icon) ? (
+                    <PluginIdentityIcon
+                      size={56}
+                      category="mcp"
+                      src={{
+                        content: state.appIcon.icon,
+                        background: state.appIcon.background,
+                      }}
+                    />
+                  ) : state.appIcon.type === 'image' ? (
+                    <PluginIdentityIcon size={56} src={state.appIcon.url} category="mcp" />
+                  ) : (
+                    <IconPickerIcon size="xxl" />
+                  )}
+                </IconPickerTrigger>
                 <IconPickerContent />
               </IconPicker>
             </div>
@@ -350,8 +336,10 @@ const MCPModalContent = ({ data, onConfirm, onHide }: MCPModalContentProps) => {
         </DialogBody>
 
         <DialogFooter>
-          <Button onClick={onHide}>{t(($) => $['mcp.modal.cancel'], { ns: 'tools' })}</Button>
-          <Button type="submit" disabled={isSubmitDisabled} variant="primary">
+          <DialogClose render={<Button />}>
+            {t(($) => $['mcp.modal.cancel'], { ns: 'tools' })}
+          </DialogClose>
+          <Button type="submit" disabled={isSubmitDisabled} loading={isSaving} variant="primary">
             {data
               ? t(($) => $['mcp.modal.save'], { ns: 'tools' })
               : t(($) => $['mcp.modal.confirm'], { ns: 'tools' })}
@@ -361,30 +349,3 @@ const MCPModalContent = ({ data, onConfirm, onHide }: MCPModalContentProps) => {
     </>
   )
 }
-
-/**
- * MCP Modal component for creating and editing MCP server configurations.
- *
- * Uses a keyed inner component to ensure form state resets when switching
- * between create mode and edit mode with different data.
- */
-const MCPModal = ({ data, show, onConfirm, onHide }: DuplicateAppModalProps) => {
-  // Use data ID as key to reset form state when switching between items
-  const formKey = data?.id ?? 'create'
-
-  return (
-    <Dialog
-      open={show}
-      disablePointerDismissal
-      onOpenChange={(open) => {
-        if (!open) onHide()
-      }}
-    >
-      <DialogContent className="w-130">
-        <MCPModalContent key={formKey} data={data} onConfirm={onConfirm} onHide={onHide} />
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-export default MCPModal

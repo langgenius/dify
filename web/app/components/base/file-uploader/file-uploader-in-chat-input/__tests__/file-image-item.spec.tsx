@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { TransferMethod } from '@/types/app'
 import { downloadUrl } from '@/utils/download'
 import FileImageItem from '../file-image-item'
+import { FileList } from '../file-list'
 
 vi.mock('@/utils/download', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/download')>()),
@@ -30,7 +31,7 @@ it.each([undefined, 'data:image/png;base64,abc'])(
   'previews the preferred image source (local=%s) and dismisses the preview',
   async (base64Url) => {
     const user = userEvent.setup()
-    render(<FileImageItem file={createFile({ base64Url })} canPreview />)
+    render(<FileList files={[createFile({ base64Url })]} showDeleteAction={false} />)
     const expectedSource = base64Url ?? 'https://example.com/photo.png'
     expect(screen.getByRole('img')).toHaveAttribute('src', expectedSource)
     await user.tab()
@@ -39,7 +40,7 @@ it.each([undefined, 'data:image/png;base64,abc'])(
     expect(
       within(screen.getByRole('dialog', { name: 'photo.png' })).getByRole('img'),
     ).toHaveAttribute('src', expectedSource)
-    await user.click(screen.getByRole('button', { name: 'common.operation.cancel' }))
+    await user.click(screen.getByRole('button', { name: 'common.operation.close' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   },
 )

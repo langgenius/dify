@@ -17,35 +17,14 @@ class ConcreteDatasourcePlugin(DatasourcePlugin):
 
 
 class TestDatasourcePlugin:
-    def test_init(self) -> None:
-        # Arrange
-        entity = datasource_entity("test_datasource")
-        runtime = DatasourceRuntime(tenant_id="tenant-1")
-        icon = "test-icon.png"
+    def test_base_datasource_provider_type(self) -> None:
+        plugin = ConcreteDatasourcePlugin(
+            entity=datasource_entity("test_datasource"),
+            runtime=DatasourceRuntime(tenant_id="tenant-1"),
+            icon="test-icon.png",
+        )
 
-        # Act
-        plugin = ConcreteDatasourcePlugin(entity=entity, runtime=runtime, icon=icon)
-
-        # Assert
-        assert plugin.entity == entity
-        assert plugin.runtime == runtime
-        assert plugin.icon == icon
-
-    def test_datasource_provider_type(self) -> None:
-        # Arrange
-        entity = datasource_entity("test_datasource")
-        runtime = DatasourceRuntime(tenant_id="tenant-1")
-        icon = "test-icon.png"
-        plugin = ConcreteDatasourcePlugin(entity=entity, runtime=runtime, icon=icon)
-
-        # Act
-        provider_type = plugin.datasource_provider_type()
-        # Call the base class method to ensure it's covered
-        base_provider_type = DatasourcePlugin.datasource_provider_type(plugin)
-
-        # Assert
-        assert provider_type == DatasourceProviderType.LOCAL_FILE
-        assert base_provider_type == DatasourceProviderType.LOCAL_FILE
+        assert DatasourcePlugin.datasource_provider_type(plugin) == DatasourceProviderType.LOCAL_FILE
 
     def test_fork_datasource_runtime(self) -> None:
         # Arrange

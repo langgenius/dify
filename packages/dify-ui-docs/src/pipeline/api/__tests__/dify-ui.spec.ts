@@ -44,7 +44,6 @@ describe('readModuleGraph', () => {
     )
 
     expect(dependencyFiles).toContain(entry)
-    expect(dependencyFiles).toContain(resolveDifyUiModule('input-group'))
     expect(dependencyFiles).toContain(resolveDifyUiModule('icon-button'))
     expect(dependencyFiles).toContain(resolveDifyUiModule('cn'))
     expect(dependencyFiles).toEqual(

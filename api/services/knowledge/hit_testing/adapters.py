@@ -8,6 +8,7 @@ from typing import Any, Protocol, TypedDict
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from core.app.file_access import (
     get_current_file_access_scope,
     grant_retriever_segment_access,
@@ -401,7 +402,17 @@ class DatasetHitTestingGateway:
             child_records = (
                 children.get(segment.id, []) if document.doc_form == IndexStructureType.PARENT_CHILD_INDEX else []
             )
-            attachments = files.get(segment.id, [])
+            bound_files = files.get(segment.id, [])
+            direct_files = [
+                attachment for attachment in bound_files if (segment.document_id, attachment.id) in image_scores
+            ]
+            summary_files = [
+                attachment
+                for attachment in bound_files
+                if pair in valid_summary_scores and (segment.document_id, attachment.id) not in image_scores
+            ]
+            available_slots = max(0, dify_config.SINGLE_CHUNK_ATTACHMENT_LIMIT - len(direct_files))
+            attachments = direct_files + sorted(summary_files, key=lambda attachment: attachment.id)[:available_slots]
             if document.doc_form == IndexStructureType.PARENT_CHILD_INDEX:
                 if not (child_records or attachments or pair in valid_summary_scores):
                     continue
@@ -416,7 +427,7 @@ class DatasetHitTestingGateway:
                     node_scores.get((segment.document_id, segment.index_node_id), 0.0) if segment.index_node_id else 0.0
                 )
                 score = valid_summary_scores.get(pair, node_score)
-            score = max([score] + [image_scores[attachment.document_id, attachment.id] for attachment in attachments])
+            score = max([score] + [image_scores[attachment.document_id, attachment.id] for attachment in direct_files])
             eligible_records.append(
                 (
                     score,

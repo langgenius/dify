@@ -22,10 +22,7 @@ const availableBlocksFilter = (nodeType: BlockEnum, inContainer?: boolean) => {
 
 export const useAvailableBlocks = (nodeType?: BlockEnum, inContainer?: boolean) => {
   const { nodes: availableNodes } = useNodesMetaData()
-  const availableNodesType = useMemo(
-    () => availableNodes.map((node) => node.metaData.type),
-    [availableNodes],
-  )
+  const availableNodesType = availableNodes.map((node) => node.metaData.type)
   const availablePrevBlocks = useMemo(() => {
     if (
       !nodeType ||

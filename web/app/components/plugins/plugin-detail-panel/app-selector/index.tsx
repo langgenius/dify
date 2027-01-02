@@ -1,10 +1,8 @@
-'use client'
-
 import type { AppPartial } from '@dify/contracts/api/console/apps/types.gen'
 import type { PopoverActions } from '@langgenius/dify-ui/popover'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import AppInputsPanel from './app-inputs-panel'
@@ -29,60 +27,55 @@ export function AppSelector({ value, disabled, onSelect }: AppSelectorProps) {
   const pickerActionsRef = useRef<PopoverActions>(null)
   const [selectedApp, setSelectedApp] = useState<AppPartial>()
   const { data } = useInfiniteQuery(appListOptions())
+  const appId = value?.app_id
+  const appInputs = value?.inputs
+  const appFiles = value?.files
+  const appPages = data?.pages
 
   const { data: selectedAppDetail } = useQuery(
     consoleQuery.apps.byAppId.get.queryOptions({
-      input: value?.app_id ? { params: { app_id: value.app_id } } : skipToken,
+      input: appId ? { params: { app_id: appId } } : skipToken,
     }),
   )
 
   const currentAppInfo = useMemo(() => {
-    if (!value?.app_id) return undefined
+    if (!appId) return undefined
 
     return (
       selectedAppDetail ||
-      (selectedApp?.id === value.app_id ? selectedApp : undefined) ||
-      data?.pages.flatMap((page) => page.data).find((app) => app.id === value.app_id)
+      (selectedApp?.id === appId ? selectedApp : undefined) ||
+      appPages?.flatMap((page) => page.data).find((app) => app.id === appId)
     )
-  }, [data?.pages, selectedApp, selectedAppDetail, value?.app_id])
+  }, [appPages, selectedApp, selectedAppDetail, appId])
 
-  const handleSelectApp = useCallback(
-    (app: AppPartial) => {
-      setSelectedApp(app)
-      pickerActionsRef.current?.close()
-      const shouldClearValue = app.id !== value?.app_id
+  const handleSelectApp = (app: AppPartial) => {
+    setSelectedApp(app)
+    pickerActionsRef.current?.close()
+    const shouldClearValue = app.id !== appId
 
-      onSelect({
-        app_id: app.id,
-        inputs: shouldClearValue ? {} : value?.inputs || {},
-        files: shouldClearValue ? [] : value?.files || [],
-      })
-    },
-    [onSelect, value?.app_id, value?.files, value?.inputs],
-  )
+    onSelect({
+      app_id: app.id,
+      inputs: shouldClearValue ? {} : appInputs || {},
+      files: shouldClearValue ? [] : appFiles || [],
+    })
+  }
 
-  const handleFormChange = useCallback(
-    (inputs: Record<string, unknown>) => {
-      const newFiles = inputs['#image#']
-      const nextInputs = { ...inputs }
-      delete nextInputs['#image#']
+  const handleFormChange = (inputs: Record<string, unknown>) => {
+    const newFiles = inputs['#image#']
+    const nextInputs = { ...inputs }
+    delete nextInputs['#image#']
 
-      onSelect({
-        app_id: value?.app_id || '',
-        inputs: nextInputs,
-        files: newFiles ? [newFiles] : value?.files || [],
-      })
-    },
-    [onSelect, value?.app_id, value?.files],
-  )
+    onSelect({
+      app_id: appId || '',
+      inputs: nextInputs,
+      files: newFiles ? [newFiles] : appFiles || [],
+    })
+  }
 
-  const formattedInputs = useMemo(
-    () => ({
-      ...value?.inputs,
-      ...(value?.files?.length ? { '#image#': value.files[0] } : {}),
-    }),
-    [value?.inputs, value?.files],
-  )
+  const formattedInputs = {
+    ...appInputs,
+    ...(appFiles?.length ? { '#image#': appFiles[0] } : {}),
+  }
 
   return (
     <Popover>

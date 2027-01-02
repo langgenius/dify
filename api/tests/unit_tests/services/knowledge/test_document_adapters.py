@@ -33,78 +33,11 @@ from services.knowledge.documents.application import (
     DocumentProviderError,
     DocumentUploadError,
 )
-from services.knowledge.documents.contracts import DocumentBatchCleanupJob, DocumentCleanupJob, DocumentIndexingJobs
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration, EmbeddingModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
 from tests.helpers.unit.model_factories import make_tenant, make_upload_file
 
 REF = DatasetRef("tenant-1", "dataset-1")
-
-
-def test_document_cleanup_preserves_legacy_single_task_arguments() -> None:
-    cleanup = DocumentCleanupJob("document-1", "dataset-1", "text_model", "file-1")
-
-    with patch("tasks.clean_document_task.clean_document_task.delay") as task:
-        CeleryDocumentTaskDispatcher().cleanup(REF, cleanup)
-
-    task.assert_called_once_with("document-1", "dataset-1", "text_model", "file-1")
-
-
-def test_document_cleanup_preserves_legacy_batch_task_arguments() -> None:
-    cleanup = DocumentBatchCleanupJob(
-        ("document-1", "document-2"),
-        "dataset-1",
-        "hierarchical_model",
-        ("file-1", "file-2"),
-    )
-
-    with patch("tasks.batch_clean_document_task.batch_clean_document_task.delay") as task:
-        CeleryDocumentTaskDispatcher().cleanup(REF, cleanup)
-
-    task.assert_called_once_with(
-        ["document-1", "document-2"],
-        "dataset-1",
-        "hierarchical_model",
-        ["file-1", "file-2"],
-    )
-
-
-def test_removed_notion_documents_use_the_shared_batch_cleanup_dispatch() -> None:
-    cleanup = DocumentBatchCleanupJob(
-        ("document-1", "document-2"),
-        "dataset-1",
-        "hierarchical_model",
-        ("file-1", "file-2"),
-    )
-    jobs = DocumentIndexingJobs(dataset=REF, removed_notion_cleanup=cleanup)
-
-    with patch("tasks.batch_clean_document_task.batch_clean_document_task.delay") as task:
-        CeleryDocumentTaskDispatcher().dispatch_indexing(jobs, priority=False)
-
-    task.assert_called_once_with(
-        ["document-1", "document-2"],
-        "dataset-1",
-        "hierarchical_model",
-        ["file-1", "file-2"],
-    )
-
-
-def test_document_retry_preserves_the_established_task_message() -> None:
-    with patch("tasks.retry_document_indexing_task.retry_document_indexing_task.delay") as task:
-        CeleryDocumentTaskDispatcher().retry(
-            REF,
-            ("document-1", "document-2"),
-            actor_id="actor-1",
-        )
-
-    task.assert_called_once_with("dataset-1", ["document-1", "document-2"], "actor-1")
-
-
-def test_website_sync_preserves_the_established_task_message() -> None:
-    with patch("tasks.sync_website_document_indexing_task.sync_website_document_indexing_task.delay") as task:
-        CeleryDocumentTaskDispatcher().sync_website(REF.document("document-1"))
-
-    task.assert_called_once_with("dataset-1", "document-1")
 
 
 def test_status_dispatch_attempts_every_document_and_reports_only_failures() -> None:

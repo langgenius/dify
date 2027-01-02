@@ -243,7 +243,8 @@ class TextToAudioPayload(BaseModel):
         default=None,
         description=(
             "Voice to use for text-to-speech. Available voices depend on the TTS provider configured for this app. "
-            "Omit to use the app's configured voice when available; that value is exposed by "
+            "TTS must be enabled. Omit the voice or send an empty string to use the app's configured voice. "
+            "The configured voice is exposed by "
             "[Get App Parameters](/api-reference/applications/get-app-parameters) as `text_to_speech.voice`."
         ),
     )

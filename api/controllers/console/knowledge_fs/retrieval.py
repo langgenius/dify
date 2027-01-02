@@ -281,6 +281,7 @@ class KnowledgeFSQueryStreamProxyApi(Resource):
     @console_ns.response(HTTPStatus.OK, "Agent Knowledge Base query event stream")
     @knowledge_fs_enabled
     def post(self):
+        """Validate the presented capability headers and query before forwarding a single stream request."""
         credentials = _stream_credentials()
         payload = knowledge_fs_body(KnowledgeFSAdmittedQueryRequest)
         with _retrieval_errors():
@@ -294,6 +295,9 @@ class KnowledgeFSQueryStreamProxyApi(Resource):
                     active_document_ids=tuple(payload.active_document_ids),
                     active_entity_ids=tuple(payload.active_entity_ids),
                     session_id=payload.session_id,
+                    filters=payload.filters.model_dump(mode="json", by_alias=True, exclude_none=True)
+                    if payload.filters is not None
+                    else None,
                 ),
             )
         return _stream_response(upstream)

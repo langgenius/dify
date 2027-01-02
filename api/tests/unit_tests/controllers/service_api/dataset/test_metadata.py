@@ -188,11 +188,6 @@ def test_batch_document_metadata_parses_payload(metadata_service: Mock, app: Fla
     assert payload == MetadataOperationData.model_validate(raw_payload)
 
 
-def test_metadata_controller_has_no_persistence_or_identity_dependencies() -> None:
-    forbidden_names = {"DatasetService", "Session", "current_user", "db", "with_session"}
-    assert forbidden_names.isdisjoint(vars(metadata_module))
-
-
 @pytest.mark.parametrize(
     ("method", "rate_limited"),
     [

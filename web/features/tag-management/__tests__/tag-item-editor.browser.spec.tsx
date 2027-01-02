@@ -165,23 +165,16 @@ it('removes an unbound tag from the real list without a success notification', a
 })
 
 it('keeps a pending deletion single-submission and removes the tag only after completion', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true })
-  try {
-    const pending = hold(fake.console.tags.byTagId.delete)
-    await renderEditor('0')
-    await remove().click()
-    await vi.advanceTimersByTimeAsync(200)
-    await expect.poll(() => fake.console.tags.byTagId.delete).toHaveBeenCalledOnce()
-    await expect.element(page.getByText('Frontend', { exact: true })).toBeVisible()
-    await remove().click()
-    await vi.advanceTimersByTimeAsync(200)
-    expect(fake.console.tags.byTagId.delete).toHaveBeenCalledOnce()
-    pending.release()
-    await expect.element(page.getByText('Frontend', { exact: true })).not.toBeInTheDocument()
-    await expect.element(page.getByText('Backend', { exact: true })).toBeVisible()
-  } finally {
-    vi.useRealTimers()
-  }
+  const pending = hold(fake.console.tags.byTagId.delete)
+  await renderEditor('0')
+  await remove().click()
+  await expect.poll(() => fake.console.tags.byTagId.delete).toHaveBeenCalledOnce()
+  await expect.element(page.getByText('Frontend', { exact: true })).toBeVisible()
+  await remove().click()
+  expect(fake.console.tags.byTagId.delete).toHaveBeenCalledOnce()
+  pending.release()
+  await expect.element(page.getByText('Frontend', { exact: true })).not.toBeInTheDocument()
+  await expect.element(page.getByText('Backend', { exact: true })).toBeVisible()
 })
 
 it('cancels a bound-tag deletion without changing the list and deletes after confirmation', async () => {
@@ -197,6 +190,22 @@ it('cancels a bound-tag deletion without changing the list and deletes after con
   await expect.element(confirmation()).not.toBeInTheDocument()
   await expect.element(page.getByText('Frontend', { exact: true })).not.toBeInTheDocument()
   await expect.element(page.getByText('Backend', { exact: true })).toBeVisible()
+})
+
+it('keeps bound-tag confirmation open and prevents dismissal while deletion is pending', async () => {
+  const pending = hold(fake.console.tags.byTagId.delete)
+  await renderEditor()
+  await remove().click()
+  const confirmButton = confirmation().getByRole('button', { name: 'common.operation.confirm' })
+  const cancelButton = confirmation().getByRole('button', { name: 'common.operation.cancel' })
+  await confirmButton.click()
+  await expect.poll(() => fake.console.tags.byTagId.delete).toHaveBeenCalledOnce()
+  await expect.element(cancelButton).toBeDisabled()
+  await userEvent.keyboard('{Escape}')
+  await expect.element(confirmation()).toBeVisible()
+  pending.release()
+  await expect.element(confirmation()).not.toBeInTheDocument()
+  await expect.element(page.getByText('Frontend', { exact: true })).not.toBeInTheDocument()
 })
 
 it('shows a deletion error and keeps both tags available', async () => {

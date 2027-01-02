@@ -8,12 +8,28 @@ be written straight into a draft workflow.
 """
 
 from enum import StrEnum
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal, NotRequired, Self, TypedDict
 
-from runtime_contracts.builder.string_enum import BuilderStringEnum
+from pydantic import GetCoreSchemaHandler
+from pydantic_core import CoreSchema, core_schema
 
 
-class WorkflowGraphMode(BuilderStringEnum):
+class _InlineStringEnum(StrEnum):
+    """Keep DTO string choices inline in JSON Schema and serialized as plain strings."""
+
+    @classmethod
+    def __get_pydantic_core_schema__(
+        cls: type[Self], _source_type: type[Self], _handler: GetCoreSchemaHandler
+    ) -> CoreSchema:
+        choices = core_schema.literal_schema([member.value for member in cls])
+        return core_schema.no_info_after_validator_function(
+            cls,
+            choices,
+            serialization=core_schema.plain_serializer_function_ser_schema(str, return_schema=choices),
+        )
+
+
+class WorkflowGraphMode(_InlineStringEnum):
     WORKFLOW = "workflow"
     ADVANCED_CHAT = "advanced-chat"
 

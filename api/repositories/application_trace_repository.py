@@ -130,6 +130,8 @@ def _aggregate(
         session_id=row.session_id,
         capture_content=row.capture_content,
         capture_agent=row.capture_agent,
+        call_capture_enabled=row.call_capture_enabled,
+        call_capture_content=row.call_capture_content,
         state=TraceRunState(row.state),
         outer_trace=dict(row.outer_trace) if row.outer_trace is not None else None,
         span_count=row.span_count,
@@ -169,6 +171,8 @@ def _new_row(run: TraceRunAgg) -> ApplicationTraceRun:
         session_id=run.session_id,
         capture_content=run.capture_content,
         capture_agent=run.capture_agent,
+        call_capture_enabled=run.call_capture_enabled,
+        call_capture_content=run.call_capture_content,
         state=run.state,
         error_code=run.error_code,
         terminal_at=run.terminal_at,
@@ -208,6 +212,7 @@ def _invocation(row: ApplicationTraceInvocation) -> TraceInvocation:
         attempt=row.attempt,
         finalized=row.finalized,
         finalized_at=row.finalized_at,
+        agent_call_id=row.agent_call_id,
     )
 
 
@@ -480,6 +485,7 @@ class ApplicationTraceRepository(TraceRunRepository, TraceRunQuery, TraceSourceQ
                             attempt=invocation.attempt,
                             finalized=invocation.finalized,
                             finalized_at=invocation.finalized_at,
+                            agent_call_id=invocation.agent_call_id,
                         )
                     )
                 elif stored.finalized != invocation.finalized:

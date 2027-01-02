@@ -19,6 +19,7 @@ export type PluginAuthProps = {
   className?: string
   showAuthorizationTabs?: boolean
   endUserAuthEnabled?: boolean
+  showAppUserAuth?: boolean
   readOnly?: boolean
   authorizationTab?: AuthorizationTab
   onAuthorizationTabChange?: (tab: AuthorizationTab) => void
@@ -37,6 +38,7 @@ const PluginAuth = ({
   className,
   showAuthorizationTabs = false,
   endUserAuthEnabled = true,
+  showAppUserAuth = true,
   readOnly = false,
   authorizationTab,
   onAuthorizationTabChange,
@@ -129,13 +131,17 @@ const PluginAuth = ({
           >
             {t(($) => $['auth.workspaceAuth'], { ns: 'plugin' })}
           </TabsTab>
-          <TabsTab
-            value="app-user-auth"
-            disabled={authorization.isLoading || (readOnly && authorizationTab !== 'app-user-auth')}
-            className={authorizationTabClassName}
-          >
-            {t(($) => $['auth.appUserAuth'], { ns: 'plugin' })}
-          </TabsTab>
+          {showAppUserAuth && (
+            <TabsTab
+              value="app-user-auth"
+              disabled={
+                authorization.isLoading || (readOnly && authorizationTab !== 'app-user-auth')
+              }
+              className={authorizationTabClassName}
+            >
+              {t(($) => $['auth.appUserAuth'], { ns: 'plugin' })}
+            </TabsTab>
+          )}
           <TabsTab
             value="reuse-from-node"
             disabled={readOnly && authorizationTab !== 'reuse-from-node'}
@@ -148,27 +154,29 @@ const PluginAuth = ({
       <TabsPanel value="workspace-auth" className={cn('px-4 py-2', className)}>
         {workspaceAuthorization}
       </TabsPanel>
-      <TabsPanel
-        value="app-user-auth"
-        keepMounted
-        className="px-4 py-2 data-hidden:hidden"
-        render={(props, { hidden }) => (
-          <div {...props}>
-            {!authorization.isLoading && (
-              <AppUserAuth
-                pluginPayload={pluginPayload}
-                authorization={authorization}
-                active={!hidden}
-                readOnly={readOnly}
-                key={`${pluginPayload.category}/${pluginPayload.provider}/${authorization.canOAuth}/${authorization.canApiKey}`}
-                providerName={nodeAuth?.providerName}
-                value={appUserAuth?.draft}
-                onChange={appUserAuth?.onChange}
-              />
-            )}
-          </div>
-        )}
-      />
+      {showAppUserAuth && (
+        <TabsPanel
+          value="app-user-auth"
+          keepMounted
+          className="px-4 py-2 data-hidden:hidden"
+          render={(props, { hidden }) => (
+            <div {...props}>
+              {!authorization.isLoading && (
+                <AppUserAuth
+                  pluginPayload={pluginPayload}
+                  authorization={authorization}
+                  active={!hidden}
+                  readOnly={readOnly}
+                  key={`${pluginPayload.category}/${pluginPayload.provider}/${authorization.canOAuth}/${authorization.canApiKey}`}
+                  providerName={nodeAuth?.providerName}
+                  value={appUserAuth?.draft}
+                  onChange={appUserAuth?.onChange}
+                />
+              )}
+            </div>
+          )}
+        />
+      )}
       <TabsPanel value="reuse-from-node" className="px-4 py-2">
         <ReuseFromNode {...reuseFromNode} readOnly={readOnly} />
       </TabsPanel>

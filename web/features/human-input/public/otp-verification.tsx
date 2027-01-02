@@ -106,7 +106,7 @@ const OtpVerification = ({
               })}
             </div>
             <Button
-              size="small"
+              size="sm"
               variant="ghost"
               loading={requesting}
               disabled={submitting || secondsUntilResend > 0}
@@ -122,7 +122,7 @@ const OtpVerification = ({
           </>
         ) : (
           <Button
-            size="small"
+            size="sm"
             loading={requesting}
             disabled={submitting}
             onClick={() => {

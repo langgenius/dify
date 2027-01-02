@@ -182,6 +182,7 @@ class ExternalAgentOperationResponse(ResponseModel):
 
 
 class ExternalAgentAppReferenceResponse(ResponseModel):
+    agent_id: str | None = None
     app_id: str
     name: str
     mode: str

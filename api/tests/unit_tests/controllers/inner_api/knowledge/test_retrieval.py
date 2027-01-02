@@ -68,10 +68,20 @@ class _NoLimits:
         pass
 
 
-@pytest.fixture
-def inner_api_app(sqlite_session_factory: sessionmaker[Session]) -> Flask:
+@pytest.fixture(scope="module")
+def _inner_retrieval_app() -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True
+    app.register_blueprint(inner_api_bp)
+    return app
+
+
+@pytest.fixture
+def inner_api_app(
+    _inner_retrieval_app: Flask,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Flask:
     services = create_autospec(ApplicationServices, instance=True)
     services.knowledge = create_autospec(KnowledgeServices, instance=True)
     external_retrieval = ExternalDatasetRetrievalService(
@@ -93,9 +103,8 @@ def inner_api_app(sqlite_session_factory: sessionmaker[Session]) -> Flask:
             limits=_NoLimits(),
         ),
     )
-    app.extensions["application_services"] = services
-    app.register_blueprint(inner_api_bp)
-    return app
+    monkeypatch.setitem(_inner_retrieval_app.extensions, "application_services", services)
+    return _inner_retrieval_app
 
 
 def _headers(api_key: str | None = "inner-key") -> dict[str, str]:

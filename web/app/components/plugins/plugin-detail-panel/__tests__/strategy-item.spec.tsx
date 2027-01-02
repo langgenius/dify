@@ -7,7 +7,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { normalizeInstalledPluginDetail } from '@/service/use-plugins'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import AgentStrategyList from '../agent-strategy-list'
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }))

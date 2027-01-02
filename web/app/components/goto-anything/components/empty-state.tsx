@@ -1,7 +1,6 @@
-'use client'
-
 import type { ScopeSelection } from '../command-options'
 import { useTranslation } from 'react-i18next'
+import { getErrorMessage } from '@/utils/error-message'
 
 const noResultsKeys: Partial<
   Record<
@@ -48,7 +47,7 @@ export function EmptyState({ variant, scope, error }: EmptyStateProps) {
               : t(($) => $['gotoAnything.searchTemporarilyUnavailable'], { ns: 'app' })}
           </div>
           <div className="mt-1 text-xs text-text-quaternary">
-            {error?.message ||
+            {getErrorMessage(error) ??
               t(($) => $['gotoAnything.servicesUnavailableMessage'], { ns: 'app' })}
           </div>
         </div>

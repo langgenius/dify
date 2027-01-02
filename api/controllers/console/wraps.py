@@ -191,6 +191,19 @@ def evaluation_edition_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     return decorated
 
 
+def workflow_point_and_talk_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Run the view only when Point and Talk is enabled on this deployment, or return 404."""
+
+    @wraps(view)
+    def decorated(*args: P.args, **kwargs: P.kwargs):
+        if not FeatureService.is_workflow_point_and_talk_enabled():
+            abort(404)
+
+        return view(*args, **kwargs)
+
+    return decorated
+
+
 def evaluation_paid_plan_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     """Admit an authenticated Evaluation request only when the workspace may use Evaluation.
 
@@ -657,6 +670,11 @@ def validate_request[M: BaseModel](model: type[M]) -> M:
     else:
         raw = request.get_json(silent=True) or {}
 
+    return validate_payload(model, raw)
+
+
+def validate_payload[M: BaseModel](model: type[M], raw: object) -> M:
+    """Serialize only public validation details for request data."""
     try:
         return model.model_validate(raw)
     except ValidationError as exc:

@@ -1,4 +1,4 @@
-import type { fileUpload } from './utils'
+import type { fileUpload } from './file-upload'
 import { createContext, use } from 'react'
 
 /** The surface owns upload authorization; local failures use the supplied callbacks. */

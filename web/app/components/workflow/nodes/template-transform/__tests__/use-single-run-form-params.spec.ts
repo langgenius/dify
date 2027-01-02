@@ -44,7 +44,6 @@ describe('template-transform/use-single-run-form-params', () => {
           ],
         }),
         runInputData: { input_text: 'hello' },
-        runInputDataRef: { current: {} },
         getInputVars: () => [],
         setRunInputData,
         toVarInputs: () => varInputs,

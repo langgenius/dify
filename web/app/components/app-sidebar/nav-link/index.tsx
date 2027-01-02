@@ -1,10 +1,8 @@
-'use client'
 import type { ComponentProps } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { memo } from 'react'
-import Link from '@/next/link'
-import { useSelectedLayoutSegment } from '@/next/navigation'
+import { Link } from 'react-router'
 
 type LinkNavigationEventProps = Pick<
   ComponentProps<typeof Link>,
@@ -42,21 +40,12 @@ const NavLink = ({
   onFocus,
   onBlur,
 }: NavLinkProps) => {
-  const segment = useSelectedLayoutSegment()
-  const formatSegment = (value?: string | null) => {
-    const res = value?.toLowerCase()
-
-    return !pathname && res === 'annotations' ? 'logs' : res
-  }
-  const formattedSegment = formatSegment(
-    pathname ? pathname.split('/').filter(Boolean).pop() : segment,
-  )
-  const isActive =
-    active ?? (href ? href.toLowerCase().split('/')?.pop() === formattedSegment : false)
+  const currentSegment = pathname?.split('/').filter(Boolean).pop()?.toLowerCase()
+  const isActive = active ?? (!!href && href.toLowerCase().split('/').pop() === currentSegment)
   const iconClassName = isActive ? iconMap.selected : iconMap.normal
 
   const isCollapsed = mode !== 'expand'
-  const borderClassName = 'border-t-[0.75px] border-r-[0.25px] border-b-[0.25px] border-l-[0.75px]'
+  const borderClassName = 'border-t-[0.75px] border-e-[0.25px] border-b-[0.25px] border-s-[0.75px]'
   const linkClassName = cn(
     borderClassName,
     isActive
@@ -140,7 +129,7 @@ const NavLink = ({
   return (
     <Link
       key={name}
-      href={href}
+      to={href}
       className={linkClassName}
       title={mode === 'collapse' ? name : ''}
       onPointerEnter={onPointerEnter}

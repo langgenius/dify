@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { VAR_ITEM_TEMPLATE_IN_PIPELINE } from '@/config'
 import { PipelineInputVarType } from '@/models/pipeline'

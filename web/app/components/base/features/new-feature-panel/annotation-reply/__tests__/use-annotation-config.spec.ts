@@ -1,7 +1,7 @@
 import type { AnnotationReplyConfig } from '@/models/debug'
 import { act } from '@testing-library/react'
 import { useState } from 'react'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import useAnnotationConfig from '../use-annotation-config'
 
 const { queryAnnotationJobStatus, updateAnnotationStatus } = vi.hoisted(() => ({

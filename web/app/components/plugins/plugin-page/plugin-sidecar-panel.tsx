@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { PopoverClose, PopoverTitle } from '@langgenius/dify-ui/popover'

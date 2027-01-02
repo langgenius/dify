@@ -1,4 +1,3 @@
-'use client'
 import type { RetrievalConfig } from '@/types/app'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { memo } from 'react'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppMode } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
 import { Badge } from '@langgenius/dify-ui/badge'

@@ -17,11 +17,10 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
-import { TextLink } from '@/app/components/base/text-link'
 import { describeRequestError } from '@/service/request-error-message'
-import { downloadUrl } from '@/utils/download'
+import { useLogExportDownload } from './download'
 import { LogExportProgressBar } from './progress-bar'
 import { useLogExportProgressNotification } from './result-state'
 import {
@@ -30,7 +29,6 @@ import {
   useLogExportProgressDisplay,
   useLogExportProgressRefetchInterval,
 } from './use-log-export'
-import { LOG_EXPORT_AUTO_DOWNLOAD_PARAM } from './utils'
 
 type LogExportRetry = {
   pending: boolean
@@ -43,23 +41,23 @@ type LogExportRetry = {
 export function LogExportProgress<TParams extends { task_id: string }, TError>({
   kind,
   targetId,
+  workspaceId,
   byTaskId,
   params,
   open,
   appName,
   initialTask,
-  fileUrl,
   cancellation,
   retryExport,
 }: {
   kind: LogExportKind
   targetId: string
+  workspaceId?: string
   byTaskId: LogExportTaskProcedures<TParams, TError>
   params: TParams
   open: boolean
   appName: string
   initialTask: LogExportTaskStatus
-  fileUrl?: string
   cancellation: { forTask: (params: TParams) => LogExportCancellation }
   retryExport?: LogExportRetry
 }) {
@@ -76,7 +74,7 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
     }),
   )
   const downloadedTaskIdRef = useRef<string | null>(null)
-  const downloadFrameName = `log-export-${useId()}`
+  const { download, pending: downloading } = useLogExportDownload()
   const taskId = params.task_id
   useLogExportProgressNotification({
     kind,
@@ -96,15 +94,10 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
     statusQuery.data.status === 'ready'
 
   useEffect(() => {
-    if (!shouldDownload || !fileUrl || downloadedTaskIdRef.current === taskId) return
+    if (!shouldDownload || !workspaceId || downloadedTaskIdRef.current === taskId) return
     downloadedTaskIdRef.current = taskId
-    downloadUrl({
-      url: `${fileUrl}?${LOG_EXPORT_AUTO_DOWNLOAD_PARAM}=1`,
-      target: downloadFrameName,
-      // noopener would open a new context instead of using the named frame.
-      rel: '',
-    })
-  }, [shouldDownload, taskId, fileUrl, downloadFrameName])
+    void download({ kind, workspaceId, appId: targetId, taskId }, { silent: true })
+  }, [shouldDownload, taskId, kind, workspaceId, targetId, download])
 
   const emailMutation = useMutation(byTaskId.put.mutationOptions({ meta: { errorToast: false } }))
   const emailNotification = useLogExportEmailNotification({
@@ -120,8 +113,14 @@ export function LogExportProgress<TParams extends { task_id: string }, TError>({
       appName={appName}
       task={statusQuery.data}
       statusError={statusQuery.isError ? statusQuery.error : null}
-      fileUrl={fileUrl}
-      downloadFrameName={downloadFrameName}
+      downloading={downloading}
+      onDownload={
+        workspaceId
+          ? () => {
+              void download({ kind, workspaceId, appId: targetId, taskId })
+            }
+          : undefined
+      }
       emailNotification={emailNotification}
       cancellation={cancellation.forTask(params)}
       retryExport={retryExport}
@@ -136,8 +135,8 @@ function LogExportProgressContent({
   appName,
   task,
   statusError,
-  fileUrl,
-  downloadFrameName,
+  downloading,
+  onDownload,
   emailNotification,
   cancellation,
   retryExport,
@@ -146,8 +145,8 @@ function LogExportProgressContent({
   appName: string
   task: LogExportTaskStatus | undefined
   statusError: unknown
-  fileUrl?: string
-  downloadFrameName: string
+  downloading: boolean
+  onDownload?: () => void
   emailNotification?: LogExportEmailNotification
   cancellation: LogExportCancellation
   retryExport?: LogExportRetry
@@ -217,12 +216,6 @@ function LogExportProgressContent({
 
   return (
     <>
-      <iframe
-        hidden
-        title={title}
-        name={downloadFrameName}
-        sandbox="allow-same-origin allow-downloads"
-      />
       <DialogHeader>
         <DialogTitle ref={titleRef} tabIndex={-1}>
           {title}
@@ -269,12 +262,21 @@ function LogExportProgressContent({
             {t(($) => $['export.retryDescription'], { ns: 'appLog' })}
           </p>
         )}
-        {ready && fileUrl && (
+        {ready && onDownload && (
           <p className="system-sm-regular text-text-tertiary">
             <Trans
               ns="appLog"
               i18nKey={($) => $['export.progressDownloadAgain']}
-              components={{ download: <TextLink href={fileUrl} /> }}
+              components={{
+                download: (
+                  <button
+                    type="button"
+                    aria-disabled={downloading || undefined}
+                    onClick={onDownload}
+                    className="rounded-sm text-text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  />
+                ),
+              }}
             />
           </p>
         )}

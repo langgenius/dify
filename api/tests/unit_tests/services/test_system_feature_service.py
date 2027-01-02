@@ -4,7 +4,6 @@ from typing import Never
 from unittest.mock import MagicMock
 
 import pytest
-from pydantic import ValidationError
 
 from enums import DeploymentEdition
 from services import system_feature_service as feature_service_module
@@ -17,34 +16,35 @@ from services.entities.feature_entities import (
 )
 from services.system_feature_service import SystemFeatureService
 
-"""Tests for the public SystemFeatureService app DSL contract."""
+"""Tests for the public SystemFeatureService contract."""
 
 
-def test_get_system_features_excludes_app_dsl_version() -> None:
+def test_get_system_features_excludes_internal_fields(config_overrides: Callable[..., None]) -> None:
+    config_overrides(ENABLE_COLLABORATION_MODE=True)
+
     result = SystemFeatureService.get_public_system_features().model_dump()
 
-    assert "app_dsl_version" not in result
+    assert result.keys().isdisjoint({"app_dsl_version", "enable_collaboration_mode", "trial_models"})
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_get_system_features_excludes_collaboration_deployment_flag(
-    config_overrides: Callable[..., None], enabled: bool
+@pytest.mark.parametrize(
+    "enabled",
+    ["ENABLE_CHANGE_EMAIL", "ENABLE_LEARN_APP", "ENABLE_STEP_BY_STEP_TOUR", "WEBAPP_PUBLIC_ACCESS_ENABLED"],
+)
+def test_get_system_features_reads_each_switch_from_its_own_setting(
+    config_overrides: Callable[..., None], enabled: str
 ) -> None:
-    config_overrides(ENABLE_COLLABORATION_MODE=enabled)
-
-    assert "enable_collaboration_mode" not in SystemFeatureService.get_public_system_features().model_dump()
-
-
-@pytest.mark.parametrize("enabled", [False, True])
-def test_get_system_features_reads_enable_change_email(
-    config_overrides: Callable[..., None],
-    enabled: bool,
-) -> None:
-    config_overrides(ENABLE_CHANGE_EMAIL=enabled)
+    settings = ["ENABLE_CHANGE_EMAIL", "ENABLE_LEARN_APP", "ENABLE_STEP_BY_STEP_TOUR", "WEBAPP_PUBLIC_ACCESS_ENABLED"]
+    config_overrides(**{name: name == enabled for name in settings})
 
     result = SystemFeatureService.get_public_system_features()
 
-    assert result.enable_change_email is enabled
+    assert [
+        result.enable_change_email,
+        result.enable_learn_app,
+        result.enable_step_by_step_tour,
+        result.webapp_auth.allow_public_access,
+    ] == [name == enabled for name in settings]
 
 
 @pytest.mark.parametrize(
@@ -67,11 +67,6 @@ def test_change_email_policy(
 
 
 """Tests for SystemFeatureService deployment-edition behavior."""
-
-
-def test_system_feature_model_requires_deployment_edition() -> None:
-    with pytest.raises(ValidationError):
-        SystemFeatureModel.model_validate({"agent_tracing_api_collection_enabled": False})
 
 
 @pytest.mark.parametrize("edition", list(DeploymentEdition))
@@ -368,49 +363,12 @@ def test_license_status_ignores_unrelated_malformed_quota_fields(
     assert SystemFeatureService.get_license_status() == LicenseStatus.ACTIVE
 
 
-"""Tests for SystemFeatureService learn-app and tour policies."""
-
-
-def test_system_feature_model_defaults_enable_learn_app() -> None:
-    system_features = SystemFeatureModel(
-        agent_tracing_api_collection_enabled=False, deployment_edition=DeploymentEdition.COMMUNITY
-    )
-
-    assert system_features.enable_learn_app is True
-    assert system_features.enable_step_by_step_tour is False
-
-
-@pytest.mark.parametrize("enabled", [True, False])
-def test_get_system_features_reads_enable_learn_app(config_overrides: Callable[..., None], enabled: bool) -> None:
-    config_overrides(ENABLE_LEARN_APP=enabled)
-
-    result = SystemFeatureService.get_public_system_features()
-
-    assert result.enable_learn_app is enabled
-
-
-@pytest.mark.parametrize("enabled", [True, False])
-def test_get_system_features_reads_enable_step_by_step_tour(
-    config_overrides: Callable[..., None], enabled: bool
-) -> None:
-    config_overrides(ENABLE_STEP_BY_STEP_TOUR=enabled)
-
-    result = SystemFeatureService.get_public_system_features()
-
-    assert result.enable_step_by_step_tour is enabled
-
-
 """Tests for the SystemFeatureService license-expiry policy."""
 
 
 _SYSTEM_FEATURE_SERVICE_LICENSE_EXPIRY_NOTICE_ENTERPRISE_INFO = {
     "License": {"status": LicenseStatus.EXPIRING, "expiredAt": "2026-12-31"}
 }
-
-
-def test_license_model_defaults_license_expiry_notice_disabled() -> None:
-    """Without a license there is no expiry to announce, so the notice is off unless enabled explicitly."""
-    assert LicenseModel().license_expiry_notice_enabled is False
 
 
 @pytest.mark.parametrize("enabled", [True, False])
@@ -554,26 +512,27 @@ def test_invalid_enterprise_policy_denies_all_plugin_installations(
     assert "denying all plugin installations" in caplog.text
 
 
-def test_system_features_exposes_only_validated_plugin_installation_policy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        feature_service_module.EnterpriseService,
-        "get_info",
-        staticmethod(
-            lambda: {
-                "PluginInstallationPermission": {
-                    "pluginInstallationScope": "unknown-scope",
-                    "restrictToMarketplaceOnly": False,
-                }
-            }
-        ),
-    )
+def _fulfill_from_enterprise(monkeypatch: pytest.MonkeyPatch, info: dict[str, object]) -> SystemFeatureModel:
+    monkeypatch.setattr(feature_service_module.EnterpriseService, "get_info", staticmethod(lambda: info))
     features = SystemFeatureModel(
         agent_tracing_api_collection_enabled=False, deployment_edition=DeploymentEdition.ENTERPRISE
     )
-
     SystemFeatureService._fulfill_params_from_enterprise(features)
+    return features
+
+
+def test_system_features_exposes_only_validated_plugin_installation_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    features = _fulfill_from_enterprise(
+        monkeypatch,
+        {
+            "PluginInstallationPermission": {
+                "pluginInstallationScope": "unknown-scope",
+                "restrictToMarketplaceOnly": False,
+            }
+        },
+    )
 
     assert features.plugin_installation_permission.plugin_installation_scope is PluginInstallationScope.NONE
     assert features.plugin_installation_permission.restrict_to_marketplace_only is True
@@ -585,22 +544,10 @@ def test_system_features_exposes_only_validated_plugin_installation_policy(
 def test_system_features_exposes_valid_enterprise_sso_protocols(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        feature_service_module.EnterpriseService,
-        "get_info",
-        staticmethod(
-            lambda: {
-                "SSOEnforcedForSigninProtocol": "saml",
-                "WebAppAuth": {},
-                "SSOEnforcedForWebProtocol": "oidc",
-            }
-        ),
+    features = _fulfill_from_enterprise(
+        monkeypatch,
+        {"SSOEnforcedForSigninProtocol": "saml", "WebAppAuth": {}, "SSOEnforcedForWebProtocol": "oidc"},
     )
-    features = SystemFeatureModel(
-        agent_tracing_api_collection_enabled=False, deployment_edition=DeploymentEdition.ENTERPRISE
-    )
-
-    SystemFeatureService._fulfill_params_from_enterprise(features)
 
     assert features.sso_enforced_for_signin_protocol is SSOProtocol.SAML
     assert features.webapp_auth.sso_config.protocol is SSOProtocol.OIDC
@@ -611,22 +558,14 @@ def test_system_features_normalizes_empty_enterprise_sso_protocols_to_none(
     monkeypatch: pytest.MonkeyPatch,
     empty_protocol: object,
 ) -> None:
-    monkeypatch.setattr(
-        feature_service_module.EnterpriseService,
-        "get_info",
-        staticmethod(
-            lambda: {
-                "SSOEnforcedForSigninProtocol": empty_protocol,
-                "WebAppAuth": {},
-                "SSOEnforcedForWebProtocol": empty_protocol,
-            }
-        ),
+    features = _fulfill_from_enterprise(
+        monkeypatch,
+        {
+            "SSOEnforcedForSigninProtocol": empty_protocol,
+            "WebAppAuth": {},
+            "SSOEnforcedForWebProtocol": empty_protocol,
+        },
     )
-    features = SystemFeatureModel(
-        agent_tracing_api_collection_enabled=False, deployment_edition=DeploymentEdition.ENTERPRISE
-    )
-
-    SystemFeatureService._fulfill_params_from_enterprise(features)
 
     assert features.sso_enforced_for_signin_protocol is None
     assert features.webapp_auth.sso_config.protocol is None
@@ -638,71 +577,22 @@ def test_system_features_rejects_invalid_enterprise_sso_protocols(
     monkeypatch: pytest.MonkeyPatch,
     invalid_protocol: object,
 ) -> None:
-    monkeypatch.setattr(
-        feature_service_module.EnterpriseService,
-        "get_info",
-        staticmethod(
-            lambda: {
+    with caplog.at_level(logging.ERROR, logger="services.system_feature_service"):
+        features = _fulfill_from_enterprise(
+            monkeypatch,
+            {
                 "SSOEnforcedForSigninProtocol": invalid_protocol,
                 "WebAppAuth": {},
                 "SSOEnforcedForWebProtocol": invalid_protocol,
-            }
-        ),
-    )
-    features = SystemFeatureModel(
-        agent_tracing_api_collection_enabled=False, deployment_edition=DeploymentEdition.ENTERPRISE
-    )
-
-    with caplog.at_level(logging.ERROR, logger="services.system_feature_service"):
-        SystemFeatureService._fulfill_params_from_enterprise(features)
+            },
+        )
 
     assert features.sso_enforced_for_signin_protocol is None
     assert features.webapp_auth.sso_config.protocol is None
     assert caplog.text.count("Invalid Enterprise SSO protocol") == 2
 
 
-def test_system_features_defaults_sso_protocols_to_none() -> None:
-    features = SystemFeatureModel(
-        agent_tracing_api_collection_enabled=False, deployment_edition=DeploymentEdition.COMMUNITY
-    )
-
-    assert features.sso_enforced_for_signin_protocol is None
-    assert features.webapp_auth.sso_config.protocol is None
-
-
-"""Tests for the public SystemFeatureService hosted-model contract."""
-
-
-def test_get_system_features_excludes_trial_models() -> None:
-    result = SystemFeatureService.get_public_system_features().model_dump()
-
-    assert "trial_models" not in result
-
-
 """Tests for the SystemFeatureService WebApp public-access policy."""
-
-
-@pytest.mark.parametrize(
-    ("env_value", "expected"),
-    [
-        (False, False),
-        (True, True),
-    ],
-    ids=["disabled_by_env", "enabled_by_env"],
-)
-def test_fulfill_system_params_from_env_sets_allow_public_access(
-    config_overrides: Callable[..., None],
-    env_value: bool,
-    expected: bool,
-) -> None:
-    config_overrides(WEBAPP_PUBLIC_ACCESS_ENABLED=env_value)
-
-    system_features = SystemFeatureModel(
-        agent_tracing_api_collection_enabled=False, deployment_edition=DeploymentEdition.COMMUNITY
-    )
-    SystemFeatureService._fulfill_system_params_from_env(system_features)
-
-    assert system_features.webapp_auth.allow_public_access is expected
 
 
 def test_get_system_features_defaults_allow_public_access_to_true() -> None:

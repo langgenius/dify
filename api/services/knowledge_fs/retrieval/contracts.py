@@ -199,6 +199,8 @@ class AdmittedQuery:
     active_document_ids: tuple[str, ...]
     active_entity_ids: tuple[str, ...]
     session_id: str | None
+    # The transport validates the filters and supplies only public wire keys. None omits the field.
+    filters: FreeFormObject | None
 
 
 @dataclass(frozen=True, slots=True)

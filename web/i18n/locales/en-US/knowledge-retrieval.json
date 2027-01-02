@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Quality",
   "retrievalTest.queryImages": "Query images",
   "retrievalTest.queryPlaceholder": "Enter a query to test retrieval…",
+  "retrievalTest.recordCount": "Chunks retrieved ({{count}})",
   "retrievalTest.recordSummary": "{{count}} chunks in {{duration}}",
   "retrievalTest.records": "Records",
   "retrievalTest.removeImage": "Remove {{name}}",

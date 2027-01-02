@@ -1,4 +1,3 @@
-'use client'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { useTranslation } from 'react-i18next'
 import { IndexingType } from '@/models/datasets'

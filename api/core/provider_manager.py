@@ -23,7 +23,6 @@ from core.entities.provider_entities import (
     CustomProviderConfiguration,
     ModelLoadBalancingConfiguration,
     ModelSettings,
-    ProviderQuotaType,
     QuotaConfiguration,
     QuotaUnit,
     SystemConfiguration,
@@ -35,6 +34,7 @@ from core.helper.position_helper import is_filtered
 from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration
 from enums import DeploymentEdition
+from enums.provider import ProviderQuotaType
 from extensions import ext_hosting_provider
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.model_entities import ModelType

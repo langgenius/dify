@@ -75,6 +75,9 @@ async function renderPoliciesSettings(width = 320) {
     </QueryClientTestProvider>,
   )
   await expect.element(screen.getByRole('table', { name: 'IP Policies' })).toBeVisible()
+  await expect
+    .element(screen.getByRole('table', { name: 'IP Policies' }))
+    .not.toHaveAttribute('aria-busy')
   return { screen, queryClient, groups, fake }
 }
 

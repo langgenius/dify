@@ -34,7 +34,7 @@ export function AgentBlockItem({
         render={
           <Button
             variant="ghost"
-            size="medium"
+            size="md"
             className="w-full justify-start gap-0 px-3 text-start data-popup-open:bg-state-base-hover"
           />
         }

@@ -12,24 +12,24 @@ export function statusDotTypeContracts(spanRef: React.Ref<HTMLSpanElement>) {
     'success' | 'warning' | 'error' | 'normal' | 'disabled'
   >()
   expectTypeOf<NonNullable<StatusDotProps['status']>>().toEqualTypeOf<StatusDotStatus>()
-  expectTypeOf<NonNullable<StatusDotProps['size']>>().toEqualTypeOf<'small' | 'medium'>()
-  expectTypeOf<NonNullable<StatusDotSkeletonProps['size']>>().toEqualTypeOf<'small' | 'medium'>()
+  expectTypeOf<NonNullable<StatusDotProps['size']>>().toEqualTypeOf<'sm' | 'md'>()
+  expectTypeOf<NonNullable<StatusDotSkeletonProps['size']>>().toEqualTypeOf<'sm' | 'md'>()
 
   const validDots = [
     <StatusDot key="default" ref={spanRef} className="shrink-0" data-testid="dot" />,
-    <StatusDot key="success" status="success" size="small" />,
-    <StatusDot key="warning" status="warning" size="medium" />,
-    <StatusDot key="error" status="error" size="small" />,
-    <StatusDot key="normal" status="normal" size="medium" />,
+    <StatusDot key="success" status="success" size="sm" />,
+    <StatusDot key="warning" status="warning" size="md" />,
+    <StatusDot key="error" status="error" size="sm" />,
+    <StatusDot key="normal" status="normal" size="md" />,
     <StatusDot key="disabled" status="disabled" />,
     <StatusDotSkeleton
       key="skeleton-small"
       ref={spanRef}
-      size="small"
+      size="sm"
       className="shrink-0"
       data-testid="skeleton"
     />,
-    <StatusDotSkeleton key="skeleton-medium" size="medium" />,
+    <StatusDotSkeleton key="skeleton-medium" size="md" />,
   ]
 
   // @ts-expect-error StatusDot is decorative and does not accept children.
@@ -77,12 +77,12 @@ export function statusDotTypeContracts(spanRef: React.Ref<HTMLSpanElement>) {
   // @ts-expect-error size does not accept null.
   const nullDotSize = <StatusDot size={null} />
   // @ts-expect-error Only defined size tokens are allowed.
-  const invalidDotSize = <StatusDot size="large" />
+  const invalidDotSize = <StatusDot size="lg" />
 
   // @ts-expect-error size does not accept null.
   const nullSkeletonSize = <StatusDotSkeleton size={null} />
   // @ts-expect-error Only defined size tokens are allowed.
-  const invalidSkeletonSize = <StatusDotSkeleton size="large" />
+  const invalidSkeletonSize = <StatusDotSkeleton size="lg" />
   // @ts-expect-error StatusDotSkeleton does not accept a status variant.
   const skeletonStatus = <StatusDotSkeleton status="success" />
 

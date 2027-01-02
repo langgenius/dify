@@ -125,6 +125,7 @@ class ExternalOrigin(StrEnum):
     NODE_DEBUG = "node_debug"
     WORKFLOW_DEBUG = "workflow_debug"
     OVERVIEW_TEST = "overview_test"
+    AGENT_CALL = "agent_call"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -262,6 +263,7 @@ class ExternalAssetAppReference:
     name: str
     mode: str
     node_ids: tuple[str, ...]
+    agent_id: str | None = None
     icon_type: str | None
     icon: str | None
     icon_background: str | None
@@ -430,7 +432,14 @@ class ExternalAssetStore(Protocol):
 
     def operation(self, *, context: RequestContext, operation_id: str) -> OperationResult: ...
 
-    def references(self, *, tenant_id: str, agent_id: str, app_ids: frozenset[str] | None) -> ExternalAssetReferences:
+    def references(
+        self,
+        *,
+        tenant_id: str,
+        agent_id: str,
+        app_ids: frozenset[str] | None,
+        visible_ids: frozenset[str] | None = None,
+    ) -> ExternalAssetReferences:
         """Read current draft/published references and possible in-flight work.
 
         Scope every query to the tenant and asset; filter App rows by app_ids.

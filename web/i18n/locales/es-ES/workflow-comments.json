@@ -24,6 +24,7 @@
   "comments.placeholder.editComment": "Editar comentario",
   "comments.placeholder.editReply": "Editar respuesta",
   "comments.placeholder.reply": "Responder",
+  "comments.replyCount_many": "{{count}} de respuestas",
   "comments.replyCount_one": "{{count}} respuesta",
   "comments.replyCount_other": "{{count}} respuestas",
   "comments.status.notSent": "No enviado"

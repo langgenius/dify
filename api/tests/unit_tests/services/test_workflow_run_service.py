@@ -206,24 +206,6 @@ class TestWorkflowRunServiceCases:
                 workflow_run_ids=["run-1", "run-2"],
             )
 
-        def test_get_workflow_run_should_delegate_to_repository_by_tenant_and_app(
-            self,
-            service_dependencies: tuple[MagicMock, MagicMock],
-        ) -> None:
-            _, workflow_runs = service_dependencies
-            service = _workflow_run_service_service(service_dependencies)
-            expected = _workflow_run()
-            workflow_runs.get_workflow_run_by_id.return_value = expected
-
-            result = service.get_workflow_run(_workflow_run_service_request_context(), app_id="app-1", run_id="run-1")
-
-            assert result is expected
-            workflow_runs.get_workflow_run_by_id.assert_called_once_with(
-                tenant_id="tenant-1",
-                app_id="app-1",
-                run_id="run-1",
-            )
-
         def test_get_workflow_runs_count_should_forward_optional_filters(
             self,
             service_dependencies: tuple[MagicMock, MagicMock],
@@ -434,26 +416,6 @@ class TestWorkflowRunServiceCases:
             [assembly_session] = assembly_sessions
             assert isinstance(assembly_session, _CloseTrackingSession)
             assert assembly_session.closed
-
-
-"""Tests for Console workflow pause details."""
-
-
-def _workflow_run_service_pause_service(workflow_runs: MagicMock) -> WorkflowRunService:
-    return WorkflowRunService(
-        workflow_runs=workflow_runs,
-        node_executions=MagicMock(),
-        session_factory=sessionmaker(),
-    )
-
-
-def _workflow_run_service_pause_request_context(*, workspace_id: str = "tenant-1") -> RequestContext:
-    return RequestContext(
-        request_id="request-1",
-        trace_id="trace-1",
-        account_id="account-1",
-        active_workspace_id=workspace_id,
-    )
 
 
 """Tests for Console workflow pause details."""

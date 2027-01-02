@@ -10,6 +10,7 @@ from controllers.common.web_login import WebLoginExchangePayload, WebLoginUnavai
 from controllers.console.wraps import model_validate
 from controllers.web import web_ns
 from controllers.web.error import WebAppAuthAccessDeniedError, WebAppAuthRequiredError
+from controllers.web.wraps import web_app_access_errors
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -78,22 +79,23 @@ class PassportResource(Resource):
             else extract_webapp_access_token(request),
             mode=query.mode,
         )
-        try:
-            result = application_services().web_passport.issue(passport_request)
-        except WebPassportAuthenticationRequiredError as exc:
-            if query.mode == LoginMode.END_USER:
-                raise ConnectionLoginRequiredError() from exc
-            raise WebAppAuthRequiredError(str(exc)) from exc
-        except WebPassportUnauthorizedError as exc:
-            if query.mode == LoginMode.END_USER:
-                raise ConnectionLoginRequiredError() from exc
-            raise Unauthorized(str(exc)) from exc
-        except WebPassportAccountExchangeDisabledError as exc:
-            raise Forbidden("End User login is not enabled.") from exc
-        except WebPassportAccessDeniedError as exc:
-            raise WebAppAuthAccessDeniedError() from exc
-        except WebPassportNotFoundError as exc:
-            raise NotFound(str(exc) or None) from exc
+        with web_app_access_errors():
+            try:
+                result = application_services().web_passport.issue(passport_request)
+            except WebPassportAuthenticationRequiredError as exc:
+                if query.mode == LoginMode.END_USER:
+                    raise ConnectionLoginRequiredError() from exc
+                raise WebAppAuthRequiredError(str(exc)) from exc
+            except WebPassportUnauthorizedError as exc:
+                if query.mode == LoginMode.END_USER:
+                    raise ConnectionLoginRequiredError() from exc
+                raise Unauthorized(str(exc)) from exc
+            except WebPassportAccountExchangeDisabledError as exc:
+                raise Forbidden("End User login is not enabled.") from exc
+            except WebPassportAccessDeniedError as exc:
+                raise WebAppAuthAccessDeniedError() from exc
+            except WebPassportNotFoundError as exc:
+                raise NotFound(str(exc) or None) from exc
 
         @after_this_request
         def prevent_cache(response: Response) -> Response:
@@ -117,7 +119,7 @@ class PassportResource(Resource):
         app_code = request.headers.get(HEADER_NAME_APP_CODE)
         if not app_code:
             raise Unauthorized("X-App-Code header is missing.")
-        with web_login_errors():
+        with web_app_access_errors(), web_login_errors():
             login_session = application_services().web_login_handoff.redeem(
                 app_code=app_code, code=payload.login_code, code_verifier=payload.code_verifier
             )

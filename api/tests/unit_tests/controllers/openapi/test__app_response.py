@@ -7,16 +7,19 @@ from typing import Protocol, cast
 import pytest
 from flask import Flask
 
+from constants.oauth_bearer import TokenType
 from controllers.openapi._app_response import _EMPTY_PARAMETERS, build_app_describe_response
 from controllers.openapi._input_schema import EMPTY_INPUT_SCHEMA
 from controllers.openapi._models import AppDescribeQuery, AppDescribeResponse
 from controllers.openapi.apps import AppDescribeApi, settings_hints
+from controllers.openapi.auth.data import reset_auth_ctx, set_auth_ctx
 from controllers.openapi.auth.requirements import CheckWebAppAuthEnterprise
 from machinery.context import AppRequestContext
 from models.model import AppMode
 from services.app.query_service import AppDescription
 from services.app_definition_query_service import AppParameterConfig
 from services.entities.app_entities import SUPPORTED_APP_TYPES, AppSummary, SupportedAppType
+from tests.helpers.unit.controllers.openapi.auth._world import make_auth
 from tests.unit_tests.controllers.conftest import ControllerTestServices
 
 
@@ -98,7 +101,7 @@ def test_settings_hints_skip_web_app_access_without_web_app_auth(monkeypatch: py
 
 
 def test_shared_builder_adds_no_hints() -> None:
-    """The builder also serves describe.console_app.external, whose callers can't use account-only settings ops."""
+    """Only a member can use the settings ops, so the route adds their hints and the builder does not."""
     assert build_app_describe_response(description(None), None).hints == []
 
 
@@ -107,10 +110,14 @@ def _describe(
 ) -> AppDescribeResponse:
     monkeypatch.setattr(services.apps.discovery, "describe", lambda *_args: description(None, mode))
     api = AppDescribeApi()
-    with app.test_request_context():
-        return cast(Endpoint[AppDescribeResponse], api.get).__handler__(
-            api, AppRequestContext(tenant_id="tenant-id", app_id="app-id"), "app-id", query=AppDescribeQuery()
-        )
+    reset_token = set_auth_ctx(make_auth(TokenType.OAUTH_ACCOUNT))
+    try:
+        with app.test_request_context():
+            return cast(Endpoint[AppDescribeResponse], api.get).__handler__(
+                api, AppRequestContext(tenant_id="tenant-id", app_id="app-id"), "app-id", query=AppDescribeQuery()
+            )
+    finally:
+        reset_auth_ctx(reset_token)
 
 
 def test_account_describe_adds_settings_hints(

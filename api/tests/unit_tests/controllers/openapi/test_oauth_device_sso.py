@@ -23,7 +23,7 @@ if not hasattr(builtins, "MethodView"):
     builtins.MethodView = MethodView  # type: ignore[attr-defined]
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def openapi_app() -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True

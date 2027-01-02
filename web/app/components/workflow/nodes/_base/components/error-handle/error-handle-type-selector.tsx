@@ -48,7 +48,7 @@ const ErrorHandleTypeSelector = ({
       <MenuTrigger
         render={
           <Button
-            size="small"
+            size="sm"
             onClick={(e) => {
               e.stopPropagation()
             }}

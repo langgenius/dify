@@ -1,13 +1,20 @@
 import type { ExternalAgentOperationResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import { MutationObserver } from '@tanstack/react-query'
 import { consoleQuery } from '@/service/console'
-import { createExternalAgentCapabilities } from '@/test/console/external-agents'
+import {
+  createExternalAgentAsset,
+  createExternalAgentCapabilities,
+} from '@/test/console/external-agents'
 import { createTestQueryClient } from '@/test/query-client'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 
 const request = vi.hoisted(() => vi.fn<() => Promise<Response>>())
 // boundary: replace Console HTTP responses while preserving generated mutation options and cache policies.
 vi.mock('@/service/base', () => ({ request }))
+
+const parentReferences = consoleQuery.agent.byAgentId.composer.callAgents.references.get.queryKey({
+  input: { params: { agent_id: '11111111-1111-4111-8111-111111111111' } },
+})
 
 function startConnectionSave(outcome: 'success' | 'lost response') {
   onTestFinished(guardUnexpectedFetch())
@@ -25,6 +32,7 @@ function startConnectionSave(outcome: 'success' | 'lost response') {
   }
   for (const key of Object.values(capabilityKeys))
     client.setQueryData(key, createExternalAgentCapabilities())
+  client.setQueryData(parentReferences, { items: [] })
   const operation: ExternalAgentOperationResponse = {
     id: '66666666-6666-4666-8666-666666666666',
     resource_id: agentId,
@@ -47,23 +55,53 @@ function startConnectionSave(outcome: 'success' | 'lost response') {
     },
   })
 
-  function expectCapabilityInvalidation() {
+  function expectInvalidation() {
     expect(client.getQueryState(capabilityKeys.edited)?.isInvalidated).toBe(true)
     expect(client.getQueryState(capabilityKeys.other)?.isInvalidated).toBe(false)
     expect(client.getQueryState(capabilityKeys.global)?.isInvalidated).toBe(false)
+    expect(client.getQueryState(parentReferences)?.isInvalidated).toBe(true)
   }
 
-  return { save, operation, expectCapabilityInvalidation }
+  return { save, operation, expectInvalidation }
 }
 
-it('invalidates only the edited Agent capabilities after connection Save success', async () => {
-  const { save, operation, expectCapabilityInvalidation } = startConnectionSave('success')
+it('invalidates the edited Agent capabilities and Call Agent references after connection Save success', async () => {
+  const { save, operation, expectInvalidation } = startConnectionSave('success')
   await expect(save).resolves.toEqual(operation)
-  expectCapabilityInvalidation()
+  expectInvalidation()
 })
 
-it('invalidates only the edited Agent capabilities after connection Save lost response', async () => {
-  const { save, expectCapabilityInvalidation } = startConnectionSave('lost response')
+it('invalidates the edited Agent capabilities and Call Agent references after connection Save loses its response', async () => {
+  const { save, expectInvalidation } = startConnectionSave('lost response')
   await expect(save).rejects.toThrow('Connection lost')
-  expectCapabilityInvalidation()
+  expectInvalidation()
 })
+
+it.each(['toggle', 'delete'] as const)(
+  'invalidates Call Agent references after an External Agent %s',
+  async (action) => {
+    onTestFinished(guardUnexpectedFetch())
+    const client = createTestQueryClient()
+    onTestFinished(() => client.clear())
+    client.setQueryData(parentReferences, { items: [] })
+    const asset = createExternalAgentAsset({ enabled: false })
+    const params = { agent_id: asset.id }
+    request.mockReset()
+
+    if (action === 'toggle') {
+      request.mockResolvedValueOnce(Response.json(asset))
+      await new MutationObserver(
+        client,
+        consoleQuery.externalAgents.byAgentId.enabled.put.mutationOptions(),
+      ).mutate({ params, body: { enabled: false } })
+    } else {
+      request.mockResolvedValueOnce(new Response(null, { status: 204 }))
+      await new MutationObserver(
+        client,
+        consoleQuery.externalAgents.byAgentId.delete.mutationOptions(),
+      ).mutate({ params })
+    }
+
+    expect(client.getQueryState(parentReferences)?.isInvalidated).toBe(true)
+  },
+)

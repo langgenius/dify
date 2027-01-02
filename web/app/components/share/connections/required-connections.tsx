@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppIconProps } from '@/app/components/base/app-icon'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
@@ -94,7 +92,7 @@ export default function RequiredConnections({
       {showSignIn && (
         <Button
           variant="primary"
-          size="large"
+          size="lg"
           onClick={signIn}
           loading={pending}
           className={cn('h-auto min-h-9 w-36 max-w-full py-2 text-center whitespace-normal')}

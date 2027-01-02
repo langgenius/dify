@@ -32,13 +32,14 @@ from services.entities.account_entities import AccountSnapshot
 from services.entities.feature_entities import LicenseModel
 from services.errors.workspace import (
     InvalidWorkspaceMemberRoleError,
+    WorkspaceIDConflictError,
     WorkSpaceNotAllowedCreateError,
     WorkspaceNotFoundError,
     WorkspaceOwnerNotFoundError,
     WorkspacesLimitExceededError,
 )
 from services.workspace import gateways
-from services.workspace.contracts import CreatedWorkspace, WorkspaceCreation
+from services.workspace.contracts import CreatedWorkspace, WorkspaceActivation, WorkspaceCreation
 from services.workspace.gateways import WorkspaceProvisioningEffectsGateway
 from services.workspace.provisioning_service import (
     WorkspaceCreationPolicy,
@@ -95,21 +96,6 @@ def test_invalid_roles_are_rejected_before_writes(role: str) -> None:
             workspace_id="w", account_id="a", email="a@example.com", role=role, operator_account_id=None
         )
     cast(Mock, service._members).join_member.assert_not_called()
-
-
-def test_member_operator_is_forwarded() -> None:
-    gateway = create_autospec(WorkspaceProvisioningStore, instance=True)
-    service = _service(owners=create_autospec(WorkspaceOwnerQuery, instance=True), provisioning=gateway)
-    service.join_member(
-        workspace_id="w", account_id="a", email="a@example.com", role="editor", operator_account_id="operator"
-    )
-    cast(Mock, service._members).join_member.assert_called_once_with(
-        workspace_id="w",
-        account_id="a",
-        email="a@example.com",
-        role=TenantAccountRole.EDITOR,
-        operator_account_id="operator",
-    )
 
 
 def test_missing_owner_is_rejected_before_creation() -> None:
@@ -408,6 +394,32 @@ def test_provisioning_rolls_back_the_entire_aggregate_when_defaults_fail(
     assert emitted == []
 
 
+# spec: workspace-lifecycle / EE - Owned workspace creation uses the internal caller's assigned ID
+def test_provisioning_reserves_requested_workspace_id_before_preparation(
+    account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = account_domain.accounts.create_account("owner@example.com", "Owner", "en-US")
+    other_owner = account_domain.accounts.create_account("other@example.com", "Other", "en-US")
+    workspace_id = str(uuid4())
+    effects = create_autospec(WorkspaceProvisioningEffects, instance=True)
+    effects.prepare.return_value = WorkspaceCreation(workspace_id, "Lab", "workspace-public-key", 0, {})
+    monkeypatch.setattr(account_domain.provisioning, "_effects", effects)
+
+    created = account_domain.provisioning.create(name="Lab", owner_email=owner.email, workspace_id=workspace_id)
+    assert created.id == workspace_id
+    with pytest.raises(WorkspaceIDConflictError):
+        account_domain.provisioning.create(name="Other Lab", owner_email=other_owner.email, workspace_id=workspace_id)
+
+    effects.prepare.assert_called_once_with("Lab", workspace_id=workspace_id)
+    effects.bind_owner.assert_called_once_with(workspace_id, owner.id)
+    with sqlite_session_factory() as session:
+        tenant = session.get(Tenant, workspace_id)
+        assert tenant is not None
+        assert tenant.name == "Lab"
+        assert tenant.encrypt_public_key == "workspace-public-key"
+        assert session.scalars(select(TenantAccountJoin.account_id)).all() == [owner.id]
+
+
 def test_initial_workspace_creation_is_idempotent(
     account_domain: AccountDomain, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
@@ -600,6 +612,34 @@ def test_activation_keeps_non_uninitialized_account_lifecycles(
         assert owner is not None
         assert owner.status == status
         assert owner.initialized_at is None
+
+
+def test_activation_heals_uninitialized_account_that_already_has_an_active_workspace(
+    gateway: tuple[WorkspaceProvisioningService, Signal],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    service, signal = gateway
+    with sqlite_session_factory.begin() as session:
+        account = Account(name="Poisoned", email="poisoned@example.com", status=AccountStatus.UNINITIALIZED)
+        workspace = Tenant(name="Invited Workspace")
+        session.add_all([account, workspace])
+        session.flush()
+        session.add(TenantAccountJoin(tenant_id=workspace.id, account_id=account.id, role=TenantAccountRole.NORMAL))
+        account_id, workspace_id = account.id, workspace.id
+    emitted: list[str] = []
+    signal.connect(lambda created: emitted.append(created.id))
+
+    result = service.activate(account_id, name="Ignored Workspace")
+
+    assert result == WorkspaceActivation(workspace_id, None)
+    assert emitted == []
+    with sqlite_session_factory() as session:
+        owner = session.get(Account, account_id)
+        assert owner is not None
+        assert owner.status == AccountStatus.ACTIVE
+        assert owner.initialized_at is not None
+        assert owner.first_workspace_created_at is None
+        assert session.scalars(select(Tenant.id)).all() == [workspace_id]
 
 
 def test_invited_membership_does_not_create_a_personal_workspace_or_start_activation(

@@ -1,4 +1,3 @@
-'use client'
 import { Alert, AlertDescription, AlertTitle } from '@langgenius/dify-ui/alert'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Input } from '@langgenius/dify-ui/input'

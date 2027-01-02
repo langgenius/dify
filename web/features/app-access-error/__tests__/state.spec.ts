@@ -35,12 +35,17 @@ describe('WebApp IP denial scope', () => {
   })
 
   it('resolves a validated sign-in target without scoping console or external redirects', () => {
-    expect(getAppAccessScopeKey('/webapp-signin', '?redirect_url=%2Fchat%2Fapp')).toBe(
+    const { origin } = window.location
+    expect(getAppAccessScopeKey('/webapp-signin', '?redirect_url=%2Fchat%2Fapp', origin)).toBe(
       'webapp:default:app',
     )
-    expect(getAppAccessScopeKey('/apps', '?redirect_url=%2Fchat%2Fapp')).toBeNull()
+    expect(getAppAccessScopeKey('/apps', '?redirect_url=%2Fchat%2Fapp', origin)).toBeNull()
     expect(
-      getAppAccessScopeKey('/webapp-signin', '?redirect_url=https://untrusted.example/chat/app'),
+      getAppAccessScopeKey(
+        '/webapp-signin',
+        '?redirect_url=https://untrusted.example/chat/app',
+        origin,
+      ),
     ).toBeNull()
   })
 

@@ -1,6 +1,7 @@
 import type { ComponentPropsWithoutRef, Ref } from 'react'
 import type { SnippetListItem as SnippetListItemData } from '@/types/snippet'
 import { cn } from '@langgenius/dify-ui/cn'
+import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 
 type SnippetListItemProps = {
   ref?: Ref<HTMLButtonElement>
@@ -24,6 +25,13 @@ const SnippetListItem = ({ snippet, className, ref, ...props }: SnippetListItemP
       </div>
     )}
   </button>
+)
+
+export const SnippetListItemSkeleton = () => (
+  <div className="flex w-full flex-col gap-1 px-3 py-2">
+    <SkeletonText className="w-40 system-md-semibold" />
+    <SkeletonText className="w-60 system-sm-regular" />
+  </div>
 )
 
 export default SnippetListItem

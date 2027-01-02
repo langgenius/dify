@@ -1,9 +1,9 @@
 import { Spinner } from '@langgenius/dify-ui/spinner'
 
 const sizes = [
-  { size: 'small', pixels: '12px' },
-  { size: 'medium', pixels: '16px' },
-  { size: 'large', pixels: '20px' },
+  { size: 'sm', pixels: '12px' },
+  { size: 'md', pixels: '16px' },
+  { size: 'lg', pixels: '20px' },
 ] as const
 
 export function SpinnerSizesDemo() {

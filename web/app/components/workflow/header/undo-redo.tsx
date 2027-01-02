@@ -1,6 +1,6 @@
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
-import { memo, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useWorkflowHistoryStore } from '@/app/components/workflow/workflow-history-store'
 import { useNodesReadOnly } from '../hooks/use-workflow'
@@ -59,4 +59,4 @@ function UndoRedo({ handleUndo, handleRedo }: UndoRedoProps) {
   )
 }
 
-export default memo(UndoRedo)
+export default UndoRedo

@@ -1,4 +1,3 @@
-'use client'
 import { useMemo } from 'react'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'

@@ -1,4 +1,3 @@
-'use client'
 import type { SVGProps } from 'react'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'

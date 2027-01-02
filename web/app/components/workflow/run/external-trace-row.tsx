@@ -104,7 +104,7 @@ export function ExternalTraceRow({
     <MetaDataRow label={t(($) => $['tracing.run.title'], { ns: 'app' })}>
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="flex items-center gap-1.5">
-          <StatusDot size="small" status={statusDots[state]} />
+          <StatusDot size="sm" status={statusDots[state]} />
           {t(($) => $[`tracing.run.${state}`], { ns: 'app', provider })}
         </span>
         {link && (

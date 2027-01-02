@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { PluginDeclaration, PluginManifestInMarket } from '../../types'
 import { describe, expect, it } from 'vite-plus/test'
 import { PluginCategoryEnum } from '../../types'

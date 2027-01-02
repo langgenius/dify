@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from constants.dsl_version import CURRENT_APP_DSL_VERSION, UNVERSIONED_DSL_VERSION
 from constants.trigger import (
     TRIGGER_PLUGIN_NODE_TYPE,
     TRIGGER_SCHEDULE_NODE_TYPE,
@@ -63,6 +63,7 @@ from services.agent.dependency_service import extract_agent_soul_dependencies, e
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,
     AgentPackage,
+    AgentPackageMetadata,
     make_agent_yaml_dsl,
     parse_agent_node_graph,
 )
@@ -77,7 +78,6 @@ from services.agent.session_policy import (
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_dataset_reference import export_dataset_reference, restore_dataset_reference
-from services.dsl_version import check_version_compatibility
 from services.enterprise import rbac_service
 from services.enterprise.rbac_service import RBACService
 from services.entities.app_list_entities import AppListMode
@@ -89,6 +89,7 @@ from services.entities.dsl_entities import (
     Import,
     ImportStatus,
     PendingImportOwner,
+    check_declared_version,
     dsl_app_mode,
     ensure_import_listed,
     make_app_dsl,
@@ -376,17 +377,18 @@ class AppDslService:
 
             original_top_level_keys = [key for key in data if isinstance(key, str)]
 
-            # Validate and fix DSL version
-            if not data.get("version"):
-                data["version"] = "0.1.0"
+            declared_version = data.get("version")
+            if not declared_version:
+                data["version"] = UNVERSIONED_DSL_VERSION
             if not data.get("kind") or data.get("kind") != "app":
                 data["kind"] = "app"
 
-            imported_version = data.get("version", "0.1.0")
+            imported_version = data["version"]
             # check if imported_version is a float-like string
             if not isinstance(imported_version, str):
                 raise ValueError(f"Invalid version type, expected str, got {type(imported_version)}")
-            status = check_version_compatibility(imported_version, CURRENT_DSL_VERSION)
+            status, version_warnings = check_declared_version(declared_version, CURRENT_DSL_VERSION)
+            self._warnings.extend(version_warnings)
 
             # Extract app data
             app_data = data.get("app")
@@ -423,7 +425,8 @@ class AppDslService:
                             raise ValueError("App not found")
                         self._validate_workflow_overwrite(target, data)
                 package.materialize_icons(data=data, tenant_id=tenant_id, account_id=account.id)
-                agents, self._warnings = package.materialize_agents(tenant_id=tenant_id, account_id=account.id)
+                agents, package_warnings = package.materialize_agents(tenant_id=tenant_id, account_id=account.id)
+                self._warnings.extend(package_warnings)
                 if agents:
                     data["agent_packages"] = agents
                 content = yaml.safe_dump(data, allow_unicode=True)
@@ -630,7 +633,7 @@ class AppDslService:
                 app_created=app_created,
                 app_mode=app.mode,
                 current_dsl_version=CURRENT_DSL_VERSION,
-                imported_dsl_version=data.get("version", "0.1.0"),
+                imported_dsl_version=data.get("version", UNVERSIONED_DSL_VERSION),
                 warnings=self._warnings,
             )
 
@@ -775,7 +778,11 @@ class AppDslService:
         preserve_agent_bindings: bool = False,
         draft_hash: str | None = None,
     ) -> App:
-        """Create a new app or update an existing one."""
+        """Stage the requested App in the caller's transaction.
+
+        For Agent imports validate the package and effective App identity
+        before locking uploads or staging either record, including caller overrides.
+        """
         app_data = data.get("app", {})
         app_mode = app_data.get("mode")
         if not app_mode:
@@ -789,8 +796,17 @@ class AppDslService:
         # Check the draft before any write so a refused import leaves the app and its cached dependencies alone.
         locked_draft = self._lock_draft_matching(app=app, draft_hash=draft_hash) if draft_hash is not None else None
         site_data = SiteDsl.model_validate(data["site"]) if data.get("site") is not None else None
+        agent_package = None
         if app_mode == AppMode.AGENT:
             self._ensure_agent_import_permission(account, app=app)
+            agent_data = data.get("agent")
+            raw_agent_packages = data.get("agent_packages")
+            if not isinstance(agent_data, Mapping) or not isinstance(raw_agent_packages, Mapping):
+                raise ValueError("Missing Agent package data")
+            package_ref = agent_data.get("package_ref")
+            if not isinstance(package_ref, str) or package_ref not in raw_agent_packages:
+                raise ValueError("Agent package_ref is missing or invalid")
+            agent_package = AgentPackage.model_validate(raw_agent_packages[package_ref])
 
         target_tenant_id = app.tenant_id if app is not None else account.current_tenant_id
         if target_tenant_id is None:
@@ -832,6 +848,15 @@ class AppDslService:
                 previous_image_icon_id = app.icon if app.icon_type == IconType.IMAGE else None
             if current_image_icon_id == previous_image_icon_id:
                 current_image_icon_id = None
+
+        resolved_name = name or app_data.get("name", app.name if app is not None else "")
+        resolved_background = icon_background or app_data.get(
+            "icon_background", app.icon_background if app is not None else "#FFFFFF"
+        )
+        if agent_package is not None:
+            AgentPackageMetadata(
+                name=resolved_name or agent_package.metadata.name, icon=icon, icon_background=resolved_background
+            )
         if current_image_icon_id is not None:
             lock_and_validate_owned_upload_files_in_session(
                 self._session,
@@ -841,11 +866,11 @@ class AppDslService:
 
         if app:
             # Update existing app
-            app.name = name or app_data.get("name", app.name)
+            app.name = resolved_name
             app.description = description or app_data.get("description", app.description)
             app.icon_type = resolved_icon_type
             app.icon = icon
-            app.icon_background = icon_background or app_data.get("icon_background", app.icon_background)
+            app.icon_background = resolved_background
             app.updated_by = account.id
             app.updated_at = naive_utc_now()
         else:
@@ -854,11 +879,11 @@ class AppDslService:
             app.id = import_app_id or str(uuid4())
             app.tenant_id = target_tenant_id
             app.mode = app_mode
-            app.name = name or app_data.get("name", "")
+            app.name = resolved_name
             app.description = description or app_data.get("description", "")
             app.icon_type = resolved_icon_type
             app.icon = icon
-            app.icon_background = icon_background or app_data.get("icon_background", "#FFFFFF")
+            app.icon_background = resolved_background
             app.enable_site = app_mode != AppMode.AGENT
             app.enable_api = app_mode != AppMode.AGENT
             app.use_icon_as_answer_icon = app_data.get("use_icon_as_answer_icon", False)
@@ -1031,14 +1056,7 @@ class AppDslService:
             case AppMode.AGENT:
                 if app.app_model_config_with_session(session=self._session) is not None:
                     raise ValueError("Agent DSL import only supports creating a new Agent App")
-                agent_data = data.get("agent")
-                raw_agent_packages = data.get("agent_packages")
-                if not isinstance(agent_data, Mapping) or not isinstance(raw_agent_packages, Mapping):
-                    raise ValueError("Missing Agent package data")
-                package_ref = agent_data.get("package_ref")
-                if not isinstance(package_ref, str) or package_ref not in raw_agent_packages:
-                    raise ValueError("Agent package_ref is missing or invalid")
-                package = AgentPackage.model_validate(raw_agent_packages[package_ref])
+                assert agent_package is not None
                 imported = import_agent_app_yaml_package(
                     store=SQLAlchemyAgentAppYamlImportStore(
                         session=self._session,
@@ -1046,7 +1064,7 @@ class AppDslService:
                         account_id=account.id,
                     ),
                     tenant_id=app.tenant_id,
-                    package=package,
+                    package=agent_package,
                 )
                 self._warnings.extend(imported.warnings)
             case _:

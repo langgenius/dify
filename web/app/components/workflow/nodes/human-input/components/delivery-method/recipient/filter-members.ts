@@ -7,6 +7,3 @@ export const memberMatches = (account: AccountWithRoleResponse, searchValue: str
     (account.email || '').toLowerCase().includes(query)
   )
 }
-
-export const filterMembers = (list: AccountWithRoleResponse[], searchValue: string) =>
-  searchValue ? list.filter((account) => memberMatches(account, searchValue)) : list

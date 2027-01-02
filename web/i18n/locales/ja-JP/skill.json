@@ -78,8 +78,8 @@
   "skillManagement.detail.fileMissing": "ファイルが見つかりません。",
   "skillManagement.detail.fileOperationFailed": "ファイル操作に失敗しました。",
   "skillManagement.detail.latest": "最新の",
-  "skillManagement.detail.loadFailed": "",
-  "skillManagement.detail.markdownLiveMode": "",
+  "skillManagement.detail.loadFailed": "スキルの読み込みに失敗しました。",
+  "skillManagement.detail.markdownLiveMode": "ライブプレビュー",
   "skillManagement.detail.markdownSourceMode": "ソースエディタ",
   "skillManagement.detail.metadataKey": "名前",
   "skillManagement.detail.metadataValue": "価値",
@@ -195,5 +195,5 @@
   "skillManagement.referenceCount_other": "{{count}} 個の Agent",
   "skillManagement.searchLabel": "スキルを検索",
   "skillManagement.searchPlaceholder": "名前または説明で検索",
-  "skillManagement.title": "Skills"
+  "skillManagement.title": "スキル"
 }

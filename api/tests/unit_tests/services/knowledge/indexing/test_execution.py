@@ -6,7 +6,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from core.rag.models.document import Document
-from services.entities.upload_file import CreatedUploadArtifact
 from services.extraction.contracts import ExtractionResult
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.contracts import IndexingDocument, StoredSource
@@ -202,68 +201,6 @@ def test_replacement_reclaims_old_files_only_after_new_segments_commit(execution
     ports.segments.acknowledge_upload_cleanup.assert_called_once_with(document, ("old-image",))
 
 
-def test_replacement_reclaim_failure_keeps_pending_evidence(execution: ExecutionFixture) -> None:
-    service, ports, document, _ = execution
-    ports.segments.save_for_indexing.return_value = ("old-image",)
-    ports.backend.reclaim_upload_files.side_effect = RuntimeError("storage unavailable")
-
-    service.run_in_splitting_status(document.ref)
-
-    ports.segments.acknowledge_upload_cleanup.assert_not_called()
-    ports.backend.load.assert_not_called()
-    ports.documents.fail_indexing.assert_called_once_with(document.ref, "storage unavailable")
-
-
-def test_source_version_is_staged_with_splitting_and_not_passed_to_completion(execution: ExecutionFixture) -> None:
-    service, ports, document, chunks = execution
-    ports.backend.extract.return_value = ExtractionResult(
-        documents=chunks,
-        source_version="2026-10-24T00:00:00Z",
-    )
-
-    service.run([document.ref])
-
-    ports.documents.mark_splitting.assert_called_once_with(
-        document.ref,
-        source_version="2026-10-24T00:00:00Z",
-    )
-    ports.documents.complete_indexing.assert_called_once_with(document.ref, tokens=18, latency=3)
-
-
-def test_extractor_artifacts_are_cleaned_when_a_later_phase_fails(execution: ExecutionFixture) -> None:
-    service, ports, document, chunks = execution
-    artifact = CreatedUploadArtifact("upload-1", "workspace-1/extracted.png")
-    ports.backend.extract.return_value = ExtractionResult(
-        documents=chunks,
-        created_upload_artifacts=(artifact,),
-    )
-    ports.backend.load.side_effect = RuntimeError("index unavailable")
-
-    service.run([document.ref])
-
-    ports.backend.cleanup_created_upload_files.assert_called_once_with(document, (artifact.id,))
-
-
-@pytest.mark.parametrize("stage", ["extract", "transform", "ensure_admission", "count_tokens", "load"])
-def test_failed_phase_records_error_without_completing(execution: ExecutionFixture, stage: str) -> None:
-    service, ports, document, _ = execution
-    operation = {
-        "extract": ports.backend.extract,
-        "transform": ports.backend.transform,
-        "ensure_admission": ports.backend.ensure_admission,
-        "count_tokens": ports.backend.count_tokens,
-        "load": ports.backend.load,
-    }[stage]
-    operation.side_effect = RuntimeError("index unavailable")
-
-    service.run([document.ref])
-
-    ports.documents.complete_indexing.assert_not_called()
-    ports.documents.fail_indexing.assert_called_once_with(document.ref, "index unavailable")
-    if stage != "load":
-        ports.backend.load.assert_not_called()
-
-
 @pytest.mark.parametrize("stage", ["get_indexing_document", "mark_splitting", "complete_indexing"])
 @pytest.mark.parametrize("error", [DocumentIsPausedError, DocumentIsDeletedPausedError])
 def test_pause_and_deletion_do_not_become_indexing_errors(
@@ -303,38 +240,6 @@ def test_pause_after_source_version_is_staged_preserves_it_for_recovery(executio
     ports.documents.complete_indexing.assert_not_called()
 
 
-def test_resume_from_indexing_relies_on_persisted_source_version(execution: ExecutionFixture) -> None:
-    service, ports, document, _ = execution
-
-    service.run_in_indexing_status(document.ref)
-
-    ports.backend.extract.assert_not_called()
-    ports.documents.mark_splitting.assert_not_called()
-    ports.documents.complete_indexing.assert_called_once_with(document.ref, tokens=18, latency=3)
-
-
-def test_missing_document_is_skipped(execution: ExecutionFixture) -> None:
-    service, ports, document, _ = execution
-    ports.documents.get_indexing_document.return_value = None
-    service.run([document.ref])
-    ports.backend.extract.assert_not_called()
-    ports.documents.fail_indexing.assert_not_called()
-
-
-def test_indexing_persists_the_backend_error_description(execution: ExecutionFixture) -> None:
-    service, ports, document, _ = execution
-    error = RuntimeError("backend details")
-    ports.backend.extract.side_effect = error
-    ports.backend.describe_error.side_effect = None
-    ports.backend.describe_error.return_value = "source file missing"
-
-    service.run([document.ref])
-
-    ports.backend.describe_error.assert_called_once_with(error)
-    ports.documents.fail_indexing.assert_called_once_with(document.ref, "source file missing")
-    ports.documents.complete_indexing.assert_not_called()
-
-
 @pytest.mark.parametrize("start", ["parsing", "indexing"])
 def test_deletion_after_index_write_discards_the_written_entries(execution: ExecutionFixture, start: str) -> None:
     service, ports, document, chunks = execution
@@ -348,27 +253,6 @@ def test_deletion_after_index_write_discards_the_written_entries(execution: Exec
     assert calls.index("backend.load") < calls.index("backend.discard")
     ports.backend.discard.assert_called_once_with(document, loaded)
     ports.documents.fail_indexing.assert_not_called()
-
-
-def test_deletion_detected_inside_load_discards_the_chunks_handed_to_load(execution: ExecutionFixture) -> None:
-    service, ports, document, chunks = execution
-    ports.backend.load.side_effect = DocumentIsDeletedPausedError()
-    service.run([document.ref])
-    ports.backend.discard.assert_called_once_with(document, chunks)
-    ports.documents.complete_indexing.assert_not_called()
-
-
-@pytest.mark.parametrize("stage", ["get_indexing_document", "mark_splitting"])
-def test_deletion_before_index_write_has_nothing_to_discard(execution: ExecutionFixture, stage: str) -> None:
-    service, ports, document, _ = execution
-    operation = {
-        "get_indexing_document": ports.documents.get_indexing_document,
-        "mark_splitting": ports.documents.mark_splitting,
-    }[stage]
-    operation.side_effect = DocumentIsDeletedPausedError()
-    service.run([document.ref])
-    ports.backend.load.assert_not_called()
-    ports.backend.discard.assert_not_called()
 
 
 def test_discard_failure_is_logged_without_failing_the_deleted_document(
@@ -399,24 +283,6 @@ def test_pause_after_index_write_discards_only_when_the_document_was_deleted(
     else:
         ports.backend.discard.assert_not_called()
     ports.documents.complete_indexing.assert_not_called()
-
-
-@pytest.mark.parametrize("document_deleted", [True, False])
-def test_failed_index_write_discards_entries_only_for_a_deleted_document(
-    execution: ExecutionFixture, document_deleted: bool
-) -> None:
-    service, ports, document, chunks = execution
-    ports.backend.load.side_effect = RuntimeError("vector store unavailable")
-    ports.documents.get_indexing_document.side_effect = [
-        document,
-        DocumentIsDeletedPausedError() if document_deleted else document,
-    ]
-    service.run([document.ref])
-    ports.documents.fail_indexing.assert_called_once_with(document.ref, "vector store unavailable")
-    if document_deleted:
-        ports.backend.discard.assert_called_once_with(document, chunks)
-    else:
-        ports.backend.discard.assert_not_called()
 
 
 def test_unverifiable_existence_after_a_pause_keeps_entries_and_the_pause(

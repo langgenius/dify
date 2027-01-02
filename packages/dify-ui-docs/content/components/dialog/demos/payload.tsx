@@ -48,7 +48,7 @@ export function DialogPayloadDemo() {
                 <DialogTrigger<Member>
                   payload={member}
                   aria-labelledby={`${id}-action-${index} ${id}-name-${index}`}
-                  render={<Button size="small" />}
+                  render={<Button size="sm" />}
                 >
                   <span id={`${id}-action-${index}`}>View</span>
                 </DialogTrigger>

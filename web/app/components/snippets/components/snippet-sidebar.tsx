@@ -1,5 +1,3 @@
-'use client'
-
 import type { InputVar } from '@/app/components/workflow/types'
 import type { InputVar as PipelineInputVar } from '@/models/pipeline'
 import type { SnippetDetail, SnippetSection } from '@/models/snippet'

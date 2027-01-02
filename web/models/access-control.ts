@@ -48,23 +48,11 @@ export type SubjectAccount = {
 
 export type Subject = SubjectGroup | SubjectAccount
 
-type Permission = {
-  key: string
-  name: string
-  description: string
-}
-export type PermissionGroup = {
-  group_key: string
-  group_name: string
-  description: string
-  permissions: Permission[]
-}
-
 export type PermissionKey = string
 
 type RoleType = 'workspace' | 'app' | 'dataset'
 
-export type RoleCategory = 'global_system_default' | 'global_custom'
+type RoleCategory = 'global_system_default' | 'global_custom'
 
 export type Role = {
   id: string
@@ -100,5 +88,3 @@ export type RoleListResponse = {
   data: Role[]
   pagination: Pagination
 }
-
-export type AccessPolicyResourceType = 'app' | 'dataset' | 'agent'

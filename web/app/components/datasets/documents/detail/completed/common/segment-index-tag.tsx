@@ -28,7 +28,7 @@ export const SegmentIndexTag = ({
       <span
         aria-hidden
         className={cn(
-          'me-0.5 i-custom-vender-knowledge-chunk size-3 [mask-clip:content-box] [mask-origin:content-box] p-px text-text-tertiary',
+          'me-0.5 i-custom-vender-knowledge-chunk size-3 mask-clip-content mask-origin-content p-px text-text-tertiary',
           iconClassName,
         )}
       />

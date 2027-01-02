@@ -18,6 +18,7 @@ import type {
 } from '../internal/use-picker-value'
 import type { ZonedWallTime } from './zoned-value'
 import { createChangeEventDetails } from '@base-ui/react/internals/createBaseUIEventDetails'
+import { useValueChanged } from '@base-ui/react/internals/useValueChanged'
 import { enUS } from '@daypicker/react/locale/en-US'
 import * as React from 'react'
 import { Button } from '../../button'
@@ -253,18 +254,15 @@ function Session() {
     setDisplayMonth(getInitialMonth(next.date, minDate, maxDate))
   }
   const errorId = React.useId()
-  const previousViewRef = React.useRef(view)
-  React.useLayoutEffect(() => {
-    // PickerContent owns initial focus; this effect handles only internal view changes.
-    if (previousViewRef.current === view) return
-    previousViewRef.current = view
+  // PickerContent owns initial focus; this handles only internal view changes.
+  useValueChanged(view, () => {
     const target =
       ref.current?.querySelector<HTMLElement>(
         '[role="grid"] button[tabindex="0"], [role="option"][aria-selected="true"]',
       ) ?? ref.current?.querySelector<HTMLElement>('button:not(:disabled)')
     target?.focus({ preventScroll: true })
     target?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
-  }, [view])
+  })
   function changeView(next: 'date' | 'time') {
     ref.current?.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true })
     setView(next)
@@ -273,7 +271,7 @@ function Session() {
     <Button
       variant="primary"
       className="min-w-16"
-      size="small"
+      size="sm"
       disabled={unavailable}
       aria-describedby={unavailable ? errorId : undefined}
       onClick={(event) => {
@@ -312,7 +310,7 @@ function Session() {
           footer={
             <React.Fragment>
               <Button
-                size="small"
+                size="sm"
                 variant="secondary-accent"
                 className="gap-1 px-1.5"
                 aria-label={`${labels.pickTime}: ${timeText}`}
@@ -326,7 +324,7 @@ function Session() {
               </Button>
               {!readOnly && (
                 <div className="flex gap-1">
-                  <Button size="small" variant="ghost-accent" onClick={setNow}>
+                  <Button size="sm" variant="ghost-accent" onClick={setNow}>
                     {labels.now}
                   </Button>
                   {apply}
@@ -341,7 +339,7 @@ function Session() {
           footer={
             <React.Fragment>
               <Button
-                size="small"
+                size="sm"
                 variant="secondary-accent"
                 className="gap-1 px-1.5"
                 onClick={() => changeView('date')}
@@ -354,7 +352,7 @@ function Session() {
               </Button>
               {!readOnly && (
                 <div className="flex gap-1">
-                  <Button size="small" variant="ghost-accent" onClick={setNow}>
+                  <Button size="sm" variant="ghost-accent" onClick={setNow}>
                     {labels.now}
                   </Button>
                   {apply}

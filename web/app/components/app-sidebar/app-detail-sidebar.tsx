@@ -1,5 +1,3 @@
-'use client'
-
 import { DetailSidebarFrame } from '@/app/components/detail-sidebar'
 import AppDetailSection from './app-detail-section'
 import { AppDetailTop } from './app-detail-top'

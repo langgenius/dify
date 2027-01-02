@@ -2,7 +2,7 @@ import type { StepperProps } from '../stepper'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { Stepper } from '../stepper'
 
 export type TopBarProps = Pick<StepperProps, 'activeIndex'> & {
@@ -32,7 +32,7 @@ export const TopBar = (props: TopBarProps) => {
       )}
     >
       <Link
-        href={fallbackRoute}
+        to={fallbackRoute}
         replace
         className="inline-flex h-12 items-center justify-start gap-1 py-2 ps-2 pe-6"
       >

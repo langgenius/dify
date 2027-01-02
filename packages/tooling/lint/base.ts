@@ -333,13 +333,4 @@ export const baseToolingOverrides = [
     },
     excludeFiles: ['cli/**'],
   },
-  {
-    // Dedicated CLI migration package whose command output is written to stdout/stderr.
-    files: [
-      'packages/migrate-no-unchecked-indexed-access/src/**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
-    ],
-    rules: {
-      'no-console': 'off',
-    },
-  },
 ] satisfies OxlintOverride[]

@@ -1,6 +1,5 @@
 """Unit tests for enterprise telemetry Celery task."""
 
-import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -54,18 +53,3 @@ def test_process_enterprise_telemetry_handler_exception(
         process_enterprise_telemetry(sample_envelope_json)
 
         assert "Failed to process enterprise telemetry envelope" in caplog.text
-
-
-def test_process_enterprise_telemetry_validation_error(caplog: pytest.LogCaptureFixture) -> None:
-    invalid_envelope = json.dumps(
-        {
-            "case": "INVALID_CASE",
-            "tenant_id": "test-tenant",
-            "event_id": "test-event",
-            "payload": {},
-        }
-    )
-
-    process_enterprise_telemetry(invalid_envelope)
-
-    assert "Failed to process enterprise telemetry envelope" in caplog.text

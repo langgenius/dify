@@ -1,6 +1,11 @@
 import type { HttpMethod, WebhookTriggerNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@langgenius/dify-ui/input-group'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@langgenius/dify-ui/input-group'
 import {
   NumberField,
   NumberFieldControls,
@@ -165,13 +170,13 @@ const Panel = ({ id, data }: NodePanelProps<WebhookTriggerNodeType>) => {
                   })}
                   readOnly
                 />
-                <InputGroupAddon align="inline-end" className="pe-2">
+                <InputGroupAddon align="inline-end">
                   <CopyFeedback
                     content={inputs.webhook_url || ''}
                     copiedLabel={t(($) => $[`${i18nPrefix}.urlCopied`], {
                       ns: 'workflowIntegrations',
                     })}
-                    className="size-4 rounded-sm p-0 [&>span]:size-3.5"
+                    render={(props) => <InputGroupButton {...props} />}
                   />
                 </InputGroupAddon>
               </InputGroup>

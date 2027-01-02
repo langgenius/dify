@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { MarketplacePlugin, MarketplaceTemplate } from '@dify/contracts/marketplace'
 import { ORPCError } from '@orpc/client'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'

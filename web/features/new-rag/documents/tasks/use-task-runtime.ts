@@ -1,5 +1,3 @@
-'use client'
-
 import type { BackgroundTask, DocumentProcessingTask } from '../models'
 import type { AuxiliaryTaskReadGuard } from './auxiliary-read-guard'
 import type { ProcessingTaskEvent } from './events'
@@ -64,6 +62,9 @@ export function useTaskRuntimeController({
   onTaskReachedTerminal,
   tasksOpen,
 }: UseTaskRuntimeOptions) {
+  // Reads the mutable read guard and progress store while rendering; their owners re-render this hook
+  // through revisions that React Compiler cannot relate to those reads.
+  'use no memo'
   const queryClient = useQueryClient()
   const tasksQueryOptions = useMemo(
     () => documentTasksInfiniteOptions(knowledgeSpaceId, { enabled: !documentPermissionDenied }),
@@ -660,7 +661,7 @@ export function useTaskRuntimeController({
   }, [activeTasks, failedTaskPollGenerationsRef, blockedFailedTaskPollVersionsRef])
 
   useEffect(() => {
-    if (permissionDenied || !tasksOpen || !readOrderedFailedTasks().length) return
+    if (permissionDenied || !tasksOpen || !failedTaskPollSignature) return
     let canceled = false
     let timeout: number | undefined
     const cancelRequests = new Set<() => void>()
@@ -769,7 +770,7 @@ export function useTaskRuntimeController({
       for (const taskId of terminalReconciliationControllersRef.current.keys())
         cancelTerminalReconciliation(taskId)
     },
-    [cancelTerminalReconciliation, knowledgeSpaceId, terminalReconciliationControllersRef],
+    [cancelTerminalReconciliation, terminalReconciliationControllersRef],
   )
 
   const observers = {

@@ -18,7 +18,9 @@ const isPendingInvitationNotFound = (error: unknown) => {
 
 const waitForMembersSettingsReady = async (page: Page) => {
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole('region', { name: 'Members' })).toBeVisible({ timeout: 30_000 })
+  const members = page.getByRole('region', { name: 'Members' })
+  await expect(members).toBeVisible({ timeout: 30_000 })
+  await expect(members).not.toHaveAttribute('aria-busy', 'true', { timeout: 30_000 })
   await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeVisible({
     timeout: 30_000,
   })

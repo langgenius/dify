@@ -571,22 +571,10 @@ def test_non_rbac_explicit_and_ordinary_lists_share_dataset_visibility(
 
 
 @pytest.mark.parametrize("entry", ["explicit_ids", "ordinary_list"])
-@pytest.mark.parametrize("rbac_enabled", [False, True])
-@pytest.mark.parametrize(
-    ("grant_ids", "expected_ids"),
-    [
-        (None, {"all-team", "only-other", "partial-hidden"}),
-        (("only-other", "foreign"), {"only-other"}),
-        ((), set()),
-    ],
-)
 def test_workspace_scope_lists_skip_account_visibility(
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     entry: str,
-    rbac_enabled: bool,
-    grant_ids: tuple[str, ...] | None,
-    expected_ids: set[str],
 ) -> None:
     """Workspace-scope listing is bounded by tenant and resource grant, never by the actor's ACL."""
     datasets = [
@@ -614,38 +602,45 @@ def test_workspace_scope_lists_skip_account_visibility(
 
     monkeypatch.setattr(dataset_read_repository, "_apply_legacy_dataset_visibility", fail_account_visibility)
 
-    if entry == "explicit_ids":
-        rows, total = list_visible_datasets_by_ids(
-            sqlite_session,
-            tenant_id="tenant-1",
-            dataset_ids=[dataset.id for dataset in datasets],
-            actor_id="actor-1",
-            actor_role=None,
-            rbac_enabled=rbac_enabled,
-            include_all=False,
-            accessible_dataset_ids=grant_ids,
-            include_own_datasets=False,
-            account_visibility=False,
-        )
-    else:
-        rows, total = list_visible_datasets(
-            sqlite_session,
-            tenant_id="tenant-1",
-            actor_id="actor-1",
-            actor_role=None,
-            rbac_enabled=rbac_enabled,
-            include_all=False,
-            accessible_dataset_ids=grant_ids,
-            include_own_datasets=False,
-            account_visibility=False,
-            keyword=None,
-            tag_target_ids=None,
-            page=1,
-            per_page=20,
-        )
+    grant_cases: tuple[tuple[tuple[str, ...] | None, set[str]], ...] = (
+        (None, {"all-team", "only-other", "partial-hidden"}),
+        (("only-other", "foreign"), {"only-other"}),
+        ((), set()),
+    )
+    for rbac_enabled in (False, True):
+        for grant_ids, expected_ids in grant_cases:
+            if entry == "explicit_ids":
+                rows, total = list_visible_datasets_by_ids(
+                    sqlite_session,
+                    tenant_id="tenant-1",
+                    dataset_ids=[dataset.id for dataset in datasets],
+                    actor_id="actor-1",
+                    actor_role=None,
+                    rbac_enabled=rbac_enabled,
+                    include_all=False,
+                    accessible_dataset_ids=grant_ids,
+                    include_own_datasets=False,
+                    account_visibility=False,
+                )
+            else:
+                rows, total = list_visible_datasets(
+                    sqlite_session,
+                    tenant_id="tenant-1",
+                    actor_id="actor-1",
+                    actor_role=None,
+                    rbac_enabled=rbac_enabled,
+                    include_all=False,
+                    accessible_dataset_ids=grant_ids,
+                    include_own_datasets=False,
+                    account_visibility=False,
+                    keyword=None,
+                    tag_target_ids=None,
+                    page=1,
+                    per_page=20,
+                )
 
-    assert {row.id for row in rows} == expected_ids
-    assert total == len(expected_ids)
+            assert {row.id for row in rows} == expected_ids
+            assert total == len(expected_ids)
 
 
 def test_dataset_actor_role_and_permission_members_are_tenant_scoped(sqlite_session: Session) -> None:

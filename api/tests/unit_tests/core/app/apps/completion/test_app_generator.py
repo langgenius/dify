@@ -1,4 +1,5 @@
 import json
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from decimal import Decimal
 from unittest.mock import MagicMock
@@ -19,7 +20,10 @@ from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelCon
 from core.app.apps.completion.app_config_manager import CompletionAppConfig
 from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.exc import GenerateTaskStoppedError
+from core.app.apps.execution_coordinator import AppExecutionState
+from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.queue_entities import QueueErrorEvent
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
 from core.entities.provider_entities import (
     CustomConfiguration,
@@ -40,14 +44,14 @@ from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models import Account, UploadFile
 from models.enums import ConversationFromSource, CreatorUserRole
-from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
 from models.provider import ProviderType
 from models.provider_ids import ModelProviderID
+from services.errors.app_model_config import AppModelConfigBrokenError
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
-TABLES = (AppModelConfig, Conversation, Message)
+_VALIDATION_ERROR = ValidationError.from_exception_data("Model", [{"type": "missing", "loc": ("x",), "input": {}}])
 
 
 class _TraceRecorder:
@@ -175,66 +179,41 @@ def _real_model_provider_manager(session_maker: sessionmaker[Session]) -> Provid
     return manager
 
 
-def _persist_message(
-    session: Session,
-    *,
-    message_id: str = "msg",
-    app_id: str = "app1",
-    app_model_config: AppModelConfig | None = None,
-) -> Message:
+def _build_records() -> tuple[Conversation, Message]:
     conversation = Conversation(
-        app_id=app_id,
-        app_model_config_id=app_model_config.id if app_model_config else None,
-        model_provider=None,
-        override_model_configs=None,
-        model_id=None,
+        id="conv",
+        app_id="app1",
         mode=AppMode.COMPLETION,
-        name="completion conversation",
-        summary=None,
+        name="Conversation",
         _inputs={},
-        introduction="",
-        system_instruction="",
-        invoke_from=ModelInvokeFrom.WEB_APP,
         from_source=ConversationFromSource.CONSOLE,
-        from_end_user_id=None,
-        from_account_id="user",
-        read_at=None,
-        read_account_id=None,
     )
-    session.add(conversation)
-    session.flush()
-
     message = Message(
-        id=message_id,
-        app_id=app_id,
-        model_provider=None,
-        model_id=None,
-        override_model_configs=None,
-        conversation_id=conversation.id,
-        _inputs={"a": 1},
+        id="msg",
+        app_id="app1",
+        conversation_id="conv",
+        _inputs={},
         query="q",
         message={},
         message_unit_price=Decimal(0),
         answer="",
         answer_unit_price=Decimal(0),
-        parent_message_id=None,
-        total_price=None,
         currency="USD",
-        error=None,
-        message_metadata=None,
-        invoke_from=ModelInvokeFrom.WEB_APP,
         from_source=ConversationFromSource.CONSOLE,
-        from_end_user_id=None,
-        from_account_id="user",
-        workflow_run_id=None,
-        app_mode=AppMode.COMPLETION,
     )
-    session.add(message)
-    session.flush()
-    return message
+    return conversation, message
 
 
-@pytest.mark.parametrize("sqlite_session", [TABLES], indirect=True)
+@pytest.fixture
+def init_records(generator: CompletionAppGenerator, mocker: MockerFixture) -> MagicMock:
+    """Stub what ``generate()`` delegates to and expose the call that receives the built entity."""
+    mocker.patch.object(generator, "_get_app_model_config", return_value=_build_app_model_config())
+    mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
+    mocker.patch.object(generator, "_handle_response", return_value="response")
+    mocker.patch.object(module.CompletionAppGenerateResponseConverter, "convert", return_value="converted")
+    return mocker.patch.object(generator, "_init_generate_records", return_value=_build_records())
+
+
 class TestCompletionAppGenerator:
     def test_generate_invalid_query_type(self, generator: CompletionAppGenerator, sqlite_session: Session) -> None:
         with pytest.raises(ValueError, match="query must be a string"):
@@ -247,8 +226,8 @@ class TestCompletionAppGenerator:
                 streaming=True,
             )
 
-    def test_generate_override_not_debugger(self, generator: CompletionAppGenerator, sqlite_session: Session) -> None:
-        with pytest.raises(ValueError, match="^$"):
+    def test_generate_missing_model_config(self, generator: CompletionAppGenerator, sqlite_session: Session) -> None:
+        with pytest.raises(AppModelConfigBrokenError):
             generator.generate(
                 session=sqlite_session,
                 app_model=_build_app_model(),
@@ -258,9 +237,29 @@ class TestCompletionAppGenerator:
                 streaming=False,
             )
 
+    @pytest.mark.parametrize("invoke_from", [InvokeFrom.WEB_APP, InvokeFrom.SERVICE_API])
+    def test_generate_override_not_debugger(
+        self, generator: CompletionAppGenerator, sqlite_session: Session, invoke_from: InvokeFrom
+    ) -> None:
+        app_model_config = _build_app_model_config()
+        app_model_config.id = "cfg-current"
+        sqlite_session.add(app_model_config)
+        sqlite_session.commit()
+
+        with pytest.raises(ValueError, match="Only in App debug mode can override model config"):
+            generator.generate(
+                session=sqlite_session,
+                app_model=_build_app_model(),
+                user=_build_user(),
+                args={"query": "q", "inputs": {}, "files": [], "model_config": {"model": {"provider": "x"}}},
+                invoke_from=invoke_from,
+                streaming=False,
+            )
+
     def test_generate_success_no_file_config(
         self,
         generator: CompletionAppGenerator,
+        init_records: MagicMock,
         mocker: MockerFixture,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
@@ -273,8 +272,6 @@ class TestCompletionAppGenerator:
             return trace_scope
 
         monkeypatch.setattr(module, "create_trace_scope", create_trace_scope)
-        app_model_config = _build_app_model_config()
-        mocker.patch.object(generator, "_get_app_model_config", return_value=app_model_config)
         to_dict = mocker.patch.object(AppModelConfig, "to_dict", return_value={"model": {"provider": "x"}})
         annotation_reply = {"enabled": False}
         load_annotation_reply_config = mocker.patch.object(
@@ -296,39 +293,11 @@ class TestCompletionAppGenerator:
             return_value=make_model_config(provider="openai", model="model", mode="completion"),
         )
 
-        mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
-
-        conversation = Conversation(
-            id="conv",
-            app_id="app1",
-            mode=AppMode.COMPLETION,
-            name="Conversation",
-            _inputs={},
-            from_source=ConversationFromSource.CONSOLE,
-        )
-        message = Message(
-            id="msg",
-            app_id="app1",
-            conversation_id="conv",
-            _inputs={},
-            query="q",
-            message={},
-            message_unit_price=Decimal(0),
-            answer="",
-            answer_unit_price=Decimal(0),
-            currency="USD",
-            from_source=ConversationFromSource.CONSOLE,
-        )
-        init_records = mocker.patch.object(generator, "_init_generate_records", return_value=(conversation, message))
-
-        mocker.patch.object(generator, "_handle_response", return_value="response")
-        mocker.patch.object(module.CompletionAppGenerateResponseConverter, "convert", return_value="converted")
-
         result = generator.generate(
             session=sqlite_session,
             app_model=_build_app_model(),
             user=_build_user(),
-            args={"query": "q", "inputs": {"a": 1}, "files": [], "trace_session_id": "session-1"},
+            args={"query": "q\x00", "inputs": {"a": 1}, "files": [], "trace_session_id": "session-1"},
             invoke_from=InvokeFrom.WEB_APP,
             streaming=True,
         )
@@ -336,6 +305,11 @@ class TestCompletionAppGenerator:
         assert result == "converted"
         generate_entity = init_records.call_args.args[0]
         assert isinstance(generate_entity, CompletionAppGenerateEntity)
+        assert generate_entity.query == "q"
+        assert generate_entity.inputs == {"k": "v"}
+        assert generate_entity.user_id == "user"
+        assert generate_entity.invoke_from == InvokeFrom.WEB_APP
+        assert generate_entity.stream is True
         extras = generate_entity.extras
         assert extras == {"trace_session_id": "session-1"}
         assert generate_entity.trace_scope is trace_scope
@@ -350,10 +324,12 @@ class TestCompletionAppGenerator:
         assert get_app_config.call_args.kwargs["annotation_reply"] is annotation_reply
 
     def test_generate_success_with_files(
-        self, generator: CompletionAppGenerator, mocker: MockerFixture, sqlite_session: Session
+        self,
+        generator: CompletionAppGenerator,
+        init_records: MagicMock,
+        mocker: MockerFixture,
+        sqlite_session: Session,
     ) -> None:
-        app_model_config = _build_app_model_config()
-        mocker.patch.object(generator, "_get_app_model_config", return_value=app_model_config)
         mocker.patch.object(AppModelConfig, "to_dict", return_value={"model": {"provider": "x"}})
 
         file_extra_config = FileUploadConfig(
@@ -387,34 +363,6 @@ class TestCompletionAppGenerator:
             return_value=make_model_config(provider="openai", model="model", mode="completion"),
         )
 
-        mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
-
-        conversation = Conversation(
-            id="conv",
-            app_id="app1",
-            mode=AppMode.COMPLETION,
-            name="Conversation",
-            _inputs={},
-            from_source=ConversationFromSource.CONSOLE,
-        )
-        message = Message(
-            id="msg",
-            app_id="app1",
-            conversation_id="conv",
-            _inputs={},
-            query="q",
-            message={},
-            message_unit_price=Decimal(0),
-            answer="",
-            answer_unit_price=Decimal(0),
-            currency="USD",
-            from_source=ConversationFromSource.CONSOLE,
-        )
-        init_records = mocker.patch.object(generator, "_init_generate_records", return_value=(conversation, message))
-
-        mocker.patch.object(generator, "_handle_response", return_value="response")
-        mocker.patch.object(module.CompletionAppGenerateResponseConverter, "convert", return_value="converted")
-
         result = generator.generate(
             session=sqlite_session,
             app_model=_build_app_model(),
@@ -441,6 +389,7 @@ class TestCompletionAppGenerator:
         assert result == "converted"
         generate_entity = init_records.call_args.args[0]
         assert isinstance(generate_entity, CompletionAppGenerateEntity)
+        assert generate_entity.stream is False
         assert len(generate_entity.files) == 1
         built_file = generate_entity.files[0]
         assert built_file.id == "file1"
@@ -457,27 +406,45 @@ class TestCompletionAppGenerator:
     def test_generate_override_model_config_debugger(
         self,
         generator: CompletionAppGenerator,
+        init_records: MagicMock,
         mocker: MockerFixture,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
         sqlite_session_factory: sessionmaker[Session],
     ) -> None:
-        app_model_config = _build_app_model_config()
-        mocker.patch.object(generator, "_get_app_model_config", return_value=app_model_config)
-
         override_config = {"model": {"provider": "override"}}
-        mocker.patch.object(module.CompletionAppConfigManager, "config_validate", return_value=override_config)
+        validation_results = [{"model": {"provider": "validated"}}]
+
+        def validate_override(
+            *, tenant_id: str, config: dict[str, dict[str, str]], session: Session
+        ) -> dict[str, dict[str, str]]:
+            assert tenant_id == "tenant"
+            assert config == {"model": {"provider": "override"}}
+            assert session is sqlite_session
+            return validation_results.pop()
+
+        mocker.patch.object(module.CompletionAppConfigManager, "config_validate", side_effect=validate_override)
 
         app_config = _build_app_config()
         # Leave the mode unset so the converter has to derive it from the model schema, and carry a
         # ``stop`` sequence inside the parameters so the converter has to lift it out of them.
         app_config.model.mode = None
         app_config.model.parameters = {"stop": ["END"], "temperature": 0.7}
-        get_app_config = mocker.patch.object(
-            module.CompletionAppConfigManager,
-            "get_app_config",
-            return_value=app_config,
-        )
+
+        def get_app_config(
+            *,
+            app_model: App,
+            app_model_config: AppModelConfig,
+            override_config_dict: dict[str, dict[str, str]],
+            annotation_reply: None,
+        ) -> CompletionAppConfig:
+            assert app_model.id == "app1"
+            assert app_model_config.app_id == "app1"
+            assert annotation_reply is None
+            assert override_config_dict == {"model": {"provider": "validated"}}
+            return app_config
+
+        mocker.patch.object(module.CompletionAppConfigManager, "get_app_config", side_effect=get_app_config)
         mocker.patch.object(module.FileUploadConfigManager, "convert", return_value=None)
 
         provider_manager = _real_model_provider_manager(sqlite_session_factory)
@@ -507,37 +474,6 @@ class TestCompletionAppGenerator:
                 headers={"Content-Type": "text/event-stream"},
             )
 
-        mocker.patch.object(generator, "_prepare_user_inputs", return_value={"k": "v"})
-        init_records = mocker.patch.object(
-            generator,
-            "_init_generate_records",
-            return_value=(
-                Conversation(
-                    id="conv",
-                    app_id="app1",
-                    mode=AppMode.COMPLETION,
-                    name="Conversation",
-                    _inputs={},
-                    from_source=ConversationFromSource.CONSOLE,
-                ),
-                Message(
-                    id="msg",
-                    app_id="app1",
-                    conversation_id="conv",
-                    _inputs={},
-                    query="q",
-                    message={},
-                    message_unit_price=Decimal(0),
-                    answer="",
-                    answer_unit_price=Decimal(0),
-                    currency="USD",
-                    from_source=ConversationFromSource.CONSOLE,
-                ),
-            ),
-        )
-        mocker.patch.object(generator, "_handle_response", return_value="response")
-        mocker.patch.object(module.CompletionAppGenerateResponseConverter, "convert", return_value="converted")
-
         with httpx.Client(transport=httpx.MockTransport(schema_dispatch)) as client, monkeypatch.context() as patch:
             patch.setattr(plugin_client_module, "_httpx_client", client)
             generator.generate(
@@ -549,7 +485,6 @@ class TestCompletionAppGenerator:
                 streaming=True,
             )
 
-        assert get_app_config.call_args.kwargs["override_config_dict"] == override_config
         generate_entity = init_records.call_args.args[0]
         assert isinstance(generate_entity, CompletionAppGenerateEntity)
         model_conf = generate_entity.model_conf
@@ -580,34 +515,33 @@ class TestCompletionAppGenerator:
             }
         }
 
+    @pytest.mark.parametrize("task_stopped", [False, True], ids=["running", "stopped"])
     @pytest.mark.parametrize(
-        ("error", "should_publish"),
+        ("error", "published_message"),
         [
-            (GenerateTaskStoppedError(), False),
-            (InvokeAuthorizationError("bad"), True),
-            (
-                ValidationError.from_exception_data(
-                    "Model",
-                    [{"type": "missing", "loc": ("x",), "input": {}}],
-                ),
-                True,
-            ),
-            (ValueError("bad"), True),
-            (RuntimeError("boom"), True),
+            (GenerateTaskStoppedError(), None),
+            (InvokeAuthorizationError("bad"), "Incorrect API key provided"),
+            (_VALIDATION_ERROR, str(_VALIDATION_ERROR)),
+            (ValueError("bad"), "bad"),
+            (RuntimeError("boom"), "boom"),
         ],
     )
     def test_generate_worker_error_handling(
         self,
         generator: CompletionAppGenerator,
         mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
         sqlite_session: Session,
         error: Exception,
-        should_publish: bool,
+        published_message: str | None,
+        task_stopped: bool,
     ) -> None:
         flask_app = Flask(__name__)
 
-        message = _persist_message(sqlite_session)
+        _, message = _build_records()
         mocker.patch.object(generator, "_get_message", return_value=message)
+        # Closing the session detaches the message.
+        sqlite_session.add(message)
 
         runner_instance = MagicMock()
         runner_instance.run.side_effect = error
@@ -624,12 +558,31 @@ class TestCompletionAppGenerator:
             stream=False,
             invoke_from=InvokeFrom.WEB_APP,
         )
-        queue_manager = MagicMock()
-        generator._generate_worker(
-            flask_app=flask_app,
-            application_generate_entity=application_generate_entity,
-            queue_manager=queue_manager,
+        queue_manager = MessageBasedAppQueueManager(
+            task_id="task-1",
+            user_id="user",
+            invoke_from=InvokeFrom.WEB_APP,
+            conversation_id="conv",
+            app_mode=AppMode.COMPLETION,
             message_id="msg",
         )
+        monkeypatch.setattr(queue_manager, "_is_stopped", lambda: task_stopped)
+        # In a stopped task, only events published as the application manager raise.
+        raises_stopped = task_stopped and published_message is not None
+        with pytest.raises(GenerateTaskStoppedError) if raises_stopped else nullcontext():
+            generator._generate_worker(
+                flask_app=flask_app,
+                application_generate_entity=application_generate_entity,
+                queue_manager=queue_manager,
+                message_id="msg",
+            )
 
-        assert queue_manager.publish_error.called is should_publish
+        assert message not in sqlite_session
+        if published_message is None:
+            # Nothing was published, so end the listener here.
+            queue_manager.stop_listen(execution_state=AppExecutionState.TERMINAL)
+        published: list[tuple[type[Exception], str]] = []
+        for queue_message in queue_manager.listen():
+            assert isinstance(queue_message.event, QueueErrorEvent)
+            published.append((type(queue_message.event.error), str(queue_message.event.error)))
+        assert published == ([] if published_message is None else [(type(error), published_message)])

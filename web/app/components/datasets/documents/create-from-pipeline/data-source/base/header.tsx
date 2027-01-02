@@ -2,7 +2,6 @@ import type { CredentialSelectorProps } from './credential-selector'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import CredentialSelector from './credential-selector'
@@ -47,4 +46,4 @@ const Header = ({ docTitle, docLink, onClickConfiguration, pluginName, ...rest }
   )
 }
 
-export default memo(Header)
+export default Header

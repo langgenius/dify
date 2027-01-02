@@ -15,6 +15,19 @@ from services.errors.workflow_service import DraftWorkflowDeletionError, Workflo
 from services.workflow.reference import WorkflowRef
 
 
+def find_draft_workflow(session: Session, *, tenant_id: str, app_id: str) -> Workflow | None:
+    """Read the scoped App draft, if present, in the caller's active session."""
+    return session.scalar(
+        select(Workflow)
+        .where(
+            Workflow.tenant_id == tenant_id,
+            Workflow.app_id == app_id,
+            Workflow.version == Workflow.VERSION_DRAFT,
+        )
+        .limit(1)
+    )
+
+
 def update_workflow(
     *,
     session: Session,

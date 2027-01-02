@@ -311,7 +311,7 @@ describe('accessibility', () => {
           </Fieldset>
         </Field>
         <div className="flex items-center gap-2 system-sm-medium text-text-secondary">
-          <RadioSkeleton aria-hidden="true" />
+          <RadioSkeleton />
           Skeleton
         </div>
       </div>

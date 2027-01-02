@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AddDocumentsStep } from '../types'
 
@@ -9,13 +9,13 @@ export const useAddDocumentsSteps = () => {
   const { t } = useTranslation(['datasetPipeline'])
   const [currentStep, setCurrentStep] = useState(1)
 
-  const handleNextStep = useCallback(() => {
+  const handleNextStep = () => {
     setCurrentStep((preStep) => preStep + 1)
-  }, [])
+  }
 
-  const handleBackStep = useCallback(() => {
+  const handleBackStep = () => {
     setCurrentStep((preStep) => preStep - 1)
-  }, [])
+  }
 
   const steps = [
     {

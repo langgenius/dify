@@ -19,7 +19,7 @@ import { ScrollAreaTruncationDemo } from './demos/truncation'
 - `ScrollAreaViewport` is the element that scrolls and takes focus. Put scroll refs, `onScroll`, `role`, the accessible name and overscroll behavior on the viewport, not on the root.
 - The viewport becomes a `Tab` stop whenever its content overflows, so name what it scrolls: add `role="region"` with `aria-labelledby` pointing at a visible title, otherwise with `aria-label`.
 - Wrap the content in `ScrollAreaContent`. It keeps the scrollbars in sync when the content changes size.
-- Base UI sets the viewport's `overflow` and the content's `min-width` inline. Override them with `style`, such as `style={{ minWidth: 0 }}` on `ScrollAreaContent` so a vertical list truncates long text; `min-w-0` and `overflow-*` utilities do not apply.
+- Change the viewport's `overflow` and the content's `min-width` with `style`; utility classes do not override them.
 - Render one `ScrollAreaScrollbar` per scrolling axis. Add `ScrollAreaCorner` when both axes scroll.
 - `ScrollAreaScrollbar` stays hidden at rest and reveals while hovering the scroll area, scrolling, or keyboard-focusing the viewport. Override `className` with `pointer-events-auto opacity-100` if a surface requires a persistent scrollbar.
 
@@ -47,8 +47,6 @@ import {
   <ScrollAreaCorner />
 </ScrollArea>
 ```
-
-The root draws the focus ring above the content when the viewport has keyboard focus, so the ring is not clipped or masked by the scrolling content.
 
 ## Examples
 

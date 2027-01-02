@@ -1,7 +1,7 @@
 import type { LoopNodeType } from '@/app/components/workflow/nodes/loop/types'
 import type { NodeProps } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useEffect } from 'react'
+import { useEffect } from 'react'
 import { Background, useNodesInitialized, useViewport } from 'reactflow'
 import { useNodeLoopInteractions } from './hooks'
 
@@ -34,4 +34,4 @@ const Node = ({ id, data: _data }: NodeProps<LoopNodeType>) => {
   )
 }
 
-export default memo(Node)
+export default Node

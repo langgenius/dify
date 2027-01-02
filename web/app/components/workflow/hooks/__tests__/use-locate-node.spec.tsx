@@ -3,17 +3,18 @@ import { act } from '@testing-library/react'
 import { useReactFlow } from 'reactflow'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createTestNavigation } from '@/test/navigation'
 import { createNode } from '../../__tests__/fixtures'
 import { renderWorkflowCanvasHook } from '../../__tests__/workflow-test-env'
 import { useLocateNode } from '../use-locate-node'
 import { useNodesInteractions } from '../use-nodes-interactions'
 
-const { searchParams, success, error } = vi.hoisted(() => ({
-  searchParams: new URLSearchParams(),
+const navigation = createTestNavigation()
+
+const { success, error } = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
 }))
-vi.mock('@/next/navigation', () => ({ useSearchParams: () => searchParams }))
 vi.mock('@/app/notifications', () => ({ toast: { success, error } }))
 
 function renderLocate(nodes: Node[]) {
@@ -24,7 +25,12 @@ function renderLocate(nodes: Node[]) {
       useLocateNode(loadedNodes)
       return { flow: useReactFlow(), ...useNodesInteractions() }
     },
-    { nodes, queryClient, initialProps: { loadedNodes: nodes } },
+    {
+      nodes,
+      queryClient,
+      initialProps: { loadedNodes: nodes },
+      wrapper: navigation.NavigationProvider,
+    },
   )
 }
 
@@ -43,7 +49,7 @@ const onScroll = (event: Event) => {
 describe('useLocateNode', () => {
   beforeEach(() => {
     vi.useFakeTimers()
-    searchParams.delete('node_id')
+    navigation.navigate('?')
     scrollRequests = []
     document.addEventListener('workflow:scroll-to-node', onScroll)
   })
@@ -66,7 +72,7 @@ describe('useLocateNode', () => {
   })
 
   it('waits for nodes before reporting a missing target', () => {
-    searchParams.set('node_id', 'target')
+    navigation.navigate('?node_id=target')
     const view = renderLocate([])
     act(() => vi.advanceTimersByTime(500))
 
@@ -76,7 +82,7 @@ describe('useLocateNode', () => {
   })
 
   it('selects the target instead of the previous node and requests scrolling after the delay', () => {
-    searchParams.set('node_id', 'target')
+    navigation.navigate('?node_id=target')
     const view = renderLocate([
       createNode({ id: 'previous', selected: true, data: { selected: true } }),
       createNode({ id: 'target', data: { title: 'My Node' } }),
@@ -92,7 +98,7 @@ describe('useLocateNode', () => {
   })
 
   it('reports a missing target after nodes settle without changing selection', () => {
-    searchParams.set('node_id', 'missing')
+    navigation.navigate('?node_id=missing')
     const view = renderLocate([createNode({ id: 'other', selected: true })])
     expect(error).not.toHaveBeenCalled()
     act(() => vi.advanceTimersByTime(500))
@@ -103,7 +109,7 @@ describe('useLocateNode', () => {
   })
 
   it('selects a target that arrives before the not-found debounce expires', () => {
-    searchParams.set('node_id', 'target')
+    navigation.navigate('?node_id=target')
     const initial = [createNode({ id: 'other' })]
     const view = renderLocate(initial)
     act(() => vi.advanceTimersByTime(300))
@@ -119,7 +125,7 @@ describe('useLocateNode', () => {
   })
 
   it('does not steal selection back when nodes update after locating', () => {
-    searchParams.set('node_id', 'target')
+    navigation.navigate('?node_id=target')
     const view = renderLocate([createNode({ id: 'target' }), createNode({ id: 'other' })])
     expect(selectedIds(view)).toEqual(['target'])
     act(() => vi.advanceTimersByTime(200))
@@ -134,7 +140,7 @@ describe('useLocateNode', () => {
   })
 
   it('cancels pending scrolling when the editor unmounts', () => {
-    searchParams.set('node_id', 'target')
+    navigation.navigate('?node_id=target')
     const view = renderLocate([createNode({ id: 'target' })])
     expect(selectedIds(view)).toEqual(['target'])
     view.unmount()

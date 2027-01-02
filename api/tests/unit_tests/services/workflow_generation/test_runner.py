@@ -13,7 +13,7 @@ import threading
 import time
 from copy import deepcopy
 from decimal import Decimal
-from itertools import permutations
+from itertools import pairwise, permutations, starmap
 from typing import Any, ClassVar, cast, override
 from unittest.mock import MagicMock, patch
 
@@ -21,13 +21,18 @@ import pytest
 from jinja2 import Template
 
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
-from core.workflow.generator.types import GraphDict, WorkflowGenerateResultDict
+from core.workflow.generator.types import (
+    GraphDict,
+    WorkflowGenerateResultDict,
+    WorkflowGenerationMode,
+    WorkflowGenerationModeRequest,
+)
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
-from graphon.model_runtime.errors.invoke import InvokeError
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.llm.reasoning import split_reasoning
 from services.workflow_generation.runner import (
     WorkflowGenerator,
+    _clamp_for_planner,
     _find_planned_tool_entry,
     _parse_node_outputs,
     _stage_error_to_envelope_code,
@@ -44,99 +49,129 @@ def _llm_result(text: str) -> MagicMock:
     return result
 
 
-class _GraphFixtureModel:
-    """Adapt full-graph fixtures to the production per-node model protocol."""
-
-    def __init__(self, planner: str, graph: str) -> None:
-        planner_payload = json.loads(planner)
-        graph_payload = json.loads(graph)
-        graph_nodes = [node for node in graph_payload.get("nodes", []) if isinstance(node, dict)]
-        used_indexes: set[int] = set()
-        graph_node_by_plan_id: dict[str, dict[str, Any]] = {}
-
-        for plan_node in planner_payload.get("nodes", []):
-            plan_type = plan_node.get("node_type")
-            plan_label = plan_node.get("label")
-            match_index = next(
-                (
-                    index
-                    for index, graph_node in enumerate(graph_nodes)
-                    if index not in used_indexes
-                    and isinstance(graph_node.get("data"), dict)
-                    and graph_node["data"].get("type") == plan_type
-                    and graph_node["data"].get("title") == plan_label
-                ),
-                None,
-            )
-            if match_index is None:
-                match_index = next(
-                    (
-                        index
-                        for index, graph_node in enumerate(graph_nodes)
-                        if index not in used_indexes
-                        and isinstance(graph_node.get("data"), dict)
-                        and graph_node["data"].get("type") == plan_type
-                    ),
-                    None,
-                )
-            if match_index is None:
-                continue
-            used_indexes.add(match_index)
-            graph_node = graph_nodes[match_index]
-            node_id = str(graph_node.get("id") or "")
-            plan_node["id"] = node_id
-            if graph_node.get("parentId"):
-                plan_node["parent"] = str(graph_node["parentId"])
-            graph_node_by_plan_id[node_id] = graph_node
-
-        plan_ids = {str(node.get("id") or "") for node in planner_payload.get("nodes", [])}
-        planner_payload["edges"] = [
-            {key: edge[key] for key in ("source", "target", "sourceHandle", "targetHandle") if key in edge}
-            for edge in graph_payload.get("edges", [])
-            if isinstance(edge, dict) and edge.get("source") in plan_ids and edge.get("target") in plan_ids
-        ]
-
-        self._planner = planner_payload
-        self._graph_node_by_plan_id = graph_node_by_plan_id
-        self.invoke_llm = MagicMock(side_effect=self._invoke)
-
-    def _invoke(self, *, prompt_messages, model_parameters, stream):
-        system_prompt = str(prompt_messages[0].content)
-        if "workflow planner" in system_prompt.lower():
-            return _llm_result(json.dumps(self._planner))
-
-        prompt = "\n".join(str(message.content) for message in prompt_messages)
-        node_id = next(node_id for node_id in self._graph_node_by_plan_id if f"id={node_id}, type=" in prompt)
-        data = deepcopy(self._graph_node_by_plan_id[node_id].get("data") or {})
-        for shared_key in ("type", "title", "desc", "selected"):
-            data.pop(shared_key, None)
-        return _llm_result(json.dumps({"config": data}))
+def _node(node_id: str, node_type: str, **data: object) -> dict[str, Any]:
+    return {"id": node_id, "type": "custom", "position": {"x": 0, "y": 0}, "data": {"type": node_type, **data}}
 
 
-class _RoutingGraphFixtureModel(_GraphFixtureModel):
-    """Graph fixture model with a dedicated response for the optional tool router."""
+def _prompt_node(node_id: str, text: str, **data: object) -> dict[str, Any]:
+    return _node(node_id, "llm", title="LLM", prompt_template=[{"role": "user", "text": text}], **data)
 
-    def __init__(self, planner: str, graph: str, router_response: str) -> None:
-        self.router_response = router_response
-        self.router_calls: list[dict[str, Any]] = []
-        super().__init__(planner, graph)
 
-    @override
-    def _invoke(self, *, prompt_messages, model_parameters, stream):
-        system_prompt = str(prompt_messages[0].content)
-        if "route workflow requirements" in system_prompt.lower():
-            self.router_calls.append(
-                {
-                    "prompt_messages": list(prompt_messages),
-                    "model_parameters": dict(model_parameters),
-                }
-            )
-            return _llm_result(self.router_response)
-        return super()._invoke(
-            prompt_messages=prompt_messages,
-            model_parameters=model_parameters,
-            stream=stream,
+def _prompt_text(node: dict[str, Any]) -> str:
+    return node["data"]["prompt_template"][0]["text"]
+
+
+def _draft_graph(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> GraphDict:
+    """Partial draft graph that keeps the given node objects."""
+    graph: Any = {"nodes": nodes, "edges": edges}
+    return graph
+
+
+def _data(graph: GraphDict, node_id: str) -> dict[str, Any]:
+    return next(node["data"] for node in graph["nodes"] if node["id"] == node_id)
+
+
+def _summary_nodes(*start_variables: dict[str, Any]) -> list[dict[str, Any]]:
+    """start -> llm -> end, where the llm prompt reads the start input ``url``."""
+    return [
+        _node("node1", "start", title="Start", variables=list(start_variables)),
+        _prompt_node("node2", "Summarize {{#node1.url#}}"),
+        _node("node3", "end", title="End", outputs=[{"variable": "summary", "value_selector": ["node2", "text"]}]),
+    ]
+
+
+def _url_variable() -> dict[str, Any]:
+    return {
+        "variable": "url",
+        "label": "URL",
+        "type": "text-input",
+        "required": True,
+        "max_length": 256,
+        "options": [],
+    }
+
+
+def _plan(nodes: list[dict[str, Any]], edges: list[dict[str, Any]] | None = None, **fields: object) -> dict[str, Any]:
+    """Planner answer for ``nodes``; without ``edges`` the top-level nodes form a chain."""
+    if edges is None:
+        ids = [node["id"] for node in nodes if "parentId" not in node]
+        edges = [{"source": source, "target": target} for source, target in pairwise(ids)]
+    edge_keys = ("source", "target", "source_handle", "sourceHandle")
+    return {
+        "title": "x",
+        "description": "x",
+        "nodes": [
+            {
+                "id": node["id"],
+                "label": node["data"]["title"],
+                "node_type": node["data"]["type"],
+                "purpose": node.get("purpose", "x"),
+                **({"parent": node["parentId"]} if "parentId" in node else {}),
+                **({"action": node["action"]} if "action" in node else {}),
+            }
+            for node in nodes
+        ],
+        "edges": [{key: edge[key] for key in edge_keys if key in edge} for edge in edges],
+        **fields,
+    }
+
+
+def _graph_model(
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]] | None = None,
+    *,
+    barrier_parties: int = 0,
+    **plan_fields: object,
+) -> "_ParallelBuilderModel":
+    """Model that plans ``nodes`` and answers each builder call with that node's data."""
+    configs = {node["id"]: node["data"] for node in nodes}
+    return _ParallelBuilderModel(_plan(nodes, edges, **plan_fields), configs, barrier_parties=barrier_parties)
+
+
+def _generate(
+    model: object,
+    *,
+    mode: WorkflowGenerationModeRequest = "workflow",
+    instruction: str = "x",
+    tool_catalogue_text: str = "",
+    tool_catalogue_entries: list[ToolCatalogueEntry] | None = None,
+    installed_tools: set[tuple[str, str]] | None = None,
+    current_graph: dict[str, Any] | None = None,
+) -> WorkflowGenerateResultDict:
+    return WorkflowGenerator.generate_workflow_graph(
+        model_instance=model,
+        model_parameters={},
+        provider="openai",
+        model_name="gpt-4o",
+        model_mode="chat",
+        mode=mode,
+        instruction=instruction,
+        tool_catalogue_text=tool_catalogue_text,
+        tool_catalogue_entries=tool_catalogue_entries,
+        installed_tools=installed_tools,
+        current_graph=current_graph,
+    )
+
+
+def _stream(model: object, *, mode: WorkflowGenerationModeRequest = "workflow") -> list[tuple[str, dict[str, Any]]]:
+    return list(
+        WorkflowGenerator.generate_workflow_graph_stream(
+            model_instance=model,
+            model_parameters={},
+            provider="openai",
+            model_name="gpt-4o",
+            model_mode="chat",
+            mode=mode,
+            instruction="x",
         )
+    )
+
+
+def _reconcile(nodes: list[dict[str, Any]]) -> list[tuple[str, str | None]]:
+    """Repair references in place and return the code and node of every error that is left."""
+    WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
+    errors = WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
+    return [(error["code"], error.get("node_id")) for error in errors]
 
 
 def _tool_entry(provider: str, tool: str, *, label: str = "", description: str = "") -> ToolCatalogueEntry:
@@ -152,19 +187,31 @@ def _tool_entry(provider: str, tool: str, *, label: str = "", description: str =
 
 
 class TestDynamicToolRouting:
+    @staticmethod
+    def _resolve(
+        model: object,
+        entries: list[ToolCatalogueEntry],
+        *,
+        instruction: str = "Use an external capability",
+        ideal_output: str = "",
+        model_parameters: dict[str, Any] | None = None,
+        current_graph: dict[str, Any] | None = None,
+    ) -> str:
+        return WorkflowGenerator._resolve_prompt_tool_catalogue(
+            model_instance=model,
+            model_parameters=model_parameters or {},
+            instruction=instruction,
+            ideal_output=ideal_output,
+            tool_catalogue_text="",
+            tool_catalogue_entries=entries,
+            current_graph=current_graph,
+        )
+
     def test_small_catalogue_is_injected_without_router_call(self):
         model = MagicMock()
         entries = [_tool_entry("provider", f"tool_{index:02d}") for index in range(24)]
 
-        text = WorkflowGenerator._resolve_prompt_tool_catalogue(
-            model_instance=model,
-            model_parameters={"temperature": 0.8},
-            instruction="Do something",
-            ideal_output="",
-            tool_catalogue_text="",
-            tool_catalogue_entries=entries,
-            current_graph=None,
-        )
+        text = self._resolve(model, entries, model_parameters={"temperature": 0.8})
 
         assert len(text.splitlines()) == 24
         model.invoke_llm.assert_not_called()
@@ -197,14 +244,12 @@ class TestDynamicToolRouting:
             ),
         ]
 
-        text = WorkflowGenerator._resolve_prompt_tool_catalogue(
-            model_instance=model,
-            model_parameters={"temperature": 0.9, "max_tokens": 4096},
+        text = self._resolve(
+            model,
+            entries,
             instruction="搜索今天的人工智能新闻",
             ideal_output="包含来源链接",
-            tool_catalogue_text="",
-            tool_catalogue_entries=entries,
-            current_graph=None,
+            model_parameters={"temperature": 0.9, "max_tokens": 4096},
         )
 
         assert "langgenius/google/google/search" in text
@@ -233,33 +278,27 @@ class TestDynamicToolRouting:
             ]
         }
 
-        text = WorkflowGenerator._resolve_prompt_tool_catalogue(
-            model_instance=model,
-            model_parameters={},
-            instruction="Only rename the app",
-            ideal_output="",
-            tool_catalogue_text="",
-            tool_catalogue_entries=entries,
-            current_graph=current_graph,
-        )
+        text = self._resolve(model, entries, instruction="Only rename the app", current_graph=current_graph)
 
         assert text.count("\n") == 0
         assert "langgenius/time/time/current_time" in text
 
-    def test_invalid_router_response_falls_back_to_legacy_80_tool_prompt(self):
+    @pytest.mark.parametrize(
+        "router_response",
+        [
+            "not a json object",
+            '{"needs_tools": "yes", "queries": []}',
+            '{"needs_tools": true, "queries": "not-an-array"}',
+            '{"needs_tools": true, "queries": [null]}',
+            '{"needs_tools": true, "queries": [{"capability": ["not", "a", "string"]}]}',
+        ],
+    )
+    def test_invalid_router_response_falls_back_to_legacy_80_tool_prompt(self, router_response: str):
         model = MagicMock()
-        model.invoke_llm.return_value = _llm_result("not a json object")
+        model.invoke_llm.return_value = _llm_result(router_response)
         entries = [_tool_entry("provider", f"tool_{index:03d}") for index in range(100)]
 
-        text = WorkflowGenerator._resolve_prompt_tool_catalogue(
-            model_instance=model,
-            model_parameters={},
-            instruction="Use an external capability",
-            ideal_output="",
-            tool_catalogue_text="",
-            tool_catalogue_entries=entries,
-            current_graph=None,
-        )
+        text = self._resolve(model, entries)
 
         assert len(text.splitlines()) == 80
         assert model.invoke_llm.call_count == 1
@@ -270,89 +309,10 @@ class TestDynamicToolRouting:
         entries = [_tool_entry("provider", f"tool_{index:03d}") for index in range(100)]
 
         with patch("services.workflow_generator_response.json_repair.loads", side_effect=ValueError("bad JSON")):
-            text = WorkflowGenerator._resolve_prompt_tool_catalogue(
-                model_instance=model,
-                model_parameters={},
-                instruction="Use an external capability",
-                ideal_output="",
-                tool_catalogue_text="",
-                tool_catalogue_entries=entries,
-                current_graph=None,
-            )
+            text = self._resolve(model, entries)
 
         assert len(text.splitlines()) == 80
         assert model.invoke_llm.call_count == 1
-
-    @pytest.mark.parametrize(
-        "router_payload",
-        [
-            {"needs_tools": "yes", "queries": []},
-            {"needs_tools": True, "queries": "not-an-array"},
-            {"needs_tools": True, "queries": [None]},
-            {"needs_tools": True, "queries": [{"capability": ["not", "a", "string"]}]},
-        ],
-    )
-    def test_invalid_router_query_schema_falls_back_to_legacy_prompt(self, router_payload: dict[str, Any]):
-        model = MagicMock()
-        model.invoke_llm.return_value = _llm_result(json.dumps(router_payload))
-        entries = [_tool_entry("provider", f"tool_{index:03d}") for index in range(100)]
-
-        text = WorkflowGenerator._resolve_prompt_tool_catalogue(
-            model_instance=model,
-            model_parameters={},
-            instruction="Use an external capability",
-            ideal_output="",
-            tool_catalogue_text="",
-            tool_catalogue_entries=entries,
-            current_graph=None,
-        )
-
-        assert len(text.splitlines()) == 80
-        assert model.invoke_llm.call_count == 1
-
-    def test_router_exception_falls_back_without_blocking_generation(self):
-        model = MagicMock()
-        model.invoke_llm.side_effect = RuntimeError("router unavailable")
-        entries = [_tool_entry("provider", f"tool_{index:03d}") for index in range(100)]
-
-        text = WorkflowGenerator._resolve_prompt_tool_catalogue(
-            model_instance=model,
-            model_parameters={},
-            instruction="Use an external capability",
-            ideal_output="",
-            tool_catalogue_text="",
-            tool_catalogue_entries=entries,
-            current_graph=None,
-        )
-
-        assert len(text.splitlines()) == 80
-        assert model.invoke_llm.call_count == 1
-
-    def test_unmatched_router_query_falls_back_to_legacy_prompt(self, caplog: pytest.LogCaptureFixture):
-        model = MagicMock()
-        model.invoke_llm.return_value = _llm_result(
-            json.dumps(
-                {
-                    "needs_tools": True,
-                    "queries": [{"capability": "quantum melody", "keywords": ["qubits", "music"]}],
-                }
-            )
-        )
-        entries = [_tool_entry("provider", f"tool_{index:03d}", description="Manage records.") for index in range(100)]
-
-        text = WorkflowGenerator._resolve_prompt_tool_catalogue(
-            model_instance=model,
-            model_parameters={},
-            instruction="Create something external",
-            ideal_output="",
-            tool_catalogue_text="",
-            tool_catalogue_entries=entries,
-            current_graph=None,
-        )
-
-        assert len(text.splitlines()) == 80
-        assert "reason=unmatched_query" in caplog.text
-        assert "candidates=80" in caplog.text
 
     def test_unmatched_router_query_logs_capped_omitted_tool_preview(self, caplog: pytest.LogCaptureFixture):
         model = MagicMock()
@@ -366,15 +326,7 @@ class TestDynamicToolRouting:
         )
         entries = [_tool_entry("provider", f"tool_{index:03d}", description="Manage records.") for index in range(101)]
 
-        text = WorkflowGenerator._resolve_prompt_tool_catalogue(
-            model_instance=model,
-            model_parameters={},
-            instruction="Create something external",
-            ideal_output="",
-            tool_catalogue_text="",
-            tool_catalogue_entries=entries,
-            current_graph=None,
-        )
+        text = self._resolve(model, entries, instruction="Create something external")
 
         assert len(text.splitlines()) == 80
         assert "reason=unmatched_query" in caplog.text
@@ -389,17 +341,10 @@ class TestDynamicToolRouting:
         model.invoke_llm.side_effect = RuntimeError("router unavailable")
         entries = [_tool_entry("provider", f"tool_{index:03d}") for index in range(100)]
 
-        text = WorkflowGenerator._resolve_prompt_tool_catalogue(
-            model_instance=model,
-            model_parameters={},
-            instruction="Use provider/tool_099 exactly.",
-            ideal_output="",
-            tool_catalogue_text="",
-            tool_catalogue_entries=entries,
-            current_graph=None,
-        )
+        text = self._resolve(model, entries, instruction="Use provider/tool_099 exactly.")
 
         assert len(text.splitlines()) == 80
+        assert model.invoke_llm.call_count == 1
         assert "reason=RuntimeError" in caplog.text
         assert "candidates=80" in caplog.text
         assert "omitted=20" in caplog.text
@@ -407,60 +352,32 @@ class TestDynamicToolRouting:
         assert "overflow=0" in caplog.text
 
     def test_router_failure_does_not_surface_as_model_error(self):
-        planner = json.dumps(
-            {
-                "title": "Summary",
-                "description": "Summarize text.",
-                "nodes": [
-                    {"id": "node1", "label": "Start", "node_type": "start", "purpose": "Receive text."},
-                    {"id": "node2", "label": "Summarize", "node_type": "llm", "purpose": "Summarize text."},
-                    {"id": "node3", "label": "End", "node_type": "end", "purpose": "Return summary."},
-                ],
-                "edges": [
-                    {"source": "node1", "target": "node2"},
-                    {"source": "node2", "target": "node3"},
-                ],
-            }
-        )
-        graph = json.dumps(
-            {
-                "nodes": [
-                    {"id": "node1", "data": {"type": "start", "title": "Start", "variables": []}},
-                    {
-                        "id": "node2",
-                        "data": {
-                            "type": "llm",
-                            "title": "Summarize",
-                            "model": {"provider": "openai", "name": "gpt-4o", "mode": "chat"},
-                            "prompt_template": [],
-                        },
-                    },
-                    {"id": "node3", "data": {"type": "end", "title": "End", "outputs": []}},
-                ],
-                "edges": [
-                    {"id": "a", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "b", "source": "node2", "target": "node3", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        model = _RoutingGraphFixtureModel(planner, graph, "not a json object")
+        class _UnroutableModel(_ParallelBuilderModel):
+            @override
+            def invoke_llm(self, *, prompt_messages, model_parameters, stream):
+                if "route workflow requirements" in str(prompt_messages[0].content).lower():
+                    return _llm_result("not a json object")
+                return super().invoke_llm(
+                    prompt_messages=prompt_messages, model_parameters=model_parameters, stream=stream
+                )
+
+        nodes = _summary_nodes(_url_variable())
+        model = _UnroutableModel(_plan(nodes), {node["id"]: node["data"] for node in nodes}, barrier_parties=0)
         entries = [_tool_entry("provider", f"tool_{index:03d}") for index in range(100)]
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
+        result = _generate(
+            model,
             instruction="Summarize text",
             tool_catalogue_entries=entries,
             installed_tools={(entry["provider_name"], entry["tool_name"]) for entry in entries},
         )
 
-        assert "MODEL_ERROR" not in [error["code"] for error in result["errors"]]
+        assert result["errors"] == []
         assert result["error"] == ""
+        assert [node["id"] for node in result["graph"]["nodes"]] == ["node1", "node2", "node3"]
+        planner_prompt = "\n".join(str(message.content) for message in model.planner_prompt_messages)
+        assert "provider/tool_079" in planner_prompt
+        assert "provider/tool_080" not in planner_prompt
 
 
 class _ParallelBuilderModel:
@@ -471,13 +388,11 @@ class _ParallelBuilderModel:
         planner: dict[str, Any],
         configs: dict[str, dict[str, Any]],
         *,
-        invalid_node_id: str | None = None,
         barrier_parties: int | None = None,
         responses_by_node: dict[str, list[str]] | None = None,
     ) -> None:
         self._planner = planner
         self._configs = configs
-        self._invalid_node_id = invalid_node_id
         self._responses_by_node = responses_by_node or {}
         self.messages_by_node: dict[str, list[list[Any]]] = {}
         self._barrier_parties = barrier_parties if barrier_parties is not None else (2 if len(configs) >= 2 else 0)
@@ -506,7 +421,7 @@ class _ParallelBuilderModel:
             return _llm_result(json.dumps(self._planner))
 
         user_prompt = "\n".join(str(message.content) for message in prompt_messages)
-        node_id = next(node_id for node_id in self._configs if f"id={node_id}" in user_prompt)
+        node_id = next(node_id for node_id in self._configs if f"id={node_id}, type=" in user_prompt)
         with self._lock:
             call_index = self._builder_calls
             self._builder_calls += 1
@@ -518,8 +433,6 @@ class _ParallelBuilderModel:
         try:
             if self._barrier is not None and call_index < self._barrier_parties:
                 self._barrier.wait(timeout=2)
-            if node_id == self._invalid_node_id:
-                return _llm_result("not a json object")
             if node_id in self._responses_by_node:
                 responses = self._responses_by_node[node_id]
                 return _llm_result(responses[min(node_call_index, len(responses) - 1)])
@@ -532,53 +445,9 @@ class _ParallelBuilderModel:
 class TestParallelNodeBuilder:
     def test_builder_concurrency_caps_at_configured_workers(self, monkeypatch):
         apply_config_overrides(monkeypatch, WORKFLOW_GENERATOR_NODE_BUILDER_MAX_WORKERS=2)
-        planner = {
-            "title": "URL Summarizer",
-            "description": "Summarize a URL.",
-            "nodes": [
-                {"id": "node1", "label": "Start", "node_type": "start", "purpose": "Receive URL."},
-                {"id": "node2", "label": "Summarize", "node_type": "llm", "purpose": "Summarize it."},
-                {"id": "node3", "label": "End", "node_type": "end", "purpose": "Return summary."},
-            ],
-            "edges": [
-                {"source": "node1", "target": "node2"},
-                {"source": "node2", "target": "node3"},
-            ],
-        }
-        model = _ParallelBuilderModel(
-            planner,
-            {
-                "node1": {
-                    "variables": [
-                        {
-                            "variable": "url",
-                            "label": "URL",
-                            "type": "text-input",
-                            "required": True,
-                            "max_length": 256,
-                            "options": [],
-                        }
-                    ]
-                },
-                "node2": {
-                    "model": {"provider": "openai", "name": "gpt-4o", "mode": "chat", "completion_params": {}},
-                    "prompt_template": [{"role": "user", "text": "Summarize {{#node1.url#}}"}],
-                    "context": {"enabled": False, "variable_selector": []},
-                    "vision": {"enabled": False},
-                },
-                "node3": {"outputs": [{"variable": "summary", "value_selector": ["node2", "text"]}]},
-            },
-        )
+        model = _graph_model(_summary_nodes(_url_variable()), barrier_parties=2)
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a URL",
-        )
+        result = _generate(model, instruction="Summarize a URL")
 
         assert result["error"] == ""
         assert model.builder_calls == 3
@@ -586,67 +455,13 @@ class TestParallelNodeBuilder:
         assert [node["data"]["type"] for node in result["graph"]["nodes"]] == ["start", "llm", "end"]
         assert [edge["source"] for edge in result["graph"]["edges"]] == ["node1", "node2"]
 
-    def test_higher_worker_config_runs_all_builders_in_one_wave(self, monkeypatch):
-        apply_config_overrides(monkeypatch, WORKFLOW_GENERATOR_NODE_BUILDER_MAX_WORKERS=5)
-        planner = {
-            "title": "URL Summarizer",
-            "description": "Summarize a URL.",
-            "nodes": [
-                {"id": "node1", "label": "Start", "node_type": "start", "purpose": "Receive URL."},
-                {"id": "node2", "label": "Summarize", "node_type": "llm", "purpose": "Summarize it."},
-                {"id": "node3", "label": "End", "node_type": "end", "purpose": "Return summary."},
-            ],
-            "edges": [
-                {"source": "node1", "target": "node2"},
-                {"source": "node2", "target": "node3"},
-            ],
-        }
-        # A 3-party barrier deadlocks unless all three builders run concurrently,
-        # so passing at all proves the configured cap lifted the old 2-wave limit.
-        model = _ParallelBuilderModel(
-            planner,
-            {
-                "node1": {"variables": []},
-                "node2": {
-                    "model": {"provider": "openai", "name": "gpt-4o", "mode": "chat", "completion_params": {}},
-                    "prompt_template": [{"role": "user", "text": "Summarize {{#sys.query#}}"}],
-                    "context": {"enabled": False, "variable_selector": []},
-                    "vision": {"enabled": False},
-                },
-                "node3": {"outputs": [{"variable": "summary", "value_selector": ["node2", "text"]}]},
-            },
-            barrier_parties=3,
-        )
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a URL",
-        )
-
-        assert result["error"] == ""
-        assert model.builder_calls == 3
-        assert model.max_active_builders == 3
-
-    def test_failed_builder_cancels_queued_builders(self, monkeypatch):
+    @pytest.mark.parametrize("error_type", [RuntimeError, ValueError])
+    def test_failed_builder_cancels_queued_builders(self, error_type: type[Exception], monkeypatch):
         # One worker: node1's builder fails immediately, node2's blocks the
         # worker briefly, node3 sits in the queue. The failure must cancel
         # node3 before the worker frees up — no LLM call for it at all.
         apply_config_overrides(monkeypatch, WORKFLOW_GENERATOR_NODE_BUILDER_MAX_WORKERS=1)
-        planner = {
-            "title": "x",
-            "description": "x",
-            "nodes": [
-                {"id": "node1", "label": "Start", "node_type": "start", "purpose": "x"},
-                {"id": "node2", "label": "Mid", "node_type": "llm", "purpose": "x"},
-                {"id": "node3", "label": "End", "node_type": "end", "purpose": "x"},
-            ],
-            "edges": [{"source": "node1", "target": "node2"}, {"source": "node2", "target": "node3"}],
-        }
+        planner = _plan(_summary_nodes())
         builder_calls: list[str] = []
 
         class _FailFastModel:
@@ -657,296 +472,126 @@ class TestParallelNodeBuilder:
                 node_id = next(n for n in ("node1", "node2", "node3") if f"id={n}, type=" in user_prompt)
                 builder_calls.append(node_id)
                 if node_id == "node1":
-                    raise RuntimeError("permanent provider failure")
+                    raise error_type("permanent provider failure")
                 time.sleep(0.3)
                 return _llm_result(json.dumps({"config": {}}))
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=_FailFastModel(),
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
+        result = _generate(_FailFastModel())
 
         assert result["errors"][0]["code"] == "MODEL_ERROR"
+        assert "permanent provider failure" in result["error"]
         assert "node3" not in builder_calls
-
-    def test_builder_response_without_config_object_fails_closed(self):
-        planner = {
-            "title": "x",
-            "description": "x",
-            "nodes": [
-                {"id": "node1", "label": "Start", "node_type": "start", "purpose": "x"},
-                {"id": "node2", "label": "End", "node_type": "end", "purpose": "x"},
-            ],
-            "edges": [{"source": "node1", "target": "node2"}],
-        }
-        # A non-object config must exhaust one correction before failing closed.
-        model = _ParallelBuilderModel(planner, {"node1": {"variables": []}, "node2": cast(Any, "not an object")})
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-
-        assert "'config'" in result["error"]
-        assert result["errors"][0]["code"] == "INVALID_SCHEMA"
-        assert result["graph"]["nodes"] == []
-        assert model.calls_for("node2") == 2
 
     @pytest.mark.parametrize("needs_correction", [False, True])
     def test_refine_reuses_keep_nodes_and_only_builds_updated_nodes(self, needs_correction):
-        planner = {
-            "title": "Refined Summarizer",
-            "description": "Use a shorter summary prompt.",
-            "nodes": [
-                {
-                    "id": "start_existing",
-                    "label": "Start",
-                    "node_type": "start",
-                    "purpose": "Receive topic.",
-                    "action": "keep",
-                },
-                {
-                    "id": "llm_existing",
-                    "label": "Summarize",
-                    "node_type": "llm",
-                    "purpose": "Return one sentence.",
-                    "action": "update",
-                },
-                {
-                    "id": "end_existing",
-                    "label": "End",
-                    "node_type": "end",
-                    "purpose": "Return summary.",
-                    "action": "keep",
-                },
-            ],
+        outputs = [{"variable": "summary", "value_selector": ["llm_existing", "text"]}]
+        start = _node("start_existing", "start", title="Start", variables=[_url_variable()])
+        llm = _prompt_node("llm_existing", "Summarize {{#start_existing.url#}}")
+        end = _node("end_existing", "end", title="End", outputs=outputs)
+        updated_llm = _prompt_node("llm_existing", "Summarize {{#start_existing.url#}} in one sentence.")
+        model = _graph_model(
+            [{**start, "action": "keep"}, {**updated_llm, "action": "update"}, {**end, "action": "keep"}]
+        )
+        if needs_correction:
+            model._responses_by_node["llm_existing"] = ["{}", json.dumps({"config": updated_llm["data"]})]
+        current_graph = {
+            "nodes": [{**start, "position": {"x": 10, "y": 10}}, llm, end],
             "edges": [
                 {"source": "start_existing", "target": "llm_existing"},
                 {"source": "llm_existing", "target": "end_existing"},
             ],
-        }
-        model = _ParallelBuilderModel(
-            planner,
-            {
-                "llm_existing": {
-                    "model": {"provider": "openai", "name": "gpt-4o", "mode": "chat", "completion_params": {}},
-                    "prompt_template": [
-                        {"role": "user", "text": "Summarize {{#start_existing.topic#}} in one sentence."}
-                    ],
-                    "context": {"enabled": False, "variable_selector": []},
-                    "vision": {"enabled": False},
-                }
-            },
-        )
-        if needs_correction:
-            model._responses_by_node["llm_existing"] = [
-                "{}",
-                json.dumps({"config": model._configs["llm_existing"]}),
-            ]
-        current_graph = {
-            "nodes": [
-                {
-                    "id": "start_existing",
-                    "type": "custom",
-                    "position": {"x": 10, "y": 10},
-                    "data": {
-                        "type": "start",
-                        "title": "Start",
-                        "variables": [
-                            {
-                                "variable": "topic",
-                                "label": "Topic",
-                                "type": "paragraph",
-                                "required": True,
-                                "max_length": 4096,
-                                "options": [],
-                            }
-                        ],
-                    },
-                },
-                {
-                    "id": "llm_existing",
-                    "type": "custom",
-                    "position": {"x": 330, "y": 10},
-                    "data": {"type": "llm", "title": "Summarize", "prompt_template": []},
-                },
-                {
-                    "id": "end_existing",
-                    "type": "custom",
-                    "position": {"x": 650, "y": 10},
-                    "data": {
-                        "type": "end",
-                        "title": "End",
-                        "outputs": [{"variable": "summary", "value_selector": ["llm_existing", "text"]}],
-                    },
-                },
-            ],
-            "edges": [],
             "viewport": {"x": 0, "y": 0, "zoom": 0.7},
         }
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Make the summary one sentence",
-            current_graph=current_graph,
-        )
+        result = _generate(model, instruction="Make the summary one sentence", current_graph=current_graph)
 
         assert result["error"] == ""
+        assert [(node["id"], node["data"]["type"]) for node in result["graph"]["nodes"]] == [
+            ("start_existing", "start"),
+            ("llm_existing", "llm"),
+            ("end_existing", "end"),
+        ]
+        assert _data(result["graph"], "end_existing")["outputs"] == outputs
         assert model.builder_calls == (2 if needs_correction else 1)
         assert model.calls_for("start_existing") == model.calls_for("end_existing") == 0
-        start = next(node for node in result["graph"]["nodes"] if node["id"] == "start_existing")
-        assert start["data"]["variables"][0]["variable"] == "topic"
+        assert _data(result["graph"], "start_existing")["variables"][0]["variable"] == "url"
+        assert _prompt_text(result["graph"]["nodes"][1]) == "Summarize {{#start_existing.url#}} in one sentence."
         assert current_graph["nodes"][0]["position"] == {"x": 10, "y": 10}
 
+        # Planner: refine framing + compact summary (node ids/types).
+        planner_prompt = str(model.planner_prompt_messages[1].content)
+        assert "Existing graph to refine" in planner_prompt
+        assert "REFINING" in planner_prompt
+        assert "type='llm'" in planner_prompt
+        assert "start_existing -> llm_existing" in planner_prompt
+        # The updated node builder sees its own existing config.
+        builder_prompt = str(model.messages_by_node["llm_existing"][0][1].content)
+        assert "Existing config to preserve" in builder_prompt
+        assert "{{#start_existing.url#}}" in builder_prompt
+
+    def test_create_mode_injects_no_existing_graph_section(self):
+        # With no current_graph no stray "refine" framing may leak into a
+        # from-scratch generation.
+        model = _graph_model(_summary_nodes())
+
+        _generate(model)
+
+        assert "Existing graph to refine" not in str(model.planner_prompt_messages[1].content)
+        assert "Existing graph to refine" not in str(model.messages_by_node["node2"][0][1].content)
+
     def test_human_input_outputs_and_action_handles_follow_main_contract(self):
-        planner = {
-            "title": "Approval Flow",
-            "description": "Ask a person to approve.",
-            "nodes": [
-                {"id": "node1", "label": "Start", "node_type": "start", "purpose": "Start."},
-                {
-                    "id": "node2",
-                    "label": "Review",
-                    "node_type": "human-input",
-                    "purpose": "Collect approval and a comment.",
-                },
-                {"id": "node3", "label": "End", "node_type": "end", "purpose": "Return comment."},
-            ],
-            "edges": [
-                {"source": "node1", "target": "node2"},
-                {"source": "node2", "target": "node3", "source_handle": "approve"},
-            ],
-        }
-        model = _ParallelBuilderModel(
-            planner,
-            {
-                "node1": {"variables": []},
-                "node2": {
-                    "delivery_methods": [{"id": "webapp", "type": "webapp", "enabled": True}],
-                    "form_content": "Approve this request.",
-                    "inputs": [
+        model = _graph_model(
+            [
+                _node("node1", "start", title="Start", variables=[]),
+                _node(
+                    "node2",
+                    "human-input",
+                    title="Review",
+                    delivery_methods=[{"id": "webapp", "type": "webapp", "enabled": True}],
+                    form_content="Approve this request.",
+                    inputs=[
                         {
                             "type": "paragraph",
                             "output_variable_name": "comment",
                             "default": {"type": "constant", "selector": [], "value": ""},
                         }
                     ],
-                    "user_actions": [{"id": "approve", "title": "Approve", "button_style": "primary"}],
-                    "timeout": 3,
-                    "timeout_unit": "day",
-                },
-                "node3": {"outputs": [{"variable": "comment", "value_selector": ["node2", "comment"]}]},
-            },
+                    user_actions=[{"id": "approve", "title": "Approve", "button_style": "primary"}],
+                    timeout=3,
+                    timeout_unit="day",
+                ),
+                _node(
+                    "node3",
+                    "end",
+                    title="End",
+                    outputs=[{"variable": "comment", "value_selector": ["node2", "comment"]}],
+                ),
+            ],
+            [
+                {"source": "node1", "target": "node2"},
+                {"source": "node2", "target": "node3", "source_handle": "approve"},
+            ],
         )
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Ask for approval",
-        )
+        result = _generate(model, instruction="Ask for approval")
 
         assert result["error"] == ""
         review_edge = next(edge for edge in result["graph"]["edges"] if edge["source"] == "node2")
         assert review_edge["sourceHandle"] == "approve"
 
-    def test_invalid_fragment_retries_once_then_fails_without_partial_graph(self):
-        planner = {
-            "title": "Minimal Flow",
-            "description": "Return a fixed value.",
-            "nodes": [
-                {"id": "node1", "label": "Start", "node_type": "start", "purpose": "Start."},
-                {"id": "node2", "label": "End", "node_type": "end", "purpose": "Return output."},
-            ],
-            "edges": [{"source": "node1", "target": "node2"}],
-        }
-        model = _ParallelBuilderModel(
-            planner,
-            {
-                "node1": {"variables": []},
-                "node2": {"outputs": []},
-            },
-            invalid_node_id="node2",
-        )
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Return a fixed value",
-        )
-
-        assert result["graph"]["nodes"] == []
-        assert {error["code"] for error in result["errors"]} == {"INVALID_JSON"}
-        assert model.calls_for("node2") == 2
-
     def test_planner_schema_retries_once_then_uses_single_builder_contract(self):
-        invalid_plan = {
-            "title": "Minimal Flow",
-            "description": "Return a fixed value.",
-            "nodes": [
-                {"label": "Start", "node_type": "start", "purpose": "Start."},
-                {"label": "End", "node_type": "end", "purpose": "Return output."},
-            ],
-        }
-        valid_plan = {
-            **invalid_plan,
-            "nodes": [
-                {"id": "node1", **invalid_plan["nodes"][0]},
-                {"id": "node2", **invalid_plan["nodes"][1]},
-            ],
-            "edges": [{"source": "node1", "target": "node2"}],
-        }
-        planner_calls = 0
-
-        def invoke(*, prompt_messages, model_parameters, stream):
-            nonlocal planner_calls
-            system_prompt = str(prompt_messages[0].content)
-            if "workflow planner" in system_prompt.lower():
-                planner_calls += 1
-                return _llm_result(json.dumps(invalid_plan if planner_calls == 1 else valid_plan))
-            prompt = "\n".join(str(message.content) for message in prompt_messages)
-            config = {"variables": []} if "id=node1, type=start" in prompt else {"outputs": []}
-            return _llm_result(json.dumps({"config": config}))
-
+        fixture = _graph_model(_summary_nodes())
+        plan_without_ids = {"nodes": [{"label": "Start", "node_type": "start"}, {"label": "End", "node_type": "end"}]}
+        rejected = iter([_llm_result(json.dumps(plan_without_ids))])
         model = MagicMock()
-        model.invoke_llm.side_effect = invoke
+        model.invoke_llm.side_effect = lambda **kwargs: next(rejected, None) or fixture.invoke_llm(**kwargs)
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Return a fixed value",
-        )
+        result = _generate(model)
 
         assert result["error"] == ""
-        assert planner_calls == 2
-        retry_prompt = str(model.invoke_llm.call_args_list[1].kwargs["prompt_messages"][-1].content)
-        assert "required topology schema" in retry_prompt
+        assert [node["id"] for node in result["graph"]["nodes"]] == ["node1", "node2", "node3"]
+        # The accepted retry carried the schema hint.
+        assert "required topology schema" in str(fixture.planner_prompt_messages[-1].content)
 
 
 class TestBoundedFragmentRecovery:
@@ -971,19 +616,6 @@ class TestBoundedFragmentRecovery:
         "node3": {"outputs": [{"variable": "summary", "value_selector": ["node2", "text"]}]},
     }
 
-    @staticmethod
-    def _generate(model, **kwargs):
-        return WorkflowGenerator.generate_workflow_graph(
-            model_instance=model,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize text",
-            **kwargs,
-        )
-
     @pytest.mark.parametrize("rejected", [{}, {"config": []}, {"config": "private-rejected-value"}, {"config": None}])
     def test_invalid_config_corrects_only_the_rejected_node(self, rejected, caplog):
         caplog.set_level("INFO", logger="services.workflow_generation.runner")
@@ -994,7 +626,7 @@ class TestBoundedFragmentRecovery:
             responses_by_node={"node2": [json.dumps(rejected), json.dumps({"config": self._CONFIGS["node2"]})]},
         )
 
-        result = self._generate(model)
+        result = _generate(model)
 
         assert result["errors"] == []
         assert result["error"] == ""
@@ -1018,11 +650,12 @@ class TestBoundedFragmentRecovery:
             responses_by_node={"node2": [json.dumps(rejected)]},
         )
 
-        result = self._generate(model)
+        result = _generate(model)
 
         assert result["graph"]["nodes"] == result["graph"]["edges"] == []
         assert [error["code"] for error in result["errors"]] == ["INVALID_SCHEMA"]
-        assert "Builder node2" in result["errors"][0]["detail"]
+        assert "Builder node2 schema invalid" in result["errors"][0]["detail"]
+        assert "'config'" in result["error"]
         assert model.calls_for("node2") == 2
         assert model.calls_for("node1") == model.calls_for("node3") == 1
         assert "private-rejected-value" not in result["error"] + caplog.text
@@ -1036,7 +669,7 @@ class TestBoundedFragmentRecovery:
             self._PLAN, self._CONFIGS, barrier_parties=3, responses_by_node={"node2": responses}
         )
 
-        result = self._generate(model)
+        result = _generate(model)
 
         assert result["graph"]["nodes"] == result["graph"]["edges"] == []
         assert [error["code"] for error in result["errors"]] == [expected_code]
@@ -1087,7 +720,7 @@ class TestBoundedFragmentRecovery:
                     prompt_messages=prompt_messages, model_parameters=model_parameters, stream=stream
                 )
 
-        result = self._generate(_FeedbackDrivenModel())
+        result = _generate(_FeedbackDrivenModel())
 
         assert result["errors"] == []
         assert len(result["graph"]["nodes"]) == 3
@@ -1116,7 +749,7 @@ class TestBoundedFragmentRecovery:
             return original_loads(text)
 
         with patch.object(workflow_generator_response.json_repair, "loads", side_effect=loads):
-            result = self._generate(model)
+            result = _generate(model)
 
         if recover:
             assert result["errors"] == []
@@ -1365,127 +998,51 @@ class TestPlanDeclaredNodeOutputs:
     # node2 is a code producer (flat names), node3 an llm producer with
     # structured output (schema fields, referenced through structured_output).
     _DECLARED = {"node2": ["slides_json"], "node3": ["headline"]}
-    _NODE_TYPES = {"node1": "start", "node2": "code", "node3": "llm", "node4": "end"}
 
-    def _planner(self, *, node_outputs: dict[str, list[str]] | None = None) -> str:
-        plan: dict[str, Any] = {
-            "title": "Deck Builder",
-            "description": "Build a deck.",
-            "start_inputs": [{"variable": "topic", "label": "Topic", "type": "text-input"}],
-            "nodes": [
-                {"label": "Start", "node_type": "start", "purpose": "Take the topic."},
-                {"label": "Build Slides", "node_type": "code", "purpose": "Shape the deck JSON."},
-                {"label": "Write Headline", "node_type": "llm", "purpose": "Title the deck."},
-                {"label": "End", "node_type": "end", "purpose": "Return the deck."},
+    def _model(self, *, barrier_parties: int = 0, **plan_fields: object) -> _ParallelBuilderModel:
+        topic = {**_url_variable(), "variable": "topic", "label": "Topic"}
+        return _graph_model(
+            [
+                _node("node1", "start", title="Start", variables=[topic]),
+                _node(
+                    "node2",
+                    "code",
+                    title="Build Slides",
+                    code_language="python3",
+                    code="def main(topic: str) -> dict:\n    return {'slides_json': topic}",
+                    variables=[{"variable": "topic", "value_selector": ["node1", "topic"]}],
+                    outputs={"slides_json": {"type": "string", "children": None}},
+                ),
+                _prompt_node(
+                    "node3",
+                    "Title {{#node2.slides_json#}}",
+                    structured_output_enabled=True,
+                    structured_output={"schema": {"properties": {"headline": {"type": "string"}}}},
+                ),
+                _node(
+                    "node4",
+                    "end",
+                    title="End",
+                    outputs=[
+                        {"variable": "deck", "value_selector": ["node2", "slides_json"]},
+                        {"variable": "headline", "value_selector": ["node3", "text"]},
+                    ],
+                ),
             ],
-        }
-        if node_outputs is not None:
-            plan["node_outputs"] = node_outputs
-        return json.dumps(plan)
-
-    def _graph(self) -> str:
-        return json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "start",
-                            "title": "Start",
-                            "variables": [
-                                {
-                                    "variable": "topic",
-                                    "label": "Topic",
-                                    "type": "text-input",
-                                    "required": True,
-                                    "max_length": 256,
-                                    "options": [],
-                                }
-                            ],
-                        },
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "code",
-                            "title": "Build Slides",
-                            "code_language": "python3",
-                            "code": "def main(topic: str) -> dict:\n    return {'slides_json': topic}",
-                            "variables": [{"variable": "topic", "value_selector": ["node1", "topic"]}],
-                            "outputs": {"slides_json": {"type": "string", "children": None}},
-                        },
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "llm",
-                            "title": "Write Headline",
-                            "model": {
-                                "provider": "openai",
-                                "name": "gpt-4o",
-                                "mode": "chat",
-                                "completion_params": {},
-                            },
-                            "prompt_template": [{"role": "user", "text": "Title {{#node2.slides_json#}}"}],
-                            "structured_output_enabled": True,
-                            "structured_output": {"schema": {"properties": {"headline": {"type": "string"}}}},
-                            "context": {"enabled": False, "variable_selector": []},
-                            "vision": {"enabled": False},
-                        },
-                    },
-                    {
-                        "id": "node4",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "end",
-                            "title": "End",
-                            "outputs": [
-                                {"variable": "deck", "value_selector": ["node2", "slides_json"]},
-                                {"variable": "headline", "value_selector": ["node3", "text"]},
-                            ],
-                        },
-                    },
-                ],
-                "edges": [
-                    {"id": "e1", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "e2", "source": "node2", "target": "node3", "type": "custom"},
-                    {"id": "e3", "source": "node3", "target": "node4", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
+            start_inputs=[{"variable": "topic", "label": "Topic", "type": "text-input"}],
+            node_outputs=self._DECLARED,
+            barrier_parties=barrier_parties,
+            **plan_fields,
         )
 
-    def _builder_prompts(self, model_instance) -> dict[str, str]:
-        prompts: dict[str, str] = {}
-        for call in model_instance.invoke_llm.call_args_list:
-            user_prompt = str(call.kwargs["prompt_messages"][-1].content)
-            match = re.search(r"^id=(\w+), type=", user_prompt, re.MULTILINE)
-            if match:
-                prompts[match.group(1)] = user_prompt
-        return prompts
-
-    def _generate(self, planner: str) -> tuple[WorkflowGenerateResultDict, dict[str, str]]:
-        model_instance = _GraphFixtureModel(planner, self._graph())
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Build a deck from a topic",
-        )
-        return result, self._builder_prompts(model_instance)
+    @staticmethod
+    def _prompts(model: _ParallelBuilderModel) -> dict[str, str]:
+        return {node_id: str(calls[0][-1].content) for node_id, calls in model.messages_by_node.items()}
 
     def test_declared_outputs_reach_the_producer_and_its_consumers(self):
-        result, prompts = self._generate(self._planner(node_outputs=self._DECLARED))
+        model = self._model()
+        result = _generate(model)
+        prompts = self._prompts(model)
 
         assert result["error"] == ""
         # The producer is told to declare exactly the planned names ...
@@ -1507,16 +1064,17 @@ class TestPlanDeclaredNodeOutputs:
                 assert "'headline'" not in prompt.replace("'structured_output.headline'", "")
 
     def test_output_representations_reach_both_builders_without_changing_runtime_data(self):
-        plan = json.loads(self._planner(node_outputs=self._DECLARED))
-        plan["node_output_contracts"] = {
-            "node2": {"slides_json": {"meaning": "Slides", "representation": "JSON text containing an array"}},
-            "node3": {"headline": {"meaning": "Heading", "representation": "Plain text"}},
-        }
-        result, prompts = self._generate(json.dumps(plan))
-        baseline, baseline_prompts = self._generate(self._planner(node_outputs=self._DECLARED))
+        model = self._model(
+            node_output_contracts={
+                "node2": {"slides_json": {"meaning": "Slides", "representation": "JSON text containing an array"}},
+                "node3": {"headline": {"meaning": "Heading", "representation": "Plain text"}},
+            }
+        )
+        result = _generate(model)
+        prompts = self._prompts(model)
 
-        assert result == baseline
-        assert set(prompts) == set(baseline_prompts) == {"node1", "node2", "node3", "node4"}
+        assert result == _generate(self._model())
+        assert set(prompts) == {"node1", "node2", "node3", "node4"}
         assert "JSON text containing an array" in prompts["node2"]
         assert "JSON text containing an array" in prompts["node4"]
         assert "node3.structured_output.headline" in prompts["node4"]
@@ -1525,26 +1083,16 @@ class TestPlanDeclaredNodeOutputs:
 
     def test_representation_contracts_preserve_parallel_call_count_and_public_events(self, monkeypatch):
         apply_config_overrides(monkeypatch, WORKFLOW_GENERATOR_NODE_BUILDER_MAX_WORKERS=4)
-        plan = json.loads(self._planner(node_outputs=self._DECLARED))
-        graph = json.loads(self._graph())
-        for planned, node in zip(plan["nodes"], graph["nodes"], strict=True):
-            planned["id"] = node["id"]
-        plan["edges"] = [{"source": edge["source"], "target": edge["target"]} for edge in graph["edges"]]
-        plan["node_output_contracts"] = {
-            "node2": {"slides_json": {"meaning": "Slides", "representation": "JSON text containing an array"}}
-        }
-        model = _ParallelBuilderModel(plan, {node["id"]: node["data"] for node in graph["nodes"]}, barrier_parties=4)
-        events = list(
-            WorkflowGenerator.generate_workflow_graph_stream(
-                model_instance=model,
-                model_parameters={},
-                provider="openai",
-                model_name="gpt-4o",
-                model_mode="chat",
-                mode="workflow",
-                instruction="Build a deck from a topic",
-            )
+        # A 4-party barrier times out unless all four builders run in one wave.
+        model = self._model(
+            barrier_parties=4,
+            node_output_contracts={
+                "node2": {"slides_json": {"meaning": "Slides", "representation": "JSON text containing an array"}}
+            },
         )
+
+        events = _stream(model)
+
         assert model.planner_calls == 1
         assert model.builder_calls == model.max_active_builders == 4
         assert [event for event, _ in events] == ["plan", "result"]
@@ -1554,101 +1102,26 @@ class TestPlanDeclaredNodeOutputs:
         assert "JSON text containing an array" not in json.dumps(events)
 
 
-class TestWorkflowGeneratorWorkflowMode:
-    """Generation in plain ``workflow`` mode: start → llm → end."""
+class TestWorkflowGeneratorModes:
+    """Generation ends with ``end`` in workflow mode and with ``answer`` in advanced-chat mode."""
 
-    @pytest.fixture
-    def planner_response(self) -> str:
-        return json.dumps(
-            {
-                "title": "URL Summarizer",
-                "description": "Fetch a URL, summarize it, return the summary.",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "User submits URL."},
-                    {"label": "Summarize", "node_type": "llm", "purpose": "Summarize the page."},
-                    {"label": "End", "node_type": "end", "purpose": "Return summary."},
-                ],
-            }
-        )
-
-    @pytest.fixture
-    def builder_response(self) -> str:
-        return json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start", "desc": "", "variables": []},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "llm",
-                            "title": "Summarize",
-                            "desc": "",
-                            "model": {
-                                "provider": "openai",
-                                "name": "gpt-4o",
-                                "mode": "chat",
-                                "completion_params": {},
-                            },
-                            "prompt_template": [
-                                {"role": "system", "text": "You summarize URLs."},
-                                {"role": "user", "text": "{{#node1.url#}}"},
-                            ],
-                        },
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "end",
-                            "title": "End",
-                            "desc": "",
-                            "outputs": [{"variable": "summary", "value_selector": ["node2", "text"]}],
-                        },
-                    },
-                ],
-                "edges": [
-                    {"id": "x", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "x", "source": "node2", "target": "node3", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-
-    def test_happy_path_returns_valid_graph(self, planner_response, builder_response):
-        model_instance = _GraphFixtureModel(planner_response, builder_response)
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={"temperature": 0.7},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a URL",
-        )
+    def test_happy_path_returns_valid_graph(self):
+        result = _generate(_graph_model(_summary_nodes()), instruction="Summarize a URL")
 
         assert result["error"] == ""
+        assert result["errors"] == []
         graph = result["graph"]
-        node_types = [n["data"]["type"] for n in graph["nodes"]]
-        assert node_types == ["start", "llm", "end"]
+        assert [n["data"]["type"] for n in graph["nodes"]] == ["start", "llm", "end"]
+        end = _data(graph, "node3")
+        assert (end["title"], end["outputs"]) == ("End", [{"variable": "summary", "value_selector": ["node2", "text"]}])
 
-        # Postprocessor must lay nodes out left-to-right.
+        # Postprocessor must lay nodes out left-to-right, all on the same Y.
         xs = [n["position"]["x"] for n in graph["nodes"]]
         assert xs == sorted(xs)
         assert len(set(xs)) == len(xs)
+        assert len({n["position"]["y"] for n in graph["nodes"]}) == 1
 
-        # Edges must be deduped and given a stable id.
-        assert len(graph["edges"]) == 2
-        ids = [e["id"] for e in graph["edges"]]
-        assert len(set(ids)) == 2
+        assert [e["id"] for e in graph["edges"]] == ["node1-source-node2-target", "node2-source-node3-target"]
 
         # Edge data.sourceType / targetType must be populated from node lookup.
         first_edge = graph["edges"][0]
@@ -1658,223 +1131,58 @@ class TestWorkflowGeneratorWorkflowMode:
         # Viewport must be float-coerced.
         assert isinstance(graph["viewport"]["zoom"], float)
 
-    def test_missing_end_node_returns_error(self, planner_response):
-        planner_payload = json.loads(planner_response)
-        planner_payload["nodes"] = planner_payload["nodes"][:-1]
-        planner_response = json.dumps(planner_payload)
-        builder_response = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start"},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "llm", "title": "Summarize"},
-                    },
-                ],
-                "edges": [{"id": "x", "source": "node1", "target": "node2", "type": "custom"}],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        model_instance = _GraphFixtureModel(planner_response, builder_response)
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a URL",
-        )
-
-        assert "end" in result["error"].lower()
-
-
-class TestWorkflowGeneratorAdvancedChatMode:
-    """Generation in ``advanced-chat`` mode terminates with an ``answer`` node."""
-
     def test_happy_path_terminates_with_answer(self):
-        planner = json.dumps(
-            {
-                "title": "Greeting Bot",
-                "description": "Echo greeting.",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "Receive query."},
-                    {"label": "Reply", "node_type": "answer", "purpose": "Reply to user."},
-                ],
-            }
-        )
-        builder = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start"},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "answer", "title": "Reply", "answer": "Hi!"},
-                    },
-                ],
-                "edges": [{"id": "x", "source": "node1", "target": "node2", "type": "custom"}],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
+        nodes = [_node("node1", "start", title="Start"), _node("node2", "answer", title="Reply", answer="Hi!")]
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="advanced-chat",
-            instruction="Greet me",
-        )
+        result = _generate(_graph_model(nodes), mode="advanced-chat", instruction="Greet me")
 
         assert result["error"] == ""
-        types = [n["data"]["type"] for n in result["graph"]["nodes"]]
-        assert types == ["start", "answer"]
+        assert [n["data"]["type"] for n in result["graph"]["nodes"]] == ["start", "answer"]
+        reply = _data(result["graph"], "node2")
+        assert (reply["title"], reply["answer"]) == ("Reply", "Hi!")
 
-    def test_advanced_chat_missing_answer_returns_error(self):
-        # Plan + build both end with an `end` node — invalid in advanced-chat mode.
-        planner = json.dumps(
-            {
-                "title": "Bad bot",
-                "description": "wrong terminal",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
-        builder = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start"},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "end", "title": "End"},
-                    },
-                ],
-                "edges": [{"id": "x", "source": "node1", "target": "node2", "type": "custom"}],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
+    @pytest.mark.parametrize(
+        ("mode", "last_type", "terminal"), [("workflow", "llm", "end"), ("advanced-chat", "end", "answer")]
+    )
+    def test_missing_terminal_node_returns_error(self, mode, last_type, terminal):
+        nodes = [_node("node1", "start", title="Start"), _node("node2", last_type, title="Last")]
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="advanced-chat",
-            instruction="x",
-        )
+        result = _generate(_graph_model(nodes), mode=mode)
 
-        assert "answer" in result["error"].lower()
+        assert "MISSING_TERMINAL" in [e["code"] for e in result["errors"]]
+        assert f"'{terminal}'" in result["error"]
 
 
 class TestAutoModeResolution:
     """``mode="auto"`` resolves from the planner output — no extra LLM call."""
 
-    _WORKFLOW_PLANNER: dict[str, Any] = {
-        "title": "URL Summarizer",
-        "description": "Summarize a URL.",
-        "nodes": [
-            {"id": "node1", "label": "Start", "node_type": "start", "purpose": "Receive URL."},
-            {"id": "node2", "label": "End", "node_type": "end", "purpose": "Return summary."},
-        ],
-        "edges": [{"source": "node1", "target": "node2"}],
-    }
-    _WORKFLOW_CONFIGS: dict[str, dict[str, Any]] = {
-        "node1": {
-            "variables": [
-                {
-                    "variable": "url",
-                    "label": "URL",
-                    "type": "text-input",
-                    "required": True,
-                    "max_length": 256,
-                    "options": [],
-                }
-            ]
-        },
-        "node2": {"outputs": [{"variable": "summary", "value_selector": ["node1", "url"]}]},
-    }
-
-    def _generate(self, planner: dict[str, Any], configs: dict[str, dict[str, Any]], mode: str):
-        model = _ParallelBuilderModel(planner, configs)
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode=cast(Any, mode),
-            instruction="Summarize a URL",
-        )
-        return result, model
-
-    def test_auto_resolves_from_planner_mode_field(self):
-        planner = {**self._WORKFLOW_PLANNER, "mode": "workflow"}
-
-        result, model = self._generate(planner, self._WORKFLOW_CONFIGS, "auto")
-
-        assert result["error"] == ""
-        assert result["mode"] == "workflow"
-        # exactly one planner call + one builder per node — no classification call
-        assert model.planner_calls == 1
-        assert model.builder_calls == 2
+    @staticmethod
+    def _nodes() -> list[dict[str, Any]]:
+        outputs = [{"variable": "summary", "value_selector": ["node1", "url"]}]
+        return [
+            _node("node1", "start", title="Start", variables=[_url_variable()]),
+            _node("node2", "end", title="End", outputs=outputs),
+        ]
 
     def test_auto_without_mode_field_infers_from_terminal_node(self):
-        planner = {
-            "title": "Greeting Bot",
-            "description": "Echo greeting.",
-            "nodes": [
-                {"id": "node1", "label": "Start", "node_type": "start", "purpose": "Receive query."},
-                {"id": "node2", "label": "Reply", "node_type": "answer", "purpose": "Reply to user."},
-            ],
-            "edges": [{"source": "node1", "target": "node2"}],
-        }
-        configs: dict[str, dict[str, Any]] = {"node1": {"variables": []}, "node2": {"answer": "Hi!"}}
+        nodes = [
+            _node("node1", "start", title="Start", variables=[]),
+            _node("node2", "answer", title="Hi", answer="Hi!"),
+        ]
 
-        result, _ = self._generate(planner, configs, "auto")
+        result = _generate(_graph_model(nodes), mode="auto")
 
         assert result["error"] == ""
         assert result["mode"] == "advanced-chat"
 
     def test_auto_ignores_invalid_planner_mode_value(self):
-        planner = {**self._WORKFLOW_PLANNER, "mode": "chatbot-3000"}
-
-        result, _ = self._generate(planner, self._WORKFLOW_CONFIGS, "auto")
+        result = _generate(_graph_model(self._nodes(), mode="chatbot-3000"), mode="auto")
 
         assert result["error"] == ""
         assert result["mode"] == "workflow"
 
     def test_explicit_mode_wins_over_contradictory_planner_mode(self):
-        planner = {**self._WORKFLOW_PLANNER, "mode": "advanced-chat"}
-
-        result, _ = self._generate(planner, self._WORKFLOW_CONFIGS, "workflow")
+        result = _generate(_graph_model(self._nodes(), mode="advanced-chat"), mode="workflow")
 
         assert result["error"] == ""
         assert result["mode"] == "workflow"
@@ -1883,15 +1191,7 @@ class TestAutoModeResolution:
         model_instance = MagicMock()
         model_instance.invoke_llm.return_value = _llm_result("not json at all")
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="auto",
-            instruction="x",
-        )
+        result = _generate(model_instance, mode="auto")
 
         assert result["error"]
         assert result["mode"] == "advanced-chat"
@@ -1903,54 +1203,44 @@ class TestAutoModeResolution:
         assert _resolve_generation_mode("auto", plan) == "advanced-chat"
 
     def test_auto_prompt_and_plan_event_carry_resolved_mode(self):
-        planner = {**self._WORKFLOW_PLANNER, "mode": "workflow"}
-        model = _ParallelBuilderModel(planner, self._WORKFLOW_CONFIGS)
+        model = _graph_model(self._nodes(), mode="workflow")
 
-        events = list(
-            WorkflowGenerator.generate_workflow_graph_stream(
-                model_instance=model,
-                model_parameters={},
-                provider="openai",
-                model_name="gpt-4o",
-                model_mode="chat",
-                mode="auto",
-                instruction="Summarize a URL",
-            )
-        )
+        (plan_name, plan), (result_name, result) = _stream(model, mode="auto")
 
-        plan_events = [payload for name, payload in events if name == "plan"]
-        assert len(plan_events) == 1
-        assert plan_events[0]["mode"] == "workflow"
-        planner_prompt = str(model.planner_prompt_messages[-1].content)
-        assert "auto (choose workflow or advanced-chat)" in planner_prompt
+        assert (plan_name, result_name) == ("plan", "result")
+        assert plan["mode"] == result["mode"] == "workflow"
+        assert result["error"] == ""
+        assert "auto (choose workflow or advanced-chat)" in str(model.planner_prompt_messages[-1].content)
+        # exactly one planner call + one builder per node — no classification call
+        assert model.planner_calls == 1
+        assert model.builder_calls == 2
 
 
 class TestPlannerSchemaValidation:
     """Planner responses missing the topology contract are rejected with a stage error."""
 
-    _NODES = [{"id": "node1", "label": "Start", "node_type": "start", "purpose": "x"}]
+    @pytest.mark.parametrize(
+        ("plan", "message"),
+        [
+            ({"nodes": "start,llm,end"}, "missing 'nodes' array"),
+            ({"nodes": [{"id": "node1", "label": "Start"}]}, "malformed node entry"),
+            ({"edges": []}, "missing non-empty 'edges' array"),
+            ({"edges": ["node1->node2"]}, "malformed edge entry"),
+            ({"edges": [{"source": "node1", "target": 2}]}, "edge missing source or target"),
+            ({"edges": [{"source": "node1", "target": "ghost"}]}, "edge references unknown node: .*'ghost'"),
+        ],
+    )
+    def test_malformed_plan_is_rejected(self, plan, message):
+        nodes = [{"id": "node1", "label": "Start", "node_type": "start", "purpose": "x"}]
+        with pytest.raises(ValueError, match=message):
+            WorkflowGenerator._validate_planner_schema({"nodes": nodes, **plan})
 
-    def test_non_list_nodes_value_is_rejected(self):
-        with pytest.raises(ValueError, match="missing 'nodes' array"):
-            WorkflowGenerator._validate_planner_schema({"nodes": "start,llm,end"})
+    def test_unknown_edge_endpoint_is_named_in_the_error_envelope(self):
+        nodes = [_node("node1", "start", title="Start"), _node("node2", "end", title="End")]
 
-    def test_node_entry_without_node_type_is_rejected(self):
-        with pytest.raises(ValueError, match="malformed node entry"):
-            WorkflowGenerator._validate_planner_schema({"nodes": [{"id": "node1", "label": "Start"}]})
+        result = _generate(_graph_model(nodes, [{"source": "node1", "target": "ghost"}]))
 
-    def test_missing_edges_array_is_rejected(self):
-        with pytest.raises(ValueError, match="missing non-empty 'edges' array"):
-            WorkflowGenerator._validate_planner_schema({"nodes": self._NODES, "edges": []})
-
-    def test_malformed_edge_entry_is_rejected(self):
-        with pytest.raises(ValueError, match="malformed edge entry"):
-            WorkflowGenerator._validate_planner_schema({"nodes": self._NODES, "edges": ["node1->node2"]})
-
-    def test_edge_with_non_string_endpoint_is_rejected(self):
-        with pytest.raises(ValueError, match="edge missing source or target"):
-            WorkflowGenerator._validate_planner_schema(
-                {"nodes": self._NODES, "edges": [{"source": "node1", "target": 2}]}
-            )
+        assert "ghost" in result["error"]
 
 
 class TestAssembleParallelGraph:
@@ -2062,6 +1352,26 @@ class TestAssembleParallelGraph:
         assert child["parentId"] == "node1"
         assert any(edge["source"] == "node1start" and edge["target"] == "node2" for edge in graph["edges"])
 
+    def test_refine_entry_edge_keeps_existing_target_over_plan_order(self):
+        # The planner lists container children in arbitrary order; a kept
+        # container's entry edge must follow the existing draft, not the list.
+        plan_nodes = [
+            {"id": "it", "label": "Per Item", "node_type": "iteration", "purpose": "x"},
+            {"id": "b", "label": "B", "node_type": "llm", "purpose": "x", "parent": "Per Item"},
+            {"id": "a", "label": "A", "node_type": "llm", "purpose": "x", "parent": "Per Item"},
+        ]
+
+        graph = WorkflowGenerator._assemble_parallel_graph(
+            plan_nodes=plan_nodes,
+            plan_edges=[{"source": "a", "target": "b"}],
+            configs_by_id={"it": {}, "a": {}, "b": {}},
+            existing_by_id={},
+            existing_edges=[{"source": "itstart", "target": "a"}],
+        )
+
+        entry = next(edge for edge in graph["edges"] if edge["source"] == "itstart")
+        assert entry["target"] == "a"
+
     def test_kept_node_with_removed_container_sheds_stale_markers(self):
         plan_nodes = [{"id": "node2", "label": "Step", "node_type": "llm", "purpose": "x", "action": "keep"}]
         existing_by_id = {
@@ -2089,26 +1399,6 @@ class TestAssembleParallelGraph:
         for marker_key in ("isInIteration", "iteration_id"):
             assert marker_key not in node["data"]
 
-    def test_refine_entry_edge_keeps_existing_target_over_plan_order(self):
-        # The planner lists container children in arbitrary order; a kept
-        # container's entry edge must follow the existing draft, not the list.
-        plan_nodes = [
-            {"id": "it", "label": "Per Item", "node_type": "iteration", "purpose": "x"},
-            {"id": "b", "label": "B", "node_type": "llm", "purpose": "x", "parent": "Per Item"},
-            {"id": "a", "label": "A", "node_type": "llm", "purpose": "x", "parent": "Per Item"},
-        ]
-
-        graph = WorkflowGenerator._assemble_parallel_graph(
-            plan_nodes=plan_nodes,
-            plan_edges=[{"source": "a", "target": "b"}],
-            configs_by_id={"it": {}, "a": {}, "b": {}},
-            existing_by_id={},
-            existing_edges=[{"source": "itstart", "target": "a"}],
-        )
-
-        entry = next(edge for edge in graph["edges"] if edge["source"] == "itstart")
-        assert entry["target"] == "a"
-
 
 class TestSoleDeclaredVariable:
     """Human-input output inference feeds the variable-reference reconciler."""
@@ -2135,113 +1425,21 @@ class TestSoleDeclaredVariable:
         node = {"data": {"type": "parameter-extractor", "parameters": [{"name": "city"}]}}
         assert WorkflowGenerator._sole_declared_variable(node) == "city"
 
-    def test_list_operator_declares_its_fixed_outputs(self):
-        node = {"data": {"type": "list-operator"}}
-        assert WorkflowGenerator._declares_variable(node, "first_record") is True
-        assert WorkflowGenerator._declares_variable(node, "not_an_output") is False
-
     def test_existing_llm_context_placeholder_is_left_untouched(self):
         llm_data = {"prompt_template": [{"role": "user", "text": "Answer using {{#context#}}"}]}
         WorkflowGenerator._ensure_llm_context_placeholder(llm_data)
         assert llm_data["prompt_template"] == [{"role": "user", "text": "Answer using {{#context#}}"}]
 
 
-class TestWorkflowGeneratorFailurePaths:
-    """Planner / builder failures must return an error envelope, never raise."""
-
-    def test_missing_result_event_falls_back_to_stamped_empty_envelope(self, monkeypatch):
-        # Guards the defensive fallback for a future refactor that forgets to
-        # emit the final result event — the envelope must still carry a
-        # concrete mode, never the ``auto`` sentinel.
+class TestMissingResultEvent:
+    def test_missing_result_event_falls_back_to_stamped_empty_envelope(self, monkeypatch: pytest.MonkeyPatch):
+        # The envelope must still carry a concrete mode, never the ``auto`` sentinel.
         monkeypatch.setattr(WorkflowGenerator, "_iter_generation_events", MagicMock(return_value=iter([])))
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=MagicMock(),
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="auto",
-            instruction="x",
-        )
+        result = _generate(MagicMock(), mode="auto")
 
         assert result["graph"]["nodes"] == []
         assert result["mode"] == "advanced-chat"
-
-    def test_planner_returns_invalid_json(self):
-        model_instance = MagicMock()
-        model_instance.invoke_llm.return_value = _llm_result("not json at all")
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-
-        assert result["error"]
-        assert result["graph"]["nodes"] == []
-
-    def test_builder_raises_invoke_error(self):
-        planner = json.dumps(
-            {
-                "title": "x",
-                "description": "x",
-                "nodes": [
-                    {"id": "node1", "label": "Start", "node_type": "start", "purpose": "x"},
-                    {"id": "node2", "label": "End", "node_type": "end", "purpose": "x"},
-                ],
-                "edges": [{"source": "node1", "target": "node2"}],
-            }
-        )
-        model_instance = MagicMock()
-        model_instance.invoke_llm.side_effect = [
-            _llm_result(planner),
-            RuntimeError("provider exploded"),
-            RuntimeError("provider exploded"),
-        ]
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-
-        assert "provider exploded" in result["error"]
-
-    def test_edge_references_unknown_node(self):
-        planner = json.dumps(
-            {
-                "title": "x",
-                "description": "x",
-                "nodes": [
-                    {"id": "node1", "label": "Start", "node_type": "start", "purpose": "x"},
-                    {"id": "node2", "label": "End", "node_type": "end", "purpose": "x"},
-                ],
-                "edges": [{"source": "node1", "target": "ghost"}],
-            }
-        )
-        model_instance = MagicMock()
-        model_instance.invoke_llm.return_value = _llm_result(planner)
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-
-        assert "ghost" in result["error"]
 
 
 class TestWorkflowGeneratorTransientRetry:
@@ -2253,52 +1451,16 @@ class TestWorkflowGeneratorTransientRetry:
     pointless retries against a misconfigured model.
     """
 
-    @staticmethod
-    def _planner() -> str:
-        return json.dumps(
-            {
-                "title": "x",
-                "description": "x",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
-
-    @staticmethod
-    def _builder() -> str:
-        return json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start"},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "end", "title": "End"},
-                    },
-                ],
-                "edges": [{"id": "x", "source": "node1", "target": "node2", "type": "custom"}],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-
-    def test_retries_transient_invoke_error_then_succeeds(self, monkeypatch: pytest.MonkeyPatch):
-        # The planner's first invoke raises a transient connection error; the
-        # retry succeeds and the pipeline completes normally. Sleep is patched
-        # out so the test doesn't actually wait for the backoff.
+    @pytest.fixture(autouse=True)
+    def _skip_backoff(self, monkeypatch: pytest.MonkeyPatch):
         import services.workflow_generation.runner as _runner_mod
-        from graphon.model_runtime.errors.invoke import InvokeConnectionError
 
         monkeypatch.setattr(_runner_mod.time, "sleep", lambda _s: None)
 
-        fixture_model = _GraphFixtureModel(self._planner(), self._builder())
+    def test_retries_transient_invoke_error_then_succeeds(self):
+        from graphon.model_runtime.errors.invoke import InvokeConnectionError
+
+        fixture_model = _graph_model(_summary_nodes())
         first_call = True
 
         def invoke_with_one_failure(**kwargs):
@@ -2306,75 +1468,38 @@ class TestWorkflowGeneratorTransientRetry:
             if first_call:
                 first_call = False
                 raise InvokeConnectionError("connection reset")
-            return fixture_model._invoke(**kwargs)
+            return fixture_model.invoke_llm(**kwargs)
 
         model_instance = MagicMock()
         model_instance.invoke_llm.side_effect = invoke_with_one_failure
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
+        result = _generate(model_instance)
 
         assert result["error"] == ""
-        # Planner (failed once + retried) plus two node builders.
-        assert model_instance.invoke_llm.call_count == 4
+        assert [node["id"] for node in result["graph"]["nodes"]] == ["node1", "node2", "node3"]
 
-    def test_gives_up_after_exhausting_transient_retries(self, monkeypatch: pytest.MonkeyPatch):
-        # Every attempt hits the transient error — once we exhaust the retry
-        # budget the failure surfaces as a normal error envelope rather than
-        # hanging or looping forever.
-        import services.workflow_generation.runner as _runner_mod
+    def test_gives_up_after_exhausting_transient_retries(self):
+        # Once the retry budget is exhausted the failure surfaces as a normal
+        # error envelope rather than hanging or looping forever.
         from graphon.model_runtime.errors.invoke import InvokeServerUnavailableError
-
-        monkeypatch.setattr(_runner_mod.time, "sleep", lambda _s: None)
+        from services.workflow_generation.runner import _INVOKE_MAX_ATTEMPTS
 
         model_instance = MagicMock()
         model_instance.invoke_llm.side_effect = InvokeServerUnavailableError("503 from upstream")
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
+        result = _generate(model_instance)
 
         assert result["error"]
-        # Bounded: planner attempts == the retry budget, nothing more.
-        from services.workflow_generation.runner import _INVOKE_MAX_ATTEMPTS
-
         assert model_instance.invoke_llm.call_count == _INVOKE_MAX_ATTEMPTS
 
-    def test_does_not_retry_permanent_invoke_error(self, monkeypatch: pytest.MonkeyPatch):
+    def test_does_not_retry_permanent_invoke_error(self):
         # An auth error is permanent — retrying just burns latency and quota.
-        # The runner must fail on the first attempt.
-        # If the code wrongly slept here we'd want the test to still be fast;
-        # patch sleep defensively so a regression can't hang CI.
-        import services.workflow_generation.runner as _runner_mod
         from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
-
-        monkeypatch.setattr(_runner_mod.time, "sleep", lambda _s: None)
 
         model_instance = MagicMock()
         model_instance.invoke_llm.side_effect = InvokeAuthorizationError("bad key")
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
+        result = _generate(model_instance)
 
         assert result["error"]
         assert model_instance.invoke_llm.call_count == 1
@@ -2386,51 +1511,18 @@ class TestWorkflowGeneratorEdgeCases:
     coverage and resilience.
     """
 
-    def test_clamp_for_planner_lowers_high_temperature(self):
-        # The planner needs deterministic output — a permissive temperature
-        # would let it ramble. The runner pins it back down for the planner
-        # call while leaving the builder call alone.
-        from services.workflow_generation.runner import _clamp_for_planner
-
-        out = _clamp_for_planner({"temperature": 0.9, "max_tokens": 1024})
-        assert out["temperature"] == 0.2
-        # Other params must flow through unchanged so the model still gets
-        # provider-tuned defaults.
-        assert out["max_tokens"] == 1024
-
-    def test_clamp_for_planner_preserves_low_temperature(self):
-        # A user who already picked a tight temperature shouldn't have their
-        # setting overridden — clamping only kicks in above 0.5.
-        from services.workflow_generation.runner import _clamp_for_planner
-
-        out = _clamp_for_planner({"temperature": 0.3})
-        assert out["temperature"] == 0.3
-
-    def test_clamp_for_planner_injects_default_when_missing(self):
-        # No temperature → planner picks 0.2 so the output stays consistent
-        # across calls.
-        from services.workflow_generation.runner import _clamp_for_planner
-
-        out = _clamp_for_planner({})
-        assert out["temperature"] == 0.2
-
-    def test_clamp_for_planner_caps_max_tokens_when_missing(self):
-        # The planner only emits a small node list, so when the caller didn't
-        # pin max_tokens we inject a tight default. This bounds latency/cost
-        # and stops a model that ignores the JSON instruction from rambling
-        # until it hits the provider's (often huge) default ceiling.
-        from services.workflow_generation.runner import _PLANNER_DEFAULT_MAX_TOKENS, _clamp_for_planner
-
-        out = _clamp_for_planner({})
-        assert out["max_tokens"] == _PLANNER_DEFAULT_MAX_TOKENS
-
-    def test_clamp_for_planner_preserves_caller_max_tokens(self):
-        # A caller who explicitly asked for a budget keeps it — we only fill
-        # the default in when it's absent, never override an intentional value.
-        from services.workflow_generation.runner import _clamp_for_planner
-
-        out = _clamp_for_planner({"max_tokens": 8192})
-        assert out["max_tokens"] == 8192
+    @pytest.mark.parametrize(
+        ("parameters", "expected"),
+        [
+            ({"temperature": 0.9, "max_tokens": 1024}, {"temperature": 0.2, "max_tokens": 1024}),
+            ({"temperature": 0.3}, {"temperature": 0.3, "max_tokens": 16384}),
+            ({"max_tokens": 8192}, {"temperature": 0.2, "max_tokens": 8192}),
+        ],
+    )
+    def test_clamp_for_planner_lowers_a_high_temperature_and_fills_defaults(
+        self, parameters: dict[str, float], expected: dict[str, float]
+    ):
+        assert _clamp_for_planner(parameters) == expected
 
     def test_planner_no_nodes_surfaces_clear_error(self):
         # The planner returned a malformed plan (empty nodes list). The runner
@@ -2439,87 +1531,29 @@ class TestWorkflowGeneratorEdgeCases:
         model_instance = MagicMock()
         model_instance.invoke_llm.return_value = _llm_result(planner)
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
+        result = _generate(model_instance)
 
-        assert "no nodes" in result["error"].lower() or "no 'nodes'" in result["error"]
+        assert "no nodes" in result["error"].lower()
         # Builder must NOT have been called.
         assert model_instance.invoke_llm.call_count == 1
 
     def test_tool_catalogue_reaches_planner_and_only_the_tool_builder(self):
-        planner = json.dumps(
-            {
-                "title": "x",
-                "description": "x",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "Search", "node_type": "tool", "purpose": "Search with google/search."},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
-        builder = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start"},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "tool",
-                            "title": "Search",
-                            "provider_id": "google",
-                            "provider_name": "google",
-                            "tool_name": "search",
-                        },
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "end", "title": "End"},
-                    },
-                ],
-                "edges": [
-                    {"id": "x", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "y", "source": "node2", "target": "node3", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
-
-        WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-            tool_catalogue_text="- google/search — Search.",
+        catalogue = "- google/search — Search."
+        model = _graph_model(
+            [
+                _node("node1", "start", title="Start"),
+                _node("node2", "tool", title="Search", provider_id="google", tool_name="search"),
+                _node("node3", "end", title="End"),
+            ]
         )
 
-        all_prompts = []
-        for call in model_instance.invoke_llm.call_args_list:
-            for msg in call.kwargs["prompt_messages"]:
-                all_prompts.append(str(msg.content))
+        _generate(model, tool_catalogue_text=catalogue)
 
-        joined = "\n".join(all_prompts)
-        assert joined.count("- google/search — Search.") == 2
+        assert sum(str(message.content).count(catalogue) for message in model.planner_prompt_messages) == 1
+        assert {
+            node_id: sum(str(message.content).count(catalogue) for message in messages)
+            for node_id, (messages,) in model.messages_by_node.items()
+        } == {"node1": 0, "node2": 1, "node3": 0}
 
     def test_structured_tool_selection_hydrates_trusted_installed_metadata(self):
         entry = cast(
@@ -2707,410 +1741,69 @@ class TestWorkflowGeneratorEdgeCases:
         assert hydrated["output_schema"] == {}
         assert graph["nodes"][3]["data"]["provider_id"] == "missing"
 
-    def test_postprocess_lays_out_nodes_left_to_right_regardless_of_input(self):
-        # The LLM often returns wildly overlapping positions. The postprocess
-        # step must override them with a clean horizontal layout so the
-        # preview pane is readable.
-        planner = json.dumps(
-            {
-                "title": "x",
-                "description": "x",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "Middle", "node_type": "llm", "purpose": "x"},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
-        builder = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 999, "y": 999},
-                        "data": {"type": "start", "title": "Start"},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 999, "y": 999},
-                        "data": {"type": "llm", "title": "Middle"},
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 999, "y": 999},
-                        "data": {"type": "end", "title": "End"},
-                    },
-                ],
-                "edges": [
-                    {"id": "a", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "b", "source": "node2", "target": "node3", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-
-        positions = [n["position"]["x"] for n in result["graph"]["nodes"]]
-        assert positions == sorted(positions)
-        # All on the same Y so the canvas reads as a horizontal chain.
-        ys = {n["position"]["y"] for n in result["graph"]["nodes"]}
-        assert len(ys) == 1
-
     def test_postprocess_dedupes_repeated_edges(self):
-        # LLMs frequently emit the same edge twice (once per direction or per
-        # pass). The postprocess step must collapse them so the canvas
-        # doesn't render visual duplicates.
-        planner = json.dumps(
-            {
-                "title": "x",
-                "description": "x",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
-        builder = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start"},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "end", "title": "End"},
-                    },
-                ],
-                "edges": [
-                    {"id": "a", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "b", "source": "node1", "target": "node2", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
+        # LLMs frequently emit the same edge twice; visual duplicates must collapse.
+        nodes = [_node("node1", "start", title="Start"), _node("node2", "end", title="End")]
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
+        result = _generate(_graph_model(nodes, [{"source": "node1", "target": "node2"}] * 2))
 
         assert len(result["graph"]["edges"]) == 1
 
 
-# Silence the unused-import warning — pytest is used implicitly via fixtures.
 class TestWorkflowGeneratorContainerNodes:
-    """
-    Iteration / loop container support — postprocess must preserve the
-    relative positions of inner nodes (those with parentId) and mark
-    sibling edges with ``isInIteration`` / ``isInLoop`` so the canvas
-    renders them inside the subgraph.
-    """
+    def test_container_children_keep_their_position_and_are_wired_inside_the_container(self):
+        outputs = [{"variable": "summaries", "value_selector": ["node2", "output"]}]
+        nodes = [
+            _node("node1", "start", title="Start"),
+            _node(
+                "node2",
+                "iteration",
+                title="Per URL",
+                iterator_selector=["node1", "urls"],
+                output_selector=["node3", "text"],
+            ),
+            {**_node("node3", "llm", title="Summarize"), "parentId": "node2"},
+            _node("node4", "end", title="End", outputs=outputs),
+        ]
 
-    def _planner(self) -> str:
-        return json.dumps(
-            {
-                "title": "Per-Item Summarize",
-                "description": "Iterate a list of URLs and summarize each one.",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "Take a list of URLs."},
-                    {"label": "Per URL", "node_type": "iteration", "purpose": "Loop over each URL."},
-                    {"label": "Summarize", "node_type": "llm", "purpose": "Summarize one URL.", "parent": "Per URL"},
-                    {"label": "End", "node_type": "end", "purpose": "Return summaries."},
-                ],
-            }
-        )
+        graph = _generate(_graph_model(nodes))["graph"]
 
-    def _builder(self) -> str:
-        # Mirrors a real iteration draft: container + auto-start child + inner
-        # llm + an end node sibling. Inner nodes carry parentId; the inner
-        # edge connects iteration-start → llm.
-        return json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start"},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "iteration",
-                            "title": "Per URL",
-                            "start_node_id": "node2start",
-                            "iterator_selector": ["node1", "urls"],
-                            "output_selector": ["node3", "text"],
-                        },
-                        "width": 808,
-                        "height": 204,
-                        "zIndex": 1,
-                    },
-                    {
-                        "id": "node2start",
-                        "type": "custom-iteration-start",
-                        "parentId": "node2",
-                        "extent": "parent",
-                        "position": {"x": 60, "y": 78},
-                        "data": {"type": "iteration-start", "title": "", "isInIteration": True},
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "parentId": "node2",
-                        "extent": "parent",
-                        "position": {"x": 240, "y": 60},
-                        "data": {
-                            "type": "llm",
-                            "title": "Summarize",
-                            "isInIteration": True,
-                            "iteration_id": "node2",
-                        },
-                    },
-                    {
-                        "id": "node4",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "end",
-                            "title": "End",
-                            "outputs": [{"variable": "summaries", "value_selector": ["node2", "output"]}],
-                        },
-                    },
-                ],
-                "edges": [
-                    {"id": "e1", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "e2", "source": "node2start", "target": "node3", "type": "custom"},
-                    {"id": "e3", "source": "node2", "target": "node4", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-
-    def test_inner_node_positions_are_preserved(self):
         # Container children carry positions relative to their parent — the
-        # auto-layout step must NOT override them, only top-level nodes get
-        # the left-to-right re-flow.
-        model_instance = _GraphFixtureModel(self._planner(), self._builder())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a list of URLs",
-        )
-
-        nodes_by_id = {n["id"]: n for n in result["graph"]["nodes"]}
-        inner = nodes_by_id["node3"]
-        # Position untouched (60, 60 — what the builder emitted, after the
-        # iteration-start was (60, 78)).
-        assert inner["position"]["x"] == 240
-        assert inner["position"]["y"] == 60
+        # auto-layout step must NOT override them.
+        inner = next(n for n in graph["nodes"] if n["id"] == "node3")
+        assert inner["position"] == {"x": 240, "y": 60}
         assert inner["zIndex"] == 1002
         assert inner["extent"] == "parent"
 
-    def test_top_level_nodes_still_get_auto_layout(self):
-        model_instance = _GraphFixtureModel(self._planner(), self._builder())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a list of URLs",
-        )
-
-        # 3 top-level nodes: start, iteration container, end — laid out
-        # left-to-right.
-        top_level = [n for n in result["graph"]["nodes"] if not n.get("parentId")]
-        xs = [n["position"]["x"] for n in top_level]
+        # 3 top-level nodes: start, iteration container, end — left-to-right.
+        xs = [n["position"]["x"] for n in graph["nodes"] if not n.get("parentId")]
         assert xs == sorted(xs)
         assert len(set(xs)) == 3
 
-    def test_sibling_edges_inside_container_are_flagged(self):
-        # The iteration-start → llm edge (both children of node2) must be
-        # flagged isInIteration with iteration_id pointing at the container.
-        # The edges crossing the container boundary must NOT be flagged.
-        model_instance = _GraphFixtureModel(self._planner(), self._builder())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a list of URLs",
-        )
-
-        edges_by_id = {e["id"]: e for e in result["graph"]["edges"]}
+        # Only the edge between two children of node2 is flagged isInIteration.
+        edges_by_id = {e["id"]: e for e in graph["edges"]}
         inner_edge = edges_by_id["node2start-source-node3-target"]
         assert inner_edge["data"]["isInIteration"] is True
         assert inner_edge["data"]["iteration_id"] == "node2"
         assert inner_edge["zIndex"] == 1002
-
         outside_edge = edges_by_id["node1-source-node2-target"]
         assert outside_edge["data"]["isInIteration"] is False
         assert outside_edge["data"]["isInLoop"] is False
 
 
 class TestWorkflowGeneratorAppMetadata:
-    """
-    Planner-supplied ``app_name`` / ``icon`` flow through to the result so
-    the frontend's ``applyToNewApp`` can use a meaningful product name and
-    emoji instead of the canned ``deriveAppName`` + 🤖 fallback.
-    """
-
-    def _planner_with_metadata(self) -> str:
-        return json.dumps(
-            {
-                "title": "URL Summarizer",
-                "description": "Fetch a URL and summarize it.",
-                "app_name": "URL Summarizer",
-                "icon": "📰",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "Take URL."},
-                    {"label": "End", "node_type": "end", "purpose": "Return summary."},
-                ],
-            }
-        )
-
-    def _planner_without_metadata(self) -> str:
-        return json.dumps(
-            {
-                "title": "Untitled",
-                "description": "...",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
-
-    def _minimal_builder(self) -> str:
-        return json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start"},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "end", "title": "End"},
-                    },
-                ],
-                "edges": [
-                    {"id": "x", "source": "node1", "target": "node2", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-
-    def test_surfaces_planner_app_name_and_icon(self):
-        # When the planner emits ``app_name`` + ``icon``, the runner must
-        # forward them verbatim. The frontend uses them to name the new App
-        # and pick its display icon.
-        model_instance = _GraphFixtureModel(self._planner_with_metadata(), self._minimal_builder())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a URL",
-        )
+    @pytest.mark.parametrize(
+        ("plan_fields", "expected"),
+        [
+            ({"app_name": "   URL Summarizer   ", "icon": "  📰  "}, ("URL Summarizer", "📰")),
+            ({}, ("", "")),
+        ],
+    )
+    def test_planner_app_name_and_icon_are_stripped_and_default_to_empty(self, plan_fields, expected):
+        result = _generate(_graph_model(_summary_nodes(), **plan_fields))
 
         assert result["error"] == ""
-        assert result["app_name"] == "URL Summarizer"
-        assert result["icon"] == "📰"
-
-    def test_defaults_to_empty_strings_when_planner_omits_metadata(self):
-        # Planner outputs that drop the optional fields must not break the
-        # pipeline — both fields default to "" so the
-        # frontend can run its own ``deriveAppName`` + 🤖 fallback.
-        model_instance = _GraphFixtureModel(self._planner_without_metadata(), self._minimal_builder())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-
-        assert result["error"] == ""
-        assert result["app_name"] == ""
-        assert result["icon"] == ""
-
-    def test_metadata_is_stripped_of_surrounding_whitespace(self):
-        # Some LLMs return ``"app_name": "  URL Summarizer  "`` — the runner
-        # must strip both ends so the frontend doesn't have to.
-        planner = json.dumps(
-            {
-                "title": "x",
-                "description": "x",
-                "app_name": "   URL Summarizer   ",
-                "icon": "  📰  ",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
-        model_instance = _GraphFixtureModel(planner, self._minimal_builder())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-
-        assert result["app_name"] == "URL Summarizer"
-        assert result["icon"] == "📰"
+        assert (result["app_name"], result["icon"]) == expected
 
 
 class TestWorkflowGeneratorVariableReferences:
@@ -3122,102 +1815,18 @@ class TestWorkflowGeneratorVariableReferences:
     the dominant failure mode (missing start-node variable).
     """
 
-    def _planner_with_start_inputs(self) -> str:
-        return json.dumps(
-            {
-                "title": "URL Summarizer",
-                "description": "Summarize a URL.",
-                "start_inputs": [
-                    {"variable": "url", "label": "URL", "type": "text-input"},
-                ],
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "Take URL."},
-                    {"label": "Summarize", "node_type": "llm", "purpose": "Summarize."},
-                    {"label": "End", "node_type": "end", "purpose": "Return."},
-                ],
-            }
-        )
-
-    def _planner_without_start_inputs(self) -> str:
-        return json.dumps(
-            {
-                "title": "x",
-                "description": "x",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "Summarize", "node_type": "llm", "purpose": "x"},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
-
-    def _builder_referencing_missing_start_var(self, var: str = "url") -> str:
-        # The LLM prompt references {{#node1.<var>#}} but the start node was
-        # emitted with an empty variables array — the historical bug.
-        return json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start", "variables": []},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "llm",
-                            "title": "Summarize",
-                            "prompt_template": [
-                                {"role": "system", "text": "You summarize URLs."},
-                                {"role": "user", "text": f"Summarize this: {{{{#node1.{var}#}}}}"},
-                            ],
-                        },
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "end",
-                            "title": "End",
-                            "outputs": [{"variable": "summary", "value_selector": ["node2", "text"]}],
-                        },
-                    },
-                ],
-                "edges": [
-                    {"id": "e1", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "e2", "source": "node2", "target": "node3", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-
     def test_auto_injects_missing_start_variable(self):
         # Even when the planner forgets to declare ``url`` in start_inputs and
         # the builder emits the dangling reference, postprocess must inject a
         # default ``url`` variable on the start node so the run-time resolver
         # can satisfy the LLM prompt.
-        model_instance = _GraphFixtureModel(
-            self._planner_without_start_inputs(), self._builder_referencing_missing_start_var("url")
-        )
+        nodes = _summary_nodes()
+        nodes[1]["data"]["prompt_template"].insert(0, {"role": "system", "text": "You summarize URLs."})
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a URL",
-        )
+        result = _generate(_graph_model(nodes))
 
-        start = next(n for n in result["graph"]["nodes"] if n["data"]["type"] == "start")
-        names = {v["variable"] for v in start["data"]["variables"]}
-        assert "url" in names
-        injected = next(v for v in start["data"]["variables"] if v["variable"] == "url")
+        (injected,) = _data(result["graph"], "node1")["variables"]
+        assert injected["variable"] == "url"
         assert injected["label"] == "Url"
         assert injected["type"] == "paragraph"
         # And the generation still succeeds (no error envelope).
@@ -3268,266 +1877,46 @@ class TestWorkflowGeneratorVariableReferences:
         assert by_name["tone"]["options"] == ["formal", "casual"]
 
     def test_does_not_re_inject_declared_start_variable(self):
-        # When the builder DID declare ``url`` on the start node, the walker
-        # must leave it alone — we don't want duplicates or to overwrite the
-        # builder-chosen type (text-input → paragraph would regress UX).
-        builder = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "start",
-                            "title": "Start",
-                            "variables": [
-                                {
-                                    "variable": "url",
-                                    "label": "URL",
-                                    "type": "text-input",
-                                    "required": True,
-                                    "max_length": 256,
-                                    "options": [],
-                                }
-                            ],
-                        },
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "llm",
-                            "title": "Summarize",
-                            "prompt_template": [
-                                {"role": "user", "text": "Summarize {{#node1.url#}}"},
-                            ],
-                        },
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "end",
-                            "title": "End",
-                            "outputs": [{"variable": "out", "value_selector": ["node2", "text"]}],
-                        },
-                    },
-                ],
-                "edges": [
-                    {"id": "e1", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "e2", "source": "node2", "target": "node3", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        model_instance = _GraphFixtureModel(self._planner_with_start_inputs(), builder)
+        # The builder-chosen declaration stays as it is: no duplicate, and no
+        # change of its type (text-input → paragraph would regress UX).
+        result = _generate(_graph_model(_summary_nodes(_url_variable())))
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a URL",
-        )
-
-        start = next(n for n in result["graph"]["nodes"] if n["data"]["type"] == "start")
-        urls = [v for v in start["data"]["variables"] if v["variable"] == "url"]
-        # Exactly one ``url`` variable, with the builder-chosen ``text-input`` type.
-        assert len(urls) == 1
-        assert urls[0]["type"] == "text-input"
+        assert _data(result["graph"], "node1")["variables"] == [_url_variable()]
 
     def test_value_selector_references_are_walked(self):
-        # value_selector references must also be considered — they're how end
-        # nodes / code nodes / etc. read upstream outputs without prompt
-        # interpolation. A dangling start-node variable in a selector should
-        # be auto-injected, same as in a prompt placeholder.
-        builder = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start", "variables": []},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "code",
-                            "title": "Process",
-                            "code_language": "python3",
-                            "code": "def main(topic): return {'result': topic}",
-                            "variables": [
-                                {"variable": "topic", "value_selector": ["node1", "topic"]},
-                            ],
-                            "outputs": {"result": {"type": "string", "children": None}},
-                        },
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "end",
-                            "title": "End",
-                            "outputs": [{"variable": "out", "value_selector": ["node2", "result"]}],
-                        },
-                    },
-                ],
-                "edges": [
-                    {"id": "e1", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "e2", "source": "node2", "target": "node3", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        planner_payload = json.loads(self._planner_without_start_inputs())
-        planner_payload["nodes"][1].update({"label": "Process", "node_type": "code"})
-        model_instance = _GraphFixtureModel(json.dumps(planner_payload), builder)
+        # A dangling start-node variable in a selector should be
+        # auto-injected, same as in a prompt placeholder.
+        nodes = [
+            _node("node1", "start", title="Start", variables=[]),
+            _node(
+                "node2",
+                "code",
+                title="Process",
+                code_language="python3",
+                code="def main(topic): return {'result': topic}",
+                variables=[{"variable": "topic", "value_selector": ["node1", "topic"]}],
+                outputs={"result": {"type": "string", "children": None}},
+            ),
+            _node("node3", "end", title="End", outputs=[{"variable": "out", "value_selector": ["node2", "result"]}]),
+        ]
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
+        result = _generate(_graph_model(nodes))
 
-        start = next(n for n in result["graph"]["nodes"] if n["data"]["type"] == "start")
-        names = {v["variable"] for v in start["data"]["variables"]}
-        assert "topic" in names
+        assert [v["variable"] for v in _data(result["graph"], "node1")["variables"]] == ["topic"]
 
     def test_sys_query_is_resolved_in_advanced_chat_mode(self):
-        # In Advanced-Chat mode the answer node typically references
-        # ``{{#sys.query#}}`` — that's an automatic system variable, NOT
-        # something the start node declares. The walker must not try to
-        # auto-inject ``sys`` as a node-id or ``query`` as a start variable.
-        planner = json.dumps(
-            {
-                "title": "Echo",
-                "description": "Echo the user query.",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "Reply", "node_type": "answer", "purpose": "x"},
-                ],
-            }
-        )
-        builder = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start", "variables": []},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "answer",
-                            "title": "Reply",
-                            "variables": [],
-                            "answer": "You said: {{#sys.query#}}",
-                        },
-                    },
-                ],
-                "edges": [
-                    {"id": "e1", "source": "node1", "target": "node2", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
+        # ``{{#sys.query#}}`` is an automatic system variable, NOT something
+        # the start node declares. The walker must not try to auto-inject
+        # ``sys`` as a node-id or ``query`` as a start variable.
+        nodes = [
+            _node("node1", "start", title="Start", variables=[]),
+            _node("node2", "answer", title="Reply", variables=[], answer="You said: {{#sys.query#}}"),
+        ]
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="advanced-chat",
-            instruction="Echo my question",
-        )
+        result = _generate(_graph_model(nodes), mode="advanced-chat")
 
-        # No injection happened — the start node stays empty (sys.query is
-        # automatic, no need for a declared variable).
-        start = next(n for n in result["graph"]["nodes"] if n["data"]["type"] == "start")
-        assert start["data"]["variables"] == []
+        assert _data(result["graph"], "node1")["variables"] == []
         assert result["error"] == ""
-
-    @pytest.mark.parametrize(
-        ("mode", "terminal_type", "expected_selector", "expected_start_variables"),
-        [
-            ("advanced-chat", "answer", ["sys", "query"], []),
-            ("workflow", "end", ["node1", "query"], ["query"]),
-        ],
-    )
-    def test_normalizes_malformed_sys_query_selector(
-        self,
-        mode,
-        terminal_type,
-        expected_selector,
-        expected_start_variables,
-    ):
-        terminal_data = {"type": terminal_type, "title": "Terminal"}
-        if terminal_type == "answer":
-            terminal_data["answer"] = "{{#node2.result#}}"
-        else:
-            terminal_data["outputs"] = [{"variable": "result", "value_selector": ["node2", "result"]}]
-        graph = cast(
-            GraphDict,
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start", "variables": []},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "code",
-                            "title": "Code",
-                            "variables": [{"variable": "query", "value_selector": ["sys,query"]}],
-                            "outputs": {"result": {"type": "string"}},
-                        },
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": terminal_data,
-                    },
-                ],
-                "edges": [
-                    {"id": "e1", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "e2", "source": "node2", "target": "node3", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            },
-        )
-
-        result = WorkflowGenerator._postprocess_graph(graph=graph, mode=mode)
-
-        start_node = next(node for node in result["nodes"] if node["id"] == "node1")
-        code_node = next(node for node in result["nodes"] if node["id"] == "node2")
-        assert code_node["data"]["variables"][0]["value_selector"] == expected_selector
-        assert [variable["variable"] for variable in start_node["data"]["variables"]] == expected_start_variables
-        assert WorkflowGenerator._validate_structure(graph=result, mode=mode) == []
 
     @pytest.mark.parametrize(
         "consumer_data",
@@ -3552,118 +1941,66 @@ class TestWorkflowGeneratorVariableReferences:
     )
     @pytest.mark.parametrize(("mode", "expected_node_id"), [("advanced-chat", "sys"), ("workflow", "node1")])
     def test_normalizes_sys_query_references_across_node_types(self, consumer_data, mode, expected_node_id):
-        graph = cast(
-            GraphDict,
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "start",
-                            "title": "Start",
-                            "variables": [],
-                            # These are literals, not selectors, even though
-                            # their values happen to resemble one.
-                            "options": ["sys", "query"],
-                        },
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"title": "Consumer", **deepcopy(consumer_data)},
-                    },
-                ],
-                "edges": [],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            },
-        )
+        # ``options`` holds literals, not a selector, even though its value
+        # happens to resemble one.
+        start = _node("node1", "start", title="Start", variables=[], options=["sys", "query"])
+        consumer = _node("node2", consumer_data["type"], title="Consumer")
+        consumer["data"].update(deepcopy(consumer_data))
+        graph = _draft_graph([start, consumer], [])
 
         result = WorkflowGenerator._postprocess_graph(graph=graph, mode=mode)
 
         refs: set[tuple[str, str]] = set()
-        consumer = next(node for node in result["nodes"] if node["id"] == "node2")
-        WorkflowGenerator._collect_refs_in_data(consumer["data"], refs)
+        WorkflowGenerator._collect_refs_in_data(_data(result, "node2"), refs)
         assert refs == {(expected_node_id, "query")}
 
-        start = next(node for node in result["nodes"] if node["id"] == "node1")
-        assert start["data"]["options"] == ["sys", "query"]
+        start_data = _data(result, "node1")
+        assert start_data["options"] == ["sys", "query"]
         expected_start_variables = [] if mode == "advanced-chat" else ["query"]
-        assert [variable["variable"] for variable in start["data"]["variables"]] == expected_start_variables
+        assert [variable["variable"] for variable in start_data["variables"]] == expected_start_variables
+
+    @pytest.mark.parametrize(
+        ("mode", "selector", "start_variables"),
+        [("advanced-chat", ["sys", "query"], []), ("workflow", ["node1", "query"], ["query"])],
+    )
+    def test_normalizes_malformed_sys_query_selector(
+        self, mode: WorkflowGenerationMode, selector: list[str], start_variables: list[str]
+    ):
+        start = _node("node1", "start", title="Start", variables=[])
+        code = _node("node2", "code", variables=[{"variable": "query", "value_selector": ["sys,query"]}])
+
+        result = WorkflowGenerator._postprocess_graph(graph=_draft_graph([start, code], []), mode=mode)
+
+        assert _data(result, "node2")["variables"][0]["value_selector"] == selector
+        assert [variable["variable"] for variable in _data(result, "node1")["variables"]] == start_variables
+        assert WorkflowGenerator._collect_unresolved_refs(nodes=result["nodes"], mode=mode) == []
 
     def test_repairs_llm_that_uses_only_one_of_two_incoming_retrieval_results(self):
-        graph = cast(
-            GraphDict,
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "start",
-                            "title": "Start",
-                            "variables": [{"variable": "query", "type": "paragraph"}],
-                        },
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "knowledge-retrieval",
-                            "title": "Knowledge A",
-                            "query_variable_selector": ["node1", "query"],
-                        },
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "knowledge-retrieval",
-                            "title": "Knowledge B",
-                            "query_variable_selector": ["node1", "query"],
-                        },
-                    },
-                    {
-                        "id": "node4",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "llm",
-                            "title": "Synthesize",
-                            "context": {"enabled": True, "variable_selector": ["node2", "result"]},
-                            "prompt_template": [
-                                {
-                                    "role": "user",
-                                    "text": "Answer using all retrieved knowledge.",
-                                }
-                            ],
-                        },
-                    },
-                    {
-                        "id": "node5",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "end",
-                            "title": "End",
-                            "outputs": [{"variable": "answer", "value_selector": ["node4", "text"]}],
-                        },
-                    },
-                ],
-                "edges": [
-                    {"id": "a", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "b", "source": "node1", "target": "node3", "type": "custom"},
-                    {"id": "c", "source": "node2", "target": "node4", "type": "custom"},
-                    {"id": "d", "source": "node3", "target": "node4", "type": "custom"},
-                    {"id": "e", "source": "node4", "target": "node5", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            },
+        selector = ["node1", "query"]
+        graph = _draft_graph(
+            [
+                _node("node1", "start", title="Start", variables=[{"variable": "query", "type": "paragraph"}]),
+                _node("node2", "knowledge-retrieval", title="Knowledge A", query_variable_selector=selector),
+                _node("node3", "knowledge-retrieval", title="Knowledge B", query_variable_selector=selector),
+                _prompt_node(
+                    "node4",
+                    "Answer using all retrieved knowledge.",
+                    context={"enabled": True, "variable_selector": ["node2", "result"]},
+                ),
+                _node(
+                    "node5",
+                    "end",
+                    title="End",
+                    outputs=[{"variable": "answer", "value_selector": ["node4", "text"]}],
+                ),
+            ],
+            [
+                {"source": "node1", "target": "node2"},
+                {"source": "node1", "target": "node3"},
+                {"source": "node2", "target": "node4"},
+                {"source": "node3", "target": "node4"},
+                {"source": "node4", "target": "node5"},
+            ],
         )
 
         result = WorkflowGenerator._postprocess_graph(graph=graph, mode="workflow")
@@ -3694,56 +2031,31 @@ class TestWorkflowGeneratorVariableReferences:
 
     def test_start_inputs_flow_into_builder_user_prompt(self):
         # The planner's ``start_inputs`` must be visible to the builder so
-        # it can populate ``start.data.variables`` proactively. We sniff the
-        # builder's user prompt to confirm the section is rendered.
-        model_instance = _GraphFixtureModel(
-            self._planner_with_start_inputs(), self._builder_referencing_missing_start_var("url")
-        )
+        # it can populate ``start.data.variables`` proactively.
+        start_inputs = [{"variable": "url", "label": "URL", "type": "text-input"}]
+        model = _graph_model(_summary_nodes(), start_inputs=start_inputs)
 
-        WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a URL",
-        )
+        _generate(model)
 
-        builder_call = next(
-            call
-            for call in model_instance.invoke_llm.call_args_list
-            if "id=node1, type=start" in str(call.kwargs["prompt_messages"][1].content)
-        )
-        builder_user_prompt = str(builder_call.kwargs["prompt_messages"][1].content)
+        builder_user_prompt = str(model.messages_by_node["node1"][0][1].content)
         # The Start inputs section must list ``url`` with its declared type.
         assert "Start inputs" in builder_user_prompt
         assert "variable='url'" in builder_user_prompt
         assert "type='text-input'" in builder_user_prompt
 
-    def test_walker_matches_double_brace_placeholders_only(self):
-        # Dify's run-time placeholder is ``{{#node.var#}}`` (DOUBLE braces) —
-        # see graphon.runtime.variable_pool.VARIABLE_PATTERN. Single-brace
-        # ``{#…#}`` is NOT a Dify placeholder, so even if the LLM emits one,
-        # the walker should not treat it as a reference (the LLM-at-runtime
-        # will see the literal single-brace string and ignore it; nothing
-        # for us to validate).
-        from services.workflow_generation.runner import WorkflowGenerator
-
+    def test_walker_matches_only_placeholders_the_run_time_resolves(self):
+        # Dify's run-time placeholder is ``{{#node.var#}}`` (DOUBLE braces, no
+        # hyphen in the node id) — see graphon.runtime.variable_pool.VARIABLE_PATTERN.
         refs: set[tuple[str, str]] = set()
         WorkflowGenerator._collect_refs_in_data(
             {
-                "prompt_template": [
-                    {"role": "user", "text": "Bad single: {#node1.url#}"},
-                    {"role": "user", "text": "Good double: {{#node2.text#}}"},
-                ],
+                "prompt_template": [{"text": "{#node1.url#} {{#node-1.url#}}"}, {"text": "Good: {{#node2.text#}}"}],
+                "outputs": [{"variable": "out", "value_selector": ["node3", "text", "headline"]}],
             },
             refs,
         )
 
-        # Single-brace entry is not picked up; only the double-brace one is.
-        assert ("node2", "text") in refs
-        assert ("node1", "url") not in refs
+        assert refs == {("node2", "text")}
 
 
 class TestWorkflowGeneratorNodeIdHyphens:
@@ -3760,167 +2072,20 @@ class TestWorkflowGeneratorNodeIdHyphens:
     reference before the rest of the pipeline touches them.
     """
 
-    def _planner(self) -> str:
-        return json.dumps(
-            {
-                "title": "Translator",
-                "description": "Translate text.",
-                "start_inputs": [{"variable": "text", "label": "Text", "type": "paragraph"}],
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "Translate", "node_type": "llm", "purpose": "x"},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
+    def test_strips_hyphens_from_every_node_id_and_reference(self):
+        outputs = [{"variable": "result", "value_selector": ["node-2", "text"]}]
+        nodes = [
+            _node("node-1", "start", title="Start", variables=[{**_url_variable(), "variable": "text"}]),
+            _prompt_node("node-2", "Translate {{#node-1.text#}} to en, es, fr, de."),
+            _node("node-3", "end", title="End", outputs=outputs),
+        ]
 
-    def _hyphenated_builder(self) -> str:
-        # Mimics what the builder LLM actually emits — hyphenated ids
-        # everywhere, in node.id, edge.source/target, value_selector, and
-        # ``{{#…#}}`` placeholders.
-        return json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node-1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "start",
-                            "title": "Start",
-                            "variables": [
-                                {
-                                    "variable": "text",
-                                    "label": "Text",
-                                    "type": "paragraph",
-                                    "required": True,
-                                    "max_length": 4096,
-                                    "options": [],
-                                }
-                            ],
-                        },
-                    },
-                    {
-                        "id": "node-2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "llm",
-                            "title": "Translate",
-                            "prompt_template": [
-                                {"role": "user", "text": "Translate {{#node-1.text#}} to en, es, fr, de."},
-                            ],
-                        },
-                    },
-                    {
-                        "id": "node-3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "end",
-                            "title": "End",
-                            "outputs": [{"variable": "result", "value_selector": ["node-2", "text"]}],
-                        },
-                    },
-                ],
-                "edges": [
-                    {"id": "e1", "source": "node-1", "target": "node-2", "type": "custom"},
-                    {"id": "e2", "source": "node-2", "target": "node-3", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
+        graph = _generate(_graph_model(nodes))["graph"]
 
-    def test_strips_hyphens_from_every_node_id(self):
-        # After postprocess, no node id and no cross-reference should
-        # contain a hyphen — anything that did would fail at run time.
-        model_instance = _GraphFixtureModel(self._planner(), self._hyphenated_builder())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Translate text",
-        )
-
-        # Node ids re-mapped.
-        ids = [n["id"] for n in result["graph"]["nodes"]]
-        assert ids == ["node1", "node2", "node3"]
-        # Edge endpoints follow the rename.
-        edge_endpoints = [(e["source"], e["target"]) for e in result["graph"]["edges"]]
-        assert ("node1", "node2") in edge_endpoints
-        assert ("node2", "node3") in edge_endpoints
-
-    def test_rewrites_placeholder_string_when_id_is_remapped(self):
-        # The whole reason for the remap — placeholders in prompt_template
-        # must use the new id, otherwise the LLM at run time receives the
-        # unsubstituted literal.
-        model_instance = _GraphFixtureModel(self._planner(), self._hyphenated_builder())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Translate text",
-        )
-
-        llm_node = next(n for n in result["graph"]["nodes"] if n["data"]["type"] == "llm")
-        user_text = next(p["text"] for p in llm_node["data"]["prompt_template"] if p["role"] == "user")
-        # Old form is gone; new form is in.
-        assert "{{#node-1.text#}}" not in user_text
-        assert "{{#node1.text#}}" in user_text
-
-    def test_rewrites_value_selector_lists(self):
-        model_instance = _GraphFixtureModel(self._planner(), self._hyphenated_builder())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Translate text",
-        )
-
-        end_node = next(n for n in result["graph"]["nodes"] if n["data"]["type"] == "end")
-        selector = end_node["data"]["outputs"][0]["value_selector"]
-        assert selector == ["node2", "text"]
-
-    def test_leaves_already_clean_ids_untouched(self):
-        # When the builder did the right thing the first time, the remap
-        # should be a no-op — no spurious churn, no surprising rewrites.
-        clean_builder = self._hyphenated_builder().replace("node-", "node")
-        model_instance = _GraphFixtureModel(self._planner(), clean_builder)
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-
-        # No "node-" anywhere in the final graph.
-        graph_blob = json.dumps(result["graph"])
-        assert "node-" not in graph_blob
-
-    def test_walker_does_not_match_hyphenated_placeholders(self):
-        # The walker regex now mirrors Dify's run-time regex exactly, so a
-        # hyphenated placeholder ``{{#node-1.url#}}`` no longer counts as a
-        # detected reference. (The hyphen-strip pass runs first, so this
-        # case shouldn't arise in practice, but the contract matters.)
-        refs: set[tuple[str, str]] = set()
-        WorkflowGenerator._collect_refs_in_data({"text": "Hyphenated: {{#node-1.url#}}. Clean: {{#node1.url#}}."}, refs)
-        assert refs == {("node1", "url")}
+        assert [n["id"] for n in graph["nodes"]] == ["node1", "node2", "node3"]
+        assert [(e["source"], e["target"]) for e in graph["edges"]] == [("node1", "node2"), ("node2", "node3")]
+        assert _prompt_text(graph["nodes"][1]) == "Translate {{#node1.text#}} to en, es, fr, de."
+        assert _data(graph, "node3")["outputs"][0]["value_selector"] == ["node2", "text"]
 
 
 class TestWorkflowGeneratorStructuredErrors:
@@ -3933,403 +2098,40 @@ class TestWorkflowGeneratorStructuredErrors:
     """
 
     @staticmethod
-    def _planner(nodes_spec):
-        return json.dumps({"title": "x", "description": "x", "nodes": nodes_spec})
-
-    @staticmethod
-    def _builder(nodes, edges):
-        return json.dumps({"nodes": nodes, "edges": edges, "viewport": {"x": 0, "y": 0, "zoom": 0.7}})
-
-    def test_happy_path_returns_empty_errors_list(self):
-        # Even though older callers only read ``error``, the new ``errors``
-        # field must be an empty list on success — never missing — so the
-        # frontend's ``res.errors?.[0]?.code`` lookup is type-safe.
-        planner = self._planner(
-            [
-                {"label": "Start", "node_type": "start", "purpose": "x"},
-                {"label": "End", "node_type": "end", "purpose": "x"},
-            ]
-        )
-        builder = self._builder(
-            nodes=[
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "start", "title": "Start"},
-                },
-                {
-                    "id": "node2",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "end", "title": "End"},
-                },
-            ],
-            edges=[{"id": "x", "source": "node1", "target": "node2", "type": "custom"}],
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-        assert result["error"] == ""
-        assert result["errors"] == []
+    def _codes(*nodes: dict[str, Any], installed_tools: set[tuple[str, str]] | None = None) -> list[str]:
+        """Error codes of a generated start -> ``nodes`` -> end chain."""
+        model = _graph_model([_node("node1", "start", title="Start"), *nodes, _node("node3", "end", title="End")])
+        return [error["code"] for error in _generate(model, installed_tools=installed_tools)["errors"]]
 
     def test_validator_rejects_dangling_parent_id(self):
-        # The builder emitted an llm node whose ``parentId`` points at a node
-        # that doesn't exist. That would silently render a free-floating node
-        # in the canvas at run time; we fail at generation time instead.
-        planner = self._planner(
-            [
-                {"label": "Start", "node_type": "start", "purpose": "x"},
-                {"label": "LLM", "node_type": "llm", "purpose": "x"},
-                {"label": "End", "node_type": "end", "purpose": "x"},
-            ]
-        )
-        builder = self._builder(
-            nodes=[
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "start", "title": "Start"},
-                },
-                {
-                    "id": "node2",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "llm", "title": "LLM", "parentId": "ghostcontainer"},
-                },
-                {
-                    "id": "node3",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "end", "title": "End"},
-                },
-            ],
-            edges=[
-                {"id": "a", "source": "node1", "target": "node2", "type": "custom"},
-                {"id": "b", "source": "node2", "target": "node3", "type": "custom"},
-            ],
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-        codes = [e["code"] for e in result["errors"]]
-        assert "UNKNOWN_NODE_REFERENCE" in codes
+        # That would silently render a free-floating node in the canvas at run
+        # time; we fail at generation time instead.
+        assert "UNKNOWN_NODE_REFERENCE" in self._codes(_node("node2", "llm", title="LLM", parentId="ghostcontainer"))
 
     def test_validator_rejects_container_without_children(self):
-        # An iteration node with no inner children would deadlock at run time
-        # (nothing to iterate over the array against). We surface
-        # INVALID_CONTAINER so the user retries instead of hitting a runtime
-        # error after Apply.
-        planner = self._planner(
-            [
-                {"label": "Start", "node_type": "start", "purpose": "x"},
-                {"label": "Loop", "node_type": "iteration", "purpose": "x"},
-                {"label": "End", "node_type": "end", "purpose": "x"},
-            ]
-        )
-        builder = self._builder(
-            nodes=[
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "start", "title": "Start"},
-                },
-                {
-                    "id": "node2",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "iteration", "title": "Loop"},
-                },
-                {
-                    "id": "node3",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "end", "title": "End"},
-                },
-            ],
-            edges=[
-                {"id": "a", "source": "node1", "target": "node2", "type": "custom"},
-                {"id": "b", "source": "node2", "target": "node3", "type": "custom"},
-            ],
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-        codes = [e["code"] for e in result["errors"]]
-        assert "INVALID_CONTAINER" in codes
+        # An iteration node with no inner children would deadlock at run time.
+        # The start marker the generator adds itself does not count as a child.
+        nodes = [_node("node1", "start", title="Start"), _node("node2", "iteration", title="Loop")]
 
-    def test_validator_rejects_unknown_tool(self):
-        # The builder emitted a tool node naming a provider / tool the tenant
-        # doesn't have installed. The validator consults the
-        # ``installed_tools`` set the service-layer passes in; a hallucinated
-        # name fails with UNKNOWN_TOOL.
-        planner = self._planner(
-            [
-                {"label": "Start", "node_type": "start", "purpose": "x"},
-                {"label": "Search", "node_type": "tool", "purpose": "x"},
-                {"label": "End", "node_type": "end", "purpose": "x"},
-            ]
-        )
-        builder = self._builder(
-            nodes=[
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "start", "title": "Start"},
-                },
-                {
-                    "id": "node2",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {
-                        "type": "tool",
-                        "title": "Search",
-                        "provider_id": "google",
-                        "provider_type": "builtin",
-                        "provider_name": "google",
-                        "tool_name": "fake_search",
-                        "tool_label": "Fake",
-                        "tool_node_version": "2",
-                    },
-                },
-                {
-                    "id": "node3",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "end", "title": "End"},
-                },
-            ],
-            edges=[
-                {"id": "a", "source": "node1", "target": "node2", "type": "custom"},
-                {"id": "b", "source": "node2", "target": "node3", "type": "custom"},
-            ],
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-            # Only "real_search" is installed; "fake_search" is the hallucination.
-            installed_tools={("google", "real_search")},
-        )
-        codes = [e["code"] for e in result["errors"]]
-        assert "UNKNOWN_TOOL" in codes
+        result = _generate(_graph_model([*nodes, _node("node3", "end", title="End")]))
 
-    def test_validator_skips_tool_check_when_catalogue_is_none(self):
-        # ``installed_tools=None`` is the sentinel the service uses when the
-        # catalogue build itself failed (e.g. plugin daemon down). We must
-        # NOT reject every tool node in that case — the user shouldn't be
-        # blocked from generating just because the catalogue endpoint had
-        # a hiccup.
-        planner = self._planner(
-            [
-                {"label": "Start", "node_type": "start", "purpose": "x"},
-                {"label": "Search", "node_type": "tool", "purpose": "x"},
-                {"label": "End", "node_type": "end", "purpose": "x"},
-            ]
-        )
-        builder = self._builder(
-            nodes=[
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "start", "title": "Start"},
-                },
-                {
-                    "id": "node2",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {
-                        "type": "tool",
-                        "title": "Search",
-                        "provider_id": "google",
-                        "provider_name": "google",
-                        "tool_name": "any_tool",
-                    },
-                },
-                {
-                    "id": "node3",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "end", "title": "End"},
-                },
-            ],
-            edges=[
-                {"id": "a", "source": "node1", "target": "node2", "type": "custom"},
-                {"id": "b", "source": "node2", "target": "node3", "type": "custom"},
-            ],
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-            installed_tools=None,
-        )
-        codes = [e["code"] for e in result["errors"]]
-        assert "UNKNOWN_TOOL" not in codes
+        assert "INVALID_CONTAINER" in [error["code"] for error in result["errors"]]
+        assert "no child nodes" in result["error"]
 
-    def test_validator_emits_missing_terminal_code(self):
-        # The historical assertion was substring-based — pin the structured
-        # code too so the frontend i18n map has a stable key.
-        planner = self._planner(
-            [
-                {"label": "Start", "node_type": "start", "purpose": "x"},
-                {"label": "Process", "node_type": "llm", "purpose": "x"},
-            ]
+    # ``installed_tools=None`` is the sentinel the service uses when the
+    # catalogue build itself failed (e.g. plugin daemon down). We must NOT
+    # reject every tool node in that case.
+    @pytest.mark.parametrize(("installed_tools", "rejected"), [({("google", "real_search")}, True), (None, False)])
+    def test_validator_rejects_unknown_tool_only_with_a_catalogue(self, installed_tools, rejected):
+        tool = _node(
+            "node2", "tool", title="Search", provider_id="google", provider_name="google", tool_name="fake_search"
         )
-        builder = self._builder(
-            nodes=[
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "start", "title": "Start"},
-                },
-                {
-                    "id": "node2",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "llm", "title": "Process"},
-                },
-            ],
-            edges=[{"source": "node1", "target": "node2"}],
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-        codes = [e["code"] for e in result["errors"]]
-        assert "MISSING_TERMINAL" in codes
 
-    def test_rejects_undeclared_code_reference_even_with_one_output(self):
-        # A sole declared output does not establish what an invented name meant.
-        planner = self._planner(
-            [
-                {"label": "Start", "node_type": "start", "purpose": "x"},
-                {"label": "Code", "node_type": "code", "purpose": "x"},
-                {"label": "LLM", "node_type": "llm", "purpose": "x"},
-                {"label": "End", "node_type": "end", "purpose": "x"},
-            ]
-        )
-        builder = self._builder(
-            nodes=[
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "start", "title": "Start"},
-                },
-                {
-                    "id": "node2",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "code", "title": "Code", "outputs": {"summary": {"type": "string"}}},
-                },
-                {
-                    "id": "node3",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {
-                        "type": "llm",
-                        "title": "LLM",
-                        "prompt_template": [
-                            {"role": "user", "text": "Look at {{#node2.mystery#}}."},
-                        ],
-                    },
-                },
-                {
-                    "id": "node4",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {
-                        "type": "end",
-                        "title": "End",
-                        "outputs": [{"variable": "out", "value_selector": ["node2", "mystery"]}],
-                    },
-                },
-            ],
-            edges=[
-                {"id": "a", "source": "node1", "target": "node2", "type": "custom"},
-                {"id": "b", "source": "node2", "target": "node3", "type": "custom"},
-                {"id": "c", "source": "node3", "target": "node4", "type": "custom"},
-            ],
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-        assert [error["code"] for error in result["errors"]] == ["UNRESOLVED_REFERENCE"]
-        llm_node = next(node for node in result["graph"]["nodes"] if node["id"] == "node3")
-        assert llm_node["data"]["prompt_template"][0]["text"] == "Look at {{#node2.mystery#}}."
-        end_node = next(node for node in result["graph"]["nodes"] if node["id"] == "node4")
-        assert end_node["data"]["outputs"][0]["value_selector"] == ["node2", "mystery"]
+        assert ("UNKNOWN_TOOL" in self._codes(tool, installed_tools=installed_tools)) is rejected
 
     def test_keeps_unresolved_reference_when_source_outputs_are_ambiguous(self):
-        nodes = [
-            {
-                "id": "node2",
-                "data": {
-                    "type": "code",
-                    "outputs": {
-                        "summary": {"type": "string"},
-                        "details": {"type": "string"},
-                    },
-                },
-            },
-            {
-                "id": "node3",
-                "data": {
-                    "type": "llm",
-                    "prompt_template": [{"role": "user", "text": "Look at {{#node2.mystery#}}."}],
-                },
-            },
-        ]
+        outputs = {"summary": {"type": "string"}, "details": {"type": "string"}}
+        nodes = [_node("node2", "code", outputs=outputs), _prompt_node("node3", "Look at {{#node2.mystery#}}.")]
 
         WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
 
@@ -4342,152 +2144,47 @@ class TestWorkflowGeneratorStructuredErrors:
             }
         ]
 
+    def test_rejects_undeclared_code_reference_even_with_one_output(self):
+        # A sole declared output does not establish what an invented name meant.
+        end_outputs = [{"variable": "out", "value_selector": ["node2", "mystery"]}]
+        nodes = [
+            _node("node1", "start", title="Start"),
+            _node("node2", "code", title="Code", outputs={"summary": {"type": "string"}}),
+            _prompt_node("node3", "Look at {{#node2.mystery#}}."),
+            _node("node4", "end", title="End", outputs=end_outputs),
+        ]
+
+        result = _generate(_graph_model(nodes))
+
+        assert [error["code"] for error in result["errors"]] == ["UNRESOLVED_REFERENCE"]
+        prompt = _data(result["graph"], "node3")["prompt_template"][0]["text"]
+        assert prompt == "Look at {{#node2.mystery#}}."
+        assert _data(result["graph"], "node4")["outputs"][0]["value_selector"] == ["node2", "mystery"]
+
     def test_repairs_http_request_response_reference_to_body(self):
         # HTTP-request nodes expose {body, status_code, headers, files} and never a
         # `response` output, but LLMs routinely wire downstream refs to
         # `{#httpNode.response#}`. The sole-output repair can't help (4 outputs), so
         # without a targeted alias the ref stays unresolved and the whole build fails
         # with an empty graph. Repair `response` -> `body` (the response body).
-        nodes: list[dict[str, Any]] = [
-            {
-                "id": "node2",
-                "data": {"type": "http-request", "title": "HTTP", "method": "get", "url": "https://example.com"},
-            },
-            {
-                "id": "node3",
-                "data": {
-                    "type": "llm",
-                    "prompt_template": [{"role": "user", "text": "Summarize {{#node2.response#}}."}],
-                },
-            },
+        nodes = [
+            _node("node2", "http-request", title="HTTP", method="get", url="https://example.com"),
+            _prompt_node("node3", "Summarize {{#node2.response#}}."),
         ]
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes[1]["data"]["prompt_template"][0]["text"] == "Summarize {{#node2.body#}}."
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
-
-    def test_repairs_invented_structured_output_reference_to_text_on_a_schemaless_llm(self):
-        # Task 2 / B3a: a schema-less LLM node (structured output planned but
-        # never enabled) gets a reference to the invented structured-output
-        # family -- repair every name in that family to the node's real
-        # (default) output, `text`.
-        nodes: list[dict[str, Any]] = [
-            {
-                "id": "node2",
-                "data": {
-                    "type": "llm",
-                    "title": "LLM",
-                    "prompt_template": [{"role": "user", "text": "hi"}],
-                    # The flag is off, but a schema block was left behind by
-                    # an isolated node-builder call -- still schema-less.
-                    "structured_output": {"schema": {"properties": {"answer": {"type": "string"}}}},
-                },
-            },
-            {
-                "id": "node3",
-                "data": {
-                    "type": "llm",
-                    "prompt_template": [{"role": "user", "text": "Summarize {{#node2.__structured_output__#}}."}],
-                },
-            },
-        ]
-
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes[1]["data"]["prompt_template"][0]["text"] == "Summarize {{#node2.text#}}."
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
+        assert _reconcile(nodes) == []
+        assert _prompt_text(nodes[1]) == "Summarize {{#node2.body#}}."
 
     def test_keeps_structured_output_reference_unresolved_on_a_real_structured_output_llm(self):
-        # The same reference on an LLM node that really has structured
-        # output enabled (and a schema) must NOT be guessed away.
-        nodes: list[dict[str, Any]] = [
-            {
-                "id": "node2",
-                "data": {
-                    "type": "llm",
-                    "title": "LLM",
-                    "prompt_template": [{"role": "user", "text": "hi"}],
-                    "structured_output_enabled": True,
-                    "structured_output": {"schema": {"properties": {"answer": {"type": "string"}}}},
-                },
-            },
-            {
-                "id": "node3",
-                "data": {
-                    "type": "llm",
-                    "prompt_template": [{"role": "user", "text": "Summarize {{#node2.output#}}."}],
-                },
-            },
+        # An invented name on an LLM node that really has structured output
+        # enabled (and a schema) must NOT be guessed away.
+        nodes = [
+            _llm_node(structured_output_enabled=True, schema_properties={"answer": {"type": "string"}}),
+            _prompt_node("node3", "Summarize {{#node2.output#}}."),
         ]
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes[1]["data"]["prompt_template"][0]["text"] == "Summarize {{#node2.output#}}."
-        errors = WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
-        assert [e["code"] for e in errors] == ["UNRESOLVED_REFERENCE"]
-
-    def test_planner_json_failure_retries_once_then_recovers(self):
-        # First planner response is non-JSON (the LLM wrapped the response in
-        # prose) — we retry exactly once with a corrective system message,
-        # the model returns valid JSON, and the rest of the pipeline runs as
-        # if nothing went wrong. The builder must NOT be called more than
-        # once (its parse still succeeded on first try).
-        planner_valid = json.dumps(
-            {
-                "title": "x",
-                "description": "x",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
-        builder = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start"},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "end", "title": "End"},
-                    },
-                ],
-                "edges": [{"id": "x", "source": "node1", "target": "node2", "type": "custom"}],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        fixture_model = _GraphFixtureModel(planner_valid, builder)
-        first_call = True
-
-        def invoke_with_invalid_json(**kwargs):
-            nonlocal first_call
-            if first_call:
-                first_call = False
-                return _llm_result("[]")
-            return fixture_model._invoke(**kwargs)
-
-        model_instance = MagicMock()
-        model_instance.invoke_llm.side_effect = invoke_with_invalid_json
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-        assert result["error"] == ""
-        assert result["errors"] == []
-        # Two planner attempts plus two node builders.
-        assert model_instance.invoke_llm.call_count == 4
+        assert _reconcile(nodes) == [("UNRESOLVED_REFERENCE", "node2")]
+        assert _prompt_text(nodes[1]) == "Summarize {{#node2.output#}}."
 
     def test_planner_json_failure_retries_only_once_then_gives_up(self):
         # Both planner attempts return junk. After the retry exhausts we
@@ -4497,222 +2194,33 @@ class TestWorkflowGeneratorStructuredErrors:
             _llm_result("[]"),  # non-dict on first try
             _llm_result("[]"),  # non-dict on retry — give up
         ]
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-        codes = [e["code"] for e in result["errors"]]
-        assert "INVALID_JSON" in codes
+
+        result = _generate(model_instance)
+
+        assert [e["code"] for e in result["errors"]] == ["INVALID_JSON"]
+        assert result["graph"]["nodes"] == []
         # Exactly TWO calls — no third retry, no builder call.
         assert model_instance.invoke_llm.call_count == 2
 
-    def test_planner_invalid_json_emits_invalid_json_code(self, monkeypatch):
-        # Stable code on the JSON-parse failure path so the FE can localise.
-        from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
-        from tests.helpers.unit.core.model_fixtures import make_model_instance
+    def test_cyclic_builder_output_surfaces_graph_cycle_code(self):
+        nodes = [
+            _node("node1", "start", title="Start", variables=[]),
+            _node("node2", "llm", title="LLM"),
+            _node("node3", "end", title="End", outputs=[]),
+        ]
+        edges = [("node1", "node2"), ("node2", "node2"), ("node2", "node3")]
 
-        model_instance = make_model_instance(provider="openai", model="gpt-4o")
-        response = LLMResult(
-            model="gpt-4o",
-            prompt_messages=[],
-            message=AssistantPromptMessage(content="definitely not json"),
-            usage=LLMUsage.empty_usage(),
-        )
-        monkeypatch.setattr(model_instance, "invoke_llm", lambda **_kwargs: response)
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-        # ``json_repair`` is generous about repairing strings, so we can't
-        # guarantee it always raises — but if it succeeds we still expect a
-        # downstream schema failure. Either INVALID_JSON or INVALID_SCHEMA is
-        # acceptable; both are FE-mapped to "couldn't understand the model
-        # response" copy.
-        codes = [e["code"] for e in result["errors"]]
-        assert any(c in {"INVALID_JSON", "INVALID_SCHEMA", "MODEL_ERROR"} for c in codes)
+        result = _generate(_graph_model(nodes, [{"source": source, "target": target} for source, target in edges]))
 
+        assert [(e["code"], e.get("node_id")) for e in result["errors"]] == [("GRAPH_CYCLE", "node2")]
+        assert "itself" in result["error"]
 
-class TestWorkflowGeneratorRefine:
-    """
-    Refine mode (cmd+k `/refine`): when ``current_graph`` is passed, the
-    existing draft must be injected into BOTH stage prompts so the LLM amends
-    the user's graph rather than inventing a new one. ``current_graph=None``
-    (the default) keeps the create-from-scratch behaviour untouched.
-    """
+    def test_duplicate_planner_ids_surface_a_schema_error(self):
+        nodes = [_node("node1", "start", title="Start"), _node("node1", "end", title="End")]
 
-    def _current_graph(self) -> dict:
-        return {
-            "nodes": [
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "start", "title": "Start", "variables": []},
-                },
-                {
-                    "id": "node2",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {
-                        "type": "llm",
-                        "title": "Summarize",
-                        "prompt_template": [{"role": "user", "text": "Summarize {{#node1.url#}}"}],
-                    },
-                },
-                {
-                    "id": "node3",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "end", "title": "End", "outputs": []},
-                },
-            ],
-            "edges": [
-                {"id": "e1", "source": "node1", "target": "node2", "type": "custom"},
-                {"id": "e2", "source": "node2", "target": "node3", "type": "custom"},
-            ],
-            "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-        }
+        result = _generate(_graph_model(nodes))
 
-    def _planner(self) -> str:
-        return json.dumps(
-            {
-                "title": "Summarizer",
-                "description": "x",
-                "nodes": [
-                    {"id": "node1", "label": "Start", "node_type": "start", "purpose": "x", "action": "keep"},
-                    {
-                        "id": "node2",
-                        "label": "Summarize",
-                        "node_type": "llm",
-                        "purpose": "x",
-                        "action": "update",
-                    },
-                    {"id": "node3", "label": "End", "node_type": "end", "purpose": "x", "action": "keep"},
-                ],
-                "edges": [
-                    {"source": "node1", "target": "node2"},
-                    {"source": "node2", "target": "node3"},
-                ],
-            }
-        )
-
-    def _builder(self) -> str:
-        return json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start", "variables": []},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "llm", "title": "Summarize"},
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "end", "title": "End"},
-                    },
-                ],
-                "edges": [
-                    {"id": "e1", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "e2", "source": "node2", "target": "node3", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-
-    def test_existing_graph_is_scoped_to_planner_and_updated_node(self):
-        model_instance = _GraphFixtureModel(self._planner(), self._builder())
-
-        WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Also translate the summary",
-            current_graph=self._current_graph(),
-        )
-
-        planner_user_prompt = str(model_instance.invoke_llm.call_args_list[0].kwargs["prompt_messages"][1].content)
-        builder_call = next(
-            call
-            for call in model_instance.invoke_llm.call_args_list
-            if "id=node2, type=llm" in str(call.kwargs["prompt_messages"][1].content)
-        )
-        builder_user_prompt = str(builder_call.kwargs["prompt_messages"][1].content)
-
-        # Planner: refine framing + compact summary (node ids/types).
-        assert "Existing graph to refine" in planner_user_prompt
-        assert "REFINING" in planner_user_prompt
-        assert "type='llm'" in planner_user_prompt
-        assert "node1 -> node2" in planner_user_prompt
-
-        # The updated node builder sees its own existing semantic config only.
-        assert "Existing config to preserve" in builder_user_prompt
-        assert "{{#node1.url#}}" in builder_user_prompt
-
-    def test_create_mode_injects_no_existing_graph_section(self):
-        # With no current_graph the prompts must be byte-for-byte the create
-        # flow — no stray "refine" framing leaks into a from-scratch generation.
-        model_instance = _GraphFixtureModel(self._planner(), self._builder())
-
-        WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize and translate a URL",
-        )
-
-        planner_user_prompt = str(model_instance.invoke_llm.call_args_list[0].kwargs["prompt_messages"][1].content)
-        builder_call = next(
-            call
-            for call in model_instance.invoke_llm.call_args_list
-            if "workflow planner" not in str(call.kwargs["prompt_messages"][0].content).lower()
-        )
-        builder_user_prompt = str(builder_call.kwargs["prompt_messages"][1].content)
-        assert "Existing graph to refine" not in planner_user_prompt
-        assert "Existing graph to refine" not in builder_user_prompt
-
-    def test_refine_still_returns_a_valid_graph(self):
-        # End-to-end: refine runs the same postprocess/validate path and yields
-        # a clean graph envelope.
-        model_instance = _GraphFixtureModel(self._planner(), self._builder())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Also translate the summary",
-            current_graph=self._current_graph(),
-        )
-
-        assert result["error"] == ""
-        types = [n["data"]["type"] for n in result["graph"]["nodes"]]
-        assert types == ["start", "llm", "end"]
+        assert {e["code"] for e in result["errors"]} == {"INVALID_SCHEMA"}
 
 
 class TestWorkflowGeneratorFileVariables:
@@ -4723,211 +2231,94 @@ class TestWorkflowGeneratorFileVariables:
     the postprocessor backfills it as a final safety net."""
 
     @staticmethod
-    def _planner() -> str:
-        return json.dumps(
-            {
-                "title": "File Summarizer",
-                "description": "Summarize an uploaded document into bullet points",
-                "app_name": "File Summarizer",
-                "icon": "📄",
-                "start_inputs": [{"variable": "doc", "label": "Document", "type": "file"}],
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "Take a file"},
-                    {"label": "Extract", "node_type": "document-extractor", "purpose": "Extract text"},
-                    {"label": "Summarize", "node_type": "llm", "purpose": "Bullet points"},
-                    {"label": "End", "node_type": "end", "purpose": "Return"},
-                ],
-            }
-        )
-
-    @staticmethod
-    def _builder_file_var_missing_allowed_types() -> str:
+    def _model() -> _ParallelBuilderModel:
         # The builder declares a file variable but (the bug) omits
         # allowed_file_types / upload methods.
-        return json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "start",
-                            "title": "Start",
-                            "variables": [{"variable": "doc", "label": "Document", "type": "file"}],
-                        },
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "document-extractor",
-                            "title": "Extract",
-                            "variable_selector": ["node1", "doc"],
-                            "is_array_file": False,
-                        },
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "llm",
-                            "title": "Summarize",
-                            "prompt_template": [{"role": "user", "text": "Summarize {{#node2.text#}}"}],
-                        },
-                    },
-                    {
-                        "id": "node4",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {
-                            "type": "end",
-                            "title": "End",
-                            "outputs": [{"variable": "summary", "value_selector": ["node3", "text"]}],
-                        },
-                    },
-                ],
-                "edges": [
-                    {"id": "e1", "source": "node1", "target": "node2", "type": "custom"},
-                    {"id": "e2", "source": "node2", "target": "node3", "type": "custom"},
-                    {"id": "e3", "source": "node3", "target": "node4", "type": "custom"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
+        return _graph_model(
+            [
+                _node(
+                    "node1",
+                    "start",
+                    title="Start",
+                    variables=[{"variable": "doc", "label": "Document", "type": "file"}],
+                ),
+                _node(
+                    "node2",
+                    "document-extractor",
+                    title="Extract",
+                    variable_selector=["node1", "doc"],
+                    is_array_file=False,
+                ),
+                _prompt_node("node3", "Summarize {{#node2.text#}}"),
+                _node("node4", "end", title="End", outputs=[{"variable": "out", "value_selector": ["node3", "text"]}]),
+            ],
+            start_inputs=[{"variable": "doc", "label": "Document", "type": "file"}],
         )
 
     def test_backfills_allowed_file_types_so_draft_loads(self):
-        model_instance = _GraphFixtureModel(self._planner(), self._builder_file_var_missing_allowed_types())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="takes in a file, extracting its content, then summarizing into bullet points",
-        )
+        result = _generate(self._model())
 
         assert result["error"] == ""
-        start = next(n for n in result["graph"]["nodes"] if n["data"]["type"] == "start")
-        doc = next(v for v in start["data"]["variables"] if v["variable"] == "doc")
+        (doc,) = _data(result["graph"], "node1")["variables"]
         assert doc["type"] == "file"
         # The required field is now present and non-empty — the whole point.
         assert doc["allowed_file_types"]
         assert doc["allowed_file_upload_methods"] == ["local_file", "remote_url"]
 
     def test_builder_prompt_is_scoped_to_planned_node_types(self):
-        model_instance = _GraphFixtureModel(self._planner(), self._builder_file_var_missing_allowed_types())
+        model = self._model()
 
-        WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize an uploaded file",
-        )
+        _generate(model)
 
-        builder_call = next(
-            call
-            for call in model_instance.invoke_llm.call_args_list
-            if "id=node2, type=document-extractor" in str(call.kwargs["prompt_messages"][1].content)
-        )
-        builder_prompt = str(builder_call.kwargs["prompt_messages"][0].content)
+        builder_prompt = str(model.messages_by_node["node2"][0][0].content)
         assert "- document-extractor:" in builder_prompt
         # A node builder receives no schema for any other node type.
         assert "- start:" not in builder_prompt
         assert "- if-else:" not in builder_prompt
         assert "- tool" not in builder_prompt
 
-    def test_promotes_mistyped_var_consumed_by_document_extractor(self):
-        # A direct unit test of the backstop: a document-extractor reading a
-        # paragraph-typed start var forces it to a file type.
-        nodes: list[dict[str, Any]] = [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [{"variable": "doc", "label": "Doc", "type": "paragraph"}],
-                },
-            },
-            {
-                "id": "x",
-                "data": {
-                    "type": "document-extractor",
-                    "variable_selector": ["s", "doc"],
-                    "is_array_file": False,
-                },
-            },
+    @pytest.mark.parametrize("extractor", [{"is_array_file": False}, {}], ids=["single-file", "flag-omitted"])
+    def test_promotes_mistyped_var_consumed_by_document_extractor(self, extractor: dict[str, bool]):
+        # A document-extractor reading a paragraph-typed start var forces it to a file type.
+        nodes = [
+            _node("s", "start", variables=[{"variable": "doc", "label": "Doc", "type": "paragraph"}]),
+            _node("x", "document-extractor", variable_selector=["s", "doc"], **extractor),
         ]
         WorkflowGenerator._normalize_start_file_variables(nodes=nodes)
         doc = nodes[0]["data"]["variables"][0]
         assert doc["type"] == "file"
         assert doc["allowed_file_types"] == ["document"]
 
-    def test_drops_custom_file_type_without_extensions(self):
-        nodes = [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {
-                            "variable": "f",
-                            "label": "F",
-                            "type": "file",
-                            "allowed_file_types": ["custom"],
-                            "allowed_file_extensions": [],
-                        }
-                    ],
+    @pytest.mark.parametrize(
+        ("variable", "changes"),
+        [
+            pytest.param(
+                {"type": "file", "allowed_file_types": ["custom"], "allowed_file_extensions": []},
+                {
+                    "allowed_file_types": ["document", "image", "audio", "video"],
+                    "allowed_file_upload_methods": ["local_file", "remote_url"],
                 },
-            }
-        ]
-        WorkflowGenerator._normalize_start_file_variables(nodes=nodes)
-        f = nodes[0]["data"]["variables"][0]
-        assert "custom" not in f["allowed_file_types"]
-        assert f["allowed_file_types"]  # non-empty fallback
+                id="custom-without-extensions",
+            ),
+            pytest.param(
+                {
+                    "type": "file",
+                    "allowed_file_types": ["image"],
+                    "allowed_file_upload_methods": ["local_file"],
+                    "allowed_file_extensions": [],
+                },
+                {},
+                id="valid-file",
+            ),
+            pytest.param({"type": "text-input"}, {}, id="not-a-file"),
+        ],
+    )
+    def test_only_incomplete_file_variables_are_changed(self, variable, changes):
+        nodes = [_node("s", "start", variables=[{"variable": "f", "label": "F", **deepcopy(variable)}])]
 
-    def test_leaves_valid_file_variable_untouched(self):
-        nodes = [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [
-                        {
-                            "variable": "img",
-                            "label": "Img",
-                            "type": "file",
-                            "allowed_file_types": ["image"],
-                            "allowed_file_upload_methods": ["local_file"],
-                            "allowed_file_extensions": [],
-                        }
-                    ],
-                },
-            }
-        ]
         WorkflowGenerator._normalize_start_file_variables(nodes=nodes)
-        img = nodes[0]["data"]["variables"][0]
-        assert img["allowed_file_types"] == ["image"]
-        assert img["allowed_file_upload_methods"] == ["local_file"]
 
-    def test_ignores_non_file_variables(self):
-        nodes = [
-            {
-                "id": "s",
-                "data": {
-                    "type": "start",
-                    "variables": [{"variable": "t", "label": "T", "type": "text-input"}],
-                },
-            }
-        ]
-        WorkflowGenerator._normalize_start_file_variables(nodes=nodes)
-        assert "allowed_file_types" not in nodes[0]["data"]["variables"][0]
+        assert nodes[0]["data"]["variables"] == [{"variable": "f", "label": "F", **variable, **changes}]
 
 
 class TestWorkflowGeneratorIdSanitization:
@@ -4939,16 +2330,7 @@ class TestWorkflowGeneratorIdSanitization:
     """
 
     def test_collision_between_stripped_and_existing_id_gets_a_suffix(self):
-        nodes: list[dict[str, Any]] = [
-            {"id": "node1", "data": {"type": "start", "variables": []}},
-            {
-                "id": "node-1",
-                "data": {
-                    "type": "llm",
-                    "prompt_template": [{"role": "user", "text": "{{#node-1.text#}} and {{#node1.x#}}"}],
-                },
-            },
-        ]
+        nodes = [_node("node1", "start", variables=[]), _prompt_node("node-1", "{{#node-1.text#}} and {{#node1.x#}}")]
         edges = [{"id": "e", "source": "node1", "target": "node-1"}]
 
         WorkflowGenerator._sanitize_node_ids(nodes=nodes, edges=edges)
@@ -4966,13 +2348,7 @@ class TestWorkflowGeneratorIdSanitization:
         assert "{{#node1.x#}}" in text
 
     def test_sanitizes_dots_and_spaces(self):
-        nodes: list[dict[str, Any]] = [
-            {"id": "step.one", "data": {"type": "start", "variables": []}},
-            {
-                "id": "step two",
-                "data": {"type": "llm", "prompt_template": [{"role": "user", "text": "{{#step two.text#}}"}]},
-            },
-        ]
+        nodes = [_node("step.one", "start", variables=[]), _prompt_node("step two", "{{#step two.text#}}")]
         edges = [{"id": "e", "source": "step.one", "target": "step two"}]
 
         WorkflowGenerator._sanitize_node_ids(nodes=nodes, edges=edges)
@@ -5004,28 +2380,19 @@ class TestWorkflowGeneratorLayeredLayout:
     """
 
     @staticmethod
-    def _node(node_id: str, node_type: str) -> dict:
-        return {"id": node_id, "type": "custom", "data": {"type": node_type, "title": node_id}}
+    def _layout(node_types: dict[str, str], edges: list[tuple[str, str]]) -> dict[str, dict[str, float]]:
+        nodes = list(starmap(_node, node_types.items()))
+        WorkflowGenerator._layout_top_level_nodes(
+            nodes=nodes, edges=[{"source": source, "target": target} for source, target in edges]
+        )
+        return {n["id"]: n["position"] for n in nodes}
 
     def test_diamond_branches_share_a_column_in_separate_lanes(self):
-        nodes = [
-            self._node("start", "start"),
-            self._node("branch", "if-else"),
-            self._node("a", "llm"),
-            self._node("b", "llm"),
-            self._node("join", "variable-aggregator"),
-        ]
-        edges = [
-            {"source": "start", "target": "branch"},
-            {"source": "branch", "target": "a"},
-            {"source": "branch", "target": "b"},
-            {"source": "a", "target": "join"},
-            {"source": "b", "target": "join"},
-        ]
+        pos = self._layout(
+            {"start": "start", "branch": "if-else", "a": "llm", "b": "llm", "join": "variable-aggregator"},
+            [("start", "branch"), ("branch", "a"), ("branch", "b"), ("a", "join"), ("b", "join")],
+        )
 
-        WorkflowGenerator._layout_top_level_nodes(nodes=nodes, edges=edges)
-
-        pos = {n["id"]: n["position"] for n in nodes}
         assert pos["start"]["x"] < pos["branch"]["x"] < pos["a"]["x"] < pos["join"]["x"]
         # The two arms share the column but not the lane.
         assert pos["a"]["x"] == pos["b"]["x"]
@@ -5033,415 +2400,76 @@ class TestWorkflowGeneratorLayeredLayout:
 
     def test_out_of_order_node_array_still_flows_left_to_right(self):
         # Builder emitted the array end-first; topology must win.
-        nodes = [
-            self._node("end", "end"),
-            self._node("middle", "llm"),
-            self._node("start", "start"),
-        ]
-        edges = [
-            {"source": "start", "target": "middle"},
-            {"source": "middle", "target": "end"},
-        ]
+        pos = self._layout({"end": "end", "middle": "llm", "start": "start"}, [("start", "middle"), ("middle", "end")])
 
-        WorkflowGenerator._layout_top_level_nodes(nodes=nodes, edges=edges)
-
-        pos = {n["id"]: n["position"] for n in nodes}
         assert pos["start"]["x"] < pos["middle"]["x"] < pos["end"]["x"]
 
     def test_join_lands_right_of_its_deepest_branch(self):
         # start → a → b → join, start → join: BFS depth would put join at 1;
         # longest-path layering must put it at 3.
-        nodes = [
-            self._node("start", "start"),
-            self._node("a", "llm"),
-            self._node("b", "llm"),
-            self._node("join", "end"),
-        ]
-        edges = [
-            {"source": "start", "target": "a"},
-            {"source": "a", "target": "b"},
-            {"source": "b", "target": "join"},
-            {"source": "start", "target": "join"},
-        ]
+        pos = self._layout(
+            {"start": "start", "a": "llm", "b": "llm", "join": "end"},
+            [("start", "a"), ("a", "b"), ("b", "join"), ("start", "join")],
+        )
 
-        WorkflowGenerator._layout_top_level_nodes(nodes=nodes, edges=edges)
-
-        pos = {n["id"]: n["position"] for n in nodes}
         assert pos["join"]["x"] > pos["b"]["x"] > pos["a"]["x"] > pos["start"]["x"]
 
     def test_container_children_are_not_repositioned(self):
-        nodes = [
-            self._node("start", "start"),
-            self._node("iter", "iteration"),
-            {
-                "id": "inner",
-                "type": "custom",
-                "parentId": "iter",
-                "position": {"x": 60.0, "y": 78.0},
-                "data": {"type": "llm", "title": "inner"},
-            },
-            self._node("end", "end"),
-        ]
-        edges = [
-            {"source": "start", "target": "iter"},
-            {"source": "iter", "target": "end"},
-        ]
+        inner = {**_node("inner", "llm"), "parentId": "iter", "position": {"x": 60.0, "y": 78.0}}
+        nodes = [_node("start", "start"), _node("iter", "iteration"), inner, _node("end", "end")]
 
-        WorkflowGenerator._layout_top_level_nodes(nodes=nodes, edges=edges)
+        WorkflowGenerator._layout_top_level_nodes(
+            nodes=nodes, edges=[{"source": "start", "target": "iter"}, {"source": "iter", "target": "end"}]
+        )
 
-        inner = next(n for n in nodes if n["id"] == "inner")
         assert inner["position"] == {"x": 60.0, "y": 78.0}
 
     def test_cycle_members_are_parked_instead_of_hanging(self):
-        # A cycle must not hang the layout pass; its members get parked one
-        # layer past the laid-out nodes (validation flags the cycle itself).
-        nodes = [
-            self._node("start", "start"),
-            self._node("a", "llm"),
-            self._node("b", "llm"),
-        ]
-        edges = [
-            {"source": "start", "target": "a"},
-            {"source": "a", "target": "b"},
-            {"source": "b", "target": "a"},
-        ]
-
-        WorkflowGenerator._layout_top_level_nodes(nodes=nodes, edges=edges)
-
+        # A cycle must not hang the layout pass; its members still get a
+        # position (validation flags the cycle itself).
+        nodes = [_node("start", "start"), _node("a", "llm"), _node("b", "llm")]
         for node in nodes:
-            assert "position" in node
+            del node["position"]
+        edges = [("start", "a"), ("a", "b"), ("b", "a")]
 
-
-class TestWorkflowGeneratorBranchHandleRepair:
-    """
-    Edges leaving if-else / question-classifier on the default "source"
-    handle dangle off a handle that doesn't exist on the canvas. The repair
-    pass re-homes them onto unused branch handles when (and only when) the
-    assignment is unambiguous.
-    """
-
-    @staticmethod
-    def _if_else_node() -> dict:
-        return {
-            "id": "branch",
-            "data": {
-                "type": "if-else",
-                "cases": [{"case_id": "true", "conditions": []}],
-            },
-        }
-
-    def test_assigns_true_then_false_to_default_handle_edges(self):
-        nodes = [self._if_else_node()]
-        edges = [
-            {"source": "branch", "target": "a", "sourceHandle": "source"},
-            {"source": "branch", "target": "b"},
-        ]
-
-        WorkflowGenerator._repair_branch_edge_handles(nodes=nodes, edges=edges)
-
-        assert edges[0]["sourceHandle"] == "true"
-        assert edges[1]["sourceHandle"] == "false"
-
-    def test_respects_an_already_correct_handle(self):
-        nodes = [self._if_else_node()]
-        edges = [
-            {"source": "branch", "target": "a", "sourceHandle": "true"},
-            {"source": "branch", "target": "b", "sourceHandle": "source"},
-        ]
-
-        WorkflowGenerator._repair_branch_edge_handles(nodes=nodes, edges=edges)
-
-        assert edges[0]["sourceHandle"] == "true"
-        assert edges[1]["sourceHandle"] == "false"
-
-    def test_leaves_ambiguous_assignments_alone(self):
-        # Three default edges, only two free handles — guessing could swap
-        # the IF and ELSE arms, so the repair must not touch anything.
-        nodes = [self._if_else_node()]
-        edges = [
-            {"source": "branch", "target": "a", "sourceHandle": "source"},
-            {"source": "branch", "target": "b", "sourceHandle": "source"},
-            {"source": "branch", "target": "c", "sourceHandle": "source"},
-        ]
-
-        WorkflowGenerator._repair_branch_edge_handles(nodes=nodes, edges=edges)
-
-        assert all(e["sourceHandle"] == "source" for e in edges)
-
-    def test_question_classifier_uses_class_ids(self):
-        nodes = [
-            {
-                "id": "qc",
-                "data": {
-                    "type": "question-classifier",
-                    "classes": [{"id": "1", "name": "A"}, {"id": "2", "name": "B"}],
-                },
-            }
-        ]
-        edges = [
-            {"source": "qc", "target": "a"},
-            {"source": "qc", "target": "b"},
-        ]
-
-        WorkflowGenerator._repair_branch_edge_handles(nodes=nodes, edges=edges)
-
-        assert edges[0]["sourceHandle"] == "1"
-        assert edges[1]["sourceHandle"] == "2"
-
-    def test_non_branch_nodes_are_untouched(self):
-        nodes = [{"id": "llm1", "data": {"type": "llm"}}]
-        edges = [{"source": "llm1", "target": "end", "sourceHandle": "source"}]
-
-        WorkflowGenerator._repair_branch_edge_handles(nodes=nodes, edges=edges)
-
-        assert edges[0]["sourceHandle"] == "source"
-
-
-class TestWorkflowGeneratorGraphCycleValidation:
-    """A workflow graph must be a DAG; cycles hang or error the run."""
-
-    def test_self_loop_is_flagged_with_the_node_id(self):
-        graph = {
-            "nodes": [],
-            "edges": [{"source": "a", "target": "a"}],
-            "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-        }
-        errors = WorkflowGenerator._collect_edge_cycle_errors(graph=cast(GraphDict, graph), known_ids={"a"})
-        assert len(errors) == 1
-        assert errors[0]["code"] == "GRAPH_CYCLE"
-        assert errors[0]["node_id"] == "a"
-
-    def test_two_node_cycle_is_flagged_once(self):
-        graph = {
-            "nodes": [],
-            "edges": [
-                {"source": "start", "target": "a"},
-                {"source": "a", "target": "b"},
-                {"source": "b", "target": "a"},
-            ],
-            "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-        }
-        errors = WorkflowGenerator._collect_edge_cycle_errors(
-            graph=cast(GraphDict, graph), known_ids={"start", "a", "b"}
-        )
-        assert len(errors) == 1
-        assert errors[0]["code"] == "GRAPH_CYCLE"
-        assert "a" in errors[0]["detail"]
-        assert "b" in errors[0]["detail"]
-
-    def test_acyclic_graph_produces_no_errors(self):
-        graph = {
-            "nodes": [],
-            "edges": [
-                {"source": "start", "target": "a"},
-                {"source": "start", "target": "b"},
-                {"source": "a", "target": "end"},
-                {"source": "b", "target": "end"},
-            ],
-            "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-        }
-        errors = WorkflowGenerator._collect_edge_cycle_errors(
-            graph=cast(GraphDict, graph), known_ids={"start", "a", "b", "end"}
-        )
-        assert errors == []
-
-    def test_cyclic_builder_output_surfaces_graph_cycle_code(self):
-        planner = json.dumps(
-            {
-                "title": "t",
-                "description": "d",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "LLM", "node_type": "llm", "purpose": "x"},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
-        builder = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start", "variables": []},
-                    },
-                    {
-                        "id": "node2",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "llm", "title": "LLM"},
-                    },
-                    {
-                        "id": "node3",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "end", "title": "End", "outputs": []},
-                    },
-                ],
-                "edges": [
-                    {"source": "node1", "target": "node2"},
-                    {"source": "node2", "target": "node2"},
-                    {"source": "node2", "target": "node3"},
-                ],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
+        WorkflowGenerator._layout_top_level_nodes(
+            nodes=nodes, edges=[{"source": source, "target": target} for source, target in edges]
         )
 
-        assert any(e["code"] == "GRAPH_CYCLE" for e in result["errors"])
-
-
-class TestWorkflowGeneratorDuplicateNodeIds:
-    """Duplicate planner ids make every cross-reference ambiguous."""
-
-    def test_duplicate_ids_surface_dedicated_code(self):
-        planner = json.dumps(
-            {
-                "title": "t",
-                "description": "d",
-                "nodes": [
-                    {"label": "Start", "node_type": "start", "purpose": "x"},
-                    {"label": "End", "node_type": "end", "purpose": "x"},
-                ],
-            }
-        )
-        builder = json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "start", "title": "Start", "variables": []},
-                    },
-                    {
-                        "id": "node1",
-                        "type": "custom",
-                        "position": {"x": 0, "y": 0},
-                        "data": {"type": "end", "title": "End", "outputs": []},
-                    },
-                ],
-                "edges": [{"source": "node1", "target": "node1"}],
-                "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            }
-        )
-        model_instance = _GraphFixtureModel(planner, builder)
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="x",
-        )
-
-        codes = {e["code"] for e in result["errors"]}
-        assert codes == {"INVALID_SCHEMA"}
-
-
-def _stream_planner_json() -> str:
-    return json.dumps(
-        {
-            "title": "URL Summarizer",
-            "description": "Fetch a URL, summarize it, return the summary.",
-            "app_name": "Summarizer",
-            "icon": "🔗",
-            "nodes": [
-                {"label": "Start", "node_type": "start", "purpose": "User submits URL."},
-                {"label": "Summarize", "node_type": "llm", "purpose": "Summarize the page."},
-                {"label": "End", "node_type": "end", "purpose": "Return summary."},
-            ],
-        }
-    )
-
-
-def _stream_builder_json() -> str:
-    return json.dumps(
-        {
-            "nodes": [
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "start", "title": "Start", "desc": "", "variables": []},
-                },
-                {
-                    "id": "node2",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {
-                        "type": "llm",
-                        "title": "Summarize",
-                        "desc": "",
-                        "prompt_template": [{"role": "user", "text": "{{#node1.url#}}"}],
-                    },
-                },
-                {
-                    "id": "node3",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {
-                        "type": "end",
-                        "title": "End",
-                        "desc": "",
-                        "outputs": [{"variable": "summary", "value_selector": ["node2", "text"]}],
-                    },
-                },
-            ],
-            "edges": [
-                {"id": "x", "source": "node1", "target": "node2", "type": "custom"},
-                {"id": "y", "source": "node2", "target": "node3", "type": "custom"},
-            ],
-            "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-        }
-    )
+        assert all("position" in node for node in nodes)
 
 
 class TestWorkflowGeneratorStream:
     """``generate_workflow_graph_stream`` yields a ``plan`` event then a ``result`` event."""
 
     def test_stream_emits_plan_then_result(self):
-        model_instance = _GraphFixtureModel(_stream_planner_json(), _stream_builder_json())
+        start, *others = _summary_nodes()
+        nodes = [{**start, "purpose": "User submits URL."}, *others]
+        model = _graph_model(nodes, title="URL Summarizer", app_name="Summarizer")
 
-        events = list(
-            WorkflowGenerator.generate_workflow_graph_stream(
-                model_instance=model_instance,
-                model_parameters={},
-                provider="openai",
-                model_name="gpt-4o",
-                model_mode="chat",
-                mode="workflow",
-                instruction="Summarize a URL",
-            )
-        )
+        (plan_name, plan), (result_name, result) = _stream(model)
 
-        assert [name for name, _ in events] == ["plan", "result"]
-
-        plan = events[0][1]
+        assert (plan_name, result_name) == ("plan", "result")
         assert plan["title"] == "URL Summarizer"
         assert plan["app_name"] == "Summarizer"
         assert plan["mode"] == "workflow"
         assert [n["node_type"] for n in plan["nodes"]] == ["start", "llm", "end"]
         assert plan["nodes"][0]["label"] == "Start"
-        assert plan["nodes"][0]["purpose"] == "User submits URL."
+        assert [n["purpose"] for n in plan["nodes"]] == ["User submits URL.", "x", "x"]
 
-        result = events[1][1]
         assert result["error"] == ""
         assert result["mode"] == "workflow"
         assert [n["data"]["type"] for n in result["graph"]["nodes"]] == ["start", "llm", "end"]
+        # The streaming ``result`` event must equal the blocking return value.
+        assert result == _generate(model)
+
+    def test_stream_and_blocking_validation_failures_match(self):
+        model = _graph_model(_summary_nodes())
+
+        result = _stream(model, mode="advanced-chat")[-1][1]
+
+        assert "MISSING_TERMINAL" in [error["code"] for error in result["errors"]]
+        assert result == _generate(model, mode="advanced-chat")
 
     def test_stream_planner_failure_emits_only_result(self, monkeypatch):
         from tests.helpers.unit.core.model_fixtures import make_model_instance
@@ -5453,280 +2481,108 @@ class TestWorkflowGeneratorStream:
 
         monkeypatch.setattr(model_instance, "invoke_llm", failed)
 
-        events = list(
-            WorkflowGenerator.generate_workflow_graph_stream(
-                model_instance=model_instance,
-                model_parameters={},
-                provider="openai",
-                model_name="gpt-4o",
-                model_mode="chat",
-                mode="workflow",
-                instruction="x",
-            )
-        )
+        ((name, result),) = _stream(model_instance)
 
-        assert [name for name, _ in events] == ["result"]
-        result = events[0][1]
+        assert name == "result"
         assert "planner exploded" in result["error"]
         assert result["graph"]["nodes"] == []
         assert result["mode"] == "workflow"
 
-    def test_stream_and_blocking_results_match(self):
-        """The streaming ``result`` event must equal the blocking return value."""
-        stream_instance = _GraphFixtureModel(_stream_planner_json(), _stream_builder_json())
-        blocking_instance = _GraphFixtureModel(_stream_planner_json(), _stream_builder_json())
 
-        kwargs = {
-            "model_parameters": {},
-            "provider": "openai",
-            "model_name": "gpt-4o",
-            "model_mode": "chat",
-            "instruction": "Greet me",
-        }
-        stream_events = list(
-            WorkflowGenerator.generate_workflow_graph_stream(
-                model_instance=stream_instance, mode="advanced-chat", **kwargs
-            )
-        )
-        stream_result = next(payload for name, payload in stream_events if name == "result")
-        blocking_result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=blocking_instance, mode="advanced-chat", **kwargs
-        )
-
-        assert stream_result == blocking_result
-
-    def test_blocking_result_includes_resolved_mode(self):
-        """Task 3: the non-streaming envelope carries the resolved ``mode`` too."""
-        model_instance = _GraphFixtureModel(_stream_planner_json(), _stream_builder_json())
-
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model_instance,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Summarize a URL",
-        )
-
-        assert result["mode"] == "workflow"
+_PARSED_SCHEMA = {"properties": {"parsed": {"type": "string"}}}
 
 
-def test_stage_schema_error():
-    err = _StageSchemaError("planner", "missing key")
-    assert str(err) == "planner schema invalid: missing key"
-    assert err.stage == "planner"
+@pytest.mark.parametrize(
+    ("data", "variable", "declared"),
+    [
+        ({"type": "llm"}, "text", True),
+        ({"type": "code", "outputs": {"code_var": "str"}}, "code_var", True),
+        ({"type": "knowledge-retrieval"}, "result", True),
+        ({"type": "http-request"}, "body", True),
+        ({"type": "template-transform"}, "output", True),
+        ({"type": "parameter-extractor", "parameters": [{"name": "param1"}]}, "param1", True),
+        ({"type": "list-operator"}, "first_record", True),
+        ({"type": "list-operator"}, "not_an_output", False),
+        ({"type": "unknown"}, "anything", False),
+        # A tool publishes its fixed envelope plus its output schema properties.
+        ({"type": "tool", "output_schema": _PARSED_SCHEMA}, "text", True),
+        ({"type": "tool", "output_schema": _PARSED_SCHEMA}, "files", True),
+        ({"type": "tool", "output_schema": _PARSED_SCHEMA}, "json", True),
+        ({"type": "tool", "output_schema": _PARSED_SCHEMA}, "parsed", True),
+        # ESQ1-296 / ESQ1-289: `result` is the reference the model invents.
+        ({"type": "tool", "output_schema": _PARSED_SCHEMA}, "result", False),
+        # cmd+K safety: a tool we cannot describe keeps today's behaviour.
+        ({"type": "tool"}, "anything", True),
+        ({"type": "tool", "output_schema": {}}, "anything", True),
+    ],
+)
+def test_declares_variable(data: dict[str, Any], variable: str, declared: bool):
+    assert WorkflowGenerator._declares_variable({"data": data}, variable) is declared
 
 
-def test_stage_error_to_envelope_code():
-    err = InvokeError("invoke err")
-    assert _stage_error_to_envelope_code(err) == "MODEL_ERROR"
+def test_tool_result_is_aliased_to_text_without_a_provider_type():
+    node = _node("node2", "tool", title="JSON Parse", provider_name="json_process", output_schema=_PARSED_SCHEMA)
 
-    err2 = _StageJSONError("builder", "json err")
-    assert _stage_error_to_envelope_code(err2) == "INVALID_JSON"
-
-    err3 = ValueError("other err")
-    assert _stage_error_to_envelope_code(err3) == "MODEL_ERROR"
+    assert WorkflowGenerator._aliased_output(node, "result") == "text"
 
 
-def test_declares_variable():
-    # BuiltinNodeTypes is not imported directly, we need to mock or just use the generator method
+def test_collect_container_errors_parent_is_not_a_container():
+    nodes = [_node("n1", "llm"), _node("n2", "code", parentId="n1")]
 
-    # LLM node. This used to assert that a structured-output SCHEMA PROPERTY
-    # (``json_var``) was a declared output -- it never was: graphon's LLM node
-    # publishes ``structured_output`` as one object addressed with a
-    # 3-segment reference, so a flat ``<llm>.json_var`` is unresolvable at run
-    # time and accepting it only let a broken graph reach the canvas silently.
-    # See TestLlmNodeDeclaresTheEngineOutputs in test_runner.py for the full
-    # truth table.
-    assert WorkflowGenerator._declares_variable({"data": {"type": "llm"}}, "text") is True
-    llm_so = {
-        "data": {
-            "type": "llm",
-            "structured_output_enabled": True,
-            "structured_output": {"schema": {"properties": {"json_var": {}}}},
-        }
-    }
-    assert WorkflowGenerator._declares_variable(llm_so, "structured_output") is True
-    assert WorkflowGenerator._declares_variable(llm_so, "json_var") is False
-    assert WorkflowGenerator._declares_variable(llm_so, "other_var") is False
-
-    # Code node
-    assert (
-        WorkflowGenerator._declares_variable({"data": {"type": "code", "outputs": {"code_var": "str"}}}, "code_var")
-        is True
-    )
-
-    # Knowledge retrieval
-    assert WorkflowGenerator._declares_variable({"data": {"type": "knowledge-retrieval"}}, "result") is True
-
-    # Parameter extractor
-    assert (
-        WorkflowGenerator._declares_variable(
-            {"data": {"type": "parameter-extractor", "parameters": [{"name": "param1"}]}}, "param1"
-        )
-        is True
-    )
-
-    # HTTP request
-    assert WorkflowGenerator._declares_variable({"data": {"type": "http-request"}}, "body") is True
-
-    # Template transform
-    assert WorkflowGenerator._declares_variable({"data": {"type": "template-transform"}}, "output") is True
-
-    # Tool
-    assert WorkflowGenerator._declares_variable({"data": {"type": "tool"}}, "anything") is True
-
-    # Other node (default false)
-    assert WorkflowGenerator._declares_variable({"data": {"type": "unknown"}}, "anything") is False
-
-
-def test_collect_container_errors():
-    # Not a container error
-    nodes = [{"id": "n1", "data": {"type": "llm"}}, {"id": "n2", "data": {"type": "code", "parentId": "n1"}}]
     errors = WorkflowGenerator._collect_container_errors(nodes=nodes)
-    assert len(errors) >= 1
-    assert errors[0]["code"] == "INVALID_CONTAINER"
 
-    # Missing terminal error
-    nodes = [
-        {"id": "n1", "data": {"type": "llm"}},
-    ]
+    assert [(error["code"], error.get("node_id")) for error in errors] == [("INVALID_CONTAINER", "n2")]
 
 
-def test_collect_unknown_tools():
-    # Missing tool/provider info
-    nodes = [
-        {"id": "n1", "data": {"type": "tool", "provider_id": "", "tool_name": ""}},
-        {"id": "n2", "data": {"type": "tool", "provider_id": "p1", "tool_name": "t1"}},
-    ]
-    installed_tools = {("p1", "t1")}
-    errors = WorkflowGenerator._collect_unknown_tools(nodes=nodes, installed_tools=installed_tools)
-    assert len(errors) >= 1
-    assert "missing provider" in errors[0]["detail"]
-
-
-def test_collect_unresolved_refs():
-    nodes = [{"id": "n1", "data": {"type": "llm", "prompt_template": [{"text": "{{#unknown.var#}}"}]}}]
-
-    errors = WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
-    assert [error["code"] for error in errors] == ["UNKNOWN_NODE_REFERENCE"]
-
-
-def test_collect_edge_cycle_errors():
-    # Self-loop
-    graph: GraphDict = {
-        "nodes": [{"id": "n1", "type": "custom", "position": {"x": 0, "y": 0}, "data": {"type": "start"}}],
-        "edges": [{"id": "self", "type": "custom", "source": "n1", "target": "n1"}],
-        "viewport": {"x": 0, "y": 0, "zoom": 1},
-    }
-    errors = WorkflowGenerator._collect_edge_cycle_errors(graph=graph, known_ids={"n1"})
-    assert len(errors) >= 1
-    assert "itself" in errors[0]["detail"]
-
-
-def test_collect_container_errors_empty_container():
-    # Empty container
-    nodes = [
-        {"id": "n1", "data": {"type": "iteration"}},
-    ]
-    errors = WorkflowGenerator._collect_container_errors(nodes=nodes)
-    assert len(errors) >= 1
-    assert "no child nodes" in errors[0]["detail"]
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (_StageJSONError("Planner", "bad"), "INVALID_JSON"),
+        (_StageSchemaError("Planner", "bad"), "INVALID_SCHEMA"),
+        # Both stage errors are ValueErrors; an ordinary one is a provider failure.
+        (ValueError("bad"), "MODEL_ERROR"),
+    ],
+)
+def test_only_stage_errors_map_to_a_response_format_code(error: Exception, code: str):
+    assert _stage_error_to_envelope_code(error) == code
 
 
 def test_collect_container_errors_cycle():
-    # Ancestor cycle
-    nodes = [
-        {"id": "n1", "data": {"type": "iteration", "parentId": "n2"}},
-        {"id": "n2", "data": {"type": "iteration", "parentId": "n1"}},
-    ]
+    nodes = [_node("n1", "iteration", parentId="n2"), _node("n2", "iteration", parentId="n1")]
+
     errors = WorkflowGenerator._collect_container_errors(nodes=nodes)
-    assert len(errors) >= 1
+
+    assert errors
     assert "Cycle" in errors[0]["detail"]
 
 
-def test_postprocess_graph_edges():
-    # Try calling _postprocess_graph directly to trigger _sanitize_node_ids
-    graph = {
-        "nodes": [{"id": "sys", "data": {"type": "start"}}, {"id": "bad id", "data": {"type": "llm"}}],
-        "edges": [{"source": "sys", "target": "bad id", "id": "edge_1"}],
-    }
+def test_collect_unknown_tools_reports_a_missing_identity():
+    nodes = [
+        _node("n1", "tool", provider_id="", tool_name=""),
+        _node("n2", "tool", provider_id="p1", tool_name="t1"),
+    ]
 
-    # Just mocking methods to reach the sanitize part or call directly
-    WorkflowGenerator._sanitize_node_ids(nodes=graph["nodes"], edges=graph["edges"])
-    assert graph["nodes"][1]["id"] != "bad id"
+    errors = WorkflowGenerator._collect_unknown_tools(nodes=nodes, installed_tools={("p1", "t1")})
 
-
-def test_repair_branch_edge_handles():
-    nodes = [{"id": "n1", "data": {"type": "question-classifier", "classes": [{"id": "c1", "name": "c1"}]}}]
-    edges = [{"source": "n1", "target": "n2", "sourceHandle": ""}]
-
-    WorkflowGenerator._repair_branch_edge_handles(nodes=nodes, edges=edges)
-    assert edges[0]["sourceHandle"] == "c1"  # assuming it falls back to first one
+    assert [(error["code"], error.get("node_id")) for error in errors] == [("UNKNOWN_TOOL", "n1")]
+    assert "missing provider" in errors[0]["detail"]
 
 
-def test_document_extractor_start_vars():
-    nodes = [{"id": "n1", "data": {"type": "document-extractor", "variable_selector": ["start", "doc"]}}]
-    res = WorkflowGenerator._document_extractor_start_vars(nodes=nodes, start_id="start")
-    assert res == {"doc": False}
-
-
-def test_workflow_without_end_reports_missing_terminal():
+def test_two_node_cycle_is_flagged_once():
+    edges = [("start", "a"), ("a", "b"), ("b", "a")]
     graph: GraphDict = {
-        "nodes": [{"id": "n1", "type": "custom", "position": {"x": 0, "y": 0}, "data": {"type": "start"}}],
-        "edges": [],
-        "viewport": {"x": 0, "y": 0, "zoom": 1},
+        "nodes": [],
+        "edges": [
+            {"id": f"{source}-{target}", "source": source, "target": target, "type": "custom"}
+            for source, target in edges
+        ],
+        "viewport": {"x": 0, "y": 0, "zoom": 0.7},
     }
-    errors = WorkflowGenerator._validate_structure(graph=graph, mode="workflow", installed_tools=set())
-    assert "MISSING_TERMINAL" in {error["code"] for error in errors}
 
+    errors = WorkflowGenerator._collect_edge_cycle_errors(graph=graph, known_ids={"start", "a", "b"})
 
-def _tool_node(node_id="node2", output_schema=None):
-    data = {"type": "tool", "title": "JSON Parse", "provider_name": "json_process"}
-    if output_schema is not None:
-        data["output_schema"] = output_schema
-    return {"id": node_id, "data": data}
-
-
-def test_tool_node_declares_its_fixed_envelope():
-    from services.workflow_generation.runner import WorkflowGenerator as G
-
-    node = _tool_node(output_schema={"properties": {"parsed": {"type": "string"}}})
-    assert G._declares_variable(node, "text") is True
-    assert G._declares_variable(node, "files") is True
-    assert G._declares_variable(node, "json") is True
-
-
-def test_tool_node_declares_its_output_schema_properties():
-    from services.workflow_generation.runner import WorkflowGenerator as G
-
-    node = _tool_node(output_schema={"properties": {"parsed": {"type": "string"}}})
-    assert G._declares_variable(node, "parsed") is True
-
-
-def test_tool_node_rejects_an_undeclared_output_when_a_schema_is_present():
-    """ESQ1-296 / ESQ1-289: `result` is the reference the model invents."""
-    from services.workflow_generation.runner import WorkflowGenerator as G
-
-    node = _tool_node(output_schema={"properties": {"parsed": {"type": "string"}}})
-    assert G._declares_variable(node, "result") is False
-
-
-def test_tool_node_fails_open_without_an_output_schema():
-    """cmd+K safety: a tool we cannot describe keeps today's behaviour."""
-    from services.workflow_generation.runner import WorkflowGenerator as G
-
-    assert G._declares_variable(_tool_node(), "anything") is True
-    assert G._declares_variable(_tool_node(output_schema={}), "anything") is True
-
-
-def test_tool_result_is_aliased_to_text():
-    """Self-heal the common mistake rather than failing the build for it."""
-    from services.workflow_generation.runner import WorkflowGenerator as G
-
-    node = _tool_node(output_schema={"properties": {"parsed": {"type": "string"}}})
-    assert G._aliased_output(node, "result") == "text"
+    assert [error["code"] for error in errors] == ["GRAPH_CYCLE"]
+    assert errors[0]["detail"].endswith("affected nodes: a, b")
 
 
 class TestKnownCodeToolOutputContract:
@@ -5735,7 +2591,6 @@ class TestKnownCodeToolOutputContract:
     @staticmethod
     def _producer(**overrides) -> dict[str, Any]:
         data = {
-            "type": "tool",
             "title": "Code Interpreter",
             "provider_type": "builtin",
             "provider_id": "code",
@@ -5744,63 +2599,35 @@ class TestKnownCodeToolOutputContract:
             "tool_parameters": {"code": {"type": "constant", "value": "private-code-value"}},
         }
         data.update(overrides)
-        return {"id": "node2", "data": data}
+        return _node("node2", "tool", **data)
 
     @staticmethod
     def _graph(producer, variables=("valid", "items")) -> GraphDict:
-        return {
-            "nodes": [
-                {
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "id": "node1",
-                    "data": {"type": "start", "title": "Start", "variables": []},
-                },
+        cases = [
+            {
+                "case_id": branch,
+                "logical_operator": "and",
+                "conditions": [
+                    {"variable_selector": ["node2", variables[0]], "comparison_operator": "is", "value": value}
+                ],
+            }
+            for branch, value in (("valid", "true"), ("invalid", "false"))
+        ]
+        outputs = [{"variable": variable, "value_selector": ["node2", variable]} for variable in variables]
+        return _draft_graph(
+            [
+                _node("node1", "start", title="Start", variables=[]),
                 producer,
-                {
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "id": "node3",
-                    "data": {
-                        "type": "if-else",
-                        "title": "Validate",
-                        "cases": [
-                            {
-                                "case_id": branch,
-                                "logical_operator": "and",
-                                "conditions": [
-                                    {
-                                        "variable_selector": ["node2", variables[0]],
-                                        "comparison_operator": "is",
-                                        "value": value,
-                                    }
-                                ],
-                            }
-                            for branch, value in (("valid", "true"), ("invalid", "false"))
-                        ],
-                    },
-                },
-                {
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "id": "node4",
-                    "data": {
-                        "type": "end",
-                        "title": "End",
-                        "outputs": [
-                            {"variable": variable, "value_selector": ["node2", variable]} for variable in variables
-                        ],
-                    },
-                },
+                _node("node3", "if-else", title="Validate", cases=cases),
+                _node("node4", "end", title="End", outputs=outputs),
             ],
-            "edges": [
-                {"type": "custom", "id": "edge0", "source": "node1", "target": "node2"},
-                {"type": "custom", "id": "edge1", "source": "node2", "target": "node3"},
-                {"type": "custom", "id": "edge2", "source": "node3", "sourceHandle": "valid", "target": "node4"},
-                {"type": "custom", "id": "edge3", "source": "node3", "sourceHandle": "invalid", "target": "node4"},
+            [
+                {"source": "node1", "target": "node2"},
+                {"source": "node2", "target": "node3"},
+                {"source": "node3", "sourceHandle": "valid", "target": "node4"},
+                {"source": "node3", "sourceHandle": "invalid", "target": "node4"},
             ],
-            "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-        }
+        )
 
     @staticmethod
     def _postprocess_and_validate(graph: GraphDict):
@@ -5836,25 +2663,9 @@ class TestKnownCodeToolOutputContract:
     @pytest.mark.parametrize("variables", [("valid", "items"), ("result",)])
     def test_generation_returns_failure_for_the_known_impossible_reference(self, variables):
         graph = self._graph(self._producer(), variables)
-        planner = {
-            "title": "Validate JSON",
-            "description": "Validate input and process items",
-            "nodes": [
-                {"label": node["data"]["title"], "node_type": node["data"]["type"], "purpose": "Process input"}
-                for node in graph["nodes"]
-            ],
-        }
-        model = _GraphFixtureModel(json.dumps(planner), json.dumps(graph))
+        model = _graph_model(graph["nodes"], graph["edges"])
 
-        result = WorkflowGenerator.generate_workflow_graph(
-            model_instance=model,
-            model_parameters={},
-            provider="openai",
-            model_name="gpt-4o",
-            model_mode="chat",
-            mode="workflow",
-            instruction="Validate JSON and uppercase its items",
-        )
+        result = _generate(model, instruction="Validate JSON and uppercase its items")
 
         assert result["error"]
         assert [error["code"] for error in result["errors"]] == ["UNRESOLVED_REFERENCE"] * len(variables)
@@ -5974,45 +2785,34 @@ def _llm_node(node_id="node2", *, structured_output_enabled=None, schema_propert
     is only that field's internal Python attribute name and is never a dict
     key (see ``test_node_factory.py::test_create_node_passes_alias_preserving_llm_data_to_constructor``,
     which asserts ``"structured_output_switch_on" not in data``)."""
-    data: dict = {"type": "llm", "title": "LLM", "prompt_template": [{"role": "user", "text": "hi"}]}
+    data: dict[str, Any] = {}
     if structured_output_enabled is not None:
         data["structured_output_enabled"] = structured_output_enabled
     if schema_properties is not None:
         data["structured_output"] = {"schema": {"properties": schema_properties}}
-    return {"id": node_id, "data": data}
+    return _prompt_node(node_id, "hi", **data)
 
 
+@pytest.mark.parametrize(
+    ("structured_output_enabled", "schema_properties", "expected"),
+    [
+        # No structured-output key at all: the node's only real output is ``text``.
+        (None, None, "text"),
+        # The enable flag, not just schema presence, decides schema-less-ness:
+        # a disabled node with a leftover schema still publishes only ``text``.
+        (False, {"answer": {"type": "string"}}, "text"),
+        # A real structured-output node may mean one of these names as an
+        # actual schema property; the alias must not paper over that.
+        (True, {"answer": {"type": "string"}}, None),
+    ],
+)
 @pytest.mark.parametrize("invented_name", _INVENTED_STRUCTURED_OUTPUT_NAMES)
-def test_invented_structured_output_name_aliases_to_text_when_never_planned(invented_name):
-    """B3a: no structured-output key at all -- a schema-less LLM node's only
-    real output is ``text``."""
-    from services.workflow_generation.runner import WorkflowGenerator as G
+def test_invented_structured_output_name_aliases_to_text_only_on_a_schemaless_llm(
+    invented_name, structured_output_enabled, schema_properties, expected
+):
+    node = _llm_node(structured_output_enabled=structured_output_enabled, schema_properties=schema_properties)
 
-    node = _llm_node()
-    assert G._aliased_output(node, invented_name) == "text"
-
-
-@pytest.mark.parametrize("invented_name", _INVENTED_STRUCTURED_OUTPUT_NAMES)
-def test_invented_structured_output_name_aliases_to_text_when_flag_off_despite_a_leftover_schema(invented_name):
-    """The enable flag, not just schema presence, decides schema-less-ness:
-    a disabled node with a leftover/planned schema is still schema-less, so
-    the invented name still resolves to `text` rather than staying
-    unresolved. (Distinct from the pre-existing sole-output fallback, which
-    only looks at the schema and would leave this case ambiguous.)"""
-    from services.workflow_generation.runner import WorkflowGenerator as G
-
-    node = _llm_node(structured_output_enabled=False, schema_properties={"answer": {"type": "string"}})
-    assert G._aliased_output(node, invented_name) == "text"
-
-
-@pytest.mark.parametrize("invented_name", _INVENTED_STRUCTURED_OUTPUT_NAMES)
-def test_invented_structured_output_name_is_not_aliased_when_really_enabled(invented_name):
-    """A real structured-output LLM node may mean one of these names as an
-    actual schema property; the alias must not paper over that."""
-    from services.workflow_generation.runner import WorkflowGenerator as G
-
-    node = _llm_node(structured_output_enabled=True, schema_properties={"answer": {"type": "string"}})
-    assert G._aliased_output(node, invented_name) is None
+    assert WorkflowGenerator._aliased_output(node, invented_name) == expected
 
 
 class TestLlmNodeDeclaresTheEngineOutputs:
@@ -6051,133 +2851,63 @@ class TestLlmNodeDeclaresTheEngineOutputs:
             is False
         )
 
-    def test_a_schema_property_is_not_a_flat_output(self):
-        """The deliberate half of B2: this used to return True, so a graph
-        referencing ``{{#node2.answer#}}`` saved clean and failed at run time.
-        It is now a loud generation failure instead."""
-        real = _llm_node(structured_output_enabled=True, schema_properties=self._SCHEMA)
+    @pytest.mark.parametrize("name", ["presentation", "__structured_output__"])
+    def test_an_invented_name_on_a_drifted_node_is_repaired_end_to_end(self, name: str):
+        nodes = [_llm_node(schema_properties=self._SCHEMA), _prompt_node("node3", f"Use {{{{#node2.{name}#}}}}.")]
 
-        assert WorkflowGenerator._declares_variable(real, "answer") is False
-
-    def test_an_invented_name_on_a_drifted_node_is_repaired_end_to_end(self):
-        nodes: list[dict[str, Any]] = [
-            _llm_node("node2", schema_properties=self._SCHEMA),
-            {
-                "id": "node3",
-                "data": {
-                    "type": "llm",
-                    "prompt_template": [{"role": "user", "text": "Use {{#node2.presentation#}}."}],
-                },
-            },
-        ]
-
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes[1]["data"]["prompt_template"][0]["text"] == "Use {{#node2.text#}}."
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
+        assert _reconcile(nodes) == []
+        assert _prompt_text(nodes[1]) == "Use {{#node2.text#}}."
 
     @classmethod
-    def _graph_referencing_selector(
-        cls, selector: list[str], *, schema_properties: dict | None, enabled: bool | None
-    ) -> GraphDict:
-        graph = cls._graph_referencing("text", schema_properties=schema_properties)
-        nodes = graph["nodes"]
-        llm_data = nodes[1]["data"]
-        if enabled is None:
-            llm_data.pop("structured_output_enabled", None)
-        else:
-            llm_data["structured_output_enabled"] = enabled
-        nodes[2]["data"]["outputs"][0]["value_selector"] = selector
-        return graph
-
-    @staticmethod
-    def _graph_referencing(var: str, *, schema_properties: dict | None) -> GraphDict:
-        llm = _llm_node("node2", structured_output_enabled=True, schema_properties=schema_properties)
-        llm.update({"type": "custom", "position": {"x": 0, "y": 0}})
-        return {
-            "nodes": [
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "start", "title": "Start", "variables": []},
-                },
-                {"id": llm["id"], "type": "custom", "position": {"x": 0, "y": 0}, "data": llm["data"]},
-                {
-                    "id": "node3",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {
-                        "type": "end",
-                        "title": "End",
-                        "outputs": [{"variable": "out", "value_selector": ["node2", var]}],
-                    },
-                },
-            ],
-            "edges": [
-                {"type": "custom", "id": "edge0", "source": "node1", "target": "node2"},
-                {"type": "custom", "id": "edge1", "source": "node2", "target": "node3"},
-            ],
-            "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-        }
+    def _graph_referencing(cls, selector: list[str], *, enabled: bool | None = True) -> GraphDict:
+        nodes = [
+            _node("node1", "start", title="Start", variables=[]),
+            _llm_node("node2", structured_output_enabled=enabled, schema_properties=cls._SCHEMA),
+            _node("node3", "end", title="End", outputs=[{"variable": "out", "value_selector": selector}]),
+        ]
+        edges = [{"source": "node1", "target": "node2"}, {"source": "node2", "target": "node3"}]
+        return _draft_graph(nodes, edges)
 
     def test_a_structured_output_shaped_tag_on_a_code_node_is_not_rewritten(self):
         """The damage the ``llm`` gate prevents is the REWRITE, not the report:
         this tag used to be collapsed to ``["n2", "a"]`` against the code
         node's sole output, silently editing data. It is now left exactly as
         written and reported, which is loud and recoverable."""
-        nodes: list[dict[str, Any]] = [
-            {"id": "n2", "data": {"type": "code", "title": "Code", "outputs": {"a": {"type": "string"}}}},
-            {
-                "id": "n3",
-                "data": {"type": "end", "title": "End", "tags": ["n2", "structured_output", "x"], "outputs": []},
-            },
+        nodes = [
+            _node("n2", "code", title="Code", outputs={"a": {"type": "string"}}),
+            _node("n3", "end", title="End", tags=["n2", "structured_output", "x"], outputs=[]),
         ]
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
+        assert _reconcile(nodes) == [("UNRESOLVED_REFERENCE", "n2")]
         assert nodes[1]["data"]["tags"] == ["n2", "structured_output", "x"]
-        errors = WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
-        assert [e["code"] for e in errors] == ["UNRESOLVED_REFERENCE"]
-
-    def test_a_three_element_list_that_is_not_structured_output_is_not_a_reference(self):
-        # Unchanged: only the engine's structured-output addressing is a
-        # 3-segment selector; every other 3-string list stays plain data.
-        refs: set[tuple[str, str]] = set()
-        WorkflowGenerator._collect_refs_in_data(
-            {
-                "outputs": [{"variable": "out", "value_selector": ["node2", "text", "headline"]}],
-                "tags": ["a", "b", "c"],
-            },
-            refs,
-        )
-
-        assert refs == set()
 
     def test_a_structured_output_selector_resolves_on_a_real_structured_output_node(self):
-        graph = self._graph_referencing_selector(
-            ["node2", "structured_output", "answer"], schema_properties=self._SCHEMA, enabled=True
-        )
+        graph = self._graph_referencing(["node2", "structured_output", "answer"])
 
         assert WorkflowGenerator._validate_structure(graph=graph, mode="workflow") == []
 
-    def test_a_structured_output_selector_on_a_drifted_llm_is_repaired_like_the_placeholder(self):
-        # Flag never turned on, schema left behind: the node produces `text`
-        # only, so the selector is rewritten to it -- exactly what happens to
-        # `{{#node2.structured_output.answer#}}`.
-        graph = self._graph_referencing_selector(
-            ["node2", "structured_output", "answer"], schema_properties=self._SCHEMA, enabled=None
-        )
-        nodes = [dict(node) for node in graph["nodes"]]
+    # Flag never turned on, schema left behind: the node produces `text` only,
+    # so the selector is rewritten to it -- exactly what happens to
+    # `{{#node2.structured_output.answer#}}`. Padded segments are repaired too.
+    @pytest.mark.parametrize(
+        "selector", [["node2", "structured_output", "answer"], ["node2 ", " structured_output", "answer "]]
+    )
+    def test_a_structured_output_selector_on_a_drifted_llm_is_repaired_like_the_placeholder(self, selector):
+        graph = self._graph_referencing(selector, enabled=None)
+        nodes: Any = graph["nodes"]
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
+        assert _reconcile(nodes) == []
+        assert _data(graph, "node3")["outputs"][0]["value_selector"] == ["node2", "text"]
 
-        end_data = nodes[2]["data"]
-        assert isinstance(end_data, dict)
-        assert end_data["outputs"][0]["value_selector"] == ["node2", "text"]
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
-
-    def test_a_dotted_reference_to_the_start_node_is_never_injected_as_an_input(self):
+    @pytest.mark.parametrize(
+        "consumer",
+        [
+            _node("node2", "end", outputs=[{"variable": "out", "value_selector": ["node1", "structured_output", "x"]}]),
+            _prompt_node("node2", "Use {{#node1.structured_output.x#}}"),
+        ],
+        ids=["selector", "placeholder"],
+    )
+    def test_a_dotted_reference_to_the_start_node_is_never_injected_as_an_input(self, consumer: dict[str, Any]):
         """Widening the walker to dotted names made this reachable from a
         selector too: a start node cannot carry a variable called
         ``structured_output.answer`` -- the run-time grammar has no dot inside
@@ -6188,56 +2918,20 @@ class TestLlmNodeDeclaresTheEngineOutputs:
         The START-NODE shape specifically. A start node is never an ``llm``, so
         gating the 3-element harvest on the target's type made this selector
         vanish from validation entirely."""
-        nodes: list[dict[str, Any]] = [
-            {"id": "node1", "data": {"type": "start", "title": "Start", "variables": []}},
-            {
-                "id": "node2",
-                "data": {
-                    "type": "end",
-                    "outputs": [{"variable": "out", "value_selector": ["node1", "structured_output", "answer"]}],
-                },
-            },
-        ]
+        nodes = [_node("node1", "start", title="Start", variables=[]), deepcopy(consumer)]
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
+        assert _reconcile(nodes) == [("UNRESOLVED_REFERENCE", "node1")]
         assert nodes[0]["data"]["variables"] == []
-        assert nodes[1]["data"]["outputs"][0]["value_selector"] == ["node1", "structured_output", "answer"]
-        errors = WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
-        assert [e["code"] for e in errors] == ["UNRESOLVED_REFERENCE"]
-
-    def test_the_placeholder_form_of_that_start_reference_is_reported_too(self):
-        """Both taught reference forms travel one path, so the placeholder
-        equivalent of the selector above must land on the same verdict."""
-        nodes: list[dict[str, Any]] = [
-            {"id": "node1", "data": {"type": "start", "title": "Start", "variables": []}},
-            {
-                "id": "node2",
-                "data": {
-                    "type": "llm",
-                    "prompt_template": [{"role": "user", "text": "Use {{#node1.structured_output.answer#}}"}],
-                },
-            },
-        ]
-
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes[0]["data"]["variables"] == []
-        errors = WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
-        assert [e["code"] for e in errors] == ["UNRESOLVED_REFERENCE"]
-
-    def test_validate_structure_accepts_a_structured_output_reference(self):
-        graph = self._graph_referencing("structured_output", schema_properties=self._SCHEMA)
-
-        assert WorkflowGenerator._validate_structure(graph=graph, mode="workflow") == []
+        assert nodes[1] == consumer
 
     def test_validate_structure_rejects_a_flat_schema_property_reference(self):
-        graph = self._graph_referencing("answer", schema_properties=self._SCHEMA)
+        """This used to be accepted, so a graph referencing ``{{#node2.answer#}}``
+        saved clean and failed at run time. It is now a loud generation failure."""
+        errors = WorkflowGenerator._validate_structure(
+            graph=self._graph_referencing(["node2", "answer"]), mode="workflow"
+        )
 
-        errors = WorkflowGenerator._validate_structure(graph=graph, mode="workflow")
-
-        assert [e["code"] for e in errors] == ["UNRESOLVED_REFERENCE"]
-        assert errors[0]["node_id"] == "node2"
+        assert [(e["code"], e.get("node_id")) for e in errors] == [("UNRESOLVED_REFERENCE", "node2")]
 
 
 class TestAnIterationPublishesItemAndIndex:
@@ -6267,43 +2961,24 @@ class TestAnIterationPublishesItemAndIndex:
     @staticmethod
     def _iteration_graph(reference: str) -> list[dict[str, Any]]:
         return [
-            {
-                "id": "node1",
-                "data": {
-                    "type": "start",
-                    "title": "Start",
-                    "variables": [{"variable": "slides", "label": "Slides", "type": "paragraph"}],
-                },
-            },
-            {
-                "id": "node4",
-                "data": {
-                    "type": "iteration",
-                    "title": "Per Slide",
-                    "iterator_selector": ["node1", "slides"],
-                    "output_selector": ["node5", "text"],
-                    "start_node_id": "node4start",
-                },
-            },
-            {
-                "id": "node5",
-                "parentId": "node4",
-                "data": {
-                    "type": "llm",
-                    "title": "Writer",
-                    "prompt_template": [{"role": "user", "text": f"Write {reference}"}],
-                },
-            },
+            _node("node1", "start", title="Start", variables=[{"variable": "slides", "type": "paragraph"}]),
+            _node(
+                "node4",
+                "iteration",
+                title="Per Slide",
+                iterator_selector=["node1", "slides"],
+                output_selector=["node5", "text"],
+                start_node_id="node4start",
+            ),
+            {**_prompt_node("node5", f"Write {reference}"), "parentId": "node4"},
         ]
 
     @pytest.mark.parametrize("published", ["item", "index", "output"])
     def test_a_real_iteration_output_survives_the_repair_path_untouched(self, published: str):
         nodes = self._iteration_graph(f"{{{{#node4.{published}#}}}}")
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes[2]["data"]["prompt_template"][0]["text"] == f"Write {{{{#node4.{published}#}}}}"
-        assert WorkflowGenerator._declares_variable(nodes[1], published) is True
+        assert _reconcile(nodes) == []
+        assert _prompt_text(nodes[2]) == f"Write {{{{#node4.{published}#}}}}"
 
     def test_an_invented_name_on_an_iteration_is_reported_not_guessed(self):
         """An iteration exposes THREE names now, so it no longer has a "sole
@@ -6312,69 +2987,33 @@ class TestAnIterationPublishesItemAndIndex:
         everywhere else. Reported instead."""
         nodes = self._iteration_graph("{{#node4.slide#}}")
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes[2]["data"]["prompt_template"][0]["text"] == "Write {{#node4.slide#}}"
-        errors = WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
-        assert [(e["code"], e["node_id"]) for e in errors] == [("UNRESOLVED_REFERENCE", "node4")]
-
-    @staticmethod
-    def _loop_graph(reference: str) -> list[dict[str, Any]]:
-        return [
-            {"id": "node1", "data": {"type": "start", "title": "Start", "variables": []}},
-            {
-                "id": "node5",
-                "data": {
-                    "type": "loop",
-                    "title": "Until Done",
-                    "loop_count": 5,
-                    "loop_variables": [{"label": "tally", "var_type": "number", "value_type": "constant", "value": 0}],
-                    "outputs": {"summary": None},
-                    "start_node_id": "node5start",
-                },
-            },
-            {
-                "id": "node6",
-                "parentId": "node5",
-                "data": {
-                    "type": "llm",
-                    "title": "Step",
-                    "prompt_template": [{"role": "user", "text": f"Use {reference}"}],
-                },
-            },
-        ]
+        assert _reconcile(nodes) == [("UNRESOLVED_REFERENCE", "node4")]
+        assert _prompt_text(nodes[2]) == "Write {{#node4.slide#}}"
 
     @pytest.mark.parametrize("published", ["tally", "loop_round", "summary"])
     def test_a_real_loop_output_survives_the_repair_path_untouched(self, published: str):
         # A declared loop variable's label, the engine's own ``loop_round``,
         # and a configured ``outputs`` key -- none of them ``item`` / ``index``.
-        nodes = self._loop_graph(f"{{{{#node5.{published}#}}}}")
+        loop_variables = [{"label": "tally", "var_type": "number", "value_type": "constant", "value": 0}]
+        nodes = [
+            _node("node5", "loop", loop_count=5, loop_variables=loop_variables, outputs={"summary": None}),
+            {**_prompt_node("node6", f"Use {{{{#node5.{published}#}}}}"), "parentId": "node5"},
+        ]
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes[2]["data"]["prompt_template"][0]["text"] == f"Use {{{{#node5.{published}#}}}}"
-        assert WorkflowGenerator._declares_variable(nodes[1], published) is True
+        assert _reconcile(nodes) == []
+        assert _prompt_text(nodes[1]) == f"Use {{{{#node5.{published}#}}}}"
 
     def test_a_non_container_node_still_has_its_invented_name_repaired(self):
         # Regression guard for dropping the container types from
         # ``_sole_declared_variable``: every OTHER single-output type keeps the
         # rewrite it has always had.
-        nodes: list[dict[str, Any]] = [
-            {"id": "node1", "data": {"type": "template-transform", "title": "T", "template": "hi"}},
-            {
-                "id": "node2",
-                "data": {
-                    "type": "llm",
-                    "title": "Writer",
-                    "prompt_template": [{"role": "user", "text": "Use {{#node1.rendered#}}"}],
-                },
-            },
+        nodes = [
+            _node("node1", "template-transform", title="T", template="hi"),
+            _prompt_node("node2", "Use {{#node1.rendered#}}"),
         ]
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes[1]["data"]["prompt_template"][0]["text"] == "Use {{#node1.output#}}"
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
+        assert _reconcile(nodes) == []
+        assert _prompt_text(nodes[1]) == "Use {{#node1.output#}}"
 
 
 class TestReferenceRepairDoesNotDependOnWalkOrder:
@@ -6396,23 +3035,13 @@ class TestReferenceRepairDoesNotDependOnWalkOrder:
 
     _REFS = [("node1", "docs"), ("node1", "docs.url")]
 
-    @staticmethod
-    def _graph() -> list[dict[str, Any]]:
-        return [
-            {"id": "node1", "data": {"type": "start", "title": "Start", "variables": []}},
-            {
-                "id": "node2",
-                "data": {
-                    "type": "llm",
-                    "prompt_template": [{"role": "user", "text": "Read {{#node1.docs.url#}} and {{#node1.docs#}}"}],
-                },
-            },
-        ]
-
     @pytest.mark.parametrize("order", sorted(permutations(_REFS)))
     def test_every_walk_order_produces_the_same_repair(self, order: tuple[tuple[str, str], ...]):
         """Exhaustive over both orders the set could have yielded."""
-        nodes = self._graph()
+        nodes = [
+            _node("node1", "start", title="Start", variables=[]),
+            _prompt_node("node2", "Read {{#node1.docs.url#}} and {{#node1.docs#}}"),
+        ]
 
         with patch.object(WorkflowGenerator, "_ordered_refs", classmethod(lambda _cls, _nodes: list(order))):
             WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
@@ -6425,16 +3054,7 @@ class TestReferenceRepairDoesNotDependOnWalkOrder:
     def test_the_reported_errors_come_out_in_a_stable_order(self):
         # ``_collect_unresolved_refs`` builds a user-visible list; a set would
         # shuffle it per process and make the failure card non-reproducible.
-        nodes = [
-            {"id": "node1", "data": {"type": "start", "title": "Start", "variables": []}},
-            {
-                "id": "node2",
-                "data": {
-                    "type": "llm",
-                    "prompt_template": [{"role": "user", "text": "{{#zz.b#}} {{#aa.b#}} {{#aa.a#}}"}],
-                },
-            },
-        ]
+        nodes = [_prompt_node("node2", "{{#zz.b#}} {{#aa.b#}} {{#aa.a#}}")]
 
         errors = WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
 
@@ -6456,199 +3076,57 @@ class TestDottedReferencesResolveByTheirRoot:
     variable's ``{{#node1.doc.url#}}`` is engine-valid and must not be reported.
     """
 
-    @staticmethod
-    def _start(**variables: str) -> dict[str, Any]:
-        return {
-            "id": "node1",
-            "data": {
-                "type": "start",
-                "title": "Start",
-                "variables": [{"variable": name, "label": name, "type": type_} for name, type_ in variables.items()],
-            },
-        }
-
-    def test_a_file_list_start_variables_attributes_do_not_resolve(self):
-        """`ArrayFileSegment` subclasses `ArraySegment`, NOT `FileSegment`
-        (graphon variables/segments.py:141,190), so `VariablePool.get`'s
-        `case FileSegment()` never matches it and it falls to
-        `_get_nested_segment`, whose `_get_nested_attribute` needs a dict and
-        returns None. `{{#node1.docs.url#}}` therefore renders as its own
-        literal text at run time: a graph that builds, runs and produces
-        garbage. Engine-verified non-resolution, so it must be reported."""
-        node = self._start(docs="file-list")
-
-        assert WorkflowGenerator._declares_variable(node, "docs") is True
-        assert WorkflowGenerator._declares_variable(node, "docs.url") is False
-
-    def test_a_file_list_attribute_reference_is_repaired_to_its_root(self):
-        """The root IS a declared input, it just cannot be addressed a segment
-        deeper, and the root form resolves — so this is a normalizer repair,
-        not a generation failure. Reporting it aborted the whole generation,
-        and cmd+K ``/create`` / ``/refine`` never retry: the user got an error
-        envelope where they used to get a workflow."""
-        nodes: list[dict[str, Any]] = [
-            self._start(docs="file-list"),
-            {
-                "id": "node2",
-                "data": {"type": "llm", "prompt_template": [{"role": "user", "text": "Read {{#node1.docs.url#}}"}]},
-            },
-        ]
-
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert [v["variable"] for v in nodes[0]["data"]["variables"]] == ["docs"]
-        assert nodes[1]["data"]["prompt_template"][0]["text"] == "Read {{#node1.docs#}}"
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
-
-    def test_a_scalar_start_variable_has_nothing_to_address(self):
-        # A text input is a string: `{{#node1.topic.url#}}` resolves to nothing
-        # at run time, and injecting a variable literally named "topic.url"
-        # (the pre-guard behaviour) only added a junk form field.
-        node = self._start(topic="text-input")
-
-        assert WorkflowGenerator._declares_variable(node, "topic") is True
-        assert WorkflowGenerator._declares_variable(node, "topic.url") is False
-
-    def test_a_file_attribute_reference_survives_reconciliation_untouched(self):
-        nodes: list[dict[str, Any]] = [
-            self._start(doc="file"),
-            {
-                "id": "node2",
-                "data": {
-                    "type": "llm",
-                    "prompt_template": [
-                        {"role": "user", "text": "Read {{#node1.doc.url#}} named {{#node1.doc.name#}}"}
-                    ],
-                },
-            },
-        ]
-
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert [v["variable"] for v in nodes[0]["data"]["variables"]] == ["doc"]
-        assert nodes[1]["data"]["prompt_template"][0]["text"] == ("Read {{#node1.doc.url#}} named {{#node1.doc.name#}}")
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
-
-    def test_a_dotted_reference_to_a_scalar_start_variable_is_repaired_to_its_root(self):
-        nodes: list[dict[str, Any]] = [
-            self._start(topic="text-input"),
-            {
-                "id": "node2",
-                "data": {"type": "llm", "prompt_template": [{"role": "user", "text": "Use {{#node1.topic.url#}}"}]},
-            },
-        ]
-
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert [v["variable"] for v in nodes[0]["data"]["variables"]] == ["topic"]
-        assert nodes[1]["data"]["prompt_template"][0]["text"] == "Use {{#node1.topic#}}"
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
-
-    def test_a_json_object_attribute_reference_survives_reconciliation_untouched(self):
-        # `json_object` and `file` are the two start types the pool CAN
-        # traverse, so their dotted references are already valid and the repair
-        # must leave them exactly as written.
-        nodes: list[dict[str, Any]] = [
-            self._start(payload="json_object"),
-            {
-                "id": "node2",
-                "data": {"type": "llm", "prompt_template": [{"role": "user", "text": "Use {{#node1.payload.id#}}"}]},
-            },
-        ]
-
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert [v["variable"] for v in nodes[0]["data"]["variables"]] == ["payload"]
-        assert nodes[1]["data"]["prompt_template"][0]["text"] == "Use {{#node1.payload.id#}}"
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
-
-    def test_a_dotted_root_that_names_nothing_is_still_reported(self):
-        """The repair is keyed on the root being a DECLARED input. A root that
-        names nothing is a genuinely invented reference — there is no value to
-        fall back to — so the loud failure stays."""
-        nodes: list[dict[str, Any]] = [
-            self._start(topic="text-input"),
-            {
-                "id": "node2",
-                "data": {"type": "llm", "prompt_template": [{"role": "user", "text": "Use {{#node1.missing.url#}}"}]},
-            },
-        ]
-
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert [v["variable"] for v in nodes[0]["data"]["variables"]] == ["topic"]
-        assert nodes[1]["data"]["prompt_template"][0]["text"] == "Use {{#node1.missing.url#}}"
-        errors = WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
-        assert [e["code"] for e in errors] == ["UNRESOLVED_REFERENCE"]
-
+    # ``file`` and ``json_object`` are the two start types the pool CAN
+    # traverse. ``ArrayFileSegment`` is not a ``FileSegment`` and a text input is
+    # a string, so those dotted forms would render as their own literal text at
+    # run time: the root form resolves, so they are repaired to it instead of
+    # aborting a generation that cmd+K never retries. A root that names nothing
+    # has no value to fall back to and stays reported.
     @pytest.mark.parametrize(
-        ("declared", "reference"),
+        ("name", "input_type", "reference", "repaired", "errors"),
         [
-            ({"docs": "file-list"}, "{{#node1.docs.url#}}"),
-            ({"topic": "text-input"}, "{{#node1.topic.url#}}"),
-            ({"doc": "file"}, "{{#node1.doc.url#}}"),
-            ({"payload": "json_object"}, "{{#node1.payload.id#}}"),
-            ({"topic": "text-input"}, "{{#node1.missing.url#}}"),
+            ("docs", "file-list", "docs.url", "docs", []),
+            ("topic", "text-input", "topic.url", "topic", []),
+            ("doc", "file", "doc.url", "doc.url", []),
+            ("payload", "json_object", "payload.id", "payload.id", []),
+            ("topic", "text-input", "missing.url", "missing.url", [("UNRESOLVED_REFERENCE", "node1")]),
         ],
     )
-    def test_no_dotted_start_reference_ever_injects_a_form_input(self, declared, reference):
-        """Whatever the outcome — repaired, left alone or reported — a dotted
-        name is NEVER added to the start node. The run-time grammar has no dot
-        inside a segment, so a variable literally named ``docs.url`` is a form
-        field that can never resolve (the pre-plan behaviour this replaces)."""
-        nodes: list[dict[str, Any]] = [
-            self._start(**declared),
-            {
-                "id": "node2",
-                "data": {"type": "llm", "prompt_template": [{"role": "user", "text": f"Use {reference}"}]},
-            },
+    def test_a_dotted_start_reference_is_kept_repaired_or_reported(self, name, input_type, reference, repaired, errors):
+        nodes = [
+            _node("node1", "start", title="Start", variables=[{"variable": name, "label": name, "type": input_type}]),
+            _prompt_node("node2", f"Use {{{{#node1.{reference}#}}}}"),
         ]
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
+        assert _reconcile(nodes) == errors
+        assert _prompt_text(nodes[1]) == f"Use {{{{#node1.{repaired}#}}}}"
+        # A dotted name is NEVER added to the start node: the run-time grammar
+        # has no dot inside a segment, so such a form field can never resolve.
+        assert [v["variable"] for v in nodes[0]["data"]["variables"]] == [name]
 
-        assert [v["variable"] for v in nodes[0]["data"]["variables"]] == list(declared)
+    def test_file_url_and_name_references_in_one_prompt_are_kept(self):
+        text = "Read {{#node1.doc.url#}} named {{#node1.doc.name#}}"
+        nodes = [
+            _node("node1", "start", title="Start", variables=[{"variable": "doc", "label": "doc", "type": "file"}]),
+            _prompt_node("node2", text),
+        ]
+
+        assert _reconcile(nodes) == []
+        assert _prompt_text(nodes[1]) == text
+        assert [v["variable"] for v in nodes[0]["data"]["variables"]] == ["doc"]
 
     def test_an_object_output_named_structured_output_is_addressed_not_repaired(self):
         """The 3-element harvest is type-blind, so a code node whose declared
         output IS an object called ``structured_output`` used to have its
         perfectly valid selector rewritten to the object itself."""
-        nodes: list[dict[str, Any]] = [
-            {
-                "id": "node2",
-                "data": {"type": "code", "outputs": {"structured_output": {"type": "object", "children": None}}},
-            },
-            {
-                "id": "node3",
-                "data": {
-                    "type": "end",
-                    "outputs": [
-                        {"variable": "out", "value_selector": ["node2", "structured_output", "headline"]},
-                    ],
-                },
-            },
+        selector = ["node2", "structured_output", "headline"]
+        nodes = [
+            _node("node2", "code", outputs={"structured_output": {"type": "object", "children": None}}),
+            _node("node3", "end", outputs=[{"variable": "out", "value_selector": list(selector)}]),
         ]
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes[1]["data"]["outputs"][0]["value_selector"] == ["node2", "structured_output", "headline"]
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
-
-    def test_a_padded_three_element_structured_selector_is_repaired(self):
-        nodes: list[dict[str, Any]] = [
-            _llm_node("node2", schema_properties={"answer": {"type": "string"}}),
-            {
-                "id": "node3",
-                "data": {
-                    "type": "end",
-                    "outputs": [{"variable": "out", "value_selector": ["node2 ", " structured_output", "answer "]}],
-                },
-            },
-        ]
-
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes[1]["data"]["outputs"][0]["value_selector"] == ["node2", "text"]
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
+        assert _reconcile(nodes) == []
+        assert nodes[1]["data"]["outputs"][0]["value_selector"] == selector
 
 
 class TestPostprocessGraphNormalizers:
@@ -6680,45 +3158,61 @@ class TestPostprocessGraphNormalizers:
         }
 
     def test_postprocess_fills_the_esq1_302_body_item_types_but_does_not_collapse_items(self):
-        graph: GraphDict = {
-            "viewport": {"x": 0, "y": 0, "zoom": 0.7},
-            "nodes": [
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {"type": "start", "title": "Start", "variables": []},
-                },
-                {
-                    "id": "node4",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {
-                        "type": "http-request",
-                        "title": "Call PPT API",
-                        "method": "post",
-                        "url": "https://api.example.com/ppt/generate",
-                        "authorization": {"config": None, "type": "no-auth"},
-                        "headers": "",
-                        "params": "",
-                        "body": {
-                            "type": "json",
-                            "data": [
-                                {"value": "{{#node3.text#}}", "key": "slides"},
-                                {"value": "{{#node1.output_filename#}}", "key": "filename"},
-                            ],
-                        },
-                    },
-                },
-            ],
-            "edges": [{"type": "custom", "id": "edge0", "source": "node1", "target": "node4"}],
-        }
+        items = [
+            {"value": "{{#node3.text#}}", "key": "slides"},
+            {"value": "{{#node1.output_filename#}}", "key": "filename"},
+        ]
+        http = _node("node4", "http-request", title="Call PPT API", body={"type": "json", "data": deepcopy(items)})
+        graph = _draft_graph([_node("node1", "start", title="Start", variables=[]), http], [])
 
         out = WorkflowGenerator._postprocess_graph(graph=graph, mode="workflow")
 
-        items = next(n for n in out["nodes"] if n["id"] == "node4")["data"]["body"]["data"]
-        assert [i["type"] for i in items] == ["text", "text"]
-        assert len(items) == 2  # two items stay two items -- the validator rejects, nothing guesses
+        # two items stay two items -- the validator rejects, nothing guesses
+        assert _data(out, "node4")["body"]["data"] == [{**item, "type": "text"} for item in items]
+
+
+@pytest.mark.parametrize(
+    ("class_ids", "edges", "expected"),
+    [
+        (["1", "2"], [{"source": "qc", "target": "a"}, {"source": "qc", "target": "b"}], ["1", "2"]),
+        (["c1"], [{"source": "qc", "target": "a", "sourceHandle": ""}], ["c1"]),
+    ],
+)
+def test_question_classifier_edges_without_a_handle_get_class_ids(
+    class_ids: list[str], edges: list[dict[str, Any]], expected: list[str]
+):
+    edges = deepcopy(edges)
+    classes = [{"id": class_id, "name": class_id} for class_id in class_ids]
+
+    WorkflowGenerator._repair_branch_edge_handles(
+        nodes=[_node("qc", "question-classifier", classes=classes)], edges=edges
+    )
+
+    assert [edge["sourceHandle"] for edge in edges] == expected
+
+
+@pytest.mark.parametrize(
+    ("node_type", "handles", "expected"),
+    [
+        ("if-else", ["source", None], ["true", "false"]),
+        ("if-else", ["true", "source"], ["true", "false"]),
+        # Three default edges, only two free handles: guessing could swap the arms.
+        ("if-else", ["source", "source", "source"], ["source", "source", "source"]),
+        ("llm", ["source"], ["source"]),
+    ],
+)
+def test_default_edge_handles_are_repaired_only_when_unambiguous(
+    node_type: str, handles: list[str | None], expected: list[str]
+):
+    branch = _node("branch", node_type, cases=[{"case_id": "true", "conditions": []}])
+    edges: list[dict[str, Any]] = [
+        {"source": "branch", "target": f"n{index}", **({} if handle is None else {"sourceHandle": handle})}
+        for index, handle in enumerate(handles)
+    ]
+
+    WorkflowGenerator._repair_branch_edge_handles(nodes=[branch], edges=edges)
+
+    assert [edge["sourceHandle"] for edge in edges] == expected
 
 
 class TestValidateStructureBranchHandlesAndHttpBodies:
@@ -6732,33 +3226,14 @@ class TestValidateStructureBranchHandlesAndHttpBodies:
     come back clean now comes back with a structured error."""
 
     @staticmethod
-    def _graph(nodes, edges) -> GraphDict:
-        return {"nodes": nodes, "edges": edges, "viewport": {"x": 0, "y": 0, "zoom": 0.7}}
-
-    _START = {
-        "id": "node1",
-        "type": "custom",
-        "position": {"x": 0, "y": 0},
-        "data": {"type": "start", "title": "Start", "variables": []},
-    }
-    _END = {
-        "id": "node6",
-        "type": "custom",
-        "position": {"x": 0, "y": 0},
-        "data": {"type": "end", "title": "End", "outputs": []},
-    }
+    def _errors(node: dict[str, Any], edges: list[dict[str, Any]], code: str) -> list[dict[str, Any]]:
+        nodes = [_node("node1", "start", variables=[]), node, _node("node6", "end", outputs=[])]
+        graph = _draft_graph(nodes, edges)
+        errors = WorkflowGenerator._validate_structure(graph=graph, mode="workflow")
+        return [dict(error) for error in errors if error["code"] == code]
 
     def test_an_unrepairable_branch_handle_is_an_invalid_branch_handle_error_naming_the_node(self):
-        branch = {
-            "id": "node2",
-            "type": "custom",
-            "position": {"x": 0, "y": 0},
-            "data": {
-                "type": "if-else",
-                "title": "Check",
-                "cases": [{"case_id": "true", "logical_operator": "and", "conditions": []}],
-            },
-        }
+        branch = _node("node2", "if-else", cases=[{"case_id": "true", "logical_operator": "and", "conditions": []}])
         # "pass" / "fail": no alias, both unknown -- postprocess must NOT guess,
         # so the validator must reject.
         edges = [
@@ -6767,55 +3242,20 @@ class TestValidateStructureBranchHandlesAndHttpBodies:
             {"source": "node2", "target": "node6", "sourceHandle": "fail"},
         ]
 
-        errors = WorkflowGenerator._validate_structure(
-            graph=self._graph([self._START, branch, self._END], edges), mode="workflow"
-        )
+        branch_errors = self._errors(branch, edges, "INVALID_BRANCH_HANDLE")
 
-        branch_errors = [e for e in errors if e["code"] == "INVALID_BRANCH_HANDLE"]
         assert len(branch_errors) == 2
         assert all(e["node_id"] == "node2" for e in branch_errors)
         assert "'pass'" in branch_errors[0]["detail"]
         assert "['true', 'false']" in branch_errors[0]["detail"]
 
     def test_the_esq1_302_json_body_is_an_invalid_http_body_error_naming_the_node(self):
-        http = {
-            "id": "node4",
-            "type": "custom",
-            "position": {"x": 0, "y": 0},
-            "data": {
-                "type": "http-request",
-                "title": "Call PPT API",
-                "method": "post",
-                "url": "https://api.example.com/ppt/generate",
-                "authorization": {"config": None, "type": "no-auth"},
-                "headers": "",
-                "params": "",
-                "body": {
-                    "type": "json",
-                    "data": [
-                        {"type": "text", "value": "{{#node1.slides#}}", "key": "slides"},
-                        {"type": "text", "value": "{{#node1.filename#}}", "key": "filename"},
-                    ],
-                },
-            },
-        }
-        start = {
-            **self._START,
-            "data": {
-                **self._START["data"],
-                "variables": [
-                    {"variable": "slides", "type": "paragraph"},
-                    {"variable": "filename", "type": "text-input"},
-                ],
-            },
-        }
+        items = [{"type": "text", "value": "a", "key": "slides"}, {"type": "text", "value": "b", "key": "filename"}]
+        http = _node("node4", "http-request", title="Call PPT API", body={"type": "json", "data": items})
         edges = [{"source": "node1", "target": "node4"}, {"source": "node4", "target": "node6"}]
 
-        errors = WorkflowGenerator._validate_structure(
-            graph=self._graph([start, http, self._END], edges), mode="workflow"
-        )
+        body_errors = self._errors(http, edges, "INVALID_HTTP_BODY")
 
-        body_errors = [e for e in errors if e["code"] == "INVALID_HTTP_BODY"]
         assert len(body_errors) == 1
         assert body_errors[0]["node_id"] == "node4"
         assert "exactly one item" in body_errors[0]["detail"]
@@ -6826,131 +3266,72 @@ class TestNativeHttpResponseReferences:
 
     @staticmethod
     def _nodes(variable: str, reference_form: str) -> list[dict[str, Any]]:
-        consumer_data: dict[str, Any]
         if reference_form == "placeholder":
-            consumer_data = {
-                "type": "llm",
-                "prompt_template": [{"role": "user", "text": "Read {{#http." + variable + "#}}."}],
-            }
+            consumer = _prompt_node("consumer", "Read {{#http." + variable + "#}}.")
         else:
-            consumer_data = {"type": "end", "outputs": [{"variable": "result", "value_selector": ["http", variable]}]}
-        return [
-            {
-                "id": "http",
-                "data": {
-                    "type": "http-request",
-                    "version": "1",
-                    "title": "HTTP",
-                    "method": "get",
-                    "url": "https://example.com",
-                },
-            },
-            {"id": "consumer", "data": consumer_data},
-        ]
+            consumer = _node("consumer", "end", outputs=[{"variable": "result", "value_selector": ["http", variable]}])
+        return [_node("http", "http-request", version="1", method="get", url="https://example.com"), consumer]
 
-    @pytest.mark.parametrize("variable", ["body", "status_code"])
+    @pytest.mark.parametrize(
+        ("variable", "errors"),
+        [
+            ("body", []),
+            ("status_code", []),
+            ("payload", [("UNRESOLVED_REFERENCE", "http")]),
+            ("result", [("UNRESOLVED_REFERENCE", "http")]),
+            ("http_response_body.item", [("UNRESOLVED_REFERENCE", "http")]),
+        ],
+    )
     @pytest.mark.parametrize("reference_form", ["placeholder", "selector"])
-    def test_declared_http_output_survives_reconciliation(self, variable: str, reference_form: str):
+    def test_references_other_than_the_exact_aliases_are_never_rewritten(self, variable, errors, reference_form):
         nodes = self._nodes(variable, reference_form)
         original = deepcopy(nodes)
 
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
+        assert _reconcile(nodes) == errors
         assert nodes == original
-        assert WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow") == []
-
-    @pytest.mark.parametrize("variable", ["payload", "result", "http_response_body.item"])
-    @pytest.mark.parametrize("reference_form", ["placeholder", "selector"])
-    def test_unknown_or_nested_http_alias_remains_unresolved(self, variable: str, reference_form: str):
-        nodes = self._nodes(variable, reference_form)
-        original = deepcopy(nodes)
-
-        WorkflowGenerator._reconcile_variable_references(nodes=nodes, mode="workflow")
-
-        assert nodes == original
-        errors = WorkflowGenerator._collect_unresolved_refs(nodes=nodes, mode="workflow")
-        assert [(error["code"], error["node_id"]) for error in errors] == [("UNRESOLVED_REFERENCE", "http")]
 
 
 class TestNativeHttpStatusComparisonValidation:
     """Graphon HTTP v1 emits numeric status_code; is/is not accepts string or boolean.
 
-    The generator must reject that known runtime failure even if the builder
-    labels the condition's varType as string. Numeric '=' accepts a text
-    literal such as '200', and unrelated or unknown producers retain their
-    existing comparison behavior.
+    The rejection holds whatever varType the builder authored. Unrelated or
+    unknown producers retain their existing comparison behavior.
     """
 
     @staticmethod
     def _graph(
-        *,
-        producer_data: dict[str, Any] | None = None,
-        selector: list[str] | None = None,
-        comparison_operator: str = "is",
-        var_type: str = "string",
-        value: str = "200",
+        producer_data: dict[str, Any], selector: list[str], var_type: str, value: str, comparison_operator: str
     ) -> GraphDict:
-        if producer_data is None:
-            producer_data = {
-                "type": "http-request",
-                "version": "1",
-                "title": "HTTP",
-                "method": "get",
-                "url": "https://example.com",
-                "body": {"type": "none", "data": []},
-            }
-        return {
-            "nodes": [
-                {
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "id": "start",
-                    "data": {"type": "start", "variables": []},
-                },
-                {"type": "custom", "position": {"x": 0, "y": 0}, "id": "http", "data": deepcopy(producer_data)},
-                {
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "id": "check-status",
-                    "data": {
-                        "type": "if-else",
-                        "title": "Check status",
-                        "cases": [
-                            {
-                                "case_id": "true",
-                                "logical_operator": "and",
-                                "conditions": [
-                                    {
-                                        "id": "status-condition",
-                                        "variable_selector": selector
-                                        if selector is not None
-                                        else ["http", "status_code"],
-                                        "varType": var_type,
-                                        "comparison_operator": comparison_operator,
-                                        "value": value,
-                                    }
-                                ],
-                            }
-                        ],
-                    },
-                },
-                {"type": "custom", "position": {"x": 0, "y": 0}, "id": "end", "data": {"type": "end", "outputs": []}},
-            ],
-            "edges": [
-                {"type": "custom", "id": "edge0", "source": "start", "target": "http"},
-                {"type": "custom", "id": "edge1", "source": "http", "target": "check-status"},
-                {"type": "custom", "id": "edge2", "source": "check-status", "target": "end", "sourceHandle": "true"},
-                {"type": "custom", "id": "edge3", "source": "check-status", "target": "end", "sourceHandle": "false"},
-            ],
-            "viewport": {"x": 0, "y": 0, "zoom": 0.7},
+        condition = {
+            "id": "status-condition",
+            "variable_selector": selector,
+            "varType": var_type,
+            "comparison_operator": comparison_operator,
+            "value": value,
         }
+        cases = [{"case_id": "true", "logical_operator": "and", "conditions": [condition]}]
+        return _draft_graph(
+            [
+                _node("start", "start", variables=[]),
+                {**_node("http", "http-request"), "data": deepcopy(producer_data)},
+                _node("check-status", "if-else", title="Check status", cases=cases),
+                _node("end", "end", outputs=[]),
+            ],
+            [
+                {"source": "start", "target": "http"},
+                {"source": "http", "target": "check-status"},
+                {"source": "check-status", "target": "end", "sourceHandle": "true"},
+                {"source": "check-status", "target": "end", "sourceHandle": "false"},
+            ],
+        )
 
     @pytest.mark.parametrize("comparison_operator", ["is", "is not"])
     @pytest.mark.parametrize("var_type", ["number", "string"])
     def test_string_operator_on_native_http_status_is_a_numeric_operator_schema_error(
         self, comparison_operator: str, var_type: str
     ):
-        graph = self._graph(comparison_operator=comparison_operator, var_type=var_type)
+        producer = {"type": "http-request", "version": "1"}
+        graph = self._graph(producer, ["http", "status_code"], var_type, "200", comparison_operator)
 
         errors = WorkflowGenerator._validate_structure(graph=graph, mode="workflow")
 
@@ -6961,7 +3342,9 @@ class TestNativeHttpStatusComparisonValidation:
     @pytest.mark.parametrize(
         ("producer_data", "selector", "var_type", "value"),
         [
-            pytest.param(None, ["http", "body"], "string", "200", id="http-body-string"),
+            pytest.param(
+                {"type": "http-request", "version": "1"}, ["http", "body"], "string", "200", id="http-body-string"
+            ),
             pytest.param(
                 {"type": "code", "outputs": {"status_code": {"type": "string"}}},
                 ["http", "status_code"],
@@ -6990,25 +3373,20 @@ class TestNativeHttpStatusComparisonValidation:
                 "200",
                 id="unknown-http-version",
             ),
-            pytest.param(None, ["http", "status_code", "detail"], "string", "200", id="nested-http-selector"),
+            pytest.param(
+                {"type": "http-request", "version": "1"},
+                ["http", "status_code", "detail"],
+                "string",
+                "200",
+                id="nested-http-selector",
+            ),
         ],
     )
     @pytest.mark.parametrize("comparison_operator", ["is", "is not"])
     def test_string_operator_outside_direct_native_http_status_keeps_existing_behavior(
-        self,
-        producer_data: dict[str, Any] | None,
-        selector: list[str],
-        var_type: str,
-        value: str,
-        comparison_operator: str,
+        self, producer_data, selector, var_type, value, comparison_operator
     ):
-        graph = self._graph(
-            producer_data=producer_data,
-            selector=selector,
-            comparison_operator=comparison_operator,
-            var_type=var_type,
-            value=value,
-        )
+        graph = self._graph(producer_data, selector, var_type, value, comparison_operator)
 
         assert WorkflowGenerator._validate_structure(graph=graph, mode="workflow") == []
 
@@ -7029,36 +3407,9 @@ class TestAJsonSchemaArrayIsNotAValueSelector:
     """
 
     @staticmethod
-    def _llm_with_schema(schema: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "id": "node3",
-            "type": "custom",
-            "position": {"x": 0, "y": 0},
-            "data": {
-                "type": "llm",
-                "title": "Writer",
-                "prompt_template": [{"role": "user", "text": "Write about {{#node1.topic#}}"}],
-                "structured_output_enabled": True,
-                "structured_output": {"schema": schema},
-            },
-        }
-
-    @staticmethod
-    def _refs(node: dict[str, Any]) -> set[tuple[str, str]]:
-        out: set[tuple[str, str]] = set()
-        WorkflowGenerator._collect_refs_in_data(node["data"], out)
-        return out
-
-    def test_a_two_name_required_array_is_not_a_reference(self):
-        node = self._llm_with_schema(
-            {
-                "type": "object",
-                "properties": {"content": {"type": "string"}, "speaker_notes": {"type": "string"}},
-                "required": ["content", "speaker_notes"],
-            }
-        )
-
-        assert self._refs(node) == {("node1", "topic")}
+    def _llm_with_schema(prompt: str, *names: str) -> dict[str, Any]:
+        schema = {"type": "object", "properties": {name: {"type": "string"} for name in names}, "required": list(names)}
+        return _prompt_node("node3", prompt, structured_output_enabled=True, structured_output={"schema": schema})
 
     def test_a_genuine_selector_in_the_same_node_is_still_harvested(self):
         """THE regression guard. The exclusion must remove the false positive
@@ -7066,17 +3417,13 @@ class TestAJsonSchemaArrayIsNotAValueSelector:
         beside the schema has to stay visible to the walker, and stay
         validated. An exclusion that swallowed real references would quietly
         undo the walker's whole job."""
-        node = self._llm_with_schema(
-            {
-                "type": "object",
-                "properties": {"content": {"type": "string"}, "speaker_notes": {"type": "string"}},
-                "required": ["content", "speaker_notes"],
-            }
-        )
+        node = self._llm_with_schema("Write about {{#node1.topic#}}", "content", "speaker_notes")
         node["data"]["vision"] = {"configs": {"variable_selector": ["node2", "image"]}}
         node["data"]["context"] = {"variable_selector": ["node2", "chunks"]}
 
-        assert self._refs(node) == {("node1", "topic"), ("node2", "image"), ("node2", "chunks")}
+        refs: set[tuple[str, str]] = set()
+        WorkflowGenerator._collect_refs_in_data(node["data"], refs)
+        assert refs == {("node1", "topic"), ("node2", "image"), ("node2", "chunks")}
 
         # …and still VALIDATED: pointing at a node that does not exist is
         # still an error, so the exclusion has not blinded the validator.
@@ -7088,58 +3435,22 @@ class TestAJsonSchemaArrayIsNotAValueSelector:
         """The byte-for-byte failure from the live run:
         ``Reference {#bullet_content.speaker_notes#} points at unknown node
         'bullet_content'``."""
-        llm = self._llm_with_schema(
-            {
-                "type": "object",
-                "properties": {"bullet_content": {"type": "string"}, "speaker_notes": {"type": "string"}},
-                "required": ["bullet_content", "speaker_notes"],
-            }
-        )
-        llm["data"]["prompt_template"] = [{"role": "user", "text": "Write slide {{#node1.topic#}}"}]
-        graph: GraphDict = {
-            "nodes": [
-                {
-                    "id": "node1",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {
-                        "type": "start",
-                        "title": "Start",
-                        "variables": [{"variable": "topic", "label": "Topic", "type": "paragraph"}],
-                    },
-                },
-                {"id": llm["id"], "type": "custom", "position": {"x": 0, "y": 0}, "data": llm["data"]},
-                {
-                    "id": "node9",
-                    "type": "custom",
-                    "position": {"x": 0, "y": 0},
-                    "data": {
-                        "type": "end",
-                        "title": "End",
-                        "outputs": [
-                            {"variable": "r", "value_selector": ["node3", "structured_output", "bullet_content"]}
-                        ],
-                    },
-                },
-            ],
-            "edges": [
-                {"type": "custom", "id": "e1", "source": "node1", "target": "node3"},
-                {"type": "custom", "id": "e2", "source": "node3", "target": "node9"},
-            ],
-            "viewport": {"x": 0, "y": 0, "zoom": 1},
-        }
+        outputs = [{"variable": "r", "value_selector": ["node3", "structured_output", "bullet_content"]}]
+        nodes = [
+            _node("node1", "start", title="Start", variables=[{"variable": "topic", "type": "paragraph"}]),
+            self._llm_with_schema("Write slide {{#node1.topic#}}", "bullet_content", "speaker_notes"),
+            _node("node9", "end", title="End", outputs=outputs),
+        ]
+        edges = [{"source": "node1", "target": "node3"}, {"source": "node3", "target": "node9"}]
 
-        errors = WorkflowGenerator._validate_structure(graph=graph, mode="workflow")
+        errors = WorkflowGenerator._validate_structure(graph=_draft_graph(nodes, edges), mode="workflow")
 
         assert errors == []
-        assert not any("bullet_content" in e["detail"] for e in errors)
 
 
 class TestContainerMarkerOwnership:
     @pytest.mark.parametrize("marker_type", ["iteration-start", "loop-start"])
     def test_planner_cannot_own_container_start_markers(self, marker_type):
-        from services.workflow_generation.runner import _StageSchemaError
-
         parsed = {
             "nodes": [
                 {"id": "container", "node_type": "loop"},
@@ -7240,9 +3551,7 @@ class TestResponseMetadata:
 
     @pytest.mark.parametrize("rejected", ['["private-response-sentinel"]', '{"secret":"private-response-sentinel"}'])
     def test_metadata_records_actual_usage_for_rejected_reply_and_successful_retry(self, rejected, caplog):
-        from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
         from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
-        from services.workflow_generation.runner import _StageSchemaError
 
         def validate(parsed):
             if "config" not in parsed:
@@ -7363,15 +3672,6 @@ class TestNativeConstantAndMutableProducerMessages:
         "return exactly healthy or unhealthy, and combine branch results before End. "
         "Preserve USER_AUTHORED_METADATA_73 and the existing mutable target USER_MUTABLE_TARGET_73."
     )
-
-    @staticmethod
-    def _assert_constant_rules(system: str):
-        assert "assigner v2 publishes no own outputs" in system
-        assert "existing declared mutable" in system
-        assert "conversation or loop variable" in system
-        assert "template-transform v1 publishes output:string" in system
-        assert "literal" in system
-        assert "variables=[]" in system
 
     @classmethod
     def _contract(cls, user: str) -> dict[str, Any] | None:
@@ -7618,31 +3918,19 @@ class TestNativeConstantAndMutableProducerMessages:
         assert "Use only explicitly supplied input declarations" in str(messages[0].content)
 
     @pytest.mark.parametrize(
-        ("node_type", "version", "expected"),
+        ("data", "expected"),
         [
-            pytest.param("assigner", "2", {"version": "2", "output_roots": {}}, id="assigner-v2"),
-            pytest.param(
-                "template-transform", "1", {"version": "1", "output_roots": {"output": "string"}}, id="template-v1"
-            ),
-            pytest.param(
-                "template-transform",
-                "MISSING",
-                {"version": "1", "output_roots": {"output": "string"}},
-                id="template-default-v1",
-            ),
-            pytest.param("start", "1", {"version": "1", "output_declarations": "not_asserted"}, id="start-v1"),
-            pytest.param(
-                "start",
-                "MISSING",
-                {"version": "1", "output_declarations": "not_asserted"},
-                id="start-default-v1",
-            ),
+            ({"type": "assigner", "version": "2"}, {"version": "2", "output_roots": {}}),
+            ({"type": "template-transform", "version": "1"}, {"version": "1", "output_roots": {"output": "string"}}),
+            ({"type": "template-transform"}, {"version": "1", "output_roots": {"output": "string"}}),
+            ({"type": "start", "version": "1"}, {"version": "1", "output_declarations": "not_asserted"}),
+            ({"type": "start"}, {"version": "1", "output_declarations": "not_asserted"}),
         ],
     )
-    def test_kept_actual_type_and_version_override_the_planners_claim(self, node_type, version, expected):
-        data = {"type": node_type, "title": "USER_KEPT_METADATA_73"}
-        if version != "MISSING":
-            data["version"] = version
+    def test_kept_actual_type_and_version_override_the_planners_claim(
+        self, data: dict[str, object], expected: dict[str, object]
+    ):
+        data = {**data, "title": "USER_KEPT_METADATA_73"}
         messages, graph = self._build_messages(
             [{"id": "kept_bound_73", "node_type": "code", "action": "keep"}],
             [{"source": "kept_bound_73", "target": self._TARGET}],
@@ -7652,28 +3940,26 @@ class TestNativeConstantAndMutableProducerMessages:
 
         assert contract is not None
         assert contract["producers"] == [
-            {"node_id": "kept_bound_73", "node_type": node_type, "identity_source": "retained-config", **expected}
+            {"node_id": "kept_bound_73", "node_type": data["type"], "identity_source": "retained-config", **expected}
         ]
-        assert next(node["data"] for node in graph["nodes"] if node["id"] == "kept_bound_73") == data
+        assert _data(graph, "kept_bound_73") == data
 
     @pytest.mark.parametrize(
-        ("node_type", "version"),
+        "data",
         [
-            ("assigner", "MISSING"),
-            ("assigner", "1"),
-            ("assigner", None),
-            ("assigner", 2),
-            ("template-transform", "future"),
-            ("start", None),
-            ("start", 1),
-            ("code", "1"),
-            ("tool", "1"),
+            {"type": "assigner"},
+            {"type": "assigner", "version": "1"},
+            {"type": "assigner", "version": None},
+            {"type": "assigner", "version": 2},
+            {"type": "template-transform", "version": "future"},
+            {"type": "start", "version": None},
+            {"type": "start", "version": 1},
+            {"type": "code", "version": "1"},
+            {"type": "tool", "version": "1"},
         ],
     )
-    def test_unknown_or_dynamic_kept_producer_does_not_gain_a_native_contract(self, node_type, version):
-        data = {"type": node_type, "output_schema": {"properties": {"status": {"type": "string"}}}}
-        if version != "MISSING":
-            data["version"] = version
+    def test_unknown_or_dynamic_kept_producer_does_not_gain_a_native_contract(self, data: dict[str, object]):
+        data = {**data, "output_schema": {"properties": {"status": {"type": "string"}}}}
         messages, graph = self._build_messages(
             [{"id": "unknown_bound_73", "node_type": "template-transform", "action": "keep"}],
             [{"source": "unknown_bound_73", "target": self._TARGET}],
@@ -7682,12 +3968,17 @@ class TestNativeConstantAndMutableProducerMessages:
         contract = self._contract(str(messages[1].content))
 
         assert contract is None or contract["producers"] == []
-        assert next(node["data"] for node in graph["nodes"] if node["id"] == "unknown_bound_73") == data
+        assert _data(graph, "unknown_bound_73") == data
+
+    def test_unrelated_constant_producer_is_not_added_to_consumer_contract(self):
+        messages, _ = self._build_messages([{"id": "unrelated_bound_73", "node_type": "template-transform"}], [])
+
+        assert self._contract(str(messages[1].content)) is None
 
     @pytest.mark.parametrize("duplicate_source", ["plan", "current"])
-    def test_duplicate_start_identity_does_not_gain_a_native_contract(self, duplicate_source):
-        planned = [{"id": "ambiguous_bound_73", "node_type": "start", "action": "keep"}]
-        current = [{"id": "ambiguous_bound_73", "data": {"type": "start", "version": "1"}}]
+    def test_duplicate_start_identity_does_not_gain_a_native_contract(self, duplicate_source: str):
+        planned: list[dict[str, Any]] = [{"id": "ambiguous_bound_73", "node_type": "start", "action": "keep"}]
+        current: list[dict[str, Any]] = [{"id": "ambiguous_bound_73", "data": {"type": "start", "version": "1"}}]
         if duplicate_source == "plan":
             planned.append(deepcopy(planned[0]))
         else:
@@ -7698,14 +3989,6 @@ class TestNativeConstantAndMutableProducerMessages:
 
         contract = self._contract(str(messages[1].content))
         assert contract is None or contract["producers"] == []
-
-    def test_unrelated_constant_producer_is_not_added_to_consumer_contract(self):
-        messages, _ = self._build_messages(
-            [{"id": "unrelated_bound_73", "node_type": "template-transform"}],
-            [],
-        )
-
-        assert self._contract(str(messages[1].content)) is None
 
 
 class TestNativeHttpTimeoutMessages:

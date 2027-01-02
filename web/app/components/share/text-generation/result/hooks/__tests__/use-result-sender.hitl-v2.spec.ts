@@ -18,6 +18,7 @@ import WebAppStoreProvider from '@/context/web-app-provider'
 import { AppSourceType, sendWorkflowMessage } from '@/service/share'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { withSelectorKey } from '@/test/i18n-mock'
+import { createRouterTestWrapper } from '@/test/navigation'
 import { Resolution, TransferMethod } from '@/types/app'
 import { useResultRun } from '../use-result-run-state'
 import { useResultSender } from '../use-result-sender'
@@ -53,10 +54,6 @@ vi.mock('@/service/workflow-events', () => ({
 }))
 vi.mock('@/app/components/base/amplitude/web-app-event', () => ({
   trackWebAppEvent: mocks.trackEvent,
-}))
-vi.mock('@/next/navigation', () => ({
-  usePathname: () => '/',
-  useSearchParams: () => new URLSearchParams(),
 }))
 
 const workflowTransport = vi.mocked(sendWorkflowMessage)
@@ -157,10 +154,10 @@ const renderSender = ({
   const onCompleted = vi.fn()
   const onRunStart = vi.fn()
   const onShowRes = vi.fn()
-  const { wrapper: QueryWrapper } = createConsoleQueryWrapper()
+  const RoutedQueryWrapper = createRouterTestWrapper(createConsoleQueryWrapper().wrapper)
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(
-      QueryWrapper,
+      RoutedQueryWrapper,
       null,
       createElement(
         WebAppStoreProvider,

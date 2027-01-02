@@ -4,7 +4,7 @@ from textwrap import dedent
 import pytest
 from yaml import YAMLError
 
-from core.tools.utils.yaml_utils import _load_yaml_file
+from core.tools.utils.yaml_utils import _load_yaml_file, load_yaml_file_cached
 
 EXAMPLE_YAML_FILE = "example_yaml.yaml"
 INVALID_YAML_FILE = "invalid_yaml.yaml"
@@ -79,3 +79,12 @@ def test_load_invalid_yaml_file(prepare_invalid_yaml_file: str) -> None:
     # yaml syntax error
     with pytest.raises(YAMLError):
         _load_yaml_file(file_path=prepare_invalid_yaml_file)
+
+
+def test_load_yaml_file_cached_reads_the_file_once(tmp_path: Path) -> None:
+    path = tmp_path / "cached.yaml"
+    path.write_text("a: 1\n", encoding="utf-8")
+    assert load_yaml_file_cached(str(path)) == {"a": 1}
+
+    path.write_text("a: 2\n", encoding="utf-8")
+    assert load_yaml_file_cached(str(path)) == {"a": 1}

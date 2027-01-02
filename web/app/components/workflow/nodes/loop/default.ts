@@ -139,6 +139,5 @@ export const SUB_VARIABLES = [
   'transfer_method',
   'related_id',
 ]
-export const OUTPUT_FILE_SUB_VARIABLES = SUB_VARIABLES.filter((key) => key !== 'transfer_method')
 
 export default nodeDefault

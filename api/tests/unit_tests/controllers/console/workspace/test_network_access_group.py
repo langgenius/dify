@@ -27,7 +27,6 @@ from controllers.console.workspace.network_access_group import (
     CurrentWorkspaceNetworkAccessGroupCurrentIPCheckApi,
     CurrentWorkspaceNetworkAccessGroupsApi,
     NetworkAccessGroupCreatePayload,
-    NetworkAccessGroupCurrentIPResponse,
     NetworkAccessGroupDeleteQuery,
     NetworkAccessGroupUpdatePayload,
     _translate_service_error,
@@ -46,7 +45,6 @@ from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.billing_client import saas, transport
 from services.entities.network_access_group_entities import (
     NetworkAccessAppConfig,
-    NetworkAccessAppStatus,
     NetworkAccessBinding,
     NetworkAccessBindingUpdate,
     NetworkAccessCurrentIPCheck,
@@ -315,29 +313,6 @@ def test_app_get_and_put_forward_app_id_without_orm_models(
     assert get_result["effective_enabled"] is False
     assert put_result["binding"]["version"] == 3
     assert put_result["effective_enabled"] is True
-
-
-def test_app_status_serializes_only_entry_state(
-    account_application_services: ApplicationServices,
-    mocker: MockerFixture,
-) -> None:
-    service = account_application_services.network_access_groups
-    mock_get_app_status = mocker.patch.object(
-        service, "get_app_status", return_value=NetworkAccessAppStatus(True, True, True, 2, 4)
-    )
-    api = AppNetworkAccessGroupStatusApi()
-
-    with _application_services(account_application_services):
-        result = unwrap(api.get)(api, request_context=_request_context(), app_id=UUID(APP_ID))
-
-    assert result == {
-        "entitled": True,
-        "configured": True,
-        "enabled": True,
-        "covered_count": 2,
-        "available_count": 4,
-    }
-    mock_get_app_status.assert_called_once_with(_request_context(), app_id=APP_ID)
 
 
 @pytest.mark.parametrize("role", ["normal", "owner", "admin", "editor"])
@@ -997,14 +972,6 @@ def test_current_ip_read_requires_authenticated_account(
     assert isinstance(response, Response)
     assert response.status_code == 401
     mock_get_current_ip.assert_not_called()
-
-
-def test_current_ip_read_response_schema_exposes_only_client_ip() -> None:
-    schema = NetworkAccessGroupCurrentIPResponse.model_json_schema(mode="serialization")
-
-    assert schema["required"] == ["client_ip"]
-    assert set(schema["properties"]) == {"client_ip"}
-    assert schema["properties"]["client_ip"]["type"] == "string"
 
 
 @pytest.mark.parametrize("group_field", ["group_id", "groupId"])

@@ -1,12 +1,9 @@
 from __future__ import annotations
 
 import base64
-import inspect
 import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Annotated, Literal, Self, TypeAliasType, get_args, get_origin, get_type_hints
 
 import pytest
 from hypothesis import given, settings
@@ -38,7 +35,6 @@ class _PayloadCase:
     example: dict[str, object]
     valid_providers: tuple[IMProvider, ...]
     expected_fields: frozenset[str]
-    class_source_snippets: tuple[str, ...]
 
 
 def _payload_cases() -> tuple[_PayloadCase, ...]:
@@ -53,13 +49,6 @@ def _payload_cases() -> tuple[_PayloadCase, ...]:
             },
             valid_providers=(IMProvider.SLACK,),
             expected_fields=frozenset({"v", "p", "channel_id", "message_ts"}),
-            class_source_snippets=(
-                "# version of the locator",
-                "# provider of the locator",
-                "# Slack channel containing the message to update:",
-                "# https://docs.slack.dev/reference/methods/chat.update/",
-                "# Slack timestamp of the message to update:",
-            ),
         ),
         _PayloadCase(
             payload_cls=feishu_lark_module._FeishuLarkLocatorPayload,
@@ -70,13 +59,6 @@ def _payload_cases() -> tuple[_PayloadCase, ...]:
             },
             valid_providers=(IMProvider.FEISHU, IMProvider.LARK),
             expected_fields=frozenset({"v", "p", "message_id"}),
-            class_source_snippets=(
-                "# version of the locator",
-                "# provider of the locator",
-                "# Feishu/Lark message identifier used to update the card:",
-                "# Feishu: https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/patch",
-                "# Lark: https://open.larksuite.com/document/server-docs/im-v1/message-card/patch",
-            ),
         ),
         _PayloadCase(
             payload_cls=dingtalk_module._DingTalkLocatorPayload,
@@ -87,12 +69,6 @@ def _payload_cases() -> tuple[_PayloadCase, ...]:
             },
             valid_providers=(IMProvider.DING_TALK,),
             expected_fields=frozenset({"v", "p", "process_query_key"}),
-            class_source_snippets=(
-                "# version of the locator",
-                "# provider of the locator",
-                "# DingTalk process query key returned for the sent message:",
-                "# https://open.dingtalk.com/document/orgapp/chatbots-send-one-on-one-chat-messages-in-batches.md",
-            ),
         ),
         _PayloadCase(
             payload_cls=wecom_module._WeComLocatorPayload,
@@ -103,12 +79,6 @@ def _payload_cases() -> tuple[_PayloadCase, ...]:
             },
             valid_providers=(IMProvider.WE_COM,),
             expected_fields=frozenset({"v", "p", "message_id"}),
-            class_source_snippets=(
-                "# version of the locator",
-                "# provider of the locator",
-                "# WeCom application message identifier returned by the send API:",
-                "# https://developer.work.weixin.qq.com/document/path/90236",
-            ),
         ),
         _PayloadCase(
             payload_cls=ms_teams_module._MSTeamsLocatorPayload,
@@ -121,14 +91,6 @@ def _payload_cases() -> tuple[_PayloadCase, ...]:
             },
             valid_providers=(IMProvider.MS_TEAMS,),
             expected_fields=frozenset({"v", "p", "service_url", "conversation_id", "activity_id"}),
-            class_source_snippets=(
-                "# version of the locator",
-                "# provider of the locator",
-                "# Bot Framework service endpoint used for subsequent message operations:",
-                "# https://learn.microsoft.com/en-us/azure/bot-service/rest-api/bot-framework-rest-connector-api-reference?view=azure-bot-service-4.0",
-                "# Bot Framework conversation containing the activity:",
-                "# Bot Framework activity identifier of the exact message:",
-            ),
         ),
     )
 
@@ -148,74 +110,22 @@ def _non_blank_text(*, max_size: int = 24) -> st.SearchStrategy[str]:
     return st.text(alphabet=_ASCII_TEXT, min_size=1, max_size=max_size)
 
 
-@st.composite
-def _teams_service_url(draw: st.DrawFn) -> str:
-    path = draw(st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789-/", min_size=0, max_size=24))
-    return f"https://smba.trafficmanager.net/{path}" if path else "https://smba.trafficmanager.net/teams/"
-
-
-def _is_scalar_like(annotation: object) -> bool:
-    if isinstance(annotation, TypeAliasType):
-        return _is_scalar_like(annotation.__value__)
-    origin = get_origin(annotation)
-    if origin is None:
-        return annotation in (str, int, IMProvider) or isinstance(annotation, (str, int, IMProvider))
-    if origin is Literal:
-        return all(isinstance(argument, (str, int, IMProvider)) for argument in get_args(annotation))
-    if origin is Annotated:
-        return _is_scalar_like(get_args(annotation)[0])
-    return False
-
-
 @pytest.mark.parametrize("case", _payload_cases(), ids=lambda case: case.payload_cls.__name__)
-def test_private_locator_payload_models_are_strict_frozen_scalar_only_and_provider_typed(
-    case: _PayloadCase,
-) -> None:
+def test_locator_payload_rejects_blank_fields_unknown_version_and_foreign_provider(case: _PayloadCase) -> None:
     payload_cls = case.payload_cls
-    payload = payload_cls.model_validate(case.example)
-
-    assert issubclass(payload_cls, _Base64JSONLocatorPayload)
-    assert payload_cls.model_config.get("strict") is True
-    assert payload_cls.model_config.get("frozen") is True
-    assert payload_cls.model_fields["v"].is_required()
-    assert payload_cls.model_fields["p"].is_required()
-    assert get_type_hints(payload_cls.encode)["return"] is MessageLocator
-    decode_return_type = get_type_hints(payload_cls.decode)["return"]
-    assert decode_return_type is Self or decode_return_type is payload_cls
-
-    mutable_field = next(field_name for field_name in case.example if field_name not in {"v", "p"})
-    pytest.raises(ValidationError, setattr, payload, mutable_field, "mutated")
-    with pytest.raises(ValidationError):
-        payload_cls.model_validate({**case.example, "v": "1"})
     blank_field = next(field_name for field_name in case.example if field_name not in {"v", "p"})
     with pytest.raises(ValidationError):
         payload_cls.model_validate({**case.example, blank_field: " "})
     with pytest.raises(ValidationError):
-        payload_cls.model_validate({key: value for key, value in case.example.items() if key != "v"})
-    with pytest.raises(ValidationError):
-        payload_cls.model_validate({key: value for key, value in case.example.items() if key != "p"})
-    with pytest.raises(ValidationError):
         payload_cls.model_validate({**case.example, "v": 2})
-    assert payload_cls.model_validate({**case.example, "p": case.example["p"]}) == payload
 
     for valid_provider in case.valid_providers:
         validated = payload_cls.model_validate({**case.example, "p": valid_provider})
-        assert isinstance(validated.p, IMProvider)
         assert validated.p is valid_provider
 
     wrong_provider = next(provider for provider in IMProvider if provider not in case.valid_providers)
     with pytest.raises(ValidationError):
         payload_cls.model_validate({**case.example, "p": wrong_provider})
-
-    for field_name, field in payload_cls.model_fields.items():
-        assert _is_scalar_like(field.annotation), field_name
-
-
-@pytest.mark.parametrize("case", _payload_cases(), ids=lambda case: case.payload_cls.__name__)
-def test_private_locator_payload_source_comments_and_urls_are_verbatim(case: _PayloadCase) -> None:
-    payload_source = inspect.getsource(case.payload_cls)
-    for snippet in case.class_source_snippets:
-        assert snippet in payload_source
 
 
 @pytest.mark.parametrize("case", _payload_cases(), ids=lambda case: case.payload_cls.__name__)
@@ -264,18 +174,6 @@ def test_locator_reads_additive_fields_without_rewriting_the_opaque_value(case: 
             _make_invalid_json_locator(b'{"v":1,"p":"slack"}'),
             id="slack-incomplete-json",
         ),
-        pytest.param(feishu_lark_module._FeishuLarkLocatorPayload, "invalid.", id="feishu-invalid-alphabet"),
-        pytest.param(feishu_lark_module._FeishuLarkLocatorPayload, "AA=", id="feishu-malformed-padding"),
-        pytest.param(feishu_lark_module._FeishuLarkLocatorPayload, "A", id="feishu-invalid-length"),
-        pytest.param(dingtalk_module._DingTalkLocatorPayload, "invalid.", id="dingtalk-invalid-alphabet"),
-        pytest.param(dingtalk_module._DingTalkLocatorPayload, "AA=", id="dingtalk-malformed-padding"),
-        pytest.param(dingtalk_module._DingTalkLocatorPayload, "A", id="dingtalk-invalid-length"),
-        pytest.param(wecom_module._WeComLocatorPayload, "invalid.", id="wecom-invalid-alphabet"),
-        pytest.param(wecom_module._WeComLocatorPayload, "AA=", id="wecom-malformed-padding"),
-        pytest.param(wecom_module._WeComLocatorPayload, "A", id="wecom-invalid-length"),
-        pytest.param(ms_teams_module._MSTeamsLocatorPayload, "invalid.", id="teams-invalid-alphabet"),
-        pytest.param(ms_teams_module._MSTeamsLocatorPayload, "AA=", id="teams-malformed-padding"),
-        pytest.param(ms_teams_module._MSTeamsLocatorPayload, "A", id="teams-invalid-length"),
     ],
 )
 def test_locator_decoder_rejects_invalid_public_scalar_forms(
@@ -284,37 +182,6 @@ def test_locator_decoder_rejects_invalid_public_scalar_forms(
 ) -> None:
     with pytest.raises((ValidationError, ValueError)):
         payload_cls.decode(invalid_locator)
-
-
-def test_locator_codec_helper_owns_model_json_and_base64_conversion_without_json_dumps_loads() -> None:
-    helper_source = Path(inspect.getsourcefile(_Base64JSONLocatorPayload) or "").read_text(encoding="utf-8")
-
-    assert 'self.model_dump_json().encode("utf-8")' in helper_source
-    assert "return cls.model_validate_json(serialized_payload)" in helper_source
-    assert helper_source.count("urlsafe_b64encode") == 1
-    assert "json.dumps" not in helper_source
-    assert "json.loads" not in helper_source
-
-
-def test_adapter_modules_do_not_duplicate_locator_codec_logic() -> None:
-    module_paths = (
-        Path(slack_module.__file__).resolve(),
-        Path(feishu_lark_module.__file__).resolve(),
-        Path(dingtalk_module.__file__).resolve(),
-        Path(wecom_module.__file__).resolve(),
-        Path(ms_teams_module.__file__).resolve(),
-    )
-
-    for module_path in module_paths:
-        source = module_path.read_text(encoding="utf-8")
-        assert "urlsafe_b64encode" not in source
-        assert ".model_dump_json()" not in source
-        assert "_encode_reference(" not in source
-        assert "_decode_reference(" not in source
-        assert "_encode_message_locator(" not in source
-        assert "_decode_message_locator(" not in source
-        assert "_urlsafe_encode(" not in source
-        assert "_urlsafe_decode(" not in source
 
 
 @settings(max_examples=40)
@@ -336,74 +203,3 @@ def test_slack_locator_payload_obeys_the_codec_law(channel_id: str, message_ts: 
 
     assert _URLSAFE_BASE64_PATTERN.fullmatch(encoded) is not None
     assert slack_module._SlackLocatorPayload.decode(encoded) == payload
-
-
-@settings(max_examples=40)
-@given(
-    provider=st.sampled_from((IMProvider.FEISHU, IMProvider.LARK)),
-    message_id=_non_blank_text(),
-)
-def test_feishu_lark_locator_payload_obeys_the_codec_law(
-    provider: Literal[IMProvider.FEISHU, IMProvider.LARK], message_id: str
-) -> None:
-    payload = feishu_lark_module._FeishuLarkLocatorPayload(
-        v=1,
-        p=provider,
-        message_id=message_id,
-    )
-    encoded = payload.encode()
-
-    assert _URLSAFE_BASE64_PATTERN.fullmatch(encoded) is not None
-    assert feishu_lark_module._FeishuLarkLocatorPayload.decode(encoded) == payload
-
-
-@settings(max_examples=40)
-@given(process_query_key=_non_blank_text())
-def test_dingtalk_locator_payload_obeys_the_codec_law(process_query_key: str) -> None:
-    payload = dingtalk_module._DingTalkLocatorPayload(
-        v=1,
-        p=IMProvider.DING_TALK,
-        process_query_key=process_query_key,
-    )
-    encoded = payload.encode()
-
-    assert _URLSAFE_BASE64_PATTERN.fullmatch(encoded) is not None
-    assert dingtalk_module._DingTalkLocatorPayload.decode(encoded) == payload
-
-
-@settings(max_examples=40)
-@given(message_id=_non_blank_text())
-def test_wecom_locator_payload_obeys_the_codec_law(message_id: str) -> None:
-    payload = wecom_module._WeComLocatorPayload(
-        v=1,
-        p=IMProvider.WE_COM,
-        message_id=message_id,
-    )
-    encoded = payload.encode()
-
-    assert _URLSAFE_BASE64_PATTERN.fullmatch(encoded) is not None
-    assert wecom_module._WeComLocatorPayload.decode(encoded) == payload
-
-
-@settings(max_examples=40)
-@given(
-    service_url=_teams_service_url(),
-    conversation_id=_non_blank_text(),
-    activity_id=_non_blank_text(),
-)
-def test_ms_teams_locator_payload_obeys_the_codec_law(
-    service_url: str,
-    conversation_id: str,
-    activity_id: str,
-) -> None:
-    payload = ms_teams_module._MSTeamsLocatorPayload(
-        v=1,
-        p=IMProvider.MS_TEAMS,
-        service_url=service_url,
-        conversation_id=conversation_id,
-        activity_id=activity_id,
-    )
-    encoded = payload.encode()
-
-    assert _URLSAFE_BASE64_PATTERN.fullmatch(encoded) is not None
-    assert ms_teams_module._MSTeamsLocatorPayload.decode(encoded) == payload

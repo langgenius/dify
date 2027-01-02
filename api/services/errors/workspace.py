@@ -37,6 +37,10 @@ class WorkspaceNotFoundError(WorkspaceApplicationError):
     pass
 
 
+class WorkspaceIDConflictError(WorkspaceApplicationError):
+    pass
+
+
 class WorkspaceArchivedError(WorkspaceApplicationError):
     pass
 

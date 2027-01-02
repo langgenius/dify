@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import threading
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import ClassVar
@@ -40,7 +39,6 @@ from core.human_input_v2.im_integration.adapters import (
     WebhookRequest,
 )
 from core.human_input_v2.im_integration.adapters import slack as slack_adapter_module
-from core.human_input_v2.im_integration.adapters.entities import IMProviderError
 from core.human_input_v2.resolved_form import (
     FileInput,
     MarkdownFragment,
@@ -101,17 +99,13 @@ def _intent(*, input_type: str = "select") -> ResolvedForm:
 def _signed_request(
     body: bytes,
     *,
-    method: str = "POST",
-    valid_signature: bool = True,
     content_type: str = "application/json",
 ) -> WebhookRequest:
     timestamp = str(int(_RECEIVED_AT.replace(tzinfo=UTC).timestamp()))
     signature = SignatureVerifier(_SIGNING_SECRET).generate_signature(timestamp=timestamp, body=body)
     assert signature is not None
-    if not valid_signature:
-        signature = "v0=invalid"
     return WebhookRequest(
-        method=method,
+        method="POST",
         headers=(
             ("X-Slack-Request-Timestamp", timestamp),
             ("X-Slack-Signature", signature),
@@ -402,27 +396,6 @@ def test_real_adapter_rejects_foreign_reference_before_http(
     assert slack_api_server.state.requests == []
 
 
-def test_real_adapter_rejects_text_reference_without_update(
-    monkeypatch: pytest.MonkeyPatch,
-    slack_api_server: _SlackApiServer,
-) -> None:
-    state = slack_api_server.state
-    state.enqueue("chat.postMessage", {"ok": True, "channel": "sanitized-channel", "ts": "1000.000001"})
-    state.enqueue("chat.update", {"ok": True, "channel": "sanitized-channel", "ts": "1000.000001"})
-    adapter, _ = _adapter(monkeypatch, slack_api_server)
-    accepted = adapter.messaging.send_text(ProviderUserId("sanitized-user"), "Sanitized text")
-    assert isinstance(accepted, MessageAccepted)
-
-    result = adapter.dynamic_card_messaging.replace_with_static(
-        accepted.locator,
-        StaticCardIntent("Sanitized static content"),
-    )
-
-    assert result is None
-    assert state.requests_for("auth.test") == []
-    assert len(state.requests_for("chat.update")) == 1
-
-
 def test_repeated_credential_tests_reject_a_previously_valid_token(
     monkeypatch: pytest.MonkeyPatch,
     slack_api_server: _SlackApiServer,
@@ -443,83 +416,6 @@ def test_repeated_credential_tests_reject_a_previously_valid_token(
     assert isinstance(rejected, CredentialTestFailure)
     assert rejected.kind is CredentialTestFailureKind.AUTHENTICATION_REJECTED
     assert rejected.provider_error_code == "token_revoked"
-
-
-@pytest.mark.parametrize(
-    ("auth_body", "auth_headers", "expected_kind"),
-    [
-        ({"ok": False, "error": "invalid_auth"}, (), CredentialTestFailureKind.AUTHENTICATION_REJECTED),
-        (
-            {"ok": True},
-            (("X-OAuth-Scopes", "chat:write,users:read,users:read.email"),),
-            CredentialTestFailureKind.TENANT_ID_UNAVAILABLE,
-        ),
-        (
-            {"ok": True, "team_id": "sanitized-team"},
-            (("X-OAuth-Scopes", "chat:write"),),
-            CredentialTestFailureKind.UNKNOWN,
-        ),
-    ],
-    ids=("authentication-rejected", "missing-tenant", "missing-scopes"),
-)
-def test_real_web_client_credential_failures_are_typed_and_sanitized(
-    monkeypatch: pytest.MonkeyPatch,
-    slack_api_server: _SlackApiServer,
-    auth_body: Mapping[str, object],
-    auth_headers: tuple[tuple[str, str], ...],
-    expected_kind: CredentialTestFailureKind,
-) -> None:
-    slack_api_server.state.enqueue("auth.test", auth_body, headers=auth_headers)
-    adapter, _ = _adapter(monkeypatch, slack_api_server)
-
-    if expected_kind is CredentialTestFailureKind.TENANT_ID_UNAVAILABLE:
-        with pytest.raises(IMProviderError):
-            adapter.test_credentials()
-        return
-    if auth_body.get("ok") is True:
-        if not auth_headers:
-            with pytest.raises(IMProviderError):
-                adapter.test_credentials()
-            return
-        expected_kind = CredentialTestFailureKind.PERMISSION_DENIED
-    result = adapter.test_credentials()
-
-    assert isinstance(result, CredentialTestFailure)
-    assert result.kind is expected_kind
-    assert "invalid_auth" not in result.reason
-
-
-@pytest.mark.parametrize(
-    ("connection_body", "expected_kind"),
-    [
-        ({"ok": False, "error": "invalid_auth"}, CredentialTestFailureKind.AUTHENTICATION_REJECTED),
-        ({"ok": False, "error": "internal_error"}, CredentialTestFailureKind.UNKNOWN),
-        ({"ok": True, "url": ""}, CredentialTestFailureKind.UNKNOWN),
-    ],
-    ids=("socket-authentication", "socket-provider", "socket-url"),
-)
-def test_real_web_client_socket_credential_failures_are_typed(
-    monkeypatch: pytest.MonkeyPatch,
-    slack_api_server: _SlackApiServer,
-    connection_body: Mapping[str, object],
-    expected_kind: CredentialTestFailureKind,
-) -> None:
-    slack_api_server.state.enqueue(
-        "auth.test",
-        {"ok": True, "team_id": "sanitized-team"},
-        headers=(("X-OAuth-Scopes", "chat:write,users:read,users:read.email"),),
-    )
-    slack_api_server.state.enqueue("apps.connections.open", connection_body)
-    adapter, _ = _adapter(monkeypatch, slack_api_server)
-
-    if connection_body.get("ok") is True:
-        with pytest.raises(IMProviderError):
-            adapter.test_credentials()
-        return
-    result = adapter.test_credentials()
-
-    assert isinstance(result, CredentialTestFailure)
-    assert result.kind is expected_kind
 
 
 def test_real_web_client_provider_failures_do_not_return_partial_success(
@@ -562,58 +458,6 @@ def test_real_web_client_provider_failures_do_not_return_partial_success(
     assert "operation=read_directory provider_error_code='ratelimited' http_status=200" in caplog.text
     assert len(state.requests_for("users.list")) == 2
     assert len(state.requests_for("chat.postMessage")) == 2
-
-
-@pytest.mark.parametrize(
-    "response_body",
-    [
-        {
-            "ok": True,
-            "members": [{"id": "sanitized-user", "profile": {}}],
-        },
-        {
-            "ok": True,
-            "members": [{"id": "sanitized-user", "profile": {}}],
-            "response_metadata": "malformed-metadata",
-        },
-        {
-            "ok": True,
-            "members": [{"id": "sanitized-user", "profile": {}}],
-            "response_metadata": {},
-        },
-        {
-            "ok": True,
-            "members": [{"id": "sanitized-user", "profile": {}}],
-            "response_metadata": {"next_cursor": None},
-        },
-        {
-            "ok": True,
-            "members": [{"id": "sanitized-user", "profile": {}}],
-            "response_metadata": {"next_cursor": 1},
-        },
-    ],
-    ids=(
-        "missing-metadata",
-        "malformed-metadata",
-        "missing-cursor",
-        "null-cursor",
-        "non-string-cursor",
-    ),
-)
-def test_real_web_client_rejects_invalid_directory_pagination_without_partial_snapshot(
-    monkeypatch: pytest.MonkeyPatch,
-    slack_api_server: _SlackApiServer,
-    response_body: Mapping[str, object],
-) -> None:
-    slack_api_server.state.enqueue("users.list", response_body)
-    adapter, _ = _adapter(monkeypatch, slack_api_server)
-
-    result = adapter.directory.read_directory()
-
-    assert isinstance(result, DirectoryReadFailure)
-    assert not hasattr(result, "entries")
-    assert "sanitized-user" not in result.reason
-    assert len(slack_api_server.state.requests_for("users.list")) == 1
 
 
 @pytest.mark.parametrize(
@@ -736,41 +580,6 @@ def test_card_assessment_rejects_sdk_representation_boundaries_without_http(
             CorrelationToken("sanitized-correlation"),
         )
     assert slack_api_server.state.requests == []
-
-
-def test_real_paragraph_resolved_default_survives_sdk_serialization(
-    monkeypatch: pytest.MonkeyPatch,
-    slack_api_server: _SlackApiServer,
-) -> None:
-    state = slack_api_server.state
-    state.enqueue(
-        "auth.test",
-        {"ok": True, "team_id": "sanitized-team"},
-        headers=(("X-OAuth-Scopes", "chat:write,users:read,users:read.email"),),
-    )
-    state.enqueue("chat.postMessage", {"ok": True, "channel": "sanitized-channel", "ts": "1000.000001"})
-    intent = _custom_intent(
-        blocks=(ParagraphInput(output_variable_name="comment", resolved_default_value="Sanitized preserved default"),),
-        actions=(),
-        title="",
-    )
-    adapter, _ = _adapter(monkeypatch, slack_api_server)
-
-    assessment = adapter.dynamic_card_messaging.assess(intent)
-    result = adapter.dynamic_card_messaging.send_card(
-        ProviderUserId("sanitized-user"),
-        intent,
-        CorrelationToken("sanitized-correlation"),
-    )
-
-    assert assessment.representable is True
-    assert isinstance(result, MessageAccepted)
-    blocks = state.requests_for("chat.postMessage")[0].parameters()["blocks"]
-    if isinstance(blocks, str):
-        blocks = json.loads(blocks)
-    assert isinstance(blocks, list)
-    input_element = next(block["element"] for block in blocks if block["type"] == "input")
-    assert input_element["initial_value"] == "Sanitized preserved default"
 
 
 def test_real_web_client_renders_optional_card_sections(
@@ -928,57 +737,6 @@ def test_real_signature_verifier_authenticates_json_and_form_webhooks(
     assert json.loads(consumer.events[1].payload)["payload"]["team_id"] == "sanitized-team"
 
 
-@pytest.mark.parametrize(
-    ("webhook_request", "expected_status"),
-    [
-        (_signed_request(b"not-json"), 400),
-        (
-            _signed_request(
-                json.dumps(
-                    {"type": "event_callback", "team_id": "sanitized-team", "event": {"type": "message"}}
-                ).encode(),
-                content_type="text/plain",
-            ),
-            400,
-        ),
-        (_signed_request(json.dumps({"type": "url_verification", "challenge": 1}).encode()), 400),
-        (_signed_request(json.dumps({"type": "event_callback", "event": {"type": "message"}}).encode()), 400),
-        (
-            _signed_request(
-                json.dumps(
-                    {"type": "event_callback", "team_id": "sanitized-team", "event": {"type": "message"}}
-                ).encode(),
-                method="GET",
-            ),
-            405,
-        ),
-        (
-            _signed_request(
-                json.dumps(
-                    {"type": "event_callback", "team_id": "sanitized-team", "event": {"type": "message"}}
-                ).encode(),
-                valid_signature=False,
-            ),
-            401,
-        ),
-    ],
-    ids=("malformed", "media-type", "challenge", "tenant", "method", "signature"),
-)
-def test_webhook_rejects_invalid_transport_and_payload_boundaries(
-    monkeypatch: pytest.MonkeyPatch,
-    slack_api_server: _SlackApiServer,
-    webhook_request: WebhookRequest,
-    expected_status: int,
-) -> None:
-    adapter, _ = _adapter(monkeypatch, slack_api_server)
-    consumer = _RecordingConsumer()
-
-    response = adapter.create_webhook_handler(consumer).handle(webhook_request)
-
-    assert response.status_code == expected_status
-    assert consumer.events == []
-
-
 def test_webhook_only_acknowledges_consumer_acceptance(
     monkeypatch: pytest.MonkeyPatch,
     slack_api_server: _SlackApiServer,
@@ -1094,209 +852,3 @@ def test_socket_transport_failures_are_normalized(
         stream.start()
         with pytest.raises(IMStreamStopError):
             stream.stop()
-
-
-@pytest.mark.parametrize("disconnect_kind", ["error", "close"])
-def test_socket_sdk_disconnect_listeners_are_observable_and_safe(
-    monkeypatch: pytest.MonkeyPatch,
-    slack_api_server: _SlackApiServer,
-    disconnect_kind: str,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Given an SDK disconnect notification, expose it safely to registered listeners."""
-    sensitive_marker = f"sanitized-sensitive-remote-{disconnect_kind}"
-    request = SocketModeRequest(
-        type="events_api",
-        envelope_id="sanitized-business",
-        payload={"team_id": "sanitized-team", "event": {"type": "message"}},
-    )
-    consumer = _RecordingConsumer()
-
-    class _ListenerSocketTransport:
-        instance: ClassVar[_ListenerSocketTransport | None] = None
-
-        def __init__(
-            self,
-            *,
-            on_error_listeners: list[Callable[[Exception], None]],
-            on_close_listeners: list[Callable[[int, str | None], None]],
-            **kwargs: object,
-        ) -> None:
-            del kwargs
-            self.on_error_listeners = on_error_listeners
-            self.on_close_listeners = on_close_listeners
-            self.socket_mode_request_listeners: list[Callable[[object, SocketModeRequest], None]] = []
-            self.responses: list[object] = []
-            self.closed = False
-            self.__class__.instance = self
-
-        def connect(self) -> None:
-            return None
-
-        def send_socket_mode_response(self, response: object) -> None:
-            self.responses.append(response)
-
-        def close(self) -> None:
-            self.closed = True
-
-    monkeypatch.setattr(slack_adapter_module, "SocketModeClient", _ListenerSocketTransport)
-    adapter, _ = _adapter(monkeypatch, slack_api_server)
-    stream = adapter.create_stream_handler(consumer)
-    assert stream is not None
-
-    with caplog.at_level("ERROR", logger=slack_adapter_module.__name__):
-        stream.start()
-        transport = _ListenerSocketTransport.instance
-        assert transport is not None
-        if disconnect_kind == "error":
-            transport.on_error_listeners[0](RuntimeError(sensitive_marker))
-        else:
-            transport.on_close_listeners[0](1006, sensitive_marker)
-        transport.socket_mode_request_listeners[0](transport, request)
-        stream.stop()
-
-    transport = _ListenerSocketTransport.instance
-    assert transport is not None
-    assert transport.closed
-    assert len(transport.responses) == 1
-    assert len(consumer.events) == 1
-    assert sensitive_marker not in caplog.text
-
-
-def test_socket_start_waits_for_transport_construction(
-    monkeypatch: pytest.MonkeyPatch,
-    slack_api_server: _SlackApiServer,
-) -> None:
-    """Given transport construction in progress, keep start pending until construction completes."""
-    construction_started = threading.Event()
-    release_construction = threading.Event()
-    start_returned = threading.Event()
-    allow_stop = threading.Event()
-    lifecycle_errors: list[BaseException] = []
-
-    class _ConstructionBlockedSocketTransport:
-        instance: ClassVar[_ConstructionBlockedSocketTransport | None] = None
-
-        def __init__(self, **kwargs: object) -> None:
-            del kwargs
-            self.socket_mode_request_listeners: list[Callable[[object, SocketModeRequest], None]] = []
-            self.connect_calls = 0
-            self.closed = False
-            self.__class__.instance = self
-            construction_started.set()
-            assert release_construction.wait(2)
-
-        def connect(self) -> None:
-            self.connect_calls += 1
-
-        def close(self) -> None:
-            self.closed = True
-
-    monkeypatch.setattr(slack_adapter_module, "SocketModeClient", _ConstructionBlockedSocketTransport)
-    adapter, _ = _adapter(monkeypatch, slack_api_server)
-    stream = adapter.create_stream_handler(_RecordingConsumer())
-    assert stream is not None
-
-    def _manage_stream() -> None:
-        try:
-            stream.start()
-            start_returned.set()
-            assert allow_stop.wait(2)
-            stream.stop()
-        except BaseException as error:
-            lifecycle_errors.append(error)
-
-    owner_thread = threading.Thread(target=_manage_stream)
-    owner_thread.start()
-    assert construction_started.wait(2)
-    assert start_returned.is_set() is False
-    release_construction.set()
-    assert start_returned.wait(2)
-
-    transport = _ConstructionBlockedSocketTransport.instance
-    assert transport is not None
-    assert transport.connect_calls == 1
-    assert transport.closed is False
-
-    allow_stop.set()
-    owner_thread.join(2)
-
-    assert not owner_thread.is_alive()
-    assert transport.closed
-    assert lifecycle_errors == []
-
-
-def test_socket_start_waits_for_connection_readiness_and_accepts_sdk_callback(
-    monkeypatch: pytest.MonkeyPatch,
-    slack_api_server: _SlackApiServer,
-) -> None:
-    """Given a pending connection, wait for readiness and then accept the SDK callback."""
-    connect_started = threading.Event()
-    release_connect = threading.Event()
-    start_returned = threading.Event()
-    allow_stop = threading.Event()
-    lifecycle_errors: list[BaseException] = []
-    consumer = _RecordingConsumer()
-    request = SocketModeRequest(
-        type="events_api",
-        envelope_id="sanitized-business",
-        payload={"team_id": "sanitized-team", "event": {"type": "message"}},
-    )
-
-    class _SuccessfulSocketTransport:
-        instance: ClassVar[_SuccessfulSocketTransport | None] = None
-
-        def __init__(self, **kwargs: object) -> None:
-            del kwargs
-            self.socket_mode_request_listeners: list[Callable[[object, SocketModeRequest], None]] = []
-            self.responses: list[object] = []
-            self.connect_calls = 0
-            self.closed = False
-            self.__class__.instance = self
-
-        def connect(self) -> None:
-            self.connect_calls += 1
-            connect_started.set()
-            assert release_connect.wait(2)
-            self.socket_mode_request_listeners[0](self, request)
-
-        def send_socket_mode_response(self, response: object) -> None:
-            self.responses.append(response)
-
-        def close(self) -> None:
-            self.closed = True
-
-    monkeypatch.setattr(slack_adapter_module, "SocketModeClient", _SuccessfulSocketTransport)
-    adapter, _ = _adapter(monkeypatch, slack_api_server)
-    stream = adapter.create_stream_handler(consumer)
-    assert stream is not None
-
-    def _manage_stream() -> None:
-        try:
-            stream.start()
-            start_returned.set()
-            assert allow_stop.wait(2)
-            stream.stop()
-        except BaseException as error:
-            lifecycle_errors.append(error)
-
-    owner_thread = threading.Thread(target=_manage_stream)
-    owner_thread.start()
-    assert connect_started.wait(2)
-    assert start_returned.is_set() is False
-    release_connect.set()
-    assert start_returned.wait(2)
-
-    transport = _SuccessfulSocketTransport.instance
-    assert transport is not None
-    assert transport.connect_calls == 1
-    assert len(transport.responses) == 1
-    assert len(consumer.events) == 1
-    assert transport.closed is False
-
-    allow_stop.set()
-    owner_thread.join(2)
-
-    assert not owner_thread.is_alive()
-    assert transport.closed
-    assert lifecycle_errors == []

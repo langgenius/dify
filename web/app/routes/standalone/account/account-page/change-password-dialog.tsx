@@ -1,0 +1,52 @@
+import type { AccountPasswordPayload } from '@dify/contracts/api/console/account/types.gen'
+import type { DialogActions } from '@langgenius/dify-ui/dialog'
+import { Button } from '@langgenius/dify-ui/button'
+import { Dialog, DialogContent, DialogTrigger } from '@langgenius/dify-ui/dialog'
+import { useMutation } from '@tanstack/react-query'
+import { useRef } from 'react'
+import { useTranslation } from 'react-i18next'
+import { ChangePasswordForm } from '@/app/components/account/change-password-form'
+import { toast } from '@/app/notifications'
+import { reportRequestError } from '@/app/query-error-toast'
+import { consoleQuery } from '@/service/console'
+
+export function ChangePasswordDialog({ isPasswordSet }: { isPasswordSet: boolean }) {
+  const { t } = useTranslation(['common', 'accountSettings'])
+  const actionsRef = useRef<DialogActions>(null)
+  const updatePassword = useMutation(consoleQuery.account.password.post.mutationOptions())
+
+  const handleSave = async (password: AccountPasswordPayload) => {
+    try {
+      await updatePassword.mutateAsync({ body: password })
+      toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
+      actionsRef.current?.close()
+    } catch (error) {
+      // Silent for a failure the mutation cache already reported.
+      reportRequestError(error)
+    }
+  }
+
+  return (
+    <Dialog
+      actionsRef={actionsRef}
+      disablePointerDismissal
+      onOpenChange={(open, details) => {
+        if (!open && updatePassword.isPending && details.reason !== 'imperative-action')
+          details.cancel()
+      }}
+    >
+      <DialogTrigger render={<Button />}>
+        {isPasswordSet
+          ? t(($) => $['account.resetPassword'], { ns: 'accountSettings' })
+          : t(($) => $['account.setPassword'], { ns: 'accountSettings' })}
+      </DialogTrigger>
+      <DialogContent className="w-105">
+        <ChangePasswordForm
+          isPasswordSet={isPasswordSet}
+          isPending={updatePassword.isPending}
+          onSave={handleSave}
+        />
+      </DialogContent>
+    </Dialog>
+  )
+}

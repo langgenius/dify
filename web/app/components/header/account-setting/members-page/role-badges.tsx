@@ -1,5 +1,3 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { memo } from 'react'
 
@@ -28,7 +26,7 @@ type RoleBadgesProps = {
   className?: string
 }
 
-export const RoleBadges = memo(({ roleNames, max = 2, className }: RoleBadgesProps) => {
+export const RoleBadges = ({ roleNames, max = 2, className }: RoleBadgesProps) => {
   const visible = roleNames.slice(0, max)
   const overflow = roleNames.slice(max)
 
@@ -44,4 +42,4 @@ export const RoleBadges = memo(({ roleNames, max = 2, className }: RoleBadgesPro
       )}
     </span>
   )
-})
+}

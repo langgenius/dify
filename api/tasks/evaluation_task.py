@@ -196,6 +196,7 @@ def _evaluate_with_customized_workflow(
                     streaming=False,
                     call_depth=0,
                     task_id=task_id_factory(idx) if task_id_factory is not None else None,
+                    allow_human_input=False,
                 ),
             )
 

@@ -1,12 +1,13 @@
 import type { ConvertToWorkflowPayload } from '@dify/contracts/api/console/apps/types.gen'
 import type { SwitchAppSource } from './index'
-import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { toast } from '@/app/notifications'
-import { systemFeaturesQueryOptions } from '@/features/system-features/client'
-import { useRouter } from '@/next/navigation'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
-import { getRedirection } from '@/utils/app-redirection'
+import { getRedirectionPath } from '@/utils/app-redirection'
 import { getErrorMessage } from '@/utils/error-message'
 
 type SwitchAppVariables = {
@@ -17,11 +18,8 @@ type SwitchAppVariables = {
 
 export function useSwitchAppMutation() {
   const { t } = useTranslation(['app'])
-  const { push, replace } = useRouter()
-  const { data: isRbacEnabled } = useSuspenseQuery({
-    ...systemFeaturesQueryOptions(),
-    select: (data) => data.rbac_enabled,
-  })
+  const navigate = useNavigate()
+  const permissionContext = useAtomValue(permissionContextAtom)
   const conversion = useMutation(
     consoleQuery.apps.byAppId.convertToWorkflow.post.mutationOptions({
       meta: { errorToast: false },
@@ -53,15 +51,15 @@ export function useSwitchAppMutation() {
           onSuccess: ({ new_app_id, permission_keys }) => {
             const finish = (removed: boolean) => {
               onSuccess()
-              getRedirection(
+              const path = getRedirectionPath(
                 {
                   id: new_app_id,
                   mode: sourceApp.mode === 'completion' ? 'workflow' : 'advanced-chat',
                   permission_keys,
                 },
-                removed ? replace : push,
-                { isRbacEnabled },
+                permissionContext,
               )
+              void navigate(path, { replace: removed })
             }
             if (!removeOriginal) {
               finish(false)

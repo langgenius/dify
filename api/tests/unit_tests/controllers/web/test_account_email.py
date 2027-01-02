@@ -49,8 +49,17 @@ def account_config(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.fixture(scope="module")
+def _web_email_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
+    app.register_blueprint(bp)
+    return app
+
+
 @pytest.fixture
 def client(
+    _web_email_app: Flask,
     account_application_services: ApplicationServices,
     sqlite_session_factory: sessionmaker[Session],
     transports: AccountEmailTransports,
@@ -74,10 +83,7 @@ def client(
     )
     monkeypatch.setattr(console_account, "application_services", lambda: services)
     monkeypatch.setattr(account_admission, "application_services", lambda: services)
-    app = Flask(__name__)
-    app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)
-    app.register_blueprint(bp)
-    with app.test_client() as client:
+    with _web_email_app.test_client() as client:
         client.set_cookie(COOKIE_NAME_WEBAPP_ACCESS_TOKEN, PassportService().issue(webapp_login_claims()))
         client.environ_base["HTTP_ORIGIN"] = "http://localhost"
         yield client

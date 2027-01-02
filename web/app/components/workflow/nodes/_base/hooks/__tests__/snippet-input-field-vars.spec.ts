@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { Node } from '@/app/components/workflow/types'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { appendSnippetInputFieldVars } from '../snippet-input-field-vars'

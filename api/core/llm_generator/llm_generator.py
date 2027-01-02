@@ -2,7 +2,7 @@ import json
 import logging
 import re
 from collections.abc import Sequence
-from typing import Any, Literal, Protocol, TypedDict, cast
+from typing import Any, Protocol, TypedDict, cast
 
 import json_repair
 from dify_trace_sdk.emitter import TraceScope
@@ -30,7 +30,6 @@ from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from core.telemetry import PromptGenerationEvent, TelemetryContext
 from core.telemetry import emit as telemetry_emit
 from core.workflow.generator.types import WorkflowGraphMode
-from extensions.ext_database import db
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowNodeExecutionMetadataKey
 from graphon.model_runtime.entities.llm_entities import LLMResult
@@ -88,45 +87,6 @@ _SUGGESTION_SYSTEM_PROMPT = (
 )
 
 
-# ── Workflow instruction-improvement tuning ─────────────────────────────
-# "Add missing details": expand a short build prompt into one that states what
-# the builder would otherwise have to ask about. Pre-model-pick like
-# suggestions, so it degrades to "no change" rather than an error.
-_IMPROVE_MAX_TOKENS = 1024
-# Low but not zero: the rewrite must stay faithful to the user's request while
-# still phrasing the parts they left unsaid.
-_IMPROVE_TEMPERATURE = 0.4
-
-_IMPROVE_SYSTEM_PROMPT = (
-    "You help a user describe the Dify app they want built. Rewrite their instruction so it "
-    "states what a builder would otherwise have to ask about: what starts the app and what the "
-    "user supplies, the steps to perform, the rules or thresholds that decide between outcomes, "
-    "what the app produces and where it goes, and what to do when a step fails.\n"
-    "Rules:\n"
-    "- Keep the user's intent. Never drop or contradict a concrete value they gave "
-    "(amounts, names, systems, thresholds).\n"
-    "- Add only detail that plainly follows from what they asked for. Do not invent business "
-    "policies, integrations, or data their request does not imply.\n"
-    "- Write in the same language as the instruction.\n"
-    "- Keep it to one paragraph of at most 120 words. This is a build prompt, not a specification.\n"
-    "- Do not ask questions, and add no headings, lists, markdown, or preamble.\n"
-    "Reply with ONLY the rewritten instruction."
-)
-
-
-def _clean_improved_instruction(text: str) -> str:
-    """Strip the wrappers a model adds around what should be plain text.
-
-    A fenced block is the common one; surrounding quotes are next. Returns ""
-    when nothing survives, which the caller reads as "no improvement".
-    """
-    cleaned = text.strip()
-    fence = re.match(r"^```[a-zA-Z]*\n(.*?)\n?```$", cleaned, re.DOTALL)
-    if fence:
-        cleaned = fence.group(1)
-    return cleaned.strip().strip("\"'").strip()
-
-
 def _parse_string_list(text: str) -> list[str]:
     """Extract a JSON array of strings from a (possibly noisy) LLM response.
 
@@ -168,6 +128,16 @@ class CodeGenerateResultDict(TypedDict):
 class StructuredOutputResultDict(TypedDict):
     output: str
     error: str
+
+
+class WorkflowInstructionSuggestionsCall(TypedDict):
+    """Validated inputs passed from the Console route to suggestion generation."""
+
+    tenant_id: str
+    session: Session
+    mode: WorkflowGraphMode
+    language: str | None
+    count: int
 
 
 class LLMGenerator:
@@ -296,32 +266,39 @@ class LLMGenerator:
         cls,
         tenant_id: str,
         *,
-        mode: Literal["workflow", "advanced-chat"],
+        session: Session,
+        mode: WorkflowGraphMode,
         language: str | None = None,
         count: int = 4,
+        model_instance: ModelInstance | None = None,
     ) -> list[str]:
         """Propose short, buildable example instructions for the workflow generator.
 
         Runs BEFORE the user picks a model, so it uses the tenant's DEFAULT LLM
-        only. Suggestions are a soft enhancement, never a blocker: every failure
-        path (no default model, KB / tool lookup error, LLM error, unparseable
-        output) is swallowed and surfaced as an empty list — a valid result the
-        caller renders as "no suggestions". This method NEVER raises.
+        only. `session` must be scoped to `tenant_id`; a supplied model instance
+        must already be resolved for that tenant. When omitted, the tenant's default
+        model is resolved here. Suggestions are a soft enhancement, never a blocker:
+        every failure path (no default model, KB / tool lookup error, LLM error,
+        unparseable output) is swallowed and surfaced as an empty list. The method
+        never raises and returns parsed suggestions or an empty list on failure.
         """
         count = max(_SUGGESTION_MIN_COUNT, min(count, _SUGGESTION_MAX_COUNT))
 
         try:
-            model_instance = ModelManager.for_tenant(tenant_id=tenant_id).get_default_model_instance(
-                tenant_id=tenant_id,
-                model_type=ModelType.LLM,
-            )
+            if model_instance is None:
+                model_instance = ModelManager.for_tenant(tenant_id=tenant_id).get_default_model_instance(
+                    tenant_id=tenant_id,
+                    model_type=ModelType.LLM,
+                )
         except Exception:
             logger.info("Workflow instruction suggestions: no default model for tenant %s", tenant_id)
             return []
 
-        context_block = cls._build_suggestion_context(tenant_id)
+        context_block = cls._build_suggestion_context(tenant_id, session=session)
         app_type_label = (
-            "Workflow — single-shot automation" if mode == "workflow" else "Chatflow — conversational multi-turn"
+            "Workflow — single-shot automation"
+            if mode == WorkflowGraphMode.WORKFLOW
+            else "Chatflow — conversational multi-turn"
         )
 
         user_lines = [
@@ -367,85 +344,20 @@ class LLMGenerator:
                 break
         return cleaned
 
-    @classmethod
-    def improve_workflow_instruction(
-        cls,
-        tenant_id: str,
-        *,
-        instruction: str,
-        mode: WorkflowGraphMode = WorkflowGraphMode.WORKFLOW,
-        language: str | None = None,
-    ) -> str:
-        """Expand a build instruction with the details it leaves unstated.
-
-        Backs the composer's "Add missing details" action, which runs BEFORE an
-        app exists and before the user picks a model -- so it is tenant-scoped
-        and uses the tenant's DEFAULT LLM. Like suggestions it is a soft
-        enhancement: every failure path (no default model, LLM error, empty or
-        echoed output) returns "" meaning "no improvement", and the caller keeps
-        the user's own text. This method NEVER raises.
-
-        Deliberately NOT grounded in the tenant's tools or knowledge bases.
-        Naming specific tools here would prejudice the workflow generator's own
-        tool router, which selects from the full installed catalogue at build
-        time against the instruction it is actually given.
-        """
-        original = instruction.strip()
-        if not original:
-            return ""
-
-        try:
-            model_instance = ModelManager.for_tenant(tenant_id=tenant_id).get_default_model_instance(
-                tenant_id=tenant_id,
-                model_type=ModelType.LLM,
-            )
-        except Exception:
-            logger.info("Workflow instruction improvement: no default model for tenant %s", tenant_id)
-            return ""
-
-        app_type_label = (
-            "Workflow -- single-shot automation" if mode == "workflow" else "Chatflow -- conversational multi-turn"
-        )
-        user_lines = [f"App type: {app_type_label}", f"Instruction:\n{original}"]
-        if language:
-            user_lines.append(f"Write the rewritten instruction in this language: {language}.")
-
-        prompt_messages: list[PromptMessage] = [
-            SystemPromptMessage(content=_IMPROVE_SYSTEM_PROMPT),
-            UserPromptMessage(content="\n\n".join(user_lines)),
-        ]
-
-        try:
-            response: LLMResult = model_instance.invoke_llm(
-                prompt_messages=prompt_messages,
-                model_parameters={"max_tokens": _IMPROVE_MAX_TOKENS, "temperature": _IMPROVE_TEMPERATURE},
-                stream=False,
-            )
-        except Exception:
-            logger.exception("Workflow instruction improvement: LLM invocation failed")
-            return ""
-
-        improved = _clean_improved_instruction(response.message.get_text_content() or "")
-        # An echo, or a rewrite that lost ground, is not an improvement -- say
-        # "no change" rather than churning the user's text for nothing.
-        if not improved or improved == original or len(improved) < len(original):
-            return ""
-        return improved
-
     @staticmethod
-    def _build_suggestion_context(tenant_id: str) -> str:
-        """Assemble an optional grounding block naming the tenant's KBs and tools.
+    def _build_suggestion_context(tenant_id: str, *, session: Session) -> str:
+        """Assemble optional grounding context from the supplied database session.
 
-        Best-effort: each section is isolated in its own try/except so a failure
-        enumerating one (DB hiccup, plugin daemon down) never blocks the other
-        or the suggestion call itself. Returns "" when nothing is available.
+        Precondition: session is the database session for this tenant lookup.
+        Postcondition: returns available context, or an empty string if unavailable;
+        failures in either optional section are isolated from the other section.
         """
         sections: list[str] = []
 
         try:
             from models.dataset import Dataset
 
-            names = db.session.scalars(
+            names = session.scalars(
                 select(Dataset.name)
                 .where(Dataset.tenant_id == tenant_id)
                 .order_by(Dataset.created_at.desc())

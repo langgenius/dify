@@ -13,11 +13,11 @@ from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now, utc_now
 from libs.helper import RateLimiter
 from libs.oauth import GitHubOAuth, GoogleOAuth
-from libs.oauth_bearer import invalidate_oauth_token_cache
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
-from repositories.oauth_access_token_repository import SQLAlchemyOAuthAccessTokenRepository
+from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
+from repositories.oauth.token_cache import invalidate_oauth_token_cache
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.account.adapters import (
     AccountIdentityGateway,
@@ -234,7 +234,7 @@ def build_account_services(
         access=AccountAccessService(
             accounts=accounts,
             workspaces=workspace_repository,
-            sessions=SQLAlchemyOAuthAccessTokenRepository(session_factory=database_client),
+            sessions=SQLAlchemyOAuthAccessTokenRepository(session_factory=database_client, redis_client=redis),
             invalidate_token_cache=partial(invalidate_oauth_token_cache, redis),
             now=utc_now,
         ),

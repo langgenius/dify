@@ -1,31 +1,18 @@
-"""
-Integration tests for AudioService.transcript_tts message-ID path.
-
-Migrated from unit_tests/services/test_audio_service.py, replacing
-db.session.get mock patches with real Message rows persisted in PostgreSQL.
-
-Covers:
-- transcript_tts with valid message_id that resolves to a real Message
-- transcript_tts returns None for invalid (non-UUID) message_id
-- transcript_tts returns None when message_id is a valid UUID but no row exists
-- transcript_tts returns None when message exists but has an empty answer
-"""
+"""Verify scoped speech message reads against PostgreSQL."""
 
 from collections.abc import Generator
 from decimal import Decimal
-from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from models.account import TenantAccountJoin
-from models.enums import ConversationFromSource, MessageStatus
+from models.enums import ConversationFromSource, ConversationStatus, InvokeFrom, MessageStatus
 from models.model import App, AppMode, Conversation, Message
-from services.app_ref_service import AppRef, MessageRef
-from services.audio_service import AudioService
+from repositories.app.audio import speech_source
+from services.entities.message_entities import MessageAccount
 from tests.e2e_tests.containers.controllers.console.helpers import (
     create_console_account_and_tenant,
     create_console_app,
@@ -47,8 +34,8 @@ def _create_conversation(db_session: Session, app: App, account_id: str) -> Conv
         introduction="",
         system_instruction="",
         system_instruction_tokens=0,
-        status="normal",
-        invoke_from=InvokeFrom.WEB_APP.value,
+        status=ConversationStatus.NORMAL,
+        invoke_from=InvokeFrom.WEB_APP,
         from_source=ConversationFromSource.CONSOLE,
         from_end_user_id=None,
         from_account_id=account_id,
@@ -67,7 +54,7 @@ def _create_message(
     account_id: str,
     *,
     answer: str = "Message answer text",
-    status: MessageStatus | str = MessageStatus.NORMAL,
+    status: MessageStatus = MessageStatus.NORMAL,
 ) -> Message:
     """Create a Message row via flush() so the rollback-based teardown can remove it."""
     message = Message(
@@ -91,7 +78,7 @@ def _create_message(
         total_price=Decimal(0),
         currency="USD",
         status=status,
-        invoke_from=InvokeFrom.WEB_APP.value,
+        invoke_from=InvokeFrom.WEB_APP,
         from_source=ConversationFromSource.CONSOLE,
         from_end_user_id=None,
         from_account_id=account_id,
@@ -101,8 +88,8 @@ def _create_message(
     return message
 
 
-class TestAudioServiceTranscriptTTSMessageLookup:
-    """Integration tests for AudioService.transcript_tts message-ID lookup via real DB."""
+class TestSpeechMessageLookup:
+    """The caller owns the short read session."""
 
     @pytest.fixture(autouse=True)
     def _setup_cleanup(self, db_session_with_containers: Session) -> Generator[None]:
@@ -139,94 +126,13 @@ class TestAudioServiceTranscriptTTSMessageLookup:
         self._committed_rows.extend([account, tenant])
         return app, account.id, tenant.id
 
-    def test_transcript_tts_with_message_id_success(self, db_session_with_containers: Session) -> None:
-        """transcript_tts invokes TTS with the message answer when message_id resolves to a real row."""
-        app, account_id, _ = self._setup_app_and_account(db_session_with_containers)
-        conversation = _create_conversation(db_session_with_containers, app, account_id)
-        message = _create_message(
-            db_session_with_containers,
-            app,
-            conversation,
-            account_id,
-            answer="Hello from message",
-        )
-
-        mock_model_instance = MagicMock()
-        mock_model_instance.invoke_tts.return_value = b"audio from message"
-        mock_model_manager = MagicMock()
-        mock_model_manager.get_default_model_instance.return_value = mock_model_instance
-
-        with patch("services.audio_provider_gateway.ModelManager.for_tenant", return_value=mock_model_manager):
-            result = AudioService.transcript_tts(
-                app_model=app,
-                session=db_session_with_containers,
-                message_ref=MessageRef(
-                    app=AppRef(tenant_id=app.tenant_id, app_id=app.id),
-                    message_id=message.id,
-                    account_id=account_id,
-                ),
-                voice="en-US-Neural",
-            )
-
-        assert result is not None
-        assert result.content_type == "audio/mpeg"
-        assert result.get_data() == b"audio from message"
-        mock_model_instance.invoke_tts.assert_called_once_with(
-            content_text="Hello from message",
-            voice="en-US-Neural",
-        )
-
-    def test_transcript_tts_returns_none_for_invalid_message_id(self, db_session_with_containers: Session) -> None:
-        """transcript_tts returns None immediately when message_id is not a valid UUID."""
-        app, _, _ = self._setup_app_and_account(db_session_with_containers)
-
-        result = AudioService.transcript_tts(
-            app_model=app,
-            session=db_session_with_containers,
-            message_ref=MessageRef(
-                app=AppRef(tenant_id=app.tenant_id, app_id=app.id),
-                message_id="invalid-uuid",
-            ),
-        )
-
-        assert result is None
-
-    def test_transcript_tts_returns_none_for_nonexistent_message(self, db_session_with_containers: Session) -> None:
-        """transcript_tts returns None when message_id is a valid UUID but no Message row exists."""
-        app, _, _ = self._setup_app_and_account(db_session_with_containers)
-
-        result = AudioService.transcript_tts(
-            app_model=app,
-            session=db_session_with_containers,
-            message_ref=MessageRef(
-                app=AppRef(tenant_id=app.tenant_id, app_id=app.id),
-                message_id=str(uuid4()),
-            ),
-        )
-
-        assert result is None
-
-    def test_transcript_tts_returns_none_for_empty_message_answer(self, db_session_with_containers: Session) -> None:
-        """transcript_tts returns None when the resolved message has an empty answer."""
-        app, account_id, _ = self._setup_app_and_account(db_session_with_containers)
-        conversation = _create_conversation(db_session_with_containers, app, account_id)
-        message = _create_message(
-            db_session_with_containers,
-            app,
-            conversation,
-            account_id,
-            answer="",
-            status=MessageStatus.NORMAL,
-        )
-
-        result = AudioService.transcript_tts(
-            app_model=app,
-            session=db_session_with_containers,
-            message_ref=MessageRef(
-                app=AppRef(tenant_id=app.tenant_id, app_id=app.id),
-                message_id=message.id,
-                account_id=account_id,
-            ),
-        )
-
-        assert result is None
+    @pytest.mark.parametrize("case", ["owned", "invalid", "missing", "empty", "deleted"])
+    def test_scoped_speech_message(self, db_session_with_containers: Session, case: str) -> None:
+        session = db_session_with_containers
+        app, account_id, _ = self._setup_app_and_account(session)
+        conversation = _create_conversation(session, app, account_id)
+        conversation.is_deleted = case == "deleted"
+        message = _create_message(session, app, conversation, account_id, answer="" if case == "empty" else "Hello")
+        message_id = {"invalid": "invalid-uuid", "missing": str(uuid4())}.get(case, message.id)
+        source = speech_source(session, app=app, actor=MessageAccount(account_id), message_id=message_id)
+        assert source.message_answer == {"owned": "Hello", "empty": ""}.get(case)

@@ -96,14 +96,10 @@ import {
   zWebAppAuthGetGroupSubjectsResponse,
   zWebAppAuthGetWebAppAccessModeQuery,
   zWebAppAuthGetWebAppAccessModeResponse,
-  zWebAppAuthGetWebAppWhitelistSubjectsQuery,
-  zWebAppAuthGetWebAppWhitelistSubjectsResponse,
   zWebAppAuthIsUserAllowedToAccessWebAppQuery,
   zWebAppAuthIsUserAllowedToAccessWebAppResponse,
   zWebAppAuthSearchForWhilteListCandidatesQuery,
   zWebAppAuthSearchForWhilteListCandidatesResponse,
-  zWebAppAuthUpdateWebAppWhitelistSubjectsBody,
-  zWebAppAuthUpdateWebAppWhitelistSubjectsResponse,
 } from './zod.gen.ts'
 
 export const listAppInstanceSummaries = oc
@@ -649,17 +645,6 @@ export const getWebAppAccessMode = oc
   .input(z.object({ query: zWebAppAuthGetWebAppAccessModeQuery.optional() }).optional())
   .output(zWebAppAuthGetWebAppAccessModeResponse)
 
-export const updateWebAppWhitelistSubjects = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'POST',
-    operationId: 'WebAppAuth_UpdateWebAppWhitelistSubjects',
-    path: '/enterprise/webapp/app/access-mode',
-    tags: ['WebAppAuth'],
-  })
-  .input(z.object({ body: zWebAppAuthUpdateWebAppWhitelistSubjectsBody }))
-  .output(zWebAppAuthUpdateWebAppWhitelistSubjectsResponse)
-
 export const searchForWhilteListCandidates = oc
   .route({
     inputStructure: 'detailed',
@@ -670,17 +655,6 @@ export const searchForWhilteListCandidates = oc
   })
   .input(z.object({ query: zWebAppAuthSearchForWhilteListCandidatesQuery.optional() }).optional())
   .output(zWebAppAuthSearchForWhilteListCandidatesResponse)
-
-export const getWebAppWhitelistSubjects = oc
-  .route({
-    inputStructure: 'detailed',
-    method: 'GET',
-    operationId: 'WebAppAuth_GetWebAppWhitelistSubjects',
-    path: '/enterprise/webapp/app/subjects',
-    tags: ['WebAppAuth'],
-  })
-  .input(z.object({ query: zWebAppAuthGetWebAppWhitelistSubjectsQuery.optional() }).optional())
-  .output(zWebAppAuthGetWebAppWhitelistSubjectsResponse)
 
 export const getGroupSubjects = oc
   .route({
@@ -706,9 +680,7 @@ export const isUserAllowedToAccessWebApp = oc
 
 export const webAppAuth = {
   getWebAppAccessMode,
-  updateWebAppWhitelistSubjects,
   searchForWhilteListCandidates,
-  getWebAppWhitelistSubjects,
   getGroupSubjects,
   isUserAllowedToAccessWebApp,
 }

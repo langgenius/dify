@@ -92,7 +92,9 @@ def test_email_opt_in_can_be_canceled_while_pending_and_set_after_ready(
     assert export.dispatch.calls == [ready.expires_at]
     expiration = application_redis.register_script("return {redis.call('PTTL', KEYS[1]), redis.call('PTTL', KEYS[2])}")
     task_ttl, email_ttl = expiration(keys=export.keys)
-    assert task_ttl == email_ttl > 6 * 86400 * 1000
+    assert min(task_ttl, email_ttl) > 6 * 86400 * 1000
+    # Redis 6 samples the clock separately for SET PX and PTTL, even within Lua scripts.
+    assert abs(task_ttl - email_ttl) <= 1000
 
     assert not emails.claim_delivery(**scope, requested_by="other")
     assert emails.claim_delivery(**scope, requested_by="owner")

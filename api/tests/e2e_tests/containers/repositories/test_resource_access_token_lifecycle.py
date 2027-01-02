@@ -21,66 +21,54 @@ from repositories.resource_access_token_repository import (
     ResourceAccessTokenRepository,
 )
 from services.auth.resource_access_token_contracts import ResourceAccessTokenResource
-from tests.helpers.db_containers import get_test_mysql_image, get_test_postgres_image
+from tests.helpers.db_containers import separate_database
 
 
 @pytest.fixture(params=("postgresql", "mysql"), scope="module")
 def lifecycle_engine(request: pytest.FixtureRequest) -> Generator[Engine]:
-    if request.param == "postgresql":
-        testcontainers_postgres = pytest.importorskip("testcontainers.postgres")
-        container = testcontainers_postgres.PostgresContainer(get_test_postgres_image())
-    else:
-        testcontainers_mysql = pytest.importorskip("testcontainers.mysql")
-        container = testcontainers_mysql.MySqlContainer(get_test_mysql_image())
-
-    container.start()
-    engine = sa.create_engine(container.get_connection_url().replace("mysql://", "mysql+pymysql://", 1))
-    metadata = sa.MetaData()
-    sa.Table(
-        "apps",
-        metadata,
-        sa.Column("id", StringUUID, primary_key=True),
-        sa.Column("tenant_id", StringUUID, nullable=False),
-        sa.Column("name", sa.String(255), nullable=False),
-        sa.Column("status", sa.String(16), nullable=False),
-        sa.Column("enable_api", sa.Boolean, nullable=False),
-    )
-    sa.Table(
-        "datasets",
-        metadata,
-        sa.Column("id", StringUUID, primary_key=True),
-        sa.Column("tenant_id", StringUUID, nullable=False),
-        sa.Column("name", sa.String(255), nullable=False),
-        sa.Column("enable_api", sa.Boolean, nullable=False),
-    )
-    sa.Table(
-        "resource_access_tokens",
-        metadata,
-        sa.Column("id", StringUUID, primary_key=True),
-        sa.Column("tenant_id", StringUUID, nullable=False),
-        sa.Column("name", sa.String(255), nullable=False),
-        sa.Column("track_id", sa.String(32), nullable=False, unique=True),
-        sa.Column("token", sa.String(255), nullable=False, unique=True),
-        sa.Column("created_by", StringUUID, nullable=False),
-        sa.Column("last_used_at", sa.DateTime),
-        sa.Column("created_at", sa.DateTime, nullable=False),
-    )
-    sa.Table(
-        "resource_access_tokens_relation",
-        metadata,
-        sa.Column("id", StringUUID, primary_key=True),
-        sa.Column("token_id", StringUUID, nullable=False, index=True),
-        sa.Column("resource_type", sa.String(16), nullable=False),
-        sa.Column("app_id", StringUUID, index=True),
-        sa.Column("dataset_id", StringUUID, index=True),
-        sa.Column("created_at", sa.DateTime, nullable=False),
-    )
-    metadata.create_all(engine)
-    try:
+    with separate_database(request, request.param) as engine:
+        metadata = sa.MetaData()
+        sa.Table(
+            "apps",
+            metadata,
+            sa.Column("id", StringUUID, primary_key=True),
+            sa.Column("tenant_id", StringUUID, nullable=False),
+            sa.Column("name", sa.String(255), nullable=False),
+            sa.Column("status", sa.String(16), nullable=False),
+            sa.Column("enable_api", sa.Boolean, nullable=False),
+        )
+        sa.Table(
+            "datasets",
+            metadata,
+            sa.Column("id", StringUUID, primary_key=True),
+            sa.Column("tenant_id", StringUUID, nullable=False),
+            sa.Column("name", sa.String(255), nullable=False),
+            sa.Column("enable_api", sa.Boolean, nullable=False),
+        )
+        sa.Table(
+            "resource_access_tokens",
+            metadata,
+            sa.Column("id", StringUUID, primary_key=True),
+            sa.Column("tenant_id", StringUUID, nullable=False),
+            sa.Column("name", sa.String(255), nullable=False),
+            sa.Column("track_id", sa.String(32), nullable=False, unique=True),
+            sa.Column("token", sa.String(255), nullable=False, unique=True),
+            sa.Column("created_by", StringUUID, nullable=False),
+            sa.Column("last_used_at", sa.DateTime),
+            sa.Column("created_at", sa.DateTime, nullable=False),
+        )
+        sa.Table(
+            "resource_access_tokens_relation",
+            metadata,
+            sa.Column("id", StringUUID, primary_key=True),
+            sa.Column("token_id", StringUUID, nullable=False, index=True),
+            sa.Column("resource_type", sa.String(16), nullable=False),
+            sa.Column("app_id", StringUUID, index=True),
+            sa.Column("dataset_id", StringUUID, index=True),
+            sa.Column("created_at", sa.DateTime, nullable=False),
+        )
+        metadata.create_all(engine)
         yield engine
-    finally:
-        engine.dispose()
-        container.stop()
 
 
 @pytest.fixture

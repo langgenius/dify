@@ -1,5 +1,3 @@
-'use client'
-
 import type { TourOutcome } from './analytics'
 import { useAtomValue } from 'jotai'
 import { useEffect, useRef, useState } from 'react'

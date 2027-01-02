@@ -1,4 +1,6 @@
 import datetime
+from collections.abc import Callable
+from functools import wraps
 from http import HTTPStatus
 from typing import Literal
 
@@ -6,7 +8,9 @@ from flask import redirect
 from flask_restx import Resource
 from pydantic import BaseModel, Field, ValidationError
 
+from controllers.common.errors import ForbiddenError
 from controllers.common.fields import RedirectResponse
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.error import PaidPlanRequiredError
@@ -20,6 +24,7 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
+from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from models.account import TenantAccountRole
 from services.retention.workflow_run.archive_deletion_task import WorkflowRunArchiveDeletionStatus
@@ -31,6 +36,23 @@ from services.retention.workflow_run.archive_log_service import (
 )
 
 _WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
+_WORKFLOW_RUN_ARCHIVE_DELETE_ALLOWED_ROLES = frozenset({TenantAccountRole.OWNER})
+# Archives span every app in the workspace. Without a dedicated archive RBAC
+# scene yet, gate list/download with workspace.role.manage (Owner/Admin by
+# default) and keep permanent deletion restricted to the workspace owner.
+_WORKFLOW_RUN_ARCHIVE_ACCESS_CHECKS = (RBACCheck(RBACPermission.WORKSPACE_ROLE_MANAGE, Workspace()),)
+
+
+def _workspace_owner_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """Keep permanent archive deletion owner-only even when RBAC skips legacy role checks."""
+
+    @wraps(view)
+    def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
+        if current_account_with_tenant().account.role != TenantAccountRole.OWNER:
+            raise ForbiddenError("Only workspace owners may delete workflow run archives.")
+        return view(*args, **kwargs)
+
+    return wrapped
 
 
 class WorkflowRunArchiveDownloadPayload(BaseModel):
@@ -116,6 +138,7 @@ class WorkflowRunArchivesApi(Resource):
     @console_account_admission(
         editions=frozenset({DeploymentEdition.CLOUD}),
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
+        rbac_checks=_WORKFLOW_RUN_ARCHIVE_ACCESS_CHECKS,
     )
     @cloud_edition_billing_paid_plan_required
     def get(self, request_context: RequestContext):
@@ -141,9 +164,9 @@ class WorkflowRunArchiveMonthApi(Resource):
     )
     @console_account_admission(
         editions=frozenset({DeploymentEdition.CLOUD}),
-        # shortcut: allowed_roles only applies with RBAC disabled; add RBAC checks here when enabling it.
-        allowed_roles=frozenset({TenantAccountRole.OWNER}),
+        allowed_roles=_WORKFLOW_RUN_ARCHIVE_DELETE_ALLOWED_ROLES,
     )
+    @_workspace_owner_required
     @cloud_edition_billing_paid_plan_required
     def delete(self, request_context: RequestContext, year: int, month: int):
         try:
@@ -170,6 +193,7 @@ class WorkflowRunArchiveDownloadsApi(Resource):
     @console_account_admission(
         editions=frozenset({DeploymentEdition.CLOUD}),
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
+        rbac_checks=_WORKFLOW_RUN_ARCHIVE_ACCESS_CHECKS,
     )
     @cloud_edition_billing_paid_plan_required
     @model_validate(WorkflowRunArchiveDownloadPayload)
@@ -191,6 +215,7 @@ class WorkflowRunArchiveDownloadApi(Resource):
     @console_account_admission(
         editions=frozenset({DeploymentEdition.CLOUD}),
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
+        rbac_checks=_WORKFLOW_RUN_ARCHIVE_ACCESS_CHECKS,
     )
     @cloud_edition_billing_paid_plan_required
     def get(self, request_context: RequestContext, download_id: str):
@@ -215,6 +240,7 @@ class WorkflowRunArchiveDownloadFileApi(Resource):
     @console_account_admission(
         editions=frozenset({DeploymentEdition.CLOUD}),
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
+        rbac_checks=_WORKFLOW_RUN_ARCHIVE_ACCESS_CHECKS,
     )
     @cloud_edition_billing_paid_plan_required
     def get(self, request_context: RequestContext, download_id: str):

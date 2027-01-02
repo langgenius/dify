@@ -21,26 +21,26 @@ const buttonVariants = cva([...sharedButtonBaseClassName, 'overflow-hidden white
     variant: sharedButtonVariants,
     /**
      * The height, padding, and type scale of the button.
-     * @default 'medium'
+     * @default 'md'
      */
     size: {
-      small: 'h-6 gap-1 rounded-md px-2.25 text-xs font-medium',
-      medium: 'h-8 gap-1 rounded-lg px-3.5 text-[13px] leading-4 font-medium',
-      large: 'h-9 gap-1.5 rounded-[10px] px-4 text-sm font-semibold',
+      sm: 'h-6 gap-1 rounded-md px-2.25 text-xs font-medium',
+      md: 'h-8 gap-1 rounded-lg px-3.5 text-[13px] leading-4 font-medium',
+      lg: 'h-9 gap-1.5 rounded-[10px] px-4 text-sm font-semibold',
     },
     tone: sharedButtonToneVariants,
   },
   compoundVariants: [
     {
       variant: 'primary',
-      size: 'small',
+      size: 'sm',
       class: 'gap-0.75 px-2',
     },
     ...sharedButtonDestructiveCompoundVariants,
   ],
   defaultVariants: {
     variant: 'secondary',
-    size: 'medium',
+    size: 'md',
     tone: 'default',
   },
 })

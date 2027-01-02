@@ -214,6 +214,24 @@ def command(
     )
 
 
+def _prepare_with_root(harness: _Harness) -> ConnectionExecutionContext | None:
+    """Prepare a run that selects the member's credential for the root node."""
+    return harness.service.prepare(
+        harness.scope,
+        workflow_id=harness.workflow.id,
+        args={"connection_revision": harness.revision, "connections": {"root": harness.credential.id}},
+    )
+
+
+def _set_check_result(harness: _Harness, status: str, reason: str | None) -> None:
+    harness.gateway.evaluate = lambda *_: ResolvedTestCredential(
+        harness.credential.id,
+        "oauth2",
+        {"token": "secret"},
+        CredentialCheck(status=CredentialCheckStatus(status), reason_code=reason, retryable=False),
+    )
+
+
 def conversation(harness: _Harness, *, account_id: str | None = None) -> Conversation:
     row = Conversation(
         app_id=harness.app.id,
@@ -290,12 +308,7 @@ def test_preflight_and_run_never_use_test_credentials_or_workspace_defaults(harn
 def test_preflight_uses_webapp_status_vocabulary(
     harness: _Harness, status: str, reason: str | None, expected: str | None
 ) -> None:
-    harness.gateway.evaluate = lambda *_: ResolvedTestCredential(
-        harness.credential.id,
-        "oauth2",
-        {"token": "secret"},
-        CredentialCheck(status=CredentialCheckStatus(status), reason_code=reason, retryable=False),
-    )
+    _set_check_result(harness, status, reason)
     result = harness.service.preflight(harness.scope, command(harness))
     assert result.connections[0].status == expected
     assert result.ready == (expected == "connected")
@@ -525,41 +538,19 @@ def test_unimplemented_runtime_resolution_is_not_an_unsupported_check(
 def test_run_and_runtime_reject_failed_provider_checks_like_end_user(
     harness: _Harness, status: str, reason: str | None, expected_error: type[Exception]
 ) -> None:
-    execution = harness.service.prepare(
-        harness.scope,
-        workflow_id=harness.workflow.id,
-        args={"connection_revision": harness.revision, "connections": {"root": harness.credential.id}},
-    )
+    execution = _prepare_with_root(harness)
     assert execution is not None
-    harness.gateway.evaluate = lambda *_: ResolvedTestCredential(
-        harness.credential.id,
-        "oauth2",
-        {"token": "secret"},
-        CredentialCheck(status=CredentialCheckStatus(status), reason_code=reason, retryable=False),
-    )
+    _set_check_result(harness, status, reason)
     with pytest.raises(expected_error):
-        harness.service.prepare(
-            harness.scope,
-            workflow_id=harness.workflow.id,
-            args={"connection_revision": harness.revision, "connections": {"root": harness.credential.id}},
-        )
+        _prepare_with_root(harness)
     with pytest.raises(expected_error):
         harness.service.resolve(execution, account_id=harness.account.id, node_id="root", graph=harness.graph)
 
 
 @pytest.mark.parametrize("status", ["valid", "unsupported"])
 def test_run_and_runtime_accept_provider_checks_like_end_user(harness: _Harness, status: str) -> None:
-    harness.gateway.evaluate = lambda *_: ResolvedTestCredential(
-        harness.credential.id,
-        "oauth2",
-        {"token": "secret"},
-        CredentialCheck(status=CredentialCheckStatus(status), reason_code=None, retryable=False),
-    )
-    execution = harness.service.prepare(
-        harness.scope,
-        workflow_id=harness.workflow.id,
-        args={"connection_revision": harness.revision, "connections": {"root": harness.credential.id}},
-    )
+    _set_check_result(harness, status, None)
+    execution = _prepare_with_root(harness)
     assert execution is not None
     resolved = harness.service.resolve(execution, account_id=harness.account.id, node_id="root", graph=harness.graph)
     assert resolved.check.status == status
@@ -576,11 +567,7 @@ def test_revision_changes_require_confirmation_and_unknown_nodes_fail(harness: _
 
 
 def test_execution_context_roundtrip_and_conversation_choices(harness: _Harness) -> None:
-    execution = harness.service.prepare(
-        harness.scope,
-        workflow_id=harness.workflow.id,
-        args={"connection_revision": harness.revision, "connections": {"root": harness.credential.id}},
-    )
+    execution = _prepare_with_root(harness)
     assert execution is not None
     assert execution.workspace == harness.scope
     assert execution.end_user_id == ""
@@ -620,11 +607,7 @@ def test_conversation_owner_cannot_be_spoofed_and_empty_does_not_inherit_default
 
 @pytest.mark.parametrize("change", ["member", "account", "app", "installation", "publication", "workspace"])
 def test_entry_and_worker_revalidate_owner_chain(harness: _Harness, change: str) -> None:
-    execution = harness.service.prepare(
-        harness.scope,
-        workflow_id=harness.workflow.id,
-        args={"connection_revision": harness.revision, "connections": {"root": harness.credential.id}},
-    )
+    execution = _prepare_with_root(harness)
     assert execution is not None
     with harness.sessions.begin() as session:
         if change == "member":

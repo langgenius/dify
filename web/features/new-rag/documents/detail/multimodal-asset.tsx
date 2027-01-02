@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsDocumentMultimodalItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'

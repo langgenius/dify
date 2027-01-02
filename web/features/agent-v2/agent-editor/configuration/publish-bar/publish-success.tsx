@@ -1,15 +1,13 @@
-'use client'
-
 import { buttonVariants } from '@langgenius/dify-ui/button'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { getAgentDetailPath } from '@/features/agent-v2/agent-detail/routes'
 import {
   getAgentWebAppUrl,
   useWebAppAccessPermission,
 } from '@/features/agent-v2/agent-detail/web-app-access'
-import Link from '@/next/link'
 import { consoleQuery } from '@/service/console'
 
 export function AgentPublishSuccess({
@@ -66,7 +64,7 @@ export function AgentPublishSuccess({
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         <Link
-          href={getAgentDetailPath(agentId, 'access')}
+          to={getAgentDetailPath(agentId, 'access')}
           onClick={onAccessMethods}
           className={buttonVariants({ variant: 'secondary' })}
         >

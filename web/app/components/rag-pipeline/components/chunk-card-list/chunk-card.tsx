@@ -40,8 +40,7 @@ const ChunkCard = (props: ChunkCardProps) => {
             key={child}
             label={`C-${indexForLabel}`}
             text={child}
-            tooltip={`Child-chunk-${indexForLabel} · ${child.length} Characters`}
-            labelInnerClassName="text-[10px] font-semibold align-bottom leading-7"
+            labelInnerClassName="text-2xs font-semibold align-bottom leading-7"
             dividerClassName="leading-7"
           />
         )

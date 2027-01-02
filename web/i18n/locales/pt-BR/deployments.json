@@ -46,7 +46,7 @@
   "studio.accessControl.description": "Controle o acesso a este aplicativo aplicando uma política de IP.",
   "studio.accessControl.downgradeDescription": "O controle de acesso está disponível nos planos Professional e Team.",
   "studio.accessControl.downgradeTitle": "Este aplicativo não está mais protegido",
-  "studio.accessControl.emptyPoliciesReadOnly": "Peça ao proprietário ou a um administrador do espaço de trabalho para criar uma política de IP.",
+  "studio.accessControl.emptyPoliciesReadOnly": "Peça a um membro do espaço de trabalho que possa gerenciar políticas de IP para criar uma.",
   "studio.accessControl.emptyPoliciesTitle": "Ainda não há políticas de IP neste espaço de trabalho",
   "studio.accessControl.entryLabel": "Controle de acesso",
   "studio.accessControl.ipPolicy": "Política de IP",

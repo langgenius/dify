@@ -4,11 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedFeatures,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import AddAnnotationDialog from '../index'
 

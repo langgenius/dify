@@ -48,7 +48,7 @@ const useToggleExpend = ({ ref, hasFooter = true, isInNode }: Params) => {
     if (!isExpand) return ''
 
     if (isInNode)
-      return 'fixed top-[166px] right-[9px] bottom-2 z-10 rounded-xl bg-components-panel-bg p-4'
+      return 'fixed top-41.5 right-[9px] bottom-2 z-10 rounded-xl bg-components-panel-bg p-4'
 
     // Fill the nearest positioned ancestor entirely. Previously hardcoded
     // `top-[52px] left-4 right-6` offsets assumed a 52px header above the

@@ -35,12 +35,10 @@ it('decodes a leading image, preserves its caption and restores focus after prev
   await expect.element(screen.getByText('Architecture caption')).toBeVisible()
 
   await preview.click()
-  await expect
-    .element(screen.getByRole('dialog', { name: 'workflow.common.preview' }))
-    .toBeVisible()
+  await expect.element(screen.getByRole('dialog', { name: 'common.lightbox.title' })).toBeVisible()
   await userEvent.keyboard('{Escape}')
   await expect
-    .element(screen.getByRole('dialog', { name: 'workflow.common.preview' }))
+    .element(screen.getByRole('dialog', { name: 'common.lightbox.title' }))
     .not.toBeInTheDocument()
   await expect.element(preview).toHaveFocus()
 })

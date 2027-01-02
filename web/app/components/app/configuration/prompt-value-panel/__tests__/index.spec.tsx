@@ -6,7 +6,6 @@ import { useFeatures } from '@/app/components/base/features/hooks'
 import { createFeaturesStore, FeaturesContext } from '@/app/components/base/features/store'
 import { imageUpload } from '@/app/components/base/image-uploader/utils'
 import ConfigContext from '@/context/debug-configuration'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
@@ -69,8 +68,7 @@ const renderPanel = (
   function ControlledPanel() {
     const [inputs, setInputs] = useState(props.inputs)
     return (
-      <ContextSelectorProvider
-        context={ConfigContext}
+      <ConfigContext
         value={{
           ...contextValue,
           setInputs,
@@ -78,7 +76,7 @@ const renderPanel = (
         }}
       >
         <PromptValuePanel {...props} inputs={inputs} onSend={() => mockOnSend(inputs)} />
-      </ContextSelectorProvider>
+      </ConfigContext>
     )
   }
   return render(

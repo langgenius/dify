@@ -25,8 +25,6 @@ const categoryConfig = {
   },
 } as const
 
-type Category = keyof typeof categoryConfig
-
 const CategoryEmptyState = ({
   category,
   showMarketplaceLink,
@@ -35,9 +33,7 @@ const CategoryEmptyState = ({
   showMarketplaceLink: boolean
 }) => {
   const { t } = useTranslation(['plugin'])
-  const config = categoryConfig[category as Category]
-
-  if (!config) return null
+  const config = categoryConfig[category]
 
   return (
     <div

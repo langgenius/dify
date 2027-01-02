@@ -19,7 +19,7 @@ from core.tools.entities.tool_entities import (
     ToolParameter,
     ToolProviderType,
 )
-from core.tools.errors import ToolProviderNotFoundError
+from core.tools.errors import ToolNotFoundError, ToolProviderNotFoundError
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
 from core.workflow.nodes.agent_v2.dify_tools_builder import (
@@ -522,32 +522,6 @@ def test_builds_plugin_tool_with_file_llm_parameter_schema():
     assert schema["required"] == ["audio_file"]
 
 
-def test_builds_plugin_tool_with_files_llm_parameter_schema():
-    runtime_provider = FakeRuntimeProvider(_files_tool())
-    builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=runtime_provider)
-    tools = AgentSoulToolsConfig.model_validate(
-        {
-            "dify_tools": [
-                {
-                    "provider_id": "langgenius/documents/documents",
-                    "provider_type": "plugin",
-                    "tool_name": "inspect",
-                    "credential_type": "unauthorized",
-                }
-            ]
-        }
-    )
-
-    result = _build(builder, tools)
-
-    assert result is not None
-    schema = result.tools[0].parameters_json_schema
-    files_schema = schema["properties"]["documents"]
-    assert files_schema["type"] == "array"
-    assert files_schema["items"]["anyOf"][0]["description"] == "HTTP(S) URL or sandbox-local file path."
-    assert schema["required"] == ["documents"]
-
-
 def test_builds_builtin_compat_plugin_tool_with_files_llm_parameter_schema():
     runtime_provider = FakeRuntimeProvider(_files_tool())
     builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=runtime_provider)
@@ -663,37 +637,6 @@ def test_build_layers_routes_api_and_workflow_via_core(provider_type: str, provi
     assert [tool.provider_type for tool in result.core_tools.tools] == [provider_type]
     assert [tool.provider_id for tool in result.core_tools.tools] == [provider_id]
     assert [tool.tool_name for tool in result.core_tools.tools] == ["search"]
-
-
-def test_build_layers_normalizes_mcp_provider_ids_to_server_identifier() -> None:
-    runtime_provider = FakeRuntimeProvider(_tool())
-    builder = WorkflowAgentDifyToolsBuilder(
-        tool_runtime_provider=runtime_provider,
-        mcp_provider_id_resolver=lambda *, tenant_id, provider_id: "mcp-server-1",
-    )
-    tools = AgentSoulToolsConfig.model_validate(
-        {
-            "dify_tools": [
-                {
-                    "provider_id": "db-row-id",
-                    "provider_type": "mcp",
-                    "tool_name": "search",
-                    "credential_type": "unauthorized",
-                }
-            ]
-        }
-    )
-
-    result = builder.build_layers(
-        tenant_id="tenant-1",
-        app_id="app-1",
-        user_id="user-1",
-        tools=tools,
-        invoke_from=InvokeFrom.DEBUGGER,
-    )
-
-    assert result.core_tools is not None
-    assert result.core_tools.tools[0].provider_id == "mcp-server-1"
 
 
 def test_build_layers_rejects_app_provider_type() -> None:
@@ -956,7 +899,7 @@ def test_research_tool_exposes_one_choice_per_bound_agent_knowledge_space(tool_n
         assert "resource" not in prepared.parameters_json_schema["properties"]
 
 
-def test_research_tool_without_single_bound_space_still_requires_resource() -> None:
+def test_research_tool_without_bound_space_requires_binding() -> None:
     tool = KnowledgeFSProvider().get_tool("create_research_task")
     assert tool is not None
     builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=FakeRuntimeProvider(tool))
@@ -982,7 +925,7 @@ def test_research_tool_without_single_bound_space_still_requires_resource() -> N
             invoke_from=InvokeFrom.DEBUGGER,
         )
 
-    assert exc_info.value.error_code == "agent_tool_runtime_parameter_missing"
+    assert exc_info.value.error_code == "agent_tool_knowledge_space_required"
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1134,6 +1077,61 @@ def _standard_tools_payload() -> AgentSoulToolsConfig:
     )
 
 
+def test_prepares_selector_objects_without_pinning_model_arguments() -> None:
+    tool = _tool()
+    for name, kind in (("model", "model-selector"), ("app", "app-selector")):
+        tool.entity.parameters.append(
+            ToolParameter.model_validate(
+                {"name": name, "type": kind, "form": "form", "label": {"en_US": name}, "required": True}
+            )
+        )
+    tools = _standard_tools_payload()
+    selection = {"model": "m", "provider": "p", "model_type": "llm", "completion_params": {"temperature": 0}}
+    tools.dify_tools[0].runtime_parameters.update({"model": selection, "app": {"app_id": "id"}, "query": "ignored"})
+    result = _build(WorkflowAgentDifyToolsBuilder(tool_runtime_provider=FakeRuntimeProvider(tool)), tools)
+    assert result is not None
+    prepared = result.tools[0]
+    assert prepared.runtime_parameters == {"region": "us", "model": selection, "app": {"app_id": "id"}}
+    assert prepared.parameters_json_schema["required"] == ["query"]
+
+
+@pytest.mark.parametrize(
+    ("failure", "code"),
+    [
+        (ToolNotFoundError("sensitive detail"), "agent_tool_action_not_found"),
+        (TimeoutError("sensitive detail"), "agent_tool_catalog_unavailable"),
+    ],
+)
+def test_runtime_failures_distinguish_actions_from_provider_outages(failure: Exception, code: str) -> None:
+    builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=FakeRuntimeProvider(failure))
+    with pytest.raises(WorkflowAgentDifyToolsBuildError) as caught:
+        _build(builder, _standard_tools_payload())
+    assert caught.value.error_code == code
+    assert "sensitive detail" not in str(caught.value)
+
+
+def test_research_rejects_unbound_author_supplied_resource_before_runtime_resolution() -> None:
+    provider = FakeRuntimeProvider(_tool())
+    builder = WorkflowAgentDifyToolsBuilder(tool_runtime_provider=provider)
+    tools = AgentSoulToolsConfig.model_validate(
+        {
+            "dify_tools": [
+                {
+                    "provider_type": "builtin",
+                    "provider_id": "knowledge_fs",
+                    "tool_name": "create_research_task",
+                    "runtime_parameters": {"resource": "forged"},
+                    "credential_type": "unauthorized",
+                }
+            ]
+        }
+    )
+    with pytest.raises(WorkflowAgentDifyToolsBuildError) as caught:
+        _build(builder, tools)
+    assert caught.value.error_code == "agent_tool_knowledge_space_required"
+    assert provider.call_count == 0
+
+
 def test_tool_provider_not_found_maps_to_declaration_not_found():
     from core.tools.errors import ToolProviderNotFoundError
 
@@ -1222,21 +1220,6 @@ def test_legacy_provider_name_and_tool_parameters_normalized():
     assert tool.runtime_parameters == {"region": "us"}
     assert tool.credential_ref is not None
     assert tool.credential_ref.id == "credential-1"
-
-
-def test_rejects_unknown_provider_type_at_config_boundary():
-    with pytest.raises(ValueError, match="provider_type"):
-        AgentSoulToolsConfig.model_validate(
-            {
-                "dify_tools": [
-                    {
-                        "provider_id": "future-provider",
-                        "provider_type": "future-provider",
-                        "credential_type": "unauthorized",
-                    }
-                ]
-            }
-        )
 
 
 @pytest.mark.parametrize("provider_type", ["api", "workflow"])

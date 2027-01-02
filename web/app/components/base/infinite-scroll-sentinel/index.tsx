@@ -1,5 +1,3 @@
-'use client'
-
 import type { RefObject } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useEffect, useEffectEvent, useRef } from 'react'

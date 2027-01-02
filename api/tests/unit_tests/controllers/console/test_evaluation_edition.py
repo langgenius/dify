@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from types import FunctionType
 
+import pytest
 from flask import Flask
 from flask_restx import Resource
 
@@ -9,13 +10,20 @@ from controllers.console import evaluation as evaluation_controller
 from enums import DeploymentEdition
 
 
-def test_disabled_evaluation_routes_return_not_found(config_overrides: Callable[..., None]) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, ENABLE_EVALUATION=False)
+@pytest.fixture(scope="module")
+def console_evaluation_app() -> Flask:
     application = Flask(__name__)
     application.config["RESTX_ERROR_404_HELP"] = False
     application.register_blueprint(console_bp)
-    client = application.test_client()
-    routes = application.url_map.bind("localhost")
+    return application
+
+
+def test_disabled_evaluation_routes_return_not_found(
+    console_evaluation_app: Flask, config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, ENABLE_EVALUATION=False)
+    client = console_evaluation_app.test_client()
+    routes = console_evaluation_app.url_map.bind("localhost")
     target_id = "00000000-0000-0000-0000-000000000001"
 
     for path in (

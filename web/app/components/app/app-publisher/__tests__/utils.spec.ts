@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TFunction } from 'i18next'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { basePath } from '@/utils/var'

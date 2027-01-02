@@ -1,6 +1,6 @@
 import type { SortType } from '@/app/components/datasets/documents/status-filter'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { normalizeStatusForQuery, sanitizeStatusValue } from '../status-filter'
 import { useDocumentListQueryState } from './use-document-list-query-state'
 
@@ -19,50 +19,35 @@ export function useDocumentsPageState() {
 
   const [selectedIds, setSelectedIds] = useState<string[]>([])
 
-  const handlePageChange = useCallback(
-    (newPage: number) => {
-      updateQuery({ page: newPage + 1 })
-    },
-    [updateQuery],
-  )
+  const handlePageChange = (newPage: number) => {
+    updateQuery({ page: newPage + 1 })
+  }
 
-  const handleLimitChange = useCallback(
-    (newLimit: number) => {
-      updateQuery({ limit: newLimit, page: 1 })
-    },
-    [updateQuery],
-  )
+  const handleLimitChange = (newLimit: number) => {
+    updateQuery({ limit: newLimit, page: 1 })
+  }
 
-  const handleInputChange = useCallback(
-    (value: string) => {
-      if (value !== query.keyword) setSelectedIds([])
-      updateQuery({ keyword: value, page: 1 })
-    },
-    [query.keyword, updateQuery],
-  )
+  const handleInputChange = (value: string) => {
+    if (value !== query.keyword) setSelectedIds([])
+    updateQuery({ keyword: value, page: 1 })
+  }
 
-  const handleStatusFilterChange = useCallback(
-    (value: string) => {
-      const selectedValue = sanitizeStatusValue(value)
-      setSelectedIds([])
-      updateQuery({ status: selectedValue, page: 1 })
-    },
-    [updateQuery],
-  )
+  const handleStatusFilterChange = (value: string) => {
+    const selectedValue = sanitizeStatusValue(value)
+    setSelectedIds([])
+    updateQuery({ status: selectedValue, page: 1 })
+  }
 
-  const handleStatusFilterClear = useCallback(() => {
+  const handleStatusFilterClear = () => {
     if (statusFilterValue === 'all') return
     setSelectedIds([])
     updateQuery({ status: 'all', page: 1 })
-  }, [statusFilterValue, updateQuery])
+  }
 
-  const handleSortChange = useCallback(
-    (value: SortType) => {
-      if (value === sortValue) return
-      updateQuery({ sort: value, page: 1 })
-    },
-    [sortValue, updateQuery],
-  )
+  const handleSortChange = (value: SortType) => {
+    if (value === sortValue) return
+    updateQuery({ sort: value, page: 1 })
+  }
 
   return {
     inputValue,

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { consoleQuery } from '@/service/console'
+import { getErrorMessage } from '@/utils/error-message'
 import { formatFileSize } from '@/utils/format'
 import { normalizeMime } from '../../mime-type'
 import { localFileMime, suggestedLinkFile } from './file-limits'
@@ -26,8 +27,7 @@ type FilePreparation = {
   prepareLease: () => Promise<ExternalTestFileResponse>
 }
 
-const message = (error: unknown, fallback: string) =>
-  error instanceof Error && error.message ? error.message : fallback
+const message = (error: unknown, fallback: string) => getErrorMessage(error) ?? fallback
 export function useTestAgentFiles({
   agentId,
   pageSessionId,

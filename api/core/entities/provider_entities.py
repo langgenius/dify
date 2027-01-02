@@ -13,25 +13,8 @@ from core.entities.parameter_entities import (
     ToolSelectorScope,
 )
 from core.tools.entities.common_entities import I18nObject
+from enums import provider
 from graphon.model_runtime.entities.model_entities import ModelType
-
-
-class ProviderQuotaType(StrEnum):
-    PAID = auto()
-    """hosted paid quota"""
-
-    FREE = auto()
-    """third-party free quota"""
-
-    TRIAL = auto()
-    """hosted trial quota"""
-
-    @staticmethod
-    def value_of(value):
-        for member in ProviderQuotaType:
-            if member.value == value:
-                return member
-        raise ValueError(f"No matching enum found for value '{value}'")
 
 
 class QuotaUnit(StrEnum):
@@ -64,7 +47,7 @@ class QuotaConfiguration(BaseModel):
     Model class for provider quota configuration.
     """
 
-    quota_type: ProviderQuotaType
+    quota_type: provider.ProviderQuotaType
     quota_unit: QuotaUnit
     quota_limit: int
     quota_used: int
@@ -81,7 +64,7 @@ class QuotaConfiguration(BaseModel):
         """Only finite trial and paid credit pools use the hosted model price table."""
         return (
             self.quota_limit != -1
-            and self.quota_type in {ProviderQuotaType.TRIAL, ProviderQuotaType.PAID}
+            and self.quota_type in {provider.ProviderQuotaType.TRIAL, provider.ProviderQuotaType.PAID}
             and self.quota_unit == QuotaUnit.CREDITS
         )
 
@@ -105,7 +88,7 @@ class SystemConfiguration(BaseModel):
     """
 
     enabled: bool
-    current_quota_type: ProviderQuotaType | None = None
+    current_quota_type: provider.ProviderQuotaType | None = None
     quota_configurations: list[QuotaConfiguration] = []
     credentials: dict[str, Any] | None = Field(default=None)
 

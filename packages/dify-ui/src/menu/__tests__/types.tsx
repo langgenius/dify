@@ -1,6 +1,12 @@
 import type { Menu as BaseMenu } from '@base-ui/react/menu'
 import type { MenuActions, MenuContentProps, MenuHandle, MenuProps } from '@langgenius/dify-ui/menu'
-import { createMenuHandle, Menu, MenuContent, MenuTrigger } from '@langgenius/dify-ui/menu'
+import {
+  createMenuHandle,
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuTrigger,
+} from '@langgenius/dify-ui/menu'
 import * as React from 'react'
 import { expectTypeOf } from 'vite-plus/test'
 
@@ -35,6 +41,27 @@ export function menuActionsTypeContract() {
   const actionsRef = React.createRef<MenuActions>()
   expectTypeOf(actionsRef.current).toEqualTypeOf<NonNullable<MenuProps['actionsRef']>['current']>()
   return <Menu actionsRef={actionsRef} />
+}
+
+export function menuRadioGroupTypeContract() {
+  const typed = (
+    <MenuRadioGroup<'asc' | 'desc'>
+      value="asc"
+      onValueChange={(value) => {
+        expectTypeOf(value).toEqualTypeOf<'asc' | 'desc'>()
+      }}
+    />
+  )
+  const untyped = (
+    <MenuRadioGroup
+      onValueChange={(value) => {
+        expectTypeOf(value).toEqualTypeOf<unknown>()
+      }}
+    />
+  )
+  // @ts-expect-error The value follows the group's value type.
+  const invalid = <MenuRadioGroup<'asc' | 'desc'> value="newest" />
+  return { typed, untyped, invalid }
 }
 
 export function menuPositioningTypeContracts() {

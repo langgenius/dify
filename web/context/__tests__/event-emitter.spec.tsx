@@ -1,7 +1,11 @@
 import type { EventEmitterValue } from '../event-emitter'
 import { act, render, screen } from '@testing-library/react'
 import { useEffect } from 'react'
-import { EventEmitter, useEventEmitterContextContext } from '../event-emitter'
+import {
+  EventEmitter,
+  useEventEmitterContextContext,
+  useEventEmitterSubscription,
+} from '../event-emitter'
 import { EventEmitterContextProvider } from '../event-emitter-provider'
 
 describe('EventEmitter', () => {
@@ -142,6 +146,62 @@ describe('EventEmitter', () => {
     expect(onEvent).toHaveBeenCalledTimes(2)
     expect(onEvent).toHaveBeenNthCalledWith(1, 'from-a-1')
     expect(onEvent).toHaveBeenNthCalledWith(2, 'from-b-1')
+  })
+
+  it('does not deliver an in-flight event to a subscriber added during emit', () => {
+    const emitter = new EventEmitter<string>()
+    const lateCalls: string[] = []
+    let unsubscribeLate: (() => void) | undefined
+
+    const unsubscribeFirst = emitter.subscribe(() => {
+      if (!unsubscribeLate) {
+        unsubscribeLate = emitter.subscribe((val) => {
+          lateCalls.push(val)
+        })
+      }
+    })
+
+    emitter.emit('first')
+    emitter.emit('second')
+
+    unsubscribeFirst()
+    unsubscribeLate?.()
+
+    expect(lateCalls).toEqual(['second'])
+  })
+})
+
+describe('useEventEmitterSubscription', () => {
+  it('subscribes safely with and without an EventEmitterContextProvider', () => {
+    const received: EventEmitterValue[] = []
+    let capturedEmitter: EventEmitter<EventEmitterValue> | null = null
+
+    const Subscriber = () => {
+      const { eventEmitter } = useEventEmitterContextContext()
+      useEffect(() => {
+        capturedEmitter = eventEmitter
+      }, [eventEmitter])
+      useEventEmitterSubscription((val) => {
+        received.push(val)
+      })
+      return null
+    }
+
+    const { unmount } = render(<Subscriber />)
+    expect(capturedEmitter).toBeNull()
+    unmount()
+
+    render(
+      <EventEmitterContextProvider>
+        <Subscriber />
+      </EventEmitterContextProvider>,
+    )
+
+    expect(capturedEmitter).toBeInstanceOf(EventEmitter)
+    act(() => {
+      capturedEmitter?.emit('hello')
+    })
+    expect(received).toEqual(['hello'])
   })
 })
 

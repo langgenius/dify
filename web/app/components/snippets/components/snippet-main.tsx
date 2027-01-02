@@ -1,12 +1,10 @@
-'use client'
-
 import type { WorkflowProps } from '@/app/components/workflow'
 import type { Shape as HooksStoreShape } from '@/app/components/workflow/hooks-store/store'
 import type { InputVar } from '@/models/pipeline'
 import type { SnippetCanvasData, SnippetDetailPayload } from '@/models/snippet'
 import type { SnippetDraftSyncPayload } from '@/types/snippet'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { WorkflowWithInnerContext } from '@/app/components/workflow'
@@ -87,7 +85,7 @@ const SnippetMainContent = ({
     snippetId,
   })
 
-  const handlePublishSnippet = useCallback(async () => {
+  const handlePublishSnippet = async () => {
     const syncedDraftPayload = await onBeforePublish()
     if (!syncedDraftPayload) return false
 
@@ -100,7 +98,7 @@ const SnippetMainContent = ({
     if (didSave) onSaved(syncedDraftPayload)
 
     return didSave
-  }, [handlePublish, onBeforePublish, onSaved, t])
+  }
 
   return (
     <SnippetChildren
@@ -140,8 +138,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
   const fileSettings = useFileSettings()
   const { fetchInspectVars } = useSetWorkflowVarsWithValue()
   const {
-    hasNodeInspectVars,
-    hasSetInspectVar,
     fetchInspectVarValue,
     editInspectVarValue,
     renameInspectVarName,
@@ -149,7 +145,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
     deleteInspectVar,
     deleteNodeInspectorVars,
     deleteAllInspectorVars,
-    isInspectVarEdited,
     resetToLastRunVar,
     invalidateSysVarValues,
     resetConversationVar,
@@ -194,14 +189,22 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
     snippetId,
   })
   const { handleExportDSL } = useSnippetDSL({ snippetId, snippetName: snippet.name })
+  const isExportingDraftRef = useRef(false)
+  const handleExportVersion = useCallback(
+    (workflowId: string) => {
+      void handleExportDSL(false, workflowId)
+    },
+    [handleExportDSL],
+  )
   const { handleStartWorkflowRun, handleWorkflowStartRunInWorkflow } = useSnippetStartRun({
     handleRun,
   })
+  // The route keys this page by snippet, so a snippet change remounts it.
   useEffect(() => {
     reset()
 
     return () => reset()
-  }, [reset, snippetId])
+  }, [reset])
 
   useLayoutEffect(() => {
     hydrateDraft({
@@ -238,6 +241,26 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
     },
     [canEditSnippet, syncWorkflowDraft],
   )
+
+  const handleExportDraft = useCallback(() => {
+    if (!canEditSnippet || isExportingDraftRef.current) return
+
+    isExportingDraftRef.current = true
+    void (async () => {
+      try {
+        let syncFailed = false
+        await doSyncWorkflowDraft(undefined, {
+          onError: () => {
+            syncFailed = true
+          },
+        })
+        if (syncFailed) return
+        await handleExportDSL(false)
+      } finally {
+        isExportingDraftRef.current = false
+      }
+    })()
+  }, [canEditSnippet, doSyncWorkflowDraft, handleExportDSL])
 
   const handleSyncWorkflowDraftWhenPageClose = useCallback(() => {
     if (!canEditSnippet) return
@@ -310,11 +333,8 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
       handleStopRun,
       handleStartWorkflowRun,
       handleWorkflowStartRunInWorkflow,
-      handleExportDSL,
       availableNodesMetaData,
       fetchInspectVars,
-      hasNodeInspectVars,
-      hasSetInspectVar,
       fetchInspectVarValue,
       editInspectVarValue,
       renameInspectVarName,
@@ -322,7 +342,6 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
       deleteInspectVar,
       deleteNodeInspectorVars,
       deleteAllInspectorVars,
-      isInspectVarEdited,
       resetToLastRunVar,
       invalidateSysVarValues,
       resetConversationVar,
@@ -356,12 +375,8 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
     handleStartWorkflowRun,
     handleStopRun,
     handleWorkflowStartRunInWorkflow,
-    handleExportDSL,
-    hasNodeInspectVars,
-    hasSetInspectVar,
     invalidateConversationVarValues,
     invalidateSysVarValues,
-    isInspectVarEdited,
     renameInspectVarName,
     resetConversationVar,
     resetToLastRunVar,
@@ -376,7 +391,13 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
           edges={effectiveDraftEdges}
           viewport={effectiveDraftViewport ?? graph.viewport}
           hooksStore={hooksStore as unknown as Partial<HooksStoreShape>}
-          sidePanel={<SnippetWorkflowPanel fields={fields} />}
+          onExportDSL={canEditSnippet ? handleExportDraft : undefined}
+          sidePanel={
+            <SnippetWorkflowPanel
+              fields={fields}
+              onExportDSL={canEditSnippet ? handleExportVersion : undefined}
+            />
+          }
         >
           <SnippetMainContent
             snippetId={snippetId}

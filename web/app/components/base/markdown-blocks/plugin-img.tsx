@@ -27,7 +27,7 @@ export const PluginImg = memo<ImgProps>(({ src, pluginInfo }) => {
     return getMarkdownImageURL(src, pluginId)
   }, [blobUrl, pluginId, src])
 
-  const srcs = useMemo(() => [imageUrl], [imageUrl])
+  const srcs = [imageUrl]
 
   return (
     <div className="markdown-img-wrapper">

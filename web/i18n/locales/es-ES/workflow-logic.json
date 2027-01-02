@@ -18,7 +18,7 @@
   "nodes.assigner.varNotSet": "Variable NO establecida",
   "nodes.assigner.variables": "Variables",
   "nodes.ifElse.addCondition": "Agregar condición",
-  "nodes.ifElse.addSubVariable": "Sub Variable",
+  "nodes.ifElse.addSubVariable": "Subvariable",
   "nodes.ifElse.and": "y",
   "nodes.ifElse.comparisonOperator.after": "después",
   "nodes.ifElse.comparisonOperator.all of": "Todos los",

@@ -112,5 +112,6 @@ class TestAppGenerateHandler:
         assert attrs[DifySpanAttributes.TENANT_ID] == test_tenant_id
         assert attrs[GenAIAttributes.USER_ID] == test_user_id
         assert attrs[DifySpanAttributes.WORKFLOW_ID] == test_workflow_id
-        assert attrs[DifySpanAttributes.USER_TYPE] == "Account"
+        assert attrs[DifySpanAttributes.USER_TYPE] == "account"
+        assert attrs[DifySpanAttributes.USER_ID] == test_user_id
         assert attrs[DifySpanAttributes.STREAMING] is False

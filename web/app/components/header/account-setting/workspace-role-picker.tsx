@@ -1,5 +1,3 @@
-'use client'
-
 import type { ComboboxProps } from '@langgenius/dify-ui/combobox'
 import type { Ref } from 'react'
 import type { Role } from '@/models/access-control'
@@ -124,7 +122,7 @@ const WorkspaceRolePicker = ({
   const roleById = useMemo(() => {
     return new Map(roles.map((role) => [role.id, role]))
   }, [roles])
-  const disabledRoleIdSet = useMemo(() => new Set(disabledRoleIds), [disabledRoleIds])
+  const disabledRoleIdSet = new Set(disabledRoleIds)
   const selectedRoleObjects = useMemo(() => {
     if (selectedRoles) return selectedRoles
 
@@ -202,7 +200,7 @@ const WorkspaceRolePicker = ({
             placeholder={t(($) => $['role.searchPlaceholder'], { ns: 'permission' })}
             aria-label={t(($) => $['role.searchPlaceholder'], { ns: 'permission' })}
           />
-          <InputGroupAddon className="ps-1.75 pe-1.25">
+          <InputGroupAddon>
             <span
               className="i-ri-search-line size-4 text-components-input-text-placeholder"
               aria-hidden

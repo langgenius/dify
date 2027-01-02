@@ -2,40 +2,59 @@
 
 from collections.abc import Callable
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.public_runtime import published_app_filter
-from core.db.session_factory import session_factory as global_session_factory
 from models.enums import AppStatus, EndUserType
 from models.model import App, EndUser, Site
-from services.entities.passport_entities import EndUserRecord, WebAppRecord, WebPassportEndUserResolution
+from services.app.audio.contracts import WebAudioAppRef
+from services.entities.passport_entities import (
+    EndUserRecord,
+    WebAppRecord,
+    WebPassportEndUserResolution,
+    WebPassportIdentity,
+)
+from services.web_passport_service import WebPassportUserNotFoundError
+from services.webapp_access_query_service import WebAppAccessAppNotFoundError
 
 
-def get_web_passport_identity(
-    app_id: str | None, app_code: str | None, end_user_id: str | None
-) -> tuple[App | None, EndUser | None]:
-    """Resolve a previously issued passport against the current published app and owner chain."""
-    with global_session_factory.create_session() as session:
-        app = session.scalar(
-            select(App).where(App.id == app_id, App.status == AppStatus.NORMAL, published_app_filter())
+def _active_web_app_stmt(app_code: str):
+    return (
+        select(Site.id, App.id, App.tenant_id, Site.code)
+        .select_from(Site)
+        .join(App, App.id == Site.app_id)
+        .where(
+            Site.code == app_code,
+            Site.status == AppStatus.NORMAL,
+            App.status == AppStatus.NORMAL,
+            App.enable_site.is_(True),
+            published_app_filter(),
         )
-        if app is None:
-            return None, None
-        site = session.scalar(
-            select(Site).where(Site.code == app_code, Site.app_id == app.id, Site.status == AppStatus.NORMAL)
+    )
+
+
+def _passport_identity_stmt(app_id: str | None, app_code: str, end_user_id: str | None):
+    """Read the live site, selected publication and scoped user in one statement."""
+    return (
+        _active_web_app_stmt(app_code)
+        .with_only_columns(App, EndUser)
+        .outerjoin(
+            EndUser, and_(EndUser.id == end_user_id, EndUser.app_id == App.id, EndUser.tenant_id == App.tenant_id)
         )
-        if app_code is None or site is None or app.enable_site is False:
-            return None, None
-        end_user = session.scalar(
-            select(EndUser).where(
-                EndUser.id == end_user_id,
-                EndUser.app_id == app.id,
-                EndUser.tenant_id == app.tenant_id,
-            )
-        )
-        return app, end_user
+        .where(App.id == app_id)
+    )
+
+
+def find_web_audio_app(session: Session, ref: WebAudioAppRef) -> App:
+    statement = _passport_identity_stmt(ref.app_id, ref.app_code, ref.end_user_id)
+    app = session.scalar(
+        statement.with_only_columns(App).where(App.tenant_id == ref.tenant_id, EndUser.id.is_not(None))
+    )
+    if app is None:
+        raise WebAppAccessAppNotFoundError()
+    return app
 
 
 class WebPassportRepository:
@@ -48,8 +67,27 @@ class WebPassportRepository:
         self._session_factory = session_factory
         self._generate_session_id = generate_session_id
 
+    def get_identity(
+        self, app_id: str, app_code: str, end_user_id: str | None
+    ) -> WebPassportIdentity[tuple[App, EndUser]] | None:
+        """Resolve the live site and actor together, then release the session before policy checks."""
+        with self._session_factory() as session:
+            row = session.execute(_passport_identity_stmt(app_id, app_code, end_user_id)).one_or_none()
+            if row is None:
+                return None
+            app, user = row
+            if user is None:
+                raise WebPassportUserNotFoundError()
+            return WebPassportIdentity(
+                app_id=app.id,
+                app_code=app_code,
+                session_id=user.session_id,
+                account_id=user.account_id,
+                value=(app, user),
+            )
+
     def get_active_web_app(self, app_code: str) -> WebAppRecord | None:
-        stmt = self._active_web_app_stmt(app_code).limit(1)
+        stmt = _active_web_app_stmt(app_code).limit(1)
         with self._session_factory() as session:
             row = session.execute(stmt).one_or_none()
         if row is None:
@@ -138,22 +176,8 @@ class WebPassportRepository:
                         raise
             return WebPassportEndUserResolution(app_active=True, end_user=EndUserRecord(id=end_user_id))
 
-    @staticmethod
-    def _active_web_app_stmt(app_code: str):
-        return (
-            select(Site.id, App.id, App.tenant_id, Site.code)
-            .join(App, App.id == Site.app_id)
-            .where(
-                Site.code == app_code,
-                Site.status == AppStatus.NORMAL,
-                App.status == AppStatus.NORMAL,
-                App.enable_site.is_(True),
-                published_app_filter(),
-            )
-        )
-
     def _is_web_app_active(self, session: Session, app: WebAppRecord) -> bool:
-        stmt = self._active_web_app_stmt(app.app_code).where(
+        stmt = _active_web_app_stmt(app.app_code).where(
             Site.id == app.site_id,
             App.id == app.app_id,
             App.tenant_id == app.tenant_id,

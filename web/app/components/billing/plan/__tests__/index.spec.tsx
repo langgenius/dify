@@ -1,9 +1,11 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render as renderWithoutRouter, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { consoleQuery } from '@/service/console'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { PlanComp } from '../index'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const getSubscription = vi.hoisted(() => vi.fn())
 
@@ -41,20 +43,20 @@ vi.mock('../assets/team', () => ({
 const renderPlan = (
   educationStatus = { allow_refresh: false, is_student: false, can_redeem_discount: false },
   role: 'normal' | 'owner' = 'normal',
+  {
+    rbacEnabled = false,
+    workspacePermissionKeys = [],
+  }: { rbacEnabled?: boolean; workspacePermissionKeys?: string[] } = {},
 ) => {
-  const { queryClient, wrapper } = createConsoleQueryWrapper({
+  const { wrapper } = createConsoleQueryWrapper({
     educationStatus,
     currentWorkspace: { role },
     features: {
       education: { enabled: true },
       billing: { subscription: { plan: 'sandbox' } },
     },
-    systemFeatures: { deployment_edition: 'CLOUD' },
-  })
-  queryClient.setQueryData(consoleQuery.features.vectorSpace.get.queryKey(), {
-    size: 0,
-    limit: 50,
-    usage_unknown: false,
+    systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: rbacEnabled },
+    workspacePermissionKeys,
   })
 
   const { wrapper: UrlState } = createNuqsTestWrapper()
@@ -120,6 +122,28 @@ describe('PlanComp education actions', () => {
 
   it('hides the education discount once this verification period has used it', () => {
     renderPlan({ allow_refresh: false, is_student: true, can_redeem_discount: false }, 'owner')
+
+    expect(
+      screen.queryByRole('button', { name: 'education.useEducationDiscount' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows the education discount under RBAC when billing.manage is granted regardless of legacy role', () => {
+    renderPlan({ allow_refresh: false, is_student: true, can_redeem_discount: true }, 'normal', {
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.manage'],
+    })
+
+    expect(
+      screen.getByRole('button', { name: 'education.useEducationDiscount' }),
+    ).toBeInTheDocument()
+  })
+
+  it('hides the education discount under RBAC without billing.manage', () => {
+    renderPlan({ allow_refresh: false, is_student: true, can_redeem_discount: true }, 'owner', {
+      rbacEnabled: true,
+      workspacePermissionKeys: ['billing.subscription.manage'],
+    })
 
     expect(
       screen.queryByRole('button', { name: 'education.useEducationDiscount' }),

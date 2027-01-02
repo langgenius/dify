@@ -1,6 +1,4 @@
-'use client'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import StatusWithAction from './status-with-action'
@@ -37,4 +35,4 @@ const AutoDisabledDocument = ({ datasetId }: Props) => {
     />
   )
 }
-export default memo(AutoDisabledDocument)
+export default AutoDisabledDocument

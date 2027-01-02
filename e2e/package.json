@@ -42,7 +42,6 @@
     "@t3-oss/env-core": "catalog:",
     "@types/node": "catalog:",
     "eventsource-parser": "catalog:",
-    "tsrs": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",

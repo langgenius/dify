@@ -1,5 +1,5 @@
 import type { RetrievalTestMode, RetrievalTestRecord } from '../model'
-import type { RetrievalComposerImage, RetrievalImageUpload } from './scoped'
+import type { ComposerDraft, RetrievalComposerImage, RetrievalImageUpload } from './scoped'
 import { skipToken } from '@tanstack/react-query'
 import { atom } from 'jotai'
 import { atomWithInfiniteQuery, atomWithQuery } from 'jotai-tanstack-query'
@@ -273,6 +273,13 @@ export const retrievalComposerQueryAtom = atom((get) => {
   )
 })
 
+export const retrievalComposerMetadataAtom = atom((get) => {
+  const draft = get(retrievalComposerDraftAtom)
+  return draft.selectionKey === get(retrievalSelectedHistoryKeyAtom)
+    ? draft.customMetadata
+    : undefined
+})
+
 export const retrievalComposerModeAtom = atom<RetrievalTestMode>((get) => {
   const draft = get(retrievalComposerDraftAtom)
   const selectedHistoryKey = get(retrievalSelectedHistoryKeyAtom)
@@ -448,6 +455,7 @@ export const retrievalComposerFactsAtom = atom((get) => {
   const images = get(retrievalComposerQueryImagesAtom)
   const uploading = get(retrievalComposerUploadPendingAtom)
   return {
+    customMetadata: get(retrievalComposerMetadataAtom),
     disabled: !canQuery || selectedResearchActive || localRun?.status === 'running',
     images,
     mode: get(retrievalComposerModeAtom),
@@ -578,27 +586,37 @@ const freezeFallbackSelectionAtom = atom(null, (get, set) => {
   set(retrievalFrozenFallbackSelectionAtom, { selected: get(retrievalSelectedAtom) })
 })
 
-export const updateRetrievalComposerQueryAtom = atom(null, (get, set, query: string) => {
-  set(freezeFallbackSelectionAtom)
-  set(retrievalComposerDraftAtom, {
-    mode: get(retrievalComposerModeAtom),
-    query,
-    ...(get(retrievalSelectedHistoryKeyAtom)
-      ? { selectionKey: get(retrievalSelectedHistoryKeyAtom) }
-      : {}),
-  })
-})
+const updateComposerDraftAtom = atom(
+  null,
+  (get, set, changes: Partial<Omit<ComposerDraft, 'selectionKey'>>) => {
+    const customMetadata = get(retrievalComposerMetadataAtom)
+    const mode = changes.mode ?? get(retrievalComposerModeAtom)
+    // Durable Research tasks have no metadata input. Never silently drop an active filter.
+    if (mode === 'research' && (customMetadata || changes.customMetadata)) return
+    set(freezeFallbackSelectionAtom)
+    set(retrievalComposerDraftAtom, {
+      customMetadata,
+      mode,
+      query: get(retrievalComposerQueryAtom),
+      selectionKey: get(retrievalSelectedHistoryKeyAtom),
+      ...changes,
+    })
+  },
+)
 
-export const updateRetrievalComposerModeAtom = atom(null, (get, set, mode: RetrievalTestMode) => {
-  set(freezeFallbackSelectionAtom)
-  set(retrievalComposerDraftAtom, {
-    mode,
-    query: get(retrievalComposerQueryAtom),
-    ...(get(retrievalSelectedHistoryKeyAtom)
-      ? { selectionKey: get(retrievalSelectedHistoryKeyAtom) }
-      : {}),
-  })
-})
+export const updateRetrievalComposerQueryAtom = atom(null, (_get, set, query: string) =>
+  set(updateComposerDraftAtom, { query }),
+)
+
+export const updateRetrievalComposerModeAtom = atom(null, (_get, set, mode: RetrievalTestMode) =>
+  set(updateComposerDraftAtom, { mode }),
+)
+
+export const updateRetrievalComposerMetadataAtom = atom(
+  null,
+  (_get, set, customMetadata: ComposerDraft['customMetadata']) =>
+    set(updateComposerDraftAtom, { customMetadata }),
+)
 
 export const updateRetrievalComposerImagesAtom = atom(
   null,

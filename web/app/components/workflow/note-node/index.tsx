@@ -1,7 +1,7 @@
 import type { NodeProps } from 'reactflow'
 import type { NoteNodeType } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useEffect, useEffectEvent, useRef } from 'react'
+import { memo, useEffect, useEffectEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodeDataUpdate } from '../hooks/use-node-data-update'
 import { useNodesInteractions } from '../hooks/use-nodes-interactions'
@@ -30,7 +30,7 @@ const Icon = () => {
 const NoteNode = ({ id, data }: NodeProps<NoteNodeType>) => {
   const { t } = useTranslation(['workflow'])
   const controlPromptEditorRerenderKey = useStore((s) => s.controlPromptEditorRerenderKey)
-  const ref = useRef<HTMLDivElement | null>(null)
+  const [nodeElement, setNodeElement] = useState<HTMLDivElement | null>(null)
   const theme = data.theme
   const { handleThemeChange, handleEditorChange, handleShowAuthorChange } = useNote(id)
   const { handleNodesCopy, handleNodesDuplicate, handleNodeDelete } = useNodesInteractions()
@@ -46,7 +46,6 @@ const NoteNode = ({ id, data }: NodeProps<NoteNodeType>) => {
     if (!data.selected) return
 
     const handleDocumentClick = (event: MouseEvent) => {
-      const nodeElement = ref.current
       if (!nodeElement) return
       if (event.composedPath().includes(nodeElement)) return
       if (event.target instanceof Node && nodeElement.contains(event.target)) return
@@ -57,7 +56,7 @@ const NoteNode = ({ id, data }: NodeProps<NoteNodeType>) => {
     return () => {
       document.removeEventListener('click', handleDocumentClick)
     }
-  }, [data.selected])
+  }, [data.selected, nodeElement])
 
   return (
     <div
@@ -70,7 +69,7 @@ const NoteNode = ({ id, data }: NodeProps<NoteNodeType>) => {
         width: data.width,
         height: data.height,
       }}
-      ref={ref}
+      ref={setNodeElement}
     >
       <NoteEditorContextProvider
         key={controlPromptEditorRerenderKey}
@@ -106,7 +105,7 @@ const NoteNode = ({ id, data }: NodeProps<NoteNodeType>) => {
           <div className="grow overflow-y-auto px-3 py-2.5">
             <div className={cn(data.selected && 'nodrag nopan nowheel cursor-text')}>
               <NoteEditor
-                containerElement={ref.current}
+                containerElement={nodeElement}
                 placeholder={t(($) => $['nodes.note.editor.placeholder'], { ns: 'workflow' })}
                 onChange={handleEditorChange}
               />

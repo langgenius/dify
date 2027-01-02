@@ -1,3 +1,4 @@
+import type { DialogActions, DialogProps } from '@langgenius/dify-ui/dialog'
 import type { Credential } from '../types'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { useRef } from 'react'
@@ -12,11 +13,9 @@ export type EditConnectionDataSource = {
   save: (args: { credential: Credential; name: string; setDefault: boolean }) => Promise<void>
 }
 
-type EditConnectionModalProps = {
+type EditConnectionModalProps = Required<Pick<DialogProps, 'open' | 'onOpenChange'>> & {
   credential: Credential
   providerName?: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
   onCloseComplete: () => void
   dataSource: EditConnectionDataSource
 }
@@ -31,16 +30,18 @@ export default function EditConnectionModal({
 }: EditConnectionModalProps) {
   const { t } = useTranslation(['common', 'plugin'])
   const savingRef = useRef(false)
+  const actionsRef = useRef<DialogActions>(null)
 
   return (
     <Dialog
       open={open}
+      actionsRef={actionsRef}
       onOpenChange={(nextOpen, details) => {
-        if (savingRef.current) {
+        if (!nextOpen && details.reason !== 'imperative-action' && savingRef.current) {
           details.cancel()
           return
         }
-        onOpenChange(nextOpen)
+        onOpenChange(nextOpen, details)
       }}
       onOpenChangeComplete={(nextOpen) => {
         if (!nextOpen) {
@@ -65,7 +66,7 @@ export default function EditConnectionModal({
           canSetDefault={dataSource.canUse}
           saveLabel={t(($) => $['operation.save'], { ns: 'common' })}
           onSave={(values) => dataSource.save({ credential, ...values })}
-          onCancel={() => onOpenChange(false)}
+          onCancel={() => actionsRef.current?.close()}
           onSavingChange={(saving) => {
             savingRef.current = saving
           }}

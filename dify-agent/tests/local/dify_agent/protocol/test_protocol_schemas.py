@@ -155,6 +155,7 @@ def test_run_succeeded_event_round_trips_explicit_json_null_output() -> None:
     assert isinstance(decoded, RunSucceededEvent)
     assert decoded.data.output is None
     assert b'"output":null' in payload
+    assert b'"agent_call_input_gap_reason"' not in payload
     assert b'"deferred_tool_call"' not in payload
 
 

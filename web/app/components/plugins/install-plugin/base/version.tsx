@@ -1,4 +1,3 @@
-'use client'
 import type { VersionProps } from '../../types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { memo } from 'react'

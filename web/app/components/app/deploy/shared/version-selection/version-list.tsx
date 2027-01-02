@@ -12,9 +12,9 @@ import {
 import { useAtomValue } from 'jotai'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
-import Link from '@/next/link'
 import {
   appWorkflowVersionsAtom,
   appWorkflowVersionsErrorAtom,
@@ -92,29 +92,27 @@ const VersionChoice = memo(
 )
 VersionChoice.displayName = 'VersionChoice'
 
-const VersionChoices = memo(
-  ({
-    currentVersionId,
-    disabled,
-    onSelect,
-    versions,
-  }: {
-    currentVersionId?: string
-    disabled: boolean
-    onSelect: (version: DeploymentVersion) => void
-    versions: DeploymentVersion[]
-  }) => {
-    return versions.map((version) => (
-      <VersionChoice
-        key={version.id}
-        version={version}
-        current={version.id === currentVersionId}
-        disabled={disabled}
-        onSelect={onSelect}
-      />
-    ))
-  },
-)
+const VersionChoices = ({
+  currentVersionId,
+  disabled,
+  onSelect,
+  versions,
+}: {
+  currentVersionId?: string
+  disabled: boolean
+  onSelect: (version: DeploymentVersion) => void
+  versions: DeploymentVersion[]
+}) => {
+  return versions.map((version) => (
+    <VersionChoice
+      key={version.id}
+      version={version}
+      current={version.id === currentVersionId}
+      disabled={disabled}
+      onSelect={onSelect}
+    />
+  ))
+}
 VersionChoices.displayName = 'VersionChoices'
 
 export function VersionList({
@@ -186,8 +184,8 @@ export function VersionList({
               </p>
               {publishHref && (
                 <Link
-                  href={publishHref}
-                  className={cn(buttonVariants({ size: 'medium' }), 'flex items-center gap-1')}
+                  to={publishHref}
+                  className={cn(buttonVariants({ size: 'md' }), 'flex items-center gap-1')}
                 >
                   {t(($) => $['studio.accessPoint.goToPublish'])}
                   <span aria-hidden className="i-ri-arrow-right-line size-4" />

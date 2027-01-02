@@ -3,13 +3,12 @@ import type { FetchWorkflowDraftResponse } from '@/types/workflow'
 import { isDefinedError, ORPCError } from '@orpc/client'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useState } from 'react'
 import { workflowAppIdentityAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore, useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { reportRequestError } from '@/app/query-error-toast'
-import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { userProfileQueryOptions } from '@/features/account-profile/client'
+import { permissionContextAtom } from '@/context/permission-state'
 import { consoleClient, consoleQuery } from '@/service/console'
 import { fetchAppWorkflowDraft } from '@/service/workflow'
 import { appWorkflowQueryOptions } from '@/service/workflow-queries'
@@ -62,20 +61,8 @@ export const useWorkflowInit = () => {
   const { data: appDetail } = useSuspenseQuery(
     consoleQuery.apps.byAppId.get.queryOptions({ input: { params: { app_id: appId } } }),
   )
-  const { data: currentUserId } = useSuspenseQuery({
-    ...userProfileQueryOptions(),
-    select: (data) => data.profile.id,
-  })
-  const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
-  const appACLCapabilities = useMemo(
-    () =>
-      getAppACLCapabilities(appDetail.permission_keys, {
-        currentUserId,
-        resourceMaintainer: appDetail.maintainer,
-        workspacePermissionKeys,
-      }),
-    [appDetail.maintainer, appDetail.permission_keys, currentUserId, workspacePermissionKeys],
-  )
+  const permissionContext = useAtomValue(permissionContextAtom)
+  const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
   const { getWorkflowDraftGraphForCanvas } = useWorkflowDraftGraphForCanvas(appDetail.mode)
   const setSyncWorkflowDraftHash = useStore((s) => s.setSyncWorkflowDraftHash)
   const [data, setData] = useState<FetchWorkflowDraftResponse>()
@@ -89,9 +76,9 @@ export const useWorkflowInit = () => {
     workflowStore.getState().setFileUploadConfig(fileUploadConfigResponse)
   }, [fileUploadConfigResponse, workflowStore])
 
-  const handleGetInitialWorkflowData = useCallback(async (): Promise<void> => {
+  const handleGetInitialWorkflowData = async (targetAppId: string): Promise<void> => {
     try {
-      const res = await fetchAppWorkflowDraft(appDetail.id)
+      const res = await fetchAppWorkflowDraft(targetAppId)
       const initialData = {
         ...res,
         graph: {
@@ -167,7 +154,7 @@ export const useWorkflowInit = () => {
 
       try {
         const res = await consoleClient.apps.byAppId.workflows.draft.post({
-          params: { app_id: appDetail.id },
+          params: { app_id: targetAppId },
           body: {
             graph: initialGraph,
             force: true,
@@ -190,24 +177,16 @@ export const useWorkflowInit = () => {
           return
         }
       }
-      await handleGetInitialWorkflowData()
+      await handleGetInitialWorkflowData(targetAppId)
     }
-  }, [
-    appACLCapabilities.canEdit,
-    appDetail,
-    getWorkflowDraftGraphForCanvas,
-    nodesTemplate,
-    edgesTemplate,
-    workflowStore,
-    setSyncWorkflowDraftHash,
-  ])
+  }
 
-  const initWorkflowData = useEffectEvent(() => {
-    void handleGetInitialWorkflowData()
+  const initWorkflowData = useEffectEvent((targetAppId: string) => {
+    void handleGetInitialWorkflowData(targetAppId)
   })
 
   useEffect(() => {
-    initWorkflowData()
+    initWorkflowData(appDetail.id)
   }, [appDetail.id])
 
   const handleFetchPreloadData = useCallback(async () => {

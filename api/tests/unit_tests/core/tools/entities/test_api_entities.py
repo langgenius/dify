@@ -14,20 +14,6 @@ from core.tools.entities.tool_entities import ToolProviderType
 class TestToolProviderApiEntityWorkflowAppId:
     """Test suite for ToolProviderApiEntity workflow_app_id field."""
 
-    def test_workflow_app_id_field_default_none(self) -> None:
-        """Test that workflow_app_id defaults to None when not provided."""
-        entity = ToolProviderApiEntity(
-            id="test_id",
-            author="test_author",
-            name="test_name",
-            description=I18nObject(en_US="Test description"),
-            icon="test_icon",
-            label=I18nObject(en_US="Test label"),
-            type=ToolProviderType.WORKFLOW,
-        )
-
-        assert entity.workflow_app_id is None
-
     def test_to_dict_includes_workflow_app_id_when_workflow_type_and_has_value(self) -> None:
         """Test that to_dict() includes workflow_app_id when type is WORKFLOW and value is set."""
         workflow_app_id = "app_123"

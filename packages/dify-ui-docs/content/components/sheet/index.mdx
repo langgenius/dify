@@ -1,0 +1,84 @@
+---
+title: Sheet
+description: A panel that floats at a screen edge beside the page, with header, body and footer parts.
+---
+
+import { SheetHeroDemo } from './demos/hero'
+import { SheetNestedDemo } from './demos/nested'
+import { SheetSwitchItemsDemo } from './demos/switch-items'
+
+<Demo preview={<SheetHeroDemo />}>
+  <include meta='title="hero.tsx"'>./demos/hero.tsx</include>
+</Demo>
+
+## Usage guidelines
+
+- Use `Sheet` for a panel that slides in from a screen edge without gestures. A centered task uses `Dialog`; a panel the user swipes or drags between snap points uses `Drawer`.
+- A sheet is modal by default. Set `modal={false}` when the user keeps working with the page behind it, and pair it with `disablePointerDismissal` when clicks on the page should not close it.
+- `side` picks the edge, `end` by default and following the writing direction. Set the width with `w-*`; the rest of the geometry is fixed.
+- Compose `SheetHeader`, `SheetBody` and `SheetFooter` inside `SheetContent`; `SheetBody` scrolls between the other two, or omit it when a panel manages its own scroll layout. Every sheet has a `SheetTitle`. Give `SheetHeaderCloseButton` an `aria-label`, and use `SheetClose` with `render` for footer actions.
+- Open and close it like a [`Dialog`](/components/dialog): a trigger under the root, `payload` for items of a list, and `createSheetHandle` for a trigger outside the root.
+
+## Anatomy
+
+```tsx
+import {
+  Sheet,
+  SheetBody,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetHeaderCloseButton,
+  SheetTitle,
+  SheetTrigger,
+} from '@langgenius/dify-ui/sheet'
+```
+
+```tsx
+<Sheet>
+  <SheetTrigger />
+  <SheetContent>
+    <SheetHeader>
+      <SheetTitle />
+      <SheetDescription />
+      <SheetHeaderCloseButton />
+    </SheetHeader>
+    <SheetBody />
+    <SheetFooter>
+      <SheetClose />
+    </SheetFooter>
+  </SheetContent>
+</Sheet>
+```
+
+## Examples
+
+### Switching items while the sheet stays open
+
+With `modal={false}`, the colors stay clickable while the sheet is open, and choosing another one replaces its content in place.
+
+<Demo preview={<SheetSwitchItemsDemo />}>
+  <include meta='title="switch-items.tsx"'>./demos/switch-items.tsx</include>
+</Demo>
+
+### Nested sheets
+
+A sheet nested in another on the same side stacks on top of it. The sheets underneath take the width of the frontmost one and step back, so their edges stay visible whatever their own widths. A dialog opened from a sheet leaves the stack in place. A modal sheet opened from a non-modal one starts a new stack, because its backdrop covers the sheet below along with the page.
+
+<Demo preview={<SheetNestedDemo />}>
+  <include meta='title="nested.tsx"'>./demos/nested.tsx</include>
+</Demo>
+
+## Keyboard
+
+| Key                | Action                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| `Enter`, `Space`   | Opens the sheet from a focused trigger.                                              |
+| `Tab`, `Shift+Tab` | Moves focus between the sheet's controls. Focus stays inside unless `modal={false}`. |
+| `Escape`           | Closes the sheet and returns focus to the trigger.                                   |
+
+## API reference
+
+<ApiReference module="sheet" />

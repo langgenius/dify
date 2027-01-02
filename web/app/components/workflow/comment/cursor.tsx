@@ -1,13 +1,11 @@
-import { memo } from 'react'
 import { useStore } from '../store/workflow'
-import { ControlMode } from '../types'
 
-export const CommentCursor = memo(() => {
-  const controlMode = useStore((s) => s.controlMode)
+export const CommentCursor = () => {
+  const isCommentMode = useStore((s) => s.isCommentMode)
   const mousePosition = useStore((s) => s.mousePosition)
   const isCommentPlacing = useStore((s) => s.isCommentPlacing)
 
-  if (controlMode !== ControlMode.Comment || isCommentPlacing) return null
+  if (!isCommentMode || isCommentPlacing) return null
 
   return (
     <div
@@ -21,6 +19,6 @@ export const CommentCursor = memo(() => {
       <span aria-hidden className="i-custom-public-other-comment h-3 w-3.5 text-text-primary" />
     </div>
   )
-})
+}
 
 CommentCursor.displayName = 'CommentCursor'

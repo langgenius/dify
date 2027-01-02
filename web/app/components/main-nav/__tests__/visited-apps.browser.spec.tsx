@@ -1,6 +1,6 @@
-import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
+import { render } from '@/test/render-with-router'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { MainNavFooter } from '../index'
 
@@ -8,9 +8,6 @@ import { MainNavFooter } from '../index'
 vi.mock('@/utils/var', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/var')>()),
   basePath: '/dify',
-}))
-vi.mock('next-themes', () => ({
-  useTheme: () => ({ theme: 'system', setTheme: vi.fn() }),
 }))
 
 function renderFooter(webappUrl: string, accountLoginEnabled: boolean) {

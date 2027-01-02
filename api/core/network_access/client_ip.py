@@ -10,6 +10,8 @@ import ipaddress
 from collections.abc import Mapping
 from functools import lru_cache
 
+from pydantic import BaseModel, Field, StrictStr, ValidationError
+
 type IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 type IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
@@ -19,6 +21,18 @@ MAX_FORWARDED_HEADER_LENGTH = 2048
 
 class NetworkAccessClientIPUnavailableError(ValueError):
     """A reliable current client address cannot be determined."""
+
+
+class _WSGIPeer(BaseModel):
+    """The socket address exposed by the WSGI server or saved by ProxyFix."""
+
+    remote_addr: StrictStr | None = Field(default=None, alias="REMOTE_ADDR")
+
+
+class _ProxyFixEnvironment(_WSGIPeer):
+    """Project the current and pre-rewrite peer from an open WSGI environment."""
+
+    original: _WSGIPeer | None = Field(default=None, alias="werkzeug.proxy_fix.orig")
 
 
 def _address(value: object) -> IPAddress:
@@ -58,6 +72,29 @@ def _trusted_networks(config: str) -> tuple[IPNetwork, ...]:
     return tuple(networks)
 
 
+def _immediate_peer(environ: Mapping[str, object]) -> IPAddress:
+    """Use the pre-rewrite socket peer if ProxyFix recorded one."""
+    try:
+        parsed = _ProxyFixEnvironment.model_validate(environ)
+    except ValidationError:
+        # Validation errors can include the raw WSGI environment.
+        raise NetworkAccessClientIPUnavailableError("current client IP is unavailable") from None
+    peer = parsed.original if parsed.original is not None else parsed
+    return _address(peer.remote_addr)
+
+
+def is_trusted_proxy_peer(environ: Mapping[str, object], trusted_proxy_cidrs: str) -> bool:
+    """Check the actual transport peer against an explicit allowlist, ignoring forwarded addresses."""
+    try:
+        networks = _trusted_networks(trusted_proxy_cidrs)
+        if not networks:
+            return False
+        peer = _immediate_peer(environ)
+        return any(peer in network for network in networks)
+    except NetworkAccessClientIPUnavailableError:
+        return False
+
+
 def resolve_network_access_client_ip(environ: Mapping[str, object], trusted_proxy_cidrs: str) -> str:
     """Return the first non-trusted hop, never a browser-supplied IP argument.
 
@@ -67,14 +104,7 @@ def resolve_network_access_client_ip(environ: Mapping[str, object], trusted_prox
     are unavailable rather than silently returning a proxy's address. Preserve
     the original peer when Werkzeug ProxyFix has rewritten REMOTE_ADDR.
     """
-    original = environ.get("werkzeug.proxy_fix.orig")
-    if original is not None:
-        if not isinstance(original, Mapping):
-            raise NetworkAccessClientIPUnavailableError("current client IP is unavailable")
-        peer_value = original.get("REMOTE_ADDR")
-    else:
-        peer_value = environ.get("REMOTE_ADDR")
-    peer = _address(peer_value)
+    peer = _immediate_peer(environ)
     networks = _trusted_networks(trusted_proxy_cidrs)
 
     def trusted(address: IPAddress) -> bool:

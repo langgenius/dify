@@ -1,8 +1,6 @@
-'use client'
 import type { Limit } from '../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
 import InputNumberWithSlider from '../../_base/components/input-number-with-slider'
@@ -29,25 +27,19 @@ const LimitConfig = ({ className, readonly, config = LIMIT_DEFAULT, onChange }: 
   const { t } = useTranslation(['workflowLogic'])
   const payload = config
 
-  const handleLimitEnabledChange = useCallback(
-    (enabled: boolean) => {
-      onChange({
-        ...config,
-        enabled,
-      })
-    },
-    [config, onChange],
-  )
+  const handleLimitEnabledChange = (enabled: boolean) => {
+    onChange({
+      ...config,
+      enabled,
+    })
+  }
 
-  const handleLimitSizeChange = useCallback(
-    (size: number | string) => {
-      onChange({
-        ...config,
-        size: Number.parseInt(size as string),
-      })
-    },
-    [onChange, config],
-  )
+  const handleLimitSizeChange = (size: number | string) => {
+    onChange({
+      ...config,
+      size: Number.parseInt(size as string),
+    })
+  }
 
   return (
     <div className={cn(className)}>
@@ -76,4 +68,4 @@ const LimitConfig = ({ className, readonly, config = LIMIT_DEFAULT, onChange }: 
     </div>
   )
 }
-export default memo(LimitConfig)
+export default LimitConfig

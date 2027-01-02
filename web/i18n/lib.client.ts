@@ -1,5 +1,3 @@
-'use client'
-
 import type { Locale } from './locale'
 import type { Namespace } from './resources'
 import { useTranslation as useTranslationOriginal } from 'react-i18next'

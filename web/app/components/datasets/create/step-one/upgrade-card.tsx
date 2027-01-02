@@ -1,5 +1,3 @@
-'use client'
-
 import { useTranslation } from 'react-i18next'
 import UpgradeCard from '@/app/components/billing/upgrade-card'
 

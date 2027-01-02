@@ -155,7 +155,7 @@ export function CommentComposerField({
           value={value}
           rows={editing ? 2 : multiline ? 4 : 1}
           className={cn(
-            'relative block field-sizing-content max-h-[1lh] w-full resize-none bg-transparent px-2 py-0 text-transparent caret-primary-500 outline-hidden placeholder:text-components-input-text-placeholder',
+            'relative block field-sizing-content max-h-lh w-full resize-none bg-transparent px-2 py-0 text-transparent caret-primary-500 outline-hidden placeholder:text-components-input-text-placeholder',
             'in-data-editing:min-h-[2lh] in-data-multiline:max-h-[4lh]',
           )}
           onScroll={(event) => {

@@ -2,18 +2,24 @@ import type { SegmentResponse } from '@dify/contracts/api/console/datasets/types
 import type { DocumentContextValue } from '../../context'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import { ChunkingMode } from '@/models/datasets'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { DocumentContext } from '../../context'
 import Completed from '../index'
+
+const navigation = createTestNavigation({ url: '/datasets/ds-1/documents/doc-1' })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
 
 const { getSegments, changeStatus, deleteSegments } = vi.hoisted(() => ({
   getSegments: vi.fn(),
   changeStatus: vi.fn(),
   deleteSegments: vi.fn(),
 }))
-vi.mock('@/next/navigation', () => ({ usePathname: () => '/datasets/ds-1/documents/doc-1' }))
 vi.mock('@/app/notifications', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 // Cards and editing drawers have independent suites; this owner integrates the
 // real list queries, filters, selection, pagination and batch controls.
@@ -79,8 +85,7 @@ const list = () => ({
 function setup(overrides: Partial<DocumentContextValue> = {}) {
   const queryClient = createConsoleQueryClient()
   renderWithConsoleQuery(
-    <ContextSelectorProvider
-      context={DocumentContext}
+    <DocumentContext
       value={{
         datasetId: 'ds-1',
         documentId: 'doc-1',
@@ -96,7 +101,7 @@ function setup(overrides: Partial<DocumentContextValue> = {}) {
         onNewSegmentModalChange={vi.fn()}
         importStatus={undefined}
       />
-    </ContextSelectorProvider>,
+    </DocumentContext>,
     { queryClient },
   )
   return queryClient

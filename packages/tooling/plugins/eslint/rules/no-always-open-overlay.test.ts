@@ -61,6 +61,7 @@ it('reports modal and floating dify-ui overlay roots with shorthand open or open
       'import { Popover } from "@langgenius/dify-ui/popover"',
       'import { PreviewCard } from "@langgenius/dify-ui/preview-card"',
       'import { Select } from "@langgenius/dify-ui/select"',
+      'import { Sheet } from "@langgenius/dify-ui/sheet"',
       'import { TimePicker } from "@langgenius/dify-ui/time-picker"',
       'import { Tooltip } from "@langgenius/dify-ui/tooltip"',
       'const a = <Dialog open />',
@@ -83,11 +84,12 @@ it('reports modal and floating dify-ui overlay roots with shorthand open or open
       'const r = <DatePicker open={true} />',
       'const s = <DateTimePicker open />',
       'const t = <TimePicker open={true} />',
+      'const u = <Sheet open />',
     ].join('\n'),
   )
 
   expect(diagnostics.map((d) => d.line)).toEqual([
-    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+    17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
   ])
   expect(diagnostics[0]!.message).toContain('<Dialog>')
   expect(diagnostics[2]!.message).toContain('<AlertDialog>')
@@ -98,6 +100,7 @@ it('reports modal and floating dify-ui overlay roots with shorthand open or open
   expect(diagnostics[14]!.message).toContain('<Select>')
   expect(diagnostics[15]!.message).toContain('<Combobox>')
   expect(diagnostics[16]!.message).toContain('<Autocomplete>')
+  expect(diagnostics[20]!.message).toContain('<Sheet>')
 })
 
 it('reports aliased and namespace-imported overlay roots', () => {

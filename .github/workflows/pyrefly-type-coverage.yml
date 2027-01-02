@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: pyrefly-type-coverage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   pyrefly-type-coverage:
     runs-on: depot-ubuntu-24.04

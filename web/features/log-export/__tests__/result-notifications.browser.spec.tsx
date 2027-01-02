@@ -21,7 +21,13 @@ import {
   retryId,
   scopeKey,
 } from './result-notifications-fixtures'
-import { captureLogExportDownloads, logExportAccountId } from './test-helpers'
+import {
+  captureLogExportDownloads,
+  expectedLogExportDownload,
+  logExportAccountId,
+  mockLogExportDownloadHref,
+  useFakeLogExportTimers,
+} from './test-helpers'
 
 vi.unmock('react-i18next')
 
@@ -106,10 +112,12 @@ it('keeps polling after the progress dialog closes and the actual Logs page unmo
 })
 
 it('consumes a result shown in the open progress dialog rather than replaying it afterwards', async () => {
+  const advance = useFakeLogExportTimers()
   captureLogExportDownloads()
   await renderConsole(true)
   await submitFromLogs()
   fixture.finish('ready')
+  await advance()
   await expect.element(dialog().getByText('CSV ready to download.')).toBeVisible()
   await expect.poll(() => resultActions().delete.mock.calls.length).toBe(1)
   await dialog().getByRole('button', { name: 'Close' }).last().click()
@@ -119,6 +127,7 @@ it('consumes a result shown in the open progress dialog rather than replaying it
 })
 
 it('reconciles a canceled queued export without ever showing a terminal toast', async () => {
+  const advance = useFakeLogExportTimers()
   await renderConsole(true)
   await submitFromLogs()
   await expect.poll(() => resultApi().get.mock.calls.length).toBeGreaterThanOrEqual(2)
@@ -126,8 +135,7 @@ it('reconciles a canceled queued export without ever showing a terminal toast', 
   await expect.element(dialog()).not.toBeInTheDocument()
   await expect.poll(() => resultApi().get.mock.calls.length).toBeGreaterThanOrEqual(3)
   const reads = resultApi().get.mock.calls.length
-  fakePollingClock()
-  await vi.advanceTimersByTimeAsync(6000)
+  await advance(6000)
   expect(resultApi().get).toHaveBeenCalledTimes(reads)
   await expect.element(notificationsRegion().getByRole('dialog')).not.toBeInTheDocument()
 })
@@ -152,7 +160,7 @@ it('does not auto-dismiss a result, but removes it on the actual export expiry w
   expect(resultActions().delete).not.toHaveBeenCalled()
 })
 
-it('downloads through the existing kind/workspace route, and syncs across tabs without duplicate delete', async () => {
+it('requests a download URL, downloads natively, and syncs across tabs without duplicate delete', async () => {
   const downloads = captureLogExportDownloads()
   fixture.resultsByScope.set(scopeKey(currentScope), [createResult({ kind: 'workflow' })])
   const pending = hold(resultActions().delete)
@@ -160,13 +168,14 @@ it('downloads through the existing kind/workspace route, and syncs across tabs w
   await expect.element(readyToast()).toBeVisible()
   await readyToast().getByRole('button', { name: 'Download' }).click()
   await pending.arrived
+  expect(
+    fake.console.apps.byAppId.workflowLogExports.byTaskId.downloadUrl.post,
+  ).toHaveBeenCalledWith({
+    params: { app_id: appId, task_id: taskId },
+    query: { workspace_id: TEST_WORKSPACE_ID },
+  })
   expect(downloads).toEqual([
-    {
-      href: `/log-exports/${TEST_WORKSPACE_ID}/workflow/${appId}/${taskId}`,
-      target: null,
-      rel: 'noopener noreferrer',
-      frame: null,
-    },
+    expectedLogExportDownload(mockLogExportDownloadHref('workflow', appId, taskId)),
   ])
   await expect.element(readyToast()).toBeVisible()
   pending.release()
@@ -180,6 +189,57 @@ it('downloads through the existing kind/workspace route, and syncs across tabs w
   announceOtherTab()
   await expect.element(failedToast()).not.toBeInTheDocument()
   expect(resultActions().delete).toHaveBeenCalledTimes(1)
+})
+
+it('shows an error toast and keeps the notification retryable on transient download-url failure', async () => {
+  const downloads = captureLogExportDownloads()
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    fixture.resultsByScope.set(scopeKey(currentScope), [createResult()])
+    fake.console.apps.byAppId.conversationLogExports.byTaskId.downloadUrl.post.mockRejectedValueOnce(
+      apiError({ status: 503, message: 'Temporary outage' }),
+    )
+    await renderConsole()
+    await expect.element(readyToast()).toBeVisible()
+    const download = readyToast().getByRole('button', { name: 'Download' })
+    await download.click()
+    await expect.poll(() => errorToast.mock.calls.length).toBe(1)
+    expect(downloads).toHaveLength(0)
+    expect(resultActions().delete).not.toHaveBeenCalled()
+    await expect.element(readyToast()).toBeVisible()
+    await expect.element(download).toBeEnabled()
+
+    await download.click()
+    await expect.element(readyToast()).not.toBeInTheDocument()
+    expect(downloads).toEqual([
+      expectedLogExportDownload(mockLogExportDownloadHref('conversation', appId, taskId)),
+    ])
+    expect(resultActions().delete).toHaveBeenCalledTimes(1)
+  } finally {
+    errorToast.mockRestore()
+  }
+})
+
+it('consumes the notification and shows an expired toast when download-url returns 404', async () => {
+  const downloads = captureLogExportDownloads()
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    fixture.resultsByScope.set(scopeKey(currentScope), [createResult()])
+    fake.console.apps.byAppId.conversationLogExports.byTaskId.downloadUrl.post.mockRejectedValueOnce(
+      apiError({ status: 404, message: 'Expired' }),
+    )
+    await renderConsole()
+    await expect.element(readyToast()).toBeVisible()
+    await readyToast().getByRole('button', { name: 'Download' }).click()
+    await expect.element(readyToast()).not.toBeInTheDocument()
+    expect(downloads).toHaveLength(0)
+    expect(errorToast).toHaveBeenCalledWith(
+      'This export file has expired or is no longer available.',
+    )
+    expect(resultActions().delete).toHaveBeenCalledTimes(1)
+  } finally {
+    errorToast.mockRestore()
+  }
 })
 
 it('keeps the ready toast retryable without an error toast if consuming it after download fails', async () => {
@@ -234,6 +294,7 @@ it('does not start another download when consumption settles after switching wor
 })
 
 it('keeps a failed result on retry error and opens progress for a successful retry using its task ID', async () => {
+  const advance = useFakeLogExportTimers()
   fixture.resultsByScope.set(scopeKey(currentScope), [createResult({ status: 'failed' })])
   await renderConsole()
   await expect.element(failedToast()).toBeVisible()
@@ -251,6 +312,7 @@ it('keeps a failed result on retry error and opens progress for a successful ret
   await dialog().getByRole('button', { name: 'Close' }).last().click()
   await expect.element(dialog()).not.toBeInTheDocument()
   fixture.finish('failed', retryId)
+  await advance()
   await expect.element(failedToast()).toBeVisible()
   expect(fixture.resultPage(currentScope)[0]?.task_id).toBe(retryId)
 })
@@ -280,4 +342,75 @@ it('uses the active account and workspace after switching, and hides results aft
   seedCurrentWorkspaceQuery(queryClient, { id: secondWorkspace, role: 'editor' })
   await expect.element(notificationsRegion().getByRole('dialog')).not.toBeInTheDocument()
   expect(resultActions().delete).not.toHaveBeenCalled()
+})
+
+it('dismisses without resurrecting when the user closes a toast while download-url is pending', async () => {
+  const downloads = captureLogExportDownloads()
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    const pendingUrl = hold(
+      fake.console.apps.byAppId.conversationLogExports.byTaskId.downloadUrl.post,
+    )
+    fixture.resultsByScope.set(scopeKey(currentScope), [createResult()])
+    const { queryClient } = await renderConsole()
+    await expect.element(readyToast()).toBeVisible()
+    await readyToast().getByRole('button', { name: 'Download' }).click()
+    await pendingUrl.arrived
+    const downloadMutation = queryClient
+      .getMutationCache()
+      .getAll()
+      .find((mutation) => mutation.state.status === 'pending')
+    expect(downloadMutation).toBeDefined()
+
+    await readyToast().getByRole('button', { name: 'Close notification' }).click()
+    await expect.element(readyToast()).not.toBeInTheDocument()
+    await expect.poll(() => resultActions().delete.mock.calls.length).toBe(1)
+
+    pendingUrl.reject(apiError({ status: 503, message: 'Temporary outage' }))
+    await expect.poll(() => downloadMutation?.state.status).toBe('error')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(downloads).toHaveLength(0)
+    expect(errorToast).not.toHaveBeenCalled()
+    await expect.element(readyToast()).not.toBeInTheDocument()
+  } finally {
+    errorToast.mockRestore()
+  }
+})
+
+it('ignores a settled download-url request after switching workspaces', async () => {
+  const downloads = captureLogExportDownloads()
+  const errorToast = vi.spyOn(toast, 'error').mockImplementation(() => '')
+  try {
+    const pendingUrl = hold(
+      fake.console.apps.byAppId.conversationLogExports.byTaskId.downloadUrl.post,
+    )
+    fixture.resultsByScope.set(scopeKey(currentScope), [
+      createResult({ app_name: 'Original workspace' }),
+    ])
+    fixture.resultsByScope.set(
+      scopeKey({ workspace_id: secondWorkspace, account_id: logExportAccountId }),
+      [createResult({ task_id: retryId, app_name: 'Other workspace' })],
+    )
+    const { queryClient } = await renderConsole()
+    await expect.element(readyToast()).toBeVisible()
+    await readyToast().getByRole('button', { name: 'Download' }).click()
+    await pendingUrl.arrived
+    const downloadMutation = queryClient
+      .getMutationCache()
+      .getAll()
+      .find((mutation) => mutation.state.status === 'pending')
+    expect(downloadMutation).toBeDefined()
+
+    seedCurrentWorkspaceQuery(queryClient, { id: secondWorkspace, role: 'owner' })
+    await expect.element(notificationsRegion().getByText(/Other workspace/)).toBeVisible()
+
+    pendingUrl.release()
+    await expect.poll(() => downloadMutation?.state.status).toBe('success')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(downloads).toHaveLength(0)
+    expect(errorToast).not.toHaveBeenCalled()
+    expect(resultActions().delete).not.toHaveBeenCalled()
+  } finally {
+    errorToast.mockRestore()
+  }
 })

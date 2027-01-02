@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { isErrorHandled } from '@/service/handled-error'
 import {
   HumanInputSubmissionPreparationError,

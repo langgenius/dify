@@ -1,6 +1,5 @@
 import type { NodePanelProps } from '../../types'
 import type { AgentNodeType } from './types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isSupportMCP } from '@/utils/plugin-version-feature'
 import { useStore } from '../../store/workflow'
@@ -124,4 +123,4 @@ const AgentPanel = (props: NodePanelProps<AgentNodeType>) => {
 
 AgentPanel.displayName = 'AgentPanel'
 
-export default memo(AgentPanel)
+export default AgentPanel

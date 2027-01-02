@@ -1,5 +1,3 @@
-'use client'
-
 import type { NotionPageRow, NotionPageSelectionMode } from './types'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
 import { useVirtualizer } from '@tanstack/react-virtual'

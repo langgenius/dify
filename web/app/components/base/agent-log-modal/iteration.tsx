@@ -1,4 +1,3 @@
-'use client'
 import type { AgentIterationLogResponse } from '@dify/contracts/api/console/apps/types.gen'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'

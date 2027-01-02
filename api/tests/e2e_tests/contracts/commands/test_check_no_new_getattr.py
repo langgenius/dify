@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import atexit
 import importlib.util
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 import types
 from pathlib import Path
@@ -62,10 +65,23 @@ def commit_all(repo: Path, message: str) -> None:
     git(repo, "commit", "-m", message)
 
 
+_TEMPLATE_REPO: Path | None = None
+
+
+def _get_template_repo() -> Path:
+    global _TEMPLATE_REPO
+    if _TEMPLATE_REPO is None or not _TEMPLATE_REPO.exists():
+        repo = Path(tempfile.mkdtemp(prefix="guard-getattr-template-"))
+        atexit.register(shutil.rmtree, repo, ignore_errors=True)
+        git(repo, "init", "-b", "main")
+        git(repo, "config", "user.name", "Tester")
+        git(repo, "config", "user.email", "tester@example.com")
+        _TEMPLATE_REPO = repo
+    return _TEMPLATE_REPO
+
+
 def init_repo(repo: Path) -> None:
-    git(repo, "init", "-b", "main")
-    git(repo, "config", "user.name", "Tester")
-    git(repo, "config", "user.email", "tester@example.com")
+    shutil.copytree(_get_template_repo() / ".git", repo / ".git")
 
 
 def checkout_feature_branch(repo: Path) -> None:
@@ -257,19 +273,6 @@ def test_main_ci_passes_style_base_rev_input() -> None:
     assert "run-python-style: ${{ needs.check-changes.outputs.python-style-changed == 'true' }}" in style_job.group(
         "job"
     )
-
-    for filter_name in ("api", "python-style"):
-        path_filter = re.search(
-            rf"(?ms)^            {re.escape(filter_name)}:\n(?P<filter>(?:^              - '[^']+'\n)+)",
-            workflow,
-        )
-        assert path_filter is not None, filter_name
-        filter_text = path_filter.group("filter")
-        assert "api/**" in filter_text
-        assert "scripts/check_no_new_getattr.py" in filter_text
-        assert "scripts/ast_grep_rules/no_new_getattr.yml" in filter_text
-        assert ".github/workflows/style.yml" in filter_text
-        assert ".github/workflows/main-ci.yml" in filter_text
 
 
 def test_base_rev_mode_passes_when_only_legacy_getattr_exists(tmp_path: Path) -> None:

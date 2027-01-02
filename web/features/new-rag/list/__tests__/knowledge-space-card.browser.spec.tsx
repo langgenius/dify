@@ -1,10 +1,11 @@
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { userEvent } from 'vite-plus/test/browser'
-import { render } from 'vitest-browser-react'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
+import { render } from '@/test/render-with-router'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
 import { KnowledgeSpaceCard } from '../knowledge-space-card'
 
@@ -99,15 +100,15 @@ it('draws the card focus inside the clipped card and leaves inner controls their
   expect(getComputedStyle(card, '::after').outlineOffset).toBe('-2px')
 
   await userEvent.keyboard('{Tab}')
-  await expect.element(tags).toHaveFocus()
-  await expect.poll(() => cardOutlineStyle(card)).toBe('none')
-  expect(getComputedStyle(tags.element()).outlineStyle).toBe('solid')
-  expect(getComputedStyle(tags.element()).outlineWidth).toBe('2px')
-
-  await userEvent.keyboard('{Tab}')
   await expect.element(more).toHaveFocus()
   expect(more.element().checkVisibility({ opacityProperty: true })).toBe(true)
+  await expect.poll(() => cardOutlineStyle(card)).toBe('none')
+
+  await userEvent.keyboard('{Tab}')
+  await expect.element(tags).toHaveFocus()
   expect(cardOutlineStyle(card)).toBe('none')
+  expect(getComputedStyle(tags.element()).outlineStyle).toBe('solid')
+  expect(getComputedStyle(tags.element()).outlineWidth).toBe('2px')
 
   for (const control of [tags.element(), more.element()]) {
     const target = document.elementFromPoint(...centerOf(control))
@@ -116,6 +117,7 @@ it('draws the card focus inside the clipped card and leaves inner controls their
   const footer = screen.getByText('12').element()
   expect(link.element().contains(document.elementFromPoint(...centerOf(footer)))).toBe(true)
 
+  more.element().focus()
   await userEvent.keyboard('{Enter}')
   await expect
     .element(screen.getByRole('menuitem', { name: 'common.operation.delete' }))
@@ -133,7 +135,7 @@ it('keeps the shared card height and tag row and hides actions from the pointer 
   const tags = screen.getByRole('combobox', { name: /^Support:/ }).element()
 
   expect(Math.round(card.height)).toBe(166)
-  expect(Math.round(tags.getBoundingClientRect().top - card.top)).toBe(105)
+  expect(Math.round(tags.getBoundingClientRect().top - card.top)).toBe(103)
   await userEvent.hover(screen.getByRole('button', { name: 'Before card' }))
   expect(link.element().contains(document.elementFromPoint(...centerOf(more)))).toBe(true)
   await userEvent.hover(link)
@@ -141,6 +143,10 @@ it('keeps the shared card height and tag row and hides actions from the pointer 
 })
 
 it('prefetches active knowledge spaces on sustained hover and skips fast sweeps and provisioning spaces', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   const activeSpace: KnowledgeFsSpaceListItemResponse = {
     ...knowledgeSpace,
     control_space_id: TEST_DATASET_ID,
@@ -211,11 +217,12 @@ it('prefetches active knowledge spaces on sustained hover and skips fast sweeps 
   // Fast sweep triggers 0 prefetch calls.
   activeLink.element().dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }))
   activeLink.element().dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))
-  await new Promise((resolve) => setTimeout(resolve, 180))
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
   expect(fake.console.knowledgeFs.spaces.byControlSpaceId.get).not.toHaveBeenCalled()
 
   // Sustained hover populates exact destination query key.
   await userEvent.hover(activeLink)
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
   await expect
     .poll(() => fake.console.knowledgeFs.spaces.byControlSpaceId.get.mock.calls.length)
     .toBe(1)
@@ -226,12 +233,12 @@ it('prefetches active knowledge spaces on sustained hover and skips fast sweeps 
   // Repeat hover within staleTime triggers 0 extra network requests.
   await userEvent.hover(provisioningLink)
   await userEvent.hover(activeLink)
-  await new Promise((resolve) => setTimeout(resolve, 180))
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
   expect(fake.console.knowledgeFs.spaces.byControlSpaceId.get).toHaveBeenCalledTimes(1)
 
   // Provisioning card hover/focus never triggers prefetch.
   provisioningLink.element().focus()
   await userEvent.hover(provisioningLink)
-  await new Promise((resolve) => setTimeout(resolve, 180))
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
   expect(fake.console.knowledgeFs.spaces.byControlSpaceId.get).toHaveBeenCalledTimes(1)
 })

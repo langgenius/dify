@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { WebhookTriggerNodeType } from '../types'
 import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import {

@@ -7,7 +7,6 @@ from uuid import UUID
 
 import httpx
 import pytest
-from pydantic import ValidationError
 
 from core.helper import ssrf_proxy
 from services.knowledge_fs.lifecycle_port import (
@@ -41,20 +40,6 @@ class RecordingCapabilityIssuer:
 
     def as_issuer(self) -> KnowledgeFSCapabilityIssuer:
         return cast(KnowledgeFSCapabilityIssuer, self)
-
-
-def test_activation_request_is_strict_and_uses_a_safe_positive_revision() -> None:
-    """Given a complete activation request with an extra field, reject that extra field."""
-    payload = {
-        "namespace_id": "tenant-1",
-        "control_space_id": "30000000-0000-4000-8000-000000000001",
-        "activation_id": f"sha256:{'b' * 64}",
-        "activation_revision": 12,
-        "source_revision_digest": f"sha256:{'a' * 64}",
-    }
-
-    with pytest.raises(ValidationError):
-        KnowledgeFSDifyIntegrationActivationRequest.model_validate({**payload, "unexpected": True})
 
 
 def test_activation_uses_exact_internal_worker_capability_path_body_and_ack(

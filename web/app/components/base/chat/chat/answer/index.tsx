@@ -7,12 +7,13 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EditTitle } from '@/app/components/app/annotation/edit-annotation-modal/edit-item'
-import AnswerIcon from '@/app/components/base/answer-icon'
+import AppIcon from '@/app/components/base/app-icon'
 import Citation from '@/app/components/base/chat/chat/citation'
 import LoadingAnim from '@/app/components/base/chat/chat/loading-anim'
 import { FileList } from '@/app/components/base/file-uploader/file-uploader-in-chat-input/file-list'
+import { appDefaultIconBackground } from '@/config'
 import ContentSwitch from '../content-switch'
-import { useChatContextSelector } from '../context'
+import { useChatConfigContext } from '../context'
 import { areMessagePropsEqual } from '../utils'
 import AgentContent from './agent-content'
 import BasicContent from './basic-content'
@@ -28,6 +29,7 @@ import WorkflowToolActivity from './workflow-tool-activity'
 type AnswerProps = {
   footer?: ReactNode
   renderMessageFooter?: (item: ChatItem) => ReactNode
+  renderLogAnswer?: (item: ChatItem) => ReactNode
   answerActionPosition?: AnswerActionPosition
   item: ChatItem
   question: string
@@ -67,6 +69,7 @@ const Answer = ({
   switchSibling,
   hideAvatar,
   renderAgentContent,
+  renderLogAnswer,
   humanInputFormDisabled,
   onHumanInputFormSubmit,
 }: AnswerProps) => {
@@ -85,7 +88,9 @@ const Answer = ({
   } = item
   const hasAgentThoughts = !!agent_thoughts?.length
   const hasAgentResponseParts = !!item.agent_response_parts?.length
-  const hasAgentContent = hasAgentThoughts || hasAgentResponseParts
+  const logAnswer = renderLogAnswer?.(item)
+  const hasAgentContent =
+    !!logAnswer || hasAgentThoughts || hasAgentResponseParts || !!item.agent_calls?.length
   const hasHumanInputs = !!humanInputFormDataList?.length || !!humanInputFilledFormDataList?.length
   const hasWorkflowActivities = !!item.workflowAgentActivities?.length
   // Truthy only when there is real reasoning text. Rehydrated messages carry an empty
@@ -99,31 +104,28 @@ const Answer = ({
   const contentRef = useRef<HTMLDivElement>(null)
   const humanInputFormContainerRef = useRef<HTMLDivElement>(null)
 
-  const getHumanInputNodeData = useChatContextSelector((value) => value.getHumanInputNodeData)
+  const { getHumanInputNodeData } = useChatConfigContext()
 
-  const getContainerWidth = () => {
-    if (containerRef.current) setContainerWidth(containerRef.current?.clientWidth + 16)
-  }
   useEffect(() => {
-    getContainerWidth()
+    if (containerRef.current) setContainerWidth(containerRef.current?.clientWidth + 16)
   }, [])
 
-  const getContentWidth = () => {
+  const getContentWidth = useCallback(() => {
     if (contentRef.current) setContentWidth(contentRef.current?.clientWidth)
-  }
+  }, [])
 
   useEffect(() => {
     if (!responding) getContentWidth()
-  }, [responding])
+  }, [getContentWidth, responding])
 
-  const getHumanInputFormContainerWidth = () => {
+  const getHumanInputFormContainerWidth = useCallback(() => {
     if (humanInputFormContainerRef.current)
       setHumanInputFormContainerWidth(humanInputFormContainerRef.current?.clientWidth)
-  }
+  }, [])
 
   useEffect(() => {
     if (hasHumanInputs) getHumanInputFormContainerWidth()
-  }, [hasHumanInputs])
+  }, [getHumanInputFormContainerWidth, hasHumanInputs])
 
   // Recalculate contentWidth when content changes (e.g., SVG preview/source toggle)
   useEffect(() => {
@@ -136,30 +138,33 @@ const Answer = ({
     return () => {
       resizeObserver.disconnect()
     }
-  }, [])
+  }, [getContentWidth, getHumanInputFormContainerWidth])
 
-  const handleSwitchSibling = useCallback(
-    (direction: 'prev' | 'next') => {
-      if (direction === 'prev') {
-        if (item.prevSibling) switchSibling?.(item.prevSibling)
-      } else {
-        if (item.nextSibling) switchSibling?.(item.nextSibling)
-      }
-    },
-    [switchSibling, item.prevSibling, item.nextSibling],
-  )
+  const handleSwitchSibling = (direction: 'prev' | 'next') => {
+    if (direction === 'prev') {
+      if (item.prevSibling) switchSibling?.(item.prevSibling)
+    } else {
+      if (item.nextSibling) switchSibling?.(item.nextSibling)
+    }
+  }
 
   const contentIsEmpty = typeof content === 'string' && content.trim() === ''
-  const agentContentNode = renderAgentContent ? (
-    renderAgentContent({
-      item,
-      responding,
-      content,
-      showThoughts: !!config?.show_thoughts?.enabled,
-    })
-  ) : (
-    <AgentContent item={item} responding={responding} content={content} />
-  )
+  // Completion can remove the last activity, so a plain reply keeps the renderer it streamed with.
+  const usesAgentRenderer =
+    hasAgentContent ||
+    (!!renderAgentContent && !contentIsEmpty && !item.isError && !item.isOpeningStatement)
+  const agentContentNode =
+    logAnswer ||
+    (renderAgentContent ? (
+      renderAgentContent({
+        item,
+        responding,
+        content,
+        showThoughts: !!config?.show_thoughts?.enabled,
+      })
+    ) : (
+      <AgentContent item={item} responding={responding} content={content} />
+    ))
   // Reasoning is "done" — freeze the elapsed timer and collapse the panel — as soon as ANY of:
   //  ① the answer has begun streaming (first text delta): the only signal that fires
   //     mid-node, so it drives the normal think→answer handoff;
@@ -174,7 +179,14 @@ const Answer = ({
     <div className="mb-2 flex last:mb-0">
       {!hideAvatar && (
         <div className="relative size-10 shrink-0">
-          {answerIcon || <AnswerIcon />}
+          {answerIcon || (
+            <AppIcon
+              size="large"
+              shape="circle"
+              className="text-xl"
+              fallback={{ content: '🤖', background: appDefaultIconBackground }}
+            />
+          )}
           {responding && (
             <div className="absolute -inset-s-0.75 -top-0.75 flex h-4 w-4 items-center rounded-full border-[0.5px] border-divider-subtle bg-background-section-burn ps-1.5 shadow-xs">
               <LoadingAnim type="avatar" />
@@ -290,10 +302,13 @@ const Answer = ({
                     </div>
                   )}
                 {hasWorkflowActivities && (
-                  <WorkflowToolActivity item={item} responding={responding} />
+                  <WorkflowToolActivity
+                    activities={item.workflowAgentActivities}
+                    responding={responding}
+                  />
                 )}
-                {!contentIsEmpty && !hasAgentContent && <BasicContent item={item} />}
-                {hasAgentContent && agentContentNode}
+                {!contentIsEmpty && !usesAgentRenderer && <BasicContent item={item} />}
+                {usesAgentRenderer && agentContentNode}
                 {!!allFiles?.length && (
                   <FileList
                     className="my-1"
@@ -387,10 +402,13 @@ const Answer = ({
                   </div>
                 )}
               {hasWorkflowActivities && (
-                <WorkflowToolActivity item={item} responding={responding} />
+                <WorkflowToolActivity
+                  activities={item.workflowAgentActivities}
+                  responding={responding}
+                />
               )}
-              {!contentIsEmpty && !hasAgentContent && <BasicContent item={item} />}
-              {hasAgentContent && agentContentNode}
+              {!contentIsEmpty && !usesAgentRenderer && <BasicContent item={item} />}
+              {usesAgentRenderer && agentContentNode}
               {!!allFiles?.length && (
                 <FileList
                   className="my-1"

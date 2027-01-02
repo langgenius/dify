@@ -1,5 +1,6 @@
 import type { PlanConfirmation } from './card-parts'
 import type { RewriteRequest } from './review'
+import { createDialogHandle } from '@langgenius/dify-ui/dialog'
 import { useState } from 'react'
 
 /** What the page asks the reviewer to confirm before it acts. */
@@ -10,18 +11,14 @@ export type Confirmation =
   | ({ kind: 'plan' } & PlanConfirmation)
   | ({ kind: 'rewrite' } & RewriteRequest)
 
-/**
- * The request stays after the dialog closes: the popup is still on screen while it animates out,
- * and must keep showing what was asked. `opening` counts openings, so each one starts fresh.
- */
 export function useConfirmation() {
-  const [state, setState] = useState<{ request: Confirmation; open: boolean; opening: number }>()
+  const [handle] = useState(() => createDialogHandle<Confirmation>())
+  const [open, setOpen] = useState(false)
   return {
-    request: state?.request,
-    open: state?.open ?? false,
-    opening: state?.opening ?? 0,
-    ask: (request: Confirmation) =>
-      setState((last) => ({ request, open: true, opening: (last?.opening ?? 0) + 1 })),
-    close: () => setState((last) => last && { ...last, open: false }),
+    handle,
+    open,
+    onOpenChange: setOpen,
+    ask: (request: Confirmation) => handle.openWithPayload(request),
+    close: () => handle.close(),
   }
 }

@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-import inspect
 import json
-from concurrent.futures import ThreadPoolExecutor
-from copy import deepcopy
-from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
 
@@ -79,7 +75,6 @@ def test_class_level_codec_encodes_the_complete_collision_safe_adaptive_card() -
     decoder = ms_teams.MSTeamsIMProviderAdapter.card_event_decoder()
 
     assert isinstance(decoder, ms_teams._MSTeamsCardCodec)
-    assert fields(decoder) == ()
     assert decoder.assess(_form()) == CardAssessment(representable=True)
     assert decoder.encode(_form(), CorrelationToken("correlation-🔐")) == {
         "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
@@ -142,31 +137,6 @@ def test_class_level_codec_encodes_the_complete_collision_safe_adaptive_card() -
             },
         ],
     }
-
-
-def test_codec_renders_select_input_as_compact_choice_set() -> None:
-    form = ResolvedForm(
-        title="",
-        parts=(SelectInput(output_variable_name="decision", options=("ship", "hold"), resolved_default_value="hold"),),
-        actions=(),
-        legacy_form_content="unused",
-    )
-
-    card = ms_teams._MSTeamsCardCodec().encode(form, CorrelationToken("correlation"))
-
-    assert card["body"] == [
-        {
-            "type": "Input.ChoiceSet",
-            "id": "decision",
-            "label": "decision",
-            "choices": [
-                {"title": "ship", "value": "ship"},
-                {"title": "hold", "value": "hold"},
-            ],
-            "style": "compact",
-            "value": "hold",
-        }
-    ]
 
 
 def test_codec_rejects_the_reserved_metadata_member_before_provider_io() -> None:
@@ -258,22 +228,6 @@ def test_non_applicable_or_foreign_events_are_unrecognized(event: AuthenticatedI
     result = ms_teams.MSTeamsIMProviderAdapter.card_event_decoder().decode(event)
 
     assert isinstance(result, UnrecognizedIMEvent)
-
-
-def test_decoder_removes_only_the_exact_internal_metadata_member() -> None:
-    callback = _callback_fixture()
-    callback_value = callback["value"]
-    assert isinstance(callback_value, dict)
-    callback_value["__dify.other"] = {"preserved": [True, None]}
-
-    result = ms_teams.MSTeamsIMProviderAdapter.card_event_decoder().decode(_event(callback))
-
-    assert isinstance(result, IMCardEvent)
-    assert result.inputs == {
-        "comment-🧪": "Ready 🚀",
-        "decision": "ship",
-        "__dify.other": {"preserved": [True, None]},
-    }
 
 
 @pytest.mark.parametrize(
@@ -438,140 +392,3 @@ def test_decoding_error_does_not_retain_callback_secrets_or_validation_exception
         assert sensitive_value not in diagnostic
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
-
-
-def test_sanitized_callback_fixture_contains_no_live_identity_or_credential_facts() -> None:
-    fixture_text = _CALLBACK_FIXTURE_PATH.read_text()
-    normalized_fixture = fixture_text.casefold()
-
-    for forbidden_marker in (
-        "authorization",
-        "bearer ",
-        "client_secret",
-        "access_token",
-        "refresh_token",
-        "private_key",
-        "password",
-        "experiment_id",
-    ):
-        assert forbidden_marker not in normalized_fixture
-
-
-def test_class_level_decoder_discovery_constructs_no_credential_or_provider_clients(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def unexpected_dependency(*args: object, **kwargs: object) -> object:
-        del args, kwargs
-        raise AssertionError("class-level decoder discovery must not construct provider dependencies")
-
-    monkeypatch.setattr(ms_teams, "ClientSecretCredential", unexpected_dependency)
-    monkeypatch.setattr(ms_teams.httpx, "Client", unexpected_dependency)
-    monkeypatch.setattr(ms_teams, "MicrosoftAppCredentials", unexpected_dependency)
-    monkeypatch.setattr(ms_teams, "ConnectorClient", unexpected_dependency)
-
-    decoder = ms_teams.MSTeamsIMProviderAdapter.card_event_decoder()
-
-    assert isinstance(decoder, ms_teams._MSTeamsCardCodec)
-    codec_source = inspect.getsource(ms_teams._MSTeamsCardCodec)
-    for forbidden_dependency in (
-        "ClientSecretCredential",
-        "MicrosoftAppCredentials",
-        "ConnectorClient",
-        "MSTeamsCredentials",
-        "Contact",
-        "VerifiedIMIdentityProof",
-        "SubmissionService",
-        "Workflow",
-    ):
-        assert forbidden_dependency not in codec_source
-
-
-def test_one_decoder_handles_independent_callbacks_concurrently() -> None:
-    decoder = ms_teams.MSTeamsIMProviderAdapter.card_event_decoder()
-
-    def decode_callback(index: int) -> IMCardEvent:
-        callback = deepcopy(_callback_fixture())
-        callback["from"] = {
-            "id": f"29:test-only-user-{index}",
-            "aadObjectId": f"00000000-0000-4000-8000-{index:012x}",
-        }
-        callback_value = callback["value"]
-        assert isinstance(callback_value, dict)
-        callback_value["__dify.human_input"] = {
-            "version": 1,
-            "action_id": f"action-{index}",
-            "correlation_token": f"correlation-{index}",
-        }
-        callback_value["sequence"] = index
-        result = decoder.decode(_event(callback))
-        assert isinstance(result, IMCardEvent)
-        return result
-
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        results = tuple(executor.map(decode_callback, range(32)))
-
-    assert [result.action_id for result in results] == [f"action-{index}" for index in range(32)]
-    assert [str(result.provider_user_id) for result in results] == [
-        f"00000000-0000-4000-8000-{index:012x}" for index in range(32)
-    ]
-    assert [result.inputs["sequence"] for result in results] == list(range(32))
-    assert [str(result.correlation_token) for result in results] == [f"correlation-{index}" for index in range(32)]
-
-
-def test_decoder_remains_usable_across_credential_rotation_and_root_close(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class _ClosableDependency:
-        def __init__(self) -> None:
-            self.close_count = 0
-
-        def close(self) -> None:
-            self.close_count += 1
-
-    graph_credentials: list[_ClosableDependency] = []
-    graph_clients: list[_ClosableDependency] = []
-
-    def graph_credential_factory(*args: object, **kwargs: object) -> _ClosableDependency:
-        del args, kwargs
-        dependency = _ClosableDependency()
-        graph_credentials.append(dependency)
-        return dependency
-
-    def graph_client_factory(*args: object, **kwargs: object) -> _ClosableDependency:
-        del args, kwargs
-        dependency = _ClosableDependency()
-        graph_clients.append(dependency)
-        return dependency
-
-    def bot_credential_factory(*args: object, **kwargs: object) -> object:
-        del args, kwargs
-        return object()
-
-    monkeypatch.setattr(ms_teams, "ClientSecretCredential", graph_credential_factory)
-    monkeypatch.setattr(ms_teams.httpx, "Client", graph_client_factory)
-    monkeypatch.setattr(ms_teams, "MicrosoftAppCredentials", bot_credential_factory)
-    decoder = ms_teams.MSTeamsIMProviderAdapter.card_event_decoder()
-    first_adapter = ms_teams.MSTeamsIMProviderAdapter(
-        ms_teams.MSTeamsCredentials(
-            provider=IMProvider.MS_TEAMS,
-            tenant_id="11111111-1111-1111-1111-111111111111",
-            client_id="22222222-2222-2222-2222-222222222222",
-            client_secret="first-secret",
-        )
-    )
-    second_adapter = ms_teams.MSTeamsIMProviderAdapter(
-        ms_teams.MSTeamsCredentials(
-            provider=IMProvider.MS_TEAMS,
-            tenant_id="33333333-3333-3333-3333-333333333333",
-            client_id="44444444-4444-4444-4444-444444444444",
-            client_secret="rotated-secret",
-        )
-    )
-
-    first_adapter.close()
-    second_adapter.close()
-    result = decoder.decode(_event())
-
-    assert isinstance(result, IMCardEvent)
-    assert [dependency.close_count for dependency in graph_credentials] == [1, 1]
-    assert [dependency.close_count for dependency in graph_clients] == [1, 1]

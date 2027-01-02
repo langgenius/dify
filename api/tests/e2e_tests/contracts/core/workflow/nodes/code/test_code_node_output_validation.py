@@ -3,24 +3,33 @@
 import pytest
 
 from configs import dify_config
+from graphon.dsl import SandboxCodeExecutor
 from graphon.nodes.code.code_node import CodeNode
-from graphon.nodes.code.entities import CodeNodeData
+from graphon.nodes.code.entities import CodeLanguage, CodeNodeData
 from graphon.nodes.code.limits import CodeNodeLimits
+from graphon.runtime import RuntimeState, VariablePool
+from tests.workflow_test_utils import build_test_graph_init_params
 
 
 def _node() -> CodeNode:
-    node = CodeNode.__new__(CodeNode)
-    node._limits = CodeNodeLimits(
-        max_string_length=dify_config.CODE_MAX_STRING_LENGTH,
-        max_number=dify_config.CODE_MAX_NUMBER,
-        min_number=dify_config.CODE_MIN_NUMBER,
-        max_precision=dify_config.CODE_MAX_PRECISION,
-        max_depth=dify_config.CODE_MAX_DEPTH,
-        max_number_array_length=dify_config.CODE_MAX_NUMBER_ARRAY_LENGTH,
-        max_string_array_length=dify_config.CODE_MAX_STRING_ARRAY_LENGTH,
-        max_object_array_length=dify_config.CODE_MAX_OBJECT_ARRAY_LENGTH,
+    """Construct the node through its public initializer; the empty code never reaches the sandbox."""
+    return CodeNode(
+        node_id="test-code-node",
+        data=CodeNodeData(title="", variables=[], code_language=CodeLanguage.PYTHON3, code="", outputs={}),
+        init_params=build_test_graph_init_params(workflow_id="test_workflow"),
+        runtime_state=RuntimeState(workflow_id="test_workflow", variable_pool=VariablePool(), start_at=0),
+        code_executor=SandboxCodeExecutor(),
+        code_limits=CodeNodeLimits(
+            max_string_length=dify_config.CODE_MAX_STRING_LENGTH,
+            max_number=dify_config.CODE_MAX_NUMBER,
+            min_number=dify_config.CODE_MIN_NUMBER,
+            max_precision=dify_config.CODE_MAX_PRECISION,
+            max_depth=dify_config.CODE_MAX_DEPTH,
+            max_number_array_length=dify_config.CODE_MAX_NUMBER_ARRAY_LENGTH,
+            max_string_array_length=dify_config.CODE_MAX_STRING_ARRAY_LENGTH,
+            max_object_array_length=dify_config.CODE_MAX_OBJECT_ARRAY_LENGTH,
+        ),
     )
-    return node
 
 
 def _outputs() -> dict[str, CodeNodeData.Output]:

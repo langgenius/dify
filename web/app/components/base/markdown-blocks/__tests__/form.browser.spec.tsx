@@ -1,7 +1,6 @@
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { ChatContext } from '@/app/components/base/chat/chat/context'
-import { ContextSelectorProvider } from '@/context/selector-provider'
 import MarkdownForm from '../form'
 
 it('blocks chat submission for a cleared required picker and sends the confirmed civil date', async () => {
@@ -9,7 +8,7 @@ it('blocks chat submission for a cleared required picker and sends the confirmed
   const onSend = vi.fn()
   try {
     const screen = await render(
-      <ContextSelectorProvider context={ChatContext} value={{ chatList: [], onSend }}>
+      <ChatContext value={{ onSend }}>
         <MarkdownForm
           node={{
             type: 'element',
@@ -42,7 +41,7 @@ it('blocks chat submission for a cleared required picker and sends the confirmed
             ],
           }}
         />
-      </ContextSelectorProvider>,
+      </ChatContext>,
     )
     await screen.getByRole('button', { name: 'common.operation.clear' }).click()
     await screen.getByRole('button', { name: 'Submit booking' }).click()

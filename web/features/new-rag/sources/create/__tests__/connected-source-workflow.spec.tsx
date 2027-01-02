@@ -23,9 +23,12 @@ import { toast } from '@/app/notifications'
 import { createErrorToastCaches } from '@/app/query-error-toast'
 import { createHttpError } from '@/service/http-error'
 import { QueryClientTestProvider } from '@/test/console/query-provider'
-import { render } from '@/test/console/render'
+import { render as renderWithoutRouter } from '@/test/console/render'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createTestQueryClient } from '@/test/query-client'
 import { ConnectedSourceWorkflow } from '../connected-source-workflow'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const clientMock = vi.hoisted(() => ({
   createConnection: vi.fn(),
@@ -1318,6 +1321,50 @@ describe('ConnectedSourceWorkflow', () => {
 
     view.unmount()
     expect(clientMock.deleteSource).not.toHaveBeenCalled()
+  })
+
+  it('explains a lost submission by the refusal of the read that follows it', async () => {
+    const user = userEvent.setup()
+    clientMock.listDatasourcePlugins.mockResolvedValue([notionDatasourcePlugin])
+    clientMock.listDatasourceAuth.mockResolvedValue({
+      result: [notionDatasourceAuth([notionCredential])],
+    })
+    clientMock.listConnections.mockResolvedValue({
+      data: [connectionResponse()],
+      next_cursor: null,
+    } satisfies KnowledgeFsSourceConnectionListResponse)
+    clientMock.getPages.mockResolvedValue({
+      next_cursor: null,
+      workspaces: [
+        {
+          pages: [
+            {
+              last_edited_time: null,
+              page_id: 'page-1',
+              page_name: 'Product roadmap',
+              parent_id: null,
+              type: 'page',
+            },
+          ],
+          total: 1,
+          workspace_id: 'workspace-1',
+          workspace_name: 'Acme workspace',
+        },
+      ],
+    })
+    clientMock.createWorkflowImport.mockRejectedValue(new TypeError('Failed to fetch'))
+    clientMock.getSource.mockRejectedValue(
+      createHttpError(new Response(null, { status: 403 }), {
+        code: 'access_denied',
+        message: 'Access denied',
+      }),
+    )
+    await renderSetup({ ...defaultDraft, sourceName: 'Team wiki' })
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Product roadmap' }))
+    await user.click(screen.getByRole('button', { name: 'knowledgeSpace.addSource' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('requestErrors.code.access_denied')
   })
 
   it('applies datasource parameters once instead of rebuilding the preview on every keypress', async () => {

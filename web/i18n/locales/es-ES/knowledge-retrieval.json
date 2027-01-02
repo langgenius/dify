@@ -30,6 +30,7 @@
   "retrievalTest.quality": "Calidad",
   "retrievalTest.queryImages": "Imágenes de consulta",
   "retrievalTest.queryPlaceholder": "Introduce una consulta para probar la recuperación…",
+  "retrievalTest.recordCount": "Fragmentos recuperados ({{count}})",
   "retrievalTest.recordSummary": "{{count}} fragmentos en {{duration}}",
   "retrievalTest.records": "Registros",
   "retrievalTest.removeImage": "Eliminar {{name}}",

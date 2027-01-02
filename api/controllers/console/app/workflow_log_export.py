@@ -5,12 +5,11 @@ from http import HTTPStatus
 from typing import Literal
 from uuid import UUID
 
-from flask import Response, request
+from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_serializer
 
 from controllers.common.errors import ForbiddenError, InvalidArgumentError, PaidPlanRequiredError
-from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import (
     query_params_from_model,
@@ -30,7 +29,6 @@ from controllers.console.app.error import (
 from controllers.console.app.log_export_response import (
     LogExportFileQuery,
     log_export_file_admission,
-    log_export_file_response,
     log_export_status_email_preference,
     update_log_export_email_preference,
 )
@@ -43,6 +41,7 @@ from fields.base import ResponseModel
 from fields.log_export_fields import (
     MAX_LOG_EXPORT_IDENTITY_LABELS,
     MAX_LOG_FILTER_IDS,
+    LogExportDownloadUrlResponse,
     LogExportEmailNotificationPayload,
     LogExportEmailNotificationResponse,
     LogExportEstimatedRows,
@@ -175,7 +174,7 @@ register_response_schema_models(
     WorkflowLogExportStatusResponse,
     WorkflowLogExportLatestResponse,
     LogExportEmailNotificationResponse,
-    BinaryFileResponse,
+    LogExportDownloadUrlResponse,
 )
 
 
@@ -362,37 +361,36 @@ class WorkflowLogExportCancelApi(Resource):
         return dump_response(WorkflowLogExportStatusResponse, task), HTTPStatus.OK, {"Cache-Control": "no-store"}
 
 
-@console_ns.route("/apps/<uuid:app_id>/workflow-log-exports/<uuid:task_id>/file")
-class WorkflowLogExportFileApi(Resource):
+@console_ns.route("/apps/<uuid:app_id>/workflow-log-exports/<uuid:task_id>/download-url")
+class WorkflowLogExportDownloadUrlApi(Resource):
     @error_responses(
         AppNotFoundError,
         WorkflowLogExportTaskNotFoundHTTPError,
         WorkflowLogExportTaskNotReadyHTTPError,
         WorkflowLogExportFileNotFoundHTTPError,
         ForbiddenError,
+        InvalidArgumentError,
         PaidPlanRequiredError,
     )
-    @console_ns.doc("download_workflow_log_export")
-    @console_ns.doc(description="Download a completed Workflow CSV from object storage or the Console API")
+    @console_ns.doc("issue_workflow_log_export_download_url")
+    @console_ns.doc(description="Issue a short-lived download URL for a completed Workflow log CSV export")
     @console_ns.doc(
         params={"app_id": "Application ID", "task_id": "Export task ID", **query_params_from_model(LogExportFileQuery)}
     )
-    @console_ns.produces(["text/csv"])
-    @console_ns.response(HTTPStatus.OK, "CSV attachment", console_ns.models[BinaryFileResponse.__name__])
     @console_ns.response(
-        HTTPStatus.FOUND,
-        "Redirect to a pre-signed CSV download URL",
-        headers={"Location": {"description": "Pre-signed object storage URL", "type": "string"}},
+        HTTPStatus.OK,
+        "Short-lived CSV download URL",
+        console_ns.models[LogExportDownloadUrlResponse.__name__],
     )
     @log_export_file_admission(rbac_checks=(RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp()),))
-    def get(
+    def post(
         self, request_context: RequestContext, role: TenantAccountRole | None, app_id: UUID, task_id: UUID
-    ) -> Response:
-        """Authorize the Workflow app and ready export before opening its CSV."""
+    ) -> tuple[dict[str, object], HTTPStatus, dict[str, str]]:
+        """Authorize the Workflow app and ready export before issuing a short-lived CSV download URL."""
         scope = _resolve_log_export_scope(request_context, app_id, role=role)
         filename = f"workflow-logs-{task_id}.csv"
         try:
-            download = application_services().workflow_log_exports.download_csv(
+            link = application_services().workflow_log_exports.issue_download_url(
                 tenant_id=scope.tenant_id, app_id=scope.app_id, task_id=str(task_id), filename=filename
             )
         except LogExportTaskNotFoundError as exc:
@@ -401,5 +399,4 @@ class WorkflowLogExportFileApi(Resource):
             raise WorkflowLogExportTaskNotReadyHTTPError() from exc
         except LogExportFileNotFoundError as exc:
             raise WorkflowLogExportFileNotFoundHTTPError() from exc
-        # response-contract:ignore signed redirect or streamed CSV attachment
-        return log_export_file_response(download, filename=filename)
+        return dump_response(LogExportDownloadUrlResponse, link), HTTPStatus.OK, {"Cache-Control": "no-store"}

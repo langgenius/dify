@@ -30,6 +30,7 @@
   "retrievalTest.quality": "质量",
   "retrievalTest.queryImages": "查询图片",
   "retrievalTest.queryPlaceholder": "输入问题，测试检索效果…",
+  "retrievalTest.recordCount": "召回 {{count}} 个分段",
   "retrievalTest.recordSummary": "{{duration}} 内召回 {{count}} 个分段",
   "retrievalTest.records": "记录",
   "retrievalTest.removeImage": "移除 {{name}}",

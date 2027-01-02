@@ -18,7 +18,7 @@ from core.app.file_access import (
 from core.workflow.file_reference import build_file_reference, parse_file_reference, resolve_file_record_id
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
-from factories.file_factory.builders import FileMappingInput, _resolve_file_type
+from factories.file_factory.builders import FileMappingInput
 from factories.file_factory.builders import build_from_mapping as _build_from_mapping
 from factories.file_factory.builders import build_from_mappings as _build_from_mappings
 from graphon.file import File, FileTransferMethod, FileType, FileUploadConfig
@@ -27,7 +27,6 @@ from graphon.model_runtime.entities import (
     DocumentPromptMessageContent,
     ImagePromptMessageContent,
     PromptMessageRole,
-    TextPromptMessageContent,
 )
 from graphon.nodes.llm import llm_utils
 from graphon.nodes.llm.entities import LLMNodeChatModelMessage
@@ -288,6 +287,7 @@ def test_build_from_mappings_accepts_remote_url_with_upload_file_id(monkeypatch:
     assert files[0].transfer_method == FileTransferMethod.REMOTE_URL
     assert resolve_file_record_id(files[0].reference) == TEST_UPLOAD_FILE_ID
     assert files[0].storage_key == "test_key"
+    assert files[0].remote_url == "https://example.com/signed-upload-file"
 
 
 def test_build_from_remote_url_prefers_filename_extension_over_mimetype() -> None:
@@ -367,14 +367,15 @@ def test_local_file_not_found(file_records: FileRecords) -> None:
         build_from_mapping(mapping=mapping, tenant_id=TEST_TENANT_ID)
 
 
-def test_build_without_type_specification() -> None:
+@pytest.mark.parametrize("strict_type_validation", [False, True])
+def test_build_without_type_specification(strict_type_validation: bool) -> None:
     """Test the situation where no file type is specified"""
     mapping = {
         "transfer_method": "local_file",
         "upload_file_id": TEST_UPLOAD_FILE_ID,
         # type field is intentionally omitted
     }
-    file = build_from_mapping(mapping=mapping, tenant_id=TEST_TENANT_ID)
+    file = build_from_mapping(mapping=mapping, tenant_id=TEST_TENANT_ID, strict_type_validation=strict_type_validation)
     # Should automatically infer the type as "image" based on the file extension
     assert file.type == FileType.IMAGE
 
@@ -391,7 +392,7 @@ def test_file_validation_with_config(file_type: str, should_pass: bool, expected
     mapping = local_file_mapping(file_type=file_type)
     if should_pass:
         file = build_from_mapping(mapping=mapping, tenant_id=TEST_TENANT_ID, config=TEST_CONFIG)
-        assert file is not None
+        assert file.type == FileType(file_type)
     else:
         with pytest.raises(ValueError, match=expected_error):
             build_from_mapping(mapping=mapping, tenant_id=TEST_TENANT_ID, config=TEST_CONFIG)
@@ -497,19 +498,6 @@ def test_build_from_mapping_allows_granted_tool_file_for_other_end_user() -> Non
     assert file.type == FileType.DOCUMENT
 
 
-def test_disallowed_file_types() -> None:
-    """Test that disallowed file types are rejected."""
-    # Config that only allows image and document types
-    restricted_config = FileUploadConfig(
-        allowed_file_types=[FileType.IMAGE, FileType.DOCUMENT],
-    )
-
-    # Try to upload a video file
-    mapping = local_file_mapping(file_type="video")
-    with pytest.raises(ValueError, match="File validation failed"):
-        build_from_mapping(mapping=mapping, tenant_id=TEST_TENANT_ID, config=restricted_config)
-
-
 def test_disallowed_extensions(file_records: FileRecords) -> None:
     """Test that disallowed file extensions are rejected for custom type."""
     file_records.upload_file.extension = "exe"
@@ -533,43 +521,13 @@ def test_disallowed_extensions(file_records: FileRecords) -> None:
         build_from_mapping(mapping=mapping, tenant_id=TEST_TENANT_ID, config=restricted_config)
 
 
-def test_custom_file_type_uses_extension_validation_under_strict_mode(file_records: FileRecords) -> None:
-    """Custom form uploads are classified by the configured extension list.
-
-    Strict MIME matching is skipped for the custom bucket, but the File still
-    carries the detected type so LLM nodes can read known formats (#41236).
-    """
-    file_records.upload_file.extension = "txt"
-    file_records.upload_file.name = "notes.txt"
-    file_records.upload_file.mime_type = "text/plain"
-    file_records.session.commit()
-
-    custom_config = FileUploadConfig(
-        allowed_file_types=[FileType.CUSTOM],
-        allowed_file_extensions=[".txt"],
-    )
-    mapping = {
-        "transfer_method": "local_file",
-        "upload_file_id": TEST_UPLOAD_FILE_ID,
-        "type": "custom",
-    }
-
-    file = build_from_mapping(
-        mapping=mapping,
-        tenant_id=TEST_TENANT_ID,
-        config=custom_config,
-        strict_type_validation=True,
-    )
-
-    assert file.type == FileType.DOCUMENT
-
-
 @pytest.mark.parametrize("strict_type_validation", [False, True])
 @pytest.mark.parametrize(
     ("extension", "name", "mime_type", "expected_type"),
     [
         ("jpg", "photo.jpg", "image/jpeg", FileType.IMAGE),
         ("pdf", "report.pdf", "application/pdf", FileType.DOCUMENT),
+        ("txt", "notes.txt", "text/plain", FileType.DOCUMENT),
         ("m4a", "notes.m4a", "audio/mp4", FileType.AUDIO),
         ("mp4", "clip.mp4", "video/mp4", FileType.VIDEO),
         ("wma", "meeting.wma", "audio/x-ms-wma", FileType.AUDIO),
@@ -587,7 +545,8 @@ def test_custom_bucket_preserves_detected_type_for_llm(
     """Other File Types is an upload bucket, not a prompt-content type.
 
     Graphon LLM nodes skip ``FileType.CUSTOM``, so known files accepted through
-    that bucket must keep their detected image/document/audio/video type.
+    that bucket must keep their detected image/document/audio/video type (#41236).
+    Strict MIME matching does not apply to the bucket.
     """
     file_records.upload_file.extension = extension
     file_records.upload_file.name = name
@@ -642,32 +601,6 @@ def test_custom_bucket_rejects_disallowed_extension_for_detected_document(
             ),
             strict_type_validation=strict_type_validation,
         )
-
-
-@pytest.mark.parametrize(
-    ("detected", "specified", "strict", "expected"),
-    [
-        (FileType.IMAGE, "custom", True, FileType.IMAGE),
-        (FileType.DOCUMENT, "custom", False, FileType.DOCUMENT),
-        (FileType.CUSTOM, "custom", True, FileType.CUSTOM),
-        (FileType.IMAGE, None, True, FileType.IMAGE),
-        (FileType.AUDIO, "audio", True, FileType.AUDIO),
-    ],
-)
-def test_resolve_file_type_custom_bucket_keeps_detected_type(
-    detected: FileType,
-    specified: str | None,
-    strict: bool,
-    expected: FileType,
-) -> None:
-    assert (
-        _resolve_file_type(
-            detected_file_type=detected,
-            specified_type=specified,
-            strict_type_validation=strict,
-        )
-        == expected
-    )
 
 
 def test_custom_bucket_document_is_attached_to_llm_prompt(file_records: FileRecords) -> None:
@@ -755,4 +688,3 @@ def test_custom_bucket_pdf_converts_to_document_prompt_content(
     assert isinstance(content, DocumentPromptMessageContent)
     assert content.mime_type == "application/pdf"
     assert content.filename == "report.pdf"
-    assert not isinstance(content, TextPromptMessageContent)

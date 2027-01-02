@@ -156,18 +156,6 @@ class UnsupportedAudioTypeError(BaseHTTPException):
     code = 415
 
 
-class ProviderNotSupportSpeechToTextError(BaseHTTPException):
-    error_code = "provider_not_support_speech_to_text"
-    description = "Provider not support speech to text."
-    code = 400
-
-
-class ProviderNotSupportTextToSpeechError(BaseHTTPException):
-    error_code = "provider_not_support_text_to_speech"
-    description = "Provider does not support text to speech."
-    code = 400
-
-
 class SpeechToTextDisabledError(BaseHTTPException):
     error_code = "speech_to_text_disabled"
     description = "Speech to text is disabled."
@@ -321,3 +309,30 @@ class TriggerNodeLimitExceededError(BaseHTTPException):
         super().__init__()
         assert self.data is not None
         self.data["details"] = TriggerNodeLimitDetails(count=count, limit=limit).model_dump(mode="json")
+
+
+class AppInUseError(BaseHTTPException):
+    error_code = "app_in_use"
+    description = (
+        "The app is deployed, or being deployed, to one or more environments. "
+        "Undeploy it from every environment before deleting the app."
+    )
+    code = HTTPStatus.CONFLICT
+
+
+class AppDeployUnavailableError(BaseHTTPException):
+    error_code = "app_deploy_unavailable"
+    description = "Cannot verify the deployment status of this resource right now. Please try again later."
+    code = HTTPStatus.SERVICE_UNAVAILABLE
+
+
+class WebAppAccessUnavailableHTTPError(BaseHTTPException):
+    error_code = "webapp_access_unavailable"
+    description = "The app access service is unavailable. Please try again later."
+    code = HTTPStatus.SERVICE_UNAVAILABLE
+
+
+class WebAppPublicAccessDisabledHTTPError(BaseHTTPException):
+    error_code = "webapp_public_access_disabled"
+    description = "Public web app access is disabled on this server."
+    code = HTTPStatus.FORBIDDEN

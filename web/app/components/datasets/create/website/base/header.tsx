@@ -35,7 +35,7 @@ const Header = ({
         <Separator decorative orientation="vertical" className="mx-1 h-3.5" />
         <Button
           variant="secondary"
-          size="small"
+          size="sm"
           className={cn(isInPipeline ? 'size-6 px-1' : 'px-1.5')}
           onClick={onClickConfiguration}
         >

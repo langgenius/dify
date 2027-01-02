@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { KnowledgeFsBackgroundTaskResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { findBackgroundTasks } from '../recovery'

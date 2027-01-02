@@ -28,7 +28,6 @@ from services.knowledge.indexing.locks import (
 from tasks.duplicate_document_indexing_task import (
     _duplicate_document_indexing_task,
     _duplicate_document_indexing_task_with_tenant_queue,
-    duplicate_document_indexing_task,
     normal_duplicate_document_indexing_task,
     priority_duplicate_document_indexing_task,
 )
@@ -222,23 +221,6 @@ def _persist_rows(
 
 def _assert_active_locks(locks: _IndexingLockStub, expected_names: set[str]) -> None:
     assert locks.active_names == expected_names
-
-
-def test_legacy_entrypoint_executes_duplicate_core(
-    monkeypatch: pytest.MonkeyPatch,
-    dataset_id: str,
-    document_ids: list[str],
-) -> None:
-    calls: list[tuple[str, list[str]]] = []
-
-    def execute(actual_dataset_id: str, actual_document_ids: Sequence[str]) -> None:
-        calls.append((actual_dataset_id, list(actual_document_ids)))
-
-    monkeypatch.setattr("tasks.duplicate_document_indexing_task._duplicate_document_indexing_task", execute)
-
-    duplicate_document_indexing_task.run(dataset_id, document_ids)
-
-    assert calls == [(dataset_id, document_ids)]
 
 
 def test_queue_wrapper_runs_current_work_and_dispatches_waiting_work(
@@ -449,23 +431,6 @@ def test_celery_entrypoints_report_final_attempt_only_when_retries_are_exhausted
         task.pop_request()
 
     assert observed == [expected_final]
-
-
-def test_missing_dataset_returns_before_index_processor_lookup(
-    monkeypatch: pytest.MonkeyPatch,
-    dataset_id: str,
-    document_ids: list[str],
-) -> None:
-    def unexpected_processor(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("index processor must not be constructed for a missing dataset")
-
-    def unexpected_runner(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("indexing service must not be constructed for a missing dataset")
-
-    monkeypatch.setattr("tasks.duplicate_document_indexing_task.IndexProcessorFactory", unexpected_processor)
-    monkeypatch.setattr("tasks.duplicate_document_indexing_task.build_document_indexing_service", unexpected_runner)
-
-    _duplicate_document_indexing_task(dataset_id, document_ids)
 
 
 def test_duplicate_core_marks_documents_parsing_and_uses_owner_scoped_refs(

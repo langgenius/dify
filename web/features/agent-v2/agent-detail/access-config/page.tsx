@@ -1,5 +1,3 @@
-'use client'
-
 import type { AccessPolicyMemberBindingRemoval } from '@/app/components/access-rules-editor'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation, useQuery } from '@tanstack/react-query'

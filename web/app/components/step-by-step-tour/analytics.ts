@@ -1,5 +1,3 @@
-'use client'
-
 import type { StepByStepTourTaskId } from './types'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 

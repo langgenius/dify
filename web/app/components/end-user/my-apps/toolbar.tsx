@@ -1,5 +1,3 @@
-'use client'
-
 import type { Ref } from 'react'
 import type { AppListFilter } from './model'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'

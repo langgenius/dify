@@ -100,18 +100,23 @@ class WorkflowRunAgg:
             if _WORKFLOW_TOOL_SNAPSHOT_KEY in extras
             else None
         )
+        entity = prepared.generate_entity
+        is_single_container_run = bool(entity.single_iteration_run or entity.single_loop_run)
+        node_factory = self._entry.graph_engine.graph.node_factory
+        preload_graph_config = (
+            node_factory.init_params.graph_config
+            if is_single_container_run and isinstance(node_factory, DifyNodeFactory)
+            else self._entry.graph_config
+        )
         materialized_tools = WorkflowToolSourceService(
             SQLAlchemyWorkflowToolSourceRepository(session_factory.get_session_maker())
         ).load(
             tenant_id=self._run_context.tenant_id,
-            graph_config=self._entry.graph_config,
+            graph_config=preload_graph_config,
             allow_human_input=(
-                not isinstance(prepared.generate_entity, RagPipelineGenerateEntity)
-                and (
-                    prepared.generate_entity.allow_human_input
-                    if isinstance(prepared.generate_entity, WorkflowAppGenerateEntity)
-                    else True
-                )
+                not isinstance(entity, RagPipelineGenerateEntity)
+                and not is_single_container_run
+                and (entity.allow_human_input if isinstance(entity, WorkflowAppGenerateEntity) else True)
             ),
             suspended_tools=[
                 WorkflowToolContainerPayload.model_validate_json(run.payload)
@@ -125,7 +130,6 @@ class WorkflowRunAgg:
             # The generate entity is serialized by both durable pause/resume paths.
             # Capture every reachable provider before any node can pause or republish it.
             extras[_WORKFLOW_TOOL_SNAPSHOT_KEY] = materialized_tools.snapshot().model_dump(mode="json")
-        node_factory = self._entry.graph_engine.graph.node_factory
         if isinstance(node_factory, DifyNodeFactory):
             node_factory.workflow_tools.update(materialized_tools.tools)
         self._human_input_v2_forms: dict[str, PreparedForm] = {}
@@ -365,7 +369,9 @@ class WorkflowRunAgg:
                     variable_pool=self._runtime_state.variable_pool,
                 )
                 if default_session_binding.resolve_form_id_from_session_id(session_id=reason.session_id)[0] == "1"
-                else resolve_human_input_v2_pause_reason(reason=reason, forms=self._human_input_v2_forms)
+                else resolve_human_input_v2_pause_reason(
+                    reason=reason, forms=self._human_input_v2_forms, variable_pool=self._runtime_state.variable_pool
+                )
             )
             # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
             if isinstance(reason, HitlRequired)

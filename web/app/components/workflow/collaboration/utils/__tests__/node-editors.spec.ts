@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { NodePanelPresenceMap } from '../../types/collaboration'
 import { getNodeEditors } from '../node-editors'
 import { getUserColor } from '../user-color'

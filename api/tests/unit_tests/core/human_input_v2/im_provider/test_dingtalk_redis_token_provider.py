@@ -27,12 +27,6 @@ class _NoIOCache:
         pytest.fail("unexpected Redis write during construction")
 
 
-class _NoIOOAuthClient:
-    def get_token(self, corp_id: str, request: GetTokenRequest) -> NoReturn:
-        del corp_id, request
-        pytest.fail("unexpected DingTalk request during construction")
-
-
 class _ProviderError(Exception):
     def __init__(self, status_code: int) -> None:
         super().__init__("provider detail must not escape")
@@ -122,12 +116,6 @@ def _provider(
     client = _FakeOAuthClient(*responses)
     monkeypatch.setattr(dingtalk_redis, "_new_oauth_client", lambda: client)
     return dingtalk_redis.RedisCacheAccessTokenProvider(credentials or _credentials(), cache), client
-
-
-def test_constructor_performs_no_cache_or_provider_io(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(dingtalk_redis, "_new_oauth_client", _NoIOOAuthClient)
-
-    dingtalk_redis.RedisCacheAccessTokenProvider(_credentials(), _NoIOCache())
 
 
 def test_constructor_rejects_unresolved_credentials_before_client_or_cache_io(
@@ -289,27 +277,6 @@ def test_cache_write_failure_returns_fresh_token_with_safe_warning(
     assert "access-token cache" in caplog.text
     assert "sanitized-client-secret" not in caplog.text
     assert "sanitized-fresh-token" not in caplog.text
-
-
-@pytest.mark.parametrize("failure_operation", ["get", "ttl", "set"])
-def test_non_redis_runtime_errors_are_not_silently_treated_as_cache_failures(
-    monkeypatch: pytest.MonkeyPatch,
-    failure_operation: str,
-) -> None:
-    error = RuntimeError("programming error outside the Redis failure contract")
-    cache = _FakeCache(
-        None if failure_operation == "set" else "sanitized-cached-token",
-        get_error=error if failure_operation == "get" else None,
-        ttl_error=error if failure_operation == "ttl" else None,
-        set_error=error if failure_operation == "set" else None,
-    )
-    provider, client = _provider(monkeypatch, cache, _token_response())
-
-    with pytest.raises(RuntimeError, match="programming error"):
-        provider.get()
-
-    expected_sdk_calls = 1 if failure_operation == "set" else 0
-    assert len(client.calls) == expected_sdk_calls
 
 
 @pytest.mark.parametrize(

@@ -22,7 +22,7 @@ from adapters.external_agents.control_adapters import DifyExternalIconURLs
 from extensions.storage.storage_type import StorageType
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin, TenantAccountRole
-from models.agent import WorkflowAgentNodeBinding
+from models.agent import AgentConfigDraft, AgentConfigRevision, AgentConfigSnapshot, WorkflowAgentNodeBinding
 from models.base import TypeBase
 from models.enums import CreatorUserRole
 from models.external_agent import (
@@ -369,6 +369,9 @@ def control(domain: Domain) -> ControlPlane:
                 ExternalAgentOperation,
                 Workflow,
                 WorkflowAgentNodeBinding,
+                AgentConfigDraft,
+                AgentConfigRevision,
+                AgentConfigSnapshot,
                 ExternalAgentTraceUsageSummary,
                 Tag,
                 TagBinding,

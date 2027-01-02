@@ -3,6 +3,7 @@ from __future__ import annotations
 import builtins
 import uuid
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -21,6 +22,7 @@ from controllers.console.extension import (
     CodeBasedExtensionAPI,
 )
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant
 from services.api_based_extension_application_service import (
@@ -30,6 +32,7 @@ from services.api_based_extension_application_service import (
     APIBasedExtensionRecord,
     APIBasedExtensionUpdate,
 )
+from services.code_based_extension_service import CodeBasedExtensionService, ExtensionMetadata
 from tests.helpers.unit.config_override import apply_config_overrides
 
 _NEEDS_METHOD_VIEW_CLEANUP = False
@@ -118,24 +121,34 @@ def extensions_service() -> Iterator[MagicMock]:
         yield service
 
 
-def test_code_based_extension_get_returns_service_data(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    form_schema: list[dict[str, object]] = []
-    service_result = [{"name": "custom_tool", "label": {"en-US": "Custom tool"}, "form_schema": form_schema}]
-    service_mock = MagicMock(return_value=service_result)
-    monkeypatch.setattr(
-        "controllers.console.extension.CodeBasedExtensionService.get_code_based_extension",
-        service_mock,
-    )
+def test_code_based_extension_get_returns_service_data(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After admission the response must exclude runtime metadata and builtins."""
 
-    with app.test_request_context(
-        "/console/api/code-based-extension",
-        method="GET",
-        query_string={"module": "workflow.tools"},
-    ):
+    def lookup(module: str) -> tuple[ExtensionMetadata, ...]:
+        assert module == "workflow.tools"
+        return (ExtensionMetadata(name="custom_tool", label={"en-US": "Custom tool"}, form_schema=[], builtin=False),)
+
+    services = replace(application_service_graph, code_based_extensions=CodeBasedExtensionService(lookup))
+    monkeypatch.setitem(app.extensions, "application_services", services)
+    with app.test_request_context("/console/api/code-based-extension?module=workflow.tools"):
         response = CodeBasedExtensionAPI().get()
 
-    assert response == {"module": "workflow.tools", "data": service_result}
-    service_mock.assert_called_once_with("workflow.tools")
+    assert response == {
+        "module": "workflow.tools",
+        "data": [{"name": "custom_tool", "label": {"en-US": "Custom tool"}, "form_schema": []}],
+    }
+
+
+def test_code_based_extension_unknown_module(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The composed query raises the original validation error for unknown modules."""
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+    with app.test_request_context("/console/api/code-based-extension?module=unknown"):
+        with pytest.raises(ValueError, match="^Extension Module unknown not found$"):
+            CodeBasedExtensionAPI().get()
 
 
 def test_code_based_extension_get_rejects_a_missing_module(app: Flask) -> None:

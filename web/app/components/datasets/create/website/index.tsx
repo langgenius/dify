@@ -1,10 +1,9 @@
-'use client'
 import type { DatasourceProviderAuthResponse } from '@dify/contracts/api/console/auth/types.gen'
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { useQueryState } from 'nuqs'
-import { memo, useCallback, useId, useMemo, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -64,9 +63,9 @@ const Website = ({
     [authedDataSourceList],
   )
 
-  const handleOnConfig = useCallback(() => {
+  const handleOnConfig = () => {
     setSettingsDestination('data-source')
-  }, [setSettingsDestination])
+  }
 
   const source = availableProviders.find((source) => source.provider === selectedProvider)
 

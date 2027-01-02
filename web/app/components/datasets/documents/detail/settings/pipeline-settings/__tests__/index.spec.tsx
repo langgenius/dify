@@ -3,22 +3,21 @@ import userEvent from '@testing-library/user-event'
 import { DatasourceType, PipelineInputVarType } from '@/models/pipeline'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as render,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import PipelineSettings from '../index'
 
-const mockPush = vi.fn()
-const mockBack = vi.fn()
+const navigation = createTestNavigation()
+const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+
 const mockRun = vi.fn()
 const mockLog = vi.fn()
-vi.mock('@/next/navigation', () => ({ useRouter: () => ({ push: mockPush, back: mockBack }) }))
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    select: (state: { dataset: { pipeline_id: string; doc_form: string } }) => unknown,
-  ) => select({ dataset: { pipeline_id: 'pipeline-123', doc_form: 'text_model' } }),
+  useDatasetDetailContext: () => ({
+    dataset: { pipeline_id: 'pipeline-123', doc_form: 'text_model' },
+  }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()
@@ -110,7 +109,7 @@ it('loads the selected document before offering processing controls', async () =
   await act(async () => pending.resolve(log))
   expect(await screen.findByRole('textbox', { name: /Separator/ })).toHaveValue('previous')
   await user.click(screen.getByRole('button', { name: 'common.operation.back' }))
-  expect(mockBack).toHaveBeenCalledOnce()
+  expect(navigation.router.back).toHaveBeenCalledOnce()
 })
 
 it('shows the unavailable state after an execution-log failure', async () => {
@@ -121,6 +120,31 @@ it('shows the unavailable state after an execution-log failure', async () => {
     screen.queryByRole('button', { name: 'datasetPipeline.operations.saveAndProcess' }),
   ).not.toBeInTheDocument()
 })
+
+it.each(['succeeds', 'fails'])(
+  'keeps edited inputs when a background refresh %s',
+  async (outcome) => {
+    const user = userEvent.setup()
+    const queryClient = setup()
+    const input = await screen.findByRole('textbox', { name: /Separator/ })
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: logKey })).toBe(0))
+    await user.clear(input)
+    await user.type(input, 'edited')
+
+    const refresh = createDeferred<typeof log>()
+    mockLog.mockReturnValueOnce(refresh.promise)
+    act(() => void queryClient.refetchQueries({ queryKey: logKey }))
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: logKey })).toBe(1))
+    expect(input).toBeInTheDocument()
+
+    await act(async () => {
+      if (outcome === 'fails') refresh.reject(new Error('offline'))
+      else refresh.resolve(log)
+    })
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: logKey })).toBe(0))
+    expect(screen.getByRole('textbox', { name: /Separator/ })).toHaveValue('edited')
+  },
+)
 
 async function submitPipelineInputs({
   isPreview,
@@ -183,7 +207,7 @@ it('submits edited inputs in preview mode and renders preview results without na
   expect(
     screen.getByText('datasetCreation.stepTwo.previewChunkCount:{"count":1}'),
   ).toBeInTheDocument()
-  expect(mockPush).not.toHaveBeenCalled()
+  expect(navigation.router.push).not.toHaveBeenCalled()
   expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(false)
 })
 
@@ -197,7 +221,9 @@ it('submits edited inputs in save-and-process mode and invalidates queries befor
   expect(mockRun).toHaveBeenCalledOnce()
   const outputs = { total_segments: 1, preview: [{ content: 'Preview chunk' }], qa_preview: [] }
   await act(async () => response.resolve({ data: { outputs } }))
-  await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/datasets/dataset-123/documents'))
+  await waitFor(() =>
+    expect(navigation.router.push).toHaveBeenCalledWith('/datasets/dataset-123/documents'),
+  )
   expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true)
   expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true)
 })

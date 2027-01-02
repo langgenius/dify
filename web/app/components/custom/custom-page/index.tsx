@@ -1,18 +1,14 @@
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
 import { TextLink } from '@/app/components/base/text-link'
 import { contactSalesUrl } from '@/app/components/billing/config'
-import {
-  pricingQueryParamName,
-  pricingQueryParser,
-} from '@/app/components/billing/pricing/query-params'
+import { UpgradeBanner } from '@/app/components/billing/upgrade-banner'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
 import CustomWebAppBrand from '../custom-web-app-brand'
 
 const CustomPage = () => {
-  const { t } = useTranslation(['billing', 'custom'])
+  const { t } = useTranslation(['custom'])
   const { data: deploymentEdition } = useSuspenseQuery({
     ...systemFeaturesQueryOptions(),
     select: ({ deployment_edition }) => deployment_edition,
@@ -26,7 +22,6 @@ const CustomPage = () => {
       }),
     }),
   )
-  const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
   const showBillingTip = deploymentEdition === 'CLOUD' && billing?.canReplaceLogo === false
   const showContact =
     deploymentEdition === 'CLOUD' && (billing?.plan === 'professional' || billing?.plan === 'team')
@@ -34,23 +29,11 @@ const CustomPage = () => {
   return (
     <div className="flex flex-col overflow-x-hidden">
       {showBillingTip && (
-        <div className="mb-1 flex justify-between rounded-xl bg-linear-to-r from-components-input-border-active-prompt-1 to-components-input-border-active-prompt-2 p-4 ps-6 shadow-lg backdrop-blur-xs">
-          <div className="space-y-1 text-text-primary-on-surface">
-            <h4 className="title-xl-semi-bold">
-              {t(($) => $['upgradeTip.title'], { ns: 'custom' })}
-            </h4>
-            <div className="system-sm-regular">
-              {t(($) => $['upgradeTip.des'], { ns: 'custom' })}
-            </div>
-          </div>
-          <button
-            type="button"
-            className="flex h-10 w-30 items-center justify-center rounded-3xl border-none bg-components-panel-bg p-0 system-md-semibold text-text-accent shadow-xs hover:opacity-95"
-            onClick={() => setPricing('open')}
-          >
-            {t(($) => $['upgradeBtn.encourageShort'], { ns: 'billing' })}
-          </button>
-        </div>
+        <UpgradeBanner
+          title={t(($) => $['upgradeTip.title'], { ns: 'custom' })}
+          description={t(($) => $['upgradeTip.des'], { ns: 'custom' })}
+          className="mb-1"
+        />
       )}
       <CustomWebAppBrand />
       {showContact && (

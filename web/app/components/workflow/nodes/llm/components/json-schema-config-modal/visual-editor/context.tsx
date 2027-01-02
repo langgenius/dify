@@ -1,4 +1,4 @@
-import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
+import { useState } from 'react'
 import { useMitt } from '@/hooks/use-mitt'
 import { MittContext } from './mitt-context'
 import { createVisualEditorStore, VisualEditorContext } from './store'
@@ -8,9 +8,9 @@ type VisualEditorProviderProps = {
 }
 
 export const VisualEditorContextProvider = ({ children }: VisualEditorProviderProps) => {
-  const storeRef = useRefWithInit(createVisualEditorStore)
+  const [store] = useState(createVisualEditorStore)
 
-  return <VisualEditorContext value={storeRef.current}>{children}</VisualEditorContext>
+  return <VisualEditorContext value={store}>{children}</VisualEditorContext>
 }
 
 export const MittProvider = ({ children }: { children: React.ReactNode }) => {

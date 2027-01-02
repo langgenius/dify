@@ -13,7 +13,7 @@ Run backend checks from the repository root:
 
 Run direct Python commands through `uv run --project api`. Docker-backed integration suites are normally CI-owned. Do not start long-running services as part of routine agent work.
 
-Follow the backend developer guide's [test layout and naming requirements](README.md#testing) when adding or moving unit tests.
+Follow the backend developer guide's [test layout and naming requirements](README.md#testing) and the [API tests guide](tests/AGENTS.md) when adding, modifying, or consolidating tests.
 
 ## Architecture And Boundaries
 

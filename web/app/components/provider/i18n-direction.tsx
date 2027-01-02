@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { DirectionProvider } from '@langgenius/dify-ui/direction-provider'
 import { dir } from 'i18next'

@@ -25,7 +25,7 @@ export function ToolCallsPanel({ nodeInfo, onBack }: ToolCallsPanelProps) {
     >
       <div className="ps-3 pe-4 pt-3">
         <Button
-          size="small"
+          size="sm"
           variant="ghost"
           className="px-1.25 system-xs-medium-uppercase text-text-tertiary"
           onClick={onBack}

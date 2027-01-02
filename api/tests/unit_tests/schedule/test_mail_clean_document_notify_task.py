@@ -42,9 +42,9 @@ class _RecordingEmailSender:
         (
             None,
             "en-US",
-            "Dify Knowledge base auto disable notification",
-            "Knowledge base KB Alpha: 2 documents",
-            "Knowledge base KB Beta: 1 documents",
+            "Dify Knowledge Base auto disable notification",
+            "Knowledge base KB Alpha: 2 document(s)",
+            "Knowledge base KB Beta: 1 document(s)",
         ),
     ],
 )

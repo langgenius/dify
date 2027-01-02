@@ -28,7 +28,7 @@ export function ContactAvatar({
               ) : (
                 <img
                   alt=""
-                  src={DefaultAvatar.src}
+                  src={DefaultAvatar}
                   className="absolute inset-s-1/8 top-[21.43%] h-[121.43%] w-3/4 max-w-none"
                 />
               ))}

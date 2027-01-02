@@ -142,6 +142,7 @@ export function OutputEditForm({
               placeholder={t(($) => $['nodes.agent.outputVars.namePlaceholder'], {
                 ns: 'workflowAgent',
               })}
+              // oxlint-disable-next-line shadcn/no-restyle -- The output variable name is an inline code-style editor in a compact row.
               className="h-6 w-24 rounded-md px-1.5 py-0 code-sm-semibold"
               onChange={(event) => updateDraft({ name: event.currentTarget.value })}
             />
@@ -174,6 +175,7 @@ export function OutputEditForm({
             placeholder={t(($) => $['nodes.agent.outputVars.descriptionPlaceholder'], {
               ns: 'workflowAgent',
             })}
+            // oxlint-disable-next-line shadcn/no-restyle -- The description is a borderless inline editor under the output variable row.
             className="mt-2 h-5 rounded-md border-transparent bg-transparent px-1 py-0 system-xs-regular shadow-none hover:border-transparent hover:bg-transparent focus:bg-transparent"
             onChange={(event) => updateDraft({ description: event.currentTarget.value })}
           />
@@ -197,7 +199,7 @@ export function OutputEditForm({
                   })}
                 </FieldLabel>
                 <Textarea
-                  size="small"
+                  size="sm"
                   value={draft.defaultValue}
                   placeholder={t(($) => $['nodes.agent.outputVars.defaultValuePlaceholder'], {
                     ns: 'workflowAgent',
@@ -223,7 +225,7 @@ export function OutputEditForm({
             })}
           </p>
           {parentOutput && (
-            <Button type="button" size="small" variant="tertiary" onClick={parentOutput.onEdit}>
+            <Button type="button" size="sm" variant="tertiary" onClick={parentOutput.onEdit}>
               {t(($) => $['nodes.agent.outputVars.edit'], {
                 ns: 'workflowAgent',
                 name: parentOutput.name,
@@ -233,10 +235,10 @@ export function OutputEditForm({
         </div>
       )}
       <div className="flex h-12 items-center justify-end gap-x-2 px-3">
-        <Button type="button" size="small" variant="secondary" onClick={onCancel}>
+        <Button type="button" size="sm" variant="secondary" onClick={onCancel}>
           {t(($) => $['operation.cancel'], { ns: 'common' })}
         </Button>
-        <Button type="submit" size="small" variant="primary" disabled={confirmDisabled}>
+        <Button type="submit" size="sm" variant="primary" disabled={confirmDisabled}>
           {t(($) => $['nodes.agent.outputVars.confirm'], { ns: 'workflowAgent' })}
           <ConfirmHotkeyHint />
         </Button>

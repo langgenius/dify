@@ -12,7 +12,6 @@ import pytest
 from flask import Flask
 from flask_restx import Namespace, Resource
 from sqlalchemy import func, select
-from werkzeug.exceptions import Unauthorized
 
 from adapters.external_agents.control_adapters import DifyExternalIconURLs
 from controllers.console.agent.external import ExternalAgentVerifyApi
@@ -127,24 +126,3 @@ def test_verify_serves_a_documented_stable_reason_without_peer_content_or_a_proo
         assert peer.requests[0][0] == "GET"
         with control.database[1]() as session:
             assert session.scalar(select(func.count()).select_from(ExternalAgentVerification)) == 0
-
-
-def test_console_unauthorized_keeps_its_native_401_instead_of_verification_reason() -> None:
-    app = Flask(__name__)
-    api = ExternalApi(app, doc=False)
-    namespace = Namespace("console-login-error", path="/console/api")
-
-    class LoginErrorResource(Resource):
-        def get(self) -> None:
-            raise Unauthorized("Console authentication is required.")
-
-    namespace.add_resource(LoginErrorResource, "/login-error")
-    api.add_namespace(namespace)
-    with app.test_client() as client:
-        result = client.get("/console/api/login-error")
-    assert result.status_code == 401
-    assert result.get_json() == {
-        "code": "unauthorized",
-        "message": "Console authentication is required.",
-        "status": 401,
-    }

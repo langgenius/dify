@@ -1,4 +1,5 @@
 import type { ComponentProps, ComponentType } from 'react'
+import type { NodePanelProps } from '../types'
 import { createElement } from 'react'
 import { BlockEnum } from '../types'
 import { isAgentV2NodeData } from './agent-v2/types'
@@ -90,4 +91,4 @@ export const PanelComponentMap = {
   [BlockEnum.TriggerSchedule]: TriggerSchedulePanel,
   [BlockEnum.TriggerWebhook]: TriggerWebhookPanel,
   [BlockEnum.TriggerPlugin]: TriggerPluginPanel,
-} as unknown as Record<string, ComponentType<Record<string, never>>>
+} as unknown as Record<string, ComponentType<NodePanelProps<unknown>>>

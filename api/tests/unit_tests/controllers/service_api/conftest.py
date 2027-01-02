@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session
 
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
-from models.base import TypeBase
 from models.enums import ApiTokenType, AppStatus, DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from models.model import ApiToken, App, AppMode, EndUser, EndUserType
 
@@ -41,10 +40,6 @@ class ServiceApiIdentity:
 @pytest.fixture
 def service_api_identity(sqlite_engine: Engine) -> Iterator[ServiceApiIdentity]:
     """Given an isolated SQLite engine, yield a persisted tenant owner and close its session afterward."""
-    TypeBase.metadata.create_all(
-        sqlite_engine,
-        tables=[TypeBase.metadata.tables[model.__tablename__] for model in (Account, Tenant, TenantAccountJoin)],
-    )
     with Session(sqlite_engine, expire_on_commit=False) as session:
         tenant = Tenant(name="Service API Workspace")
         tenant.id = str(uuid.uuid4())

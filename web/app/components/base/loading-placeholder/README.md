@@ -12,6 +12,10 @@ For viewport-sized root or error boundaries whose ancestors have `height: auto`,
 caption stacks, buttons, or infinite-scroll footers (`isFetchingNextPage`), use `Spinner` or
 `SpinnerIcon` directly instead of `LoadingPlaceholder`.
 
+`BlankLoadingPlaceholder` fills the region with the page background and announces loading only to
+assistive technology. Use it for content that loads right after the startup screen in `index.html`,
+where a spinner or another background would flash.
+
 The placeholder does not own queries, Suspense boundaries, content persistence, `aria-busy`, or
 live announcements. The feature decides when it renders and whether a scoped skeleton is more
 appropriate. Do not add an `app`/`area` mode or map percentage height and flex growth to one `fill`

@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 from pytest_mock import MockerFixture
 
 from core.prompt.agent_history_prompt_transform import AgentHistoryPromptTransform
@@ -30,6 +32,7 @@ def test_get_prompt(mocker: MockerFixture) -> None:
         UserPromptMessage(content="User Prompt 3"),
         AssistantPromptMessage(content="Assistant Thought 3"),
     ]
+    original_history = deepcopy(history_messages)
 
     # use message number instead of token for testing
     def side_effect_get_num_tokens(*args: object) -> int:
@@ -50,14 +53,19 @@ def test_get_prompt(mocker: MockerFixture) -> None:
         memory=memory,
     )
 
-    max_token_limit = 5
-    mocker.patch.object(transform, "_calculate_rest_token", return_value=max_token_limit)
-    result = transform.get_prompt()
+    # Each budget maps to the kept history indexes: system messages (0 and 5) first, then whole turns in order.
+    for max_token_limit, expected_indexes in [
+        (5, [0, 5, 10, 11]),
+        (20, list(range(12))),
+        (10, [0, 5, 6, 7, 8, 9, 10, 11]),
+        (4, [0, 5, 10, 11]),
+        (3, [0, 5]),
+        (12, list(range(12))),
+    ]:
+        mocker.patch.object(transform, "_calculate_rest_token", return_value=max_token_limit)
+        assert transform.get_prompt() == [original_history[index] for index in expected_indexes]
 
-    assert len(result) == 4
-
-    max_token_limit = 20
-    mocker.patch.object(transform, "_calculate_rest_token", return_value=max_token_limit)
-    result = transform.get_prompt()
-
-    assert len(result) == 12
+    transform_without_memory = AgentHistoryPromptTransform(
+        model_config=model_config, prompt_messages=prompt_messages, history_messages=history_messages
+    )
+    assert transform_without_memory.get_prompt() == [original_history[0], original_history[5]]

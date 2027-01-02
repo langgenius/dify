@@ -1,9 +1,7 @@
-'use client'
 import type { VariantProps } from 'class-variance-authority'
 import type { CSSProperties, HTMLAttributes } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { cva } from 'class-variance-authority'
-import { memo } from 'react'
 import { NodeStatusEnum } from './types'
 
 const nodeStatusVariants = cva('flex items-center gap-1 rounded-md px-2 py-1 system-xs-medium', {
@@ -56,4 +54,4 @@ const NodeStatus = ({
 
 NodeStatus.displayName = 'NodeStatus'
 
-export default memo(NodeStatus)
+export default NodeStatus

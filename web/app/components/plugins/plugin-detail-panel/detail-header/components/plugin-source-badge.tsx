@@ -1,5 +1,3 @@
-'use client'
-
 import type { SelectorParam } from 'i18next'
 import type { ReactNode } from 'react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'

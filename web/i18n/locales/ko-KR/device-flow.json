@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl이 SSO를 통해 액세스를 요청하고 있습니다. 터미널에서 시작한 것이 아니라면 이 탭을 닫으세요.",
   "authorize.title": "difyctl 승인",
   "authorize.viaSSO": "SSO 사용",
-  "authorize.workspace": "작업 공간:",
   "chooser.signInAccount": "Dify 계정으로 로그인",
   "chooser.signInSSO": "SSO로 로그인",
   "chooser.subtitle": "코드 <codeTag>{{code}}</codeTag>가 유효합니다. 로그인 방법을 선택하세요.",

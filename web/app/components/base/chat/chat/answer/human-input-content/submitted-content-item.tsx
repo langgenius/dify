@@ -67,7 +67,7 @@ const SubmittedContentItem = ({ content, formInputFields, values }: SubmittedCon
     return (
       <div className="py-3" data-testid={`submitted-field-${fieldName}`}>
         <Select value={selectedValue} disabled>
-          <SelectTrigger size="large" aria-label={field.output_variable_name} disabled>
+          <SelectTrigger size="lg" aria-label={field.output_variable_name} disabled>
             <SelectValue />
             <SelectIcon />
           </SelectTrigger>

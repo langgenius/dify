@@ -1,4 +1,3 @@
-'use client'
 import type { Param } from '../../types'
 import type { MoreInfo } from '@/app/components/workflow/types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'

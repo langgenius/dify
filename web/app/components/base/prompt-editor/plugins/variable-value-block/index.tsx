@@ -1,6 +1,6 @@
 import type { TextNode } from 'lexical'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { useCallback, useEffect } from 'react'
+import { useEffect } from 'react'
 import { useLexicalTextEntity } from '../../hooks'
 import { $createVariableValueBlockNode, VariableValueBlockNode } from './node'
 import { getHashtagRegexString } from './utils'
@@ -15,11 +15,11 @@ const VariableValueBlock = () => {
       throw new Error('VariableValueBlockPlugin: VariableValueNode not registered on editor')
   }, [editor])
 
-  const createVariableValueBlockNode = useCallback((textNode: TextNode): VariableValueBlockNode => {
+  const createVariableValueBlockNode = (textNode: TextNode): VariableValueBlockNode => {
     return $createVariableValueBlockNode(textNode.getTextContent())
-  }, [])
+  }
 
-  const getVariableValueMatch = useCallback((text: string) => {
+  const getVariableValueMatch = (text: string) => {
     const matchArr = REGEX.exec(text)
 
     if (matchArr === null) return null
@@ -31,7 +31,7 @@ const VariableValueBlock = () => {
       end: endOffset,
       start: startOffset,
     }
-  }, [])
+  }
 
   useLexicalTextEntity<VariableValueBlockNode>(
     getVariableValueMatch,

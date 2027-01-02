@@ -2,15 +2,12 @@ import type { MarketplaceCollection } from '@dify/contracts/marketplace'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import {
-  createPluginInstallPermissionStore,
-  PluginInstallPermissionContext,
-} from '@/app/components/plugins/install-plugin/hooks/use-plugin-install-permission'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { installFakeApi } from '@/test/fake-api'
 import { createMarketplacePluginFixture, createPluginEntity } from '@/test/fixtures/plugin'
 import List from '../index'
+import { PluginListDialogs } from '../plugin-list-dialogs'
 
 // A contract-valid manifest for the marketplace package the installer reads.
 const manifest = {
@@ -94,14 +91,13 @@ async function renderList(
     systemFeatures: { deployment_edition: 'CLOUD' },
   })
   seedModelProviderQueries(queryClient)
-  const permissions = createPluginInstallPermissionStore({ canInstallPlugin: true })
   return render(
     <ConsoleProvider>
-      <PluginInstallPermissionContext value={permissions}>
-        <NuqsTestingAdapter>
+      <NuqsTestingAdapter>
+        <PluginListDialogs canInstall={!!showInstallButton}>
           <List {...baseProps} plugins={plugins} showInstallButton={showInstallButton} />
-        </NuqsTestingAdapter>
-      </PluginInstallPermissionContext>
+        </PluginListDialogs>
+      </NuqsTestingAdapter>
     </ConsoleProvider>,
   )
 }

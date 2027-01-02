@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { StepByStepTourStatePatchPayload } from '@dify/contracts/api/console/onboarding/types.gen'
 import type { zStepByStepTourStateResponse } from '@dify/contracts/api/console/onboarding/zod.gen'
 import type { z } from 'zod'
@@ -197,7 +199,7 @@ describe('step-by-step tour state', () => {
   it('exposes exact session commands instead of a generic state setter', () => {
     store.set(startStepByStepTourTaskAtom, {
       taskId: 'studio',
-      guideGroup: 'studioEmpty',
+      guideGroup: 'studioEmptyLegacy',
     })
     store.set(advanceStepByStepTourGuideAtom, { guideIndex: 2, guideIndexes: [0, 2] })
     store.set(resolveStepByStepTourGuideGroupAtom, {

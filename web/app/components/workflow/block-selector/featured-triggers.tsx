@@ -1,5 +1,3 @@
-'use client'
-
 import type { PreviewCardHandle } from '@langgenius/dify-ui/preview-card'
 import type { TFunction } from 'i18next'
 import type { TriggerPluginActionPreviewPayload } from './trigger-plugin/action-item'
@@ -17,21 +15,21 @@ import {
 } from '@langgenius/dify-ui/preview-card'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
-import { PluginInstallPermissionProvider } from '@/app/components/plugins/install-plugin/components/plugin-install-permission-provider'
-import useWorkspacePluginInstallPermission from '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission'
 import InstallFromMarketplace from '@/app/components/plugins/install-plugin/install-from-marketplace'
 import { getDarkIconUrl } from '@/app/components/plugins/marketplace/plugin-identity-icon/asset-url'
+import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { useGetLanguage } from '@/context/i18n'
-import Link from '@/next/link'
+import { useGetLanguage } from '@/context/language'
 import { formatNumber } from '@/utils/format'
+import { useStorageValue } from '@/utils/storage'
 import BlockIcon from '../block-icon'
 import { BlockEnum } from '../types'
 import Action from './marketplace-plugin/action'
 import { BlockSelectorPreviewCardContent } from './preview-card'
-import { useFeaturedTriggersCollapsed } from './storage'
+import { featuredTriggersCollapsedStorage } from './storage'
 import { TriggerPluginActionPreviewCard } from './trigger-plugin/action-item'
 import TriggerPluginItem from './trigger-plugin/item'
 
@@ -70,14 +68,14 @@ const FeaturedTriggers = ({
   )
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT)
   const [visibleCountPlugins, setVisibleCountPlugins] = useState(plugins)
-  const [isCollapsed, setIsCollapsed] = useFeaturedTriggersCollapsed()
+  const isCollapsed = useStorageValue(featuredTriggersCollapsedStorage)
 
   if (visibleCountPlugins !== plugins) {
     setVisibleCountPlugins(plugins)
     setVisibleCount(INITIAL_VISIBLE_COUNT)
   }
 
-  const limitedPlugins = useMemo(() => plugins.slice(0, MAX_RECOMMENDED_COUNT), [plugins])
+  const limitedPlugins = plugins.slice(0, MAX_RECOMMENDED_COUNT)
 
   const { installedProviders, uninstalledPlugins } = useMemo(() => {
     const installed: TriggerWithProvider[] = []
@@ -131,7 +129,7 @@ const FeaturedTriggers = ({
     <Collapsible
       className="pt-2 pb-3"
       open={!isCollapsed}
-      onOpenChange={(open) => setIsCollapsed(!open)}
+      onOpenChange={(open) => featuredTriggersCollapsedStorage.set(!open)}
     >
       <CollapsibleTrigger className="group/collapsible ms-2 flex min-h-0 w-fit touch-manipulation items-center justify-start gap-0 rounded-md px-2 py-1 text-start system-sm-medium text-text-secondary select-none hover:text-text-primary focus-visible:-outline-offset-2 data-panel-open:text-text-primary">
         <span className="system-xs-medium text-text-primary">
@@ -190,7 +188,7 @@ const FeaturedTriggers = ({
         {!isLoading && totalVisible > 0 && canToggleVisibility && (
           <Button
             variant="ghost"
-            size="medium"
+            size="md"
             className="group mt-1 w-full justify-start ps-3 pe-2 text-start text-text-tertiary hover:text-text-secondary focus-visible:-outline-offset-2"
             onClick={() => {
               setVisibleCount((count) => {
@@ -260,7 +258,7 @@ function FeaturedTriggerUninstalledItem({
   })
   const [actionOpen, setActionOpen] = useState(false)
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false)
-  const { canInstallPlugin, currentDifyVersion } = useWorkspacePluginInstallPermission()
+  const { canInstall } = usePluginAccess()
 
   useEffect(() => {
     if (!actionOpen) return
@@ -279,7 +277,7 @@ function FeaturedTriggerUninstalledItem({
   const detailsLink = (
     <Link
       className="flex h-full w-full min-w-0 items-center rounded-lg px-3 group-hover:bg-state-base-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
-      href={marketplace.plugin(plugin)}
+      to={marketplace.plugin(plugin)}
       target="_blank"
       rel="noopener noreferrer"
     >
@@ -327,10 +325,10 @@ function FeaturedTriggerUninstalledItem({
               : 'pointer-events-none group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
           )}
         >
-          {canInstallPlugin && (
+          {canInstall && (
             <Button
               variant="ghost"
-              size="small"
+              size="sm"
               className="text-components-button-secondary-accent-text"
               onClick={() => {
                 setActionOpen(false)
@@ -350,24 +348,19 @@ function FeaturedTriggerUninstalledItem({
           />
         </div>
       </div>
-      {canInstallPlugin && (
-        <PluginInstallPermissionProvider
-          canInstallPlugin={canInstallPlugin}
-          currentDifyVersion={currentDifyVersion}
-        >
-          <InstallFromMarketplace
-            open={isInstallModalOpen}
-            uniqueIdentifier={plugin.latest_package_identifier}
-            manifest={plugin}
-            onSuccess={async () => {
-              setIsInstallModalOpen(false)
-              await onInstallSuccess?.()
-            }}
-            onClose={() => {
-              setIsInstallModalOpen(false)
-            }}
-          />
-        </PluginInstallPermissionProvider>
+      {canInstall && (
+        <InstallFromMarketplace
+          open={isInstallModalOpen}
+          uniqueIdentifier={plugin.latest_package_identifier}
+          manifest={plugin}
+          onSuccess={async () => {
+            setIsInstallModalOpen(false)
+            await onInstallSuccess?.()
+          }}
+          onClose={() => {
+            setIsInstallModalOpen(false)
+          }}
+        />
       )}
     </>
   )

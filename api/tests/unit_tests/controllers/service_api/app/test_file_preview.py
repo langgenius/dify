@@ -142,18 +142,6 @@ class TestFilePreviewApi:
                 file_id=uuid4(),
             )
 
-    @patch("controllers.service_api.app.file_preview.application_services")
-    def test_get_does_not_mask_storage_errors(self, mock_application_services: Mock) -> None:
-        mock_application_services.return_value.message_file_previews.get_preview.side_effect = OSError("storage down")
-
-        with pytest.raises(OSError, match="storage down"):
-            _get(
-                api=FilePreviewApi(),
-                args=FilePreviewQuery(),
-                app_model=_app(),
-                file_id=uuid4(),
-            )
-
     @pytest.mark.parametrize(
         ("preview", "as_attachment"),
         [

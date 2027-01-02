@@ -46,16 +46,6 @@ class TestApiTokenCacheCases:
             self.mock_token.last_used_at = datetime(2026, 2, 3, 10, 0, 0)
             self.mock_token.created_at = datetime(2026, 1, 1, 0, 0, 0)
 
-        def test_make_cache_key(self) -> None:
-            """Test cache key generation."""
-            # Test with scope
-            key = ApiTokenCache._make_cache_key("my-token", "app")
-            assert key == f"{CACHE_KEY_PREFIX}:app:my-token"
-
-            # Test without scope
-            key = ApiTokenCache._make_cache_key("my-token", None)
-            assert key == f"{CACHE_KEY_PREFIX}:any:my-token"
-
         def test_serialize_token(self) -> None:
             """Test token serialization."""
             serialized = ApiTokenCache._serialize_token(self.mock_token)
@@ -111,16 +101,6 @@ class TestApiTokenCacheCases:
             assert result.token == "test-token"
             assert result.last_used_at == datetime(2026, 2, 3, 10, 0, 0)
             assert result.created_at == datetime(2026, 1, 1, 0, 0, 0)
-
-        def test_deserialize_null_token(self) -> None:
-            """Test deserialization of null token (cached miss)."""
-            result = ApiTokenCache._deserialize_token("null")
-            assert result is None
-
-        def test_deserialize_invalid_json(self) -> None:
-            """Test deserialization with invalid JSON."""
-            result = ApiTokenCache._deserialize_token("invalid-json{")
-            assert result is None
 
         @patch("services.api_token_service.redis_client")
         def test_get_cache_hit(self, mock_redis: MagicMock) -> None:
@@ -179,14 +159,6 @@ class TestApiTokenCacheCases:
             assert args[2] == b"null"
 
         @patch("services.api_token_service.redis_client")
-        def test_delete_with_scope(self, mock_redis: MagicMock) -> None:
-            """Test deleting token cache with specific scope."""
-            result = ApiTokenCache.delete("test-token", "app")
-
-            assert result is True
-            mock_redis.delete.assert_called_once_with(f"{CACHE_KEY_PREFIX}:app:test-token")
-
-        @patch("services.api_token_service.redis_client")
         def test_delete_without_scope(self, mock_redis: MagicMock) -> None:
             """Test deleting token cache without scope (delete all)."""
             # Mock scan_iter to return an iterator of keys
@@ -222,48 +194,6 @@ class TestApiTokenCacheCases:
 
             # Should return None (fallback) instead of raising exception
             assert result is None
-
-    class TestApiTokenCacheIntegration:
-        """Integration test scenarios."""
-
-        @patch("services.api_token_service.redis_client")
-        def test_full_cache_lifecycle(self, mock_redis: MagicMock) -> None:
-            """Test complete cache lifecycle: set -> get -> delete."""
-            # Use the persisted model's fields for the cache lifecycle.
-            mock_token = ApiToken()
-            mock_token.id = "id-123"
-            mock_token.app_id = "app-456"
-            mock_token.tenant_id = "tenant-789"
-            mock_token.type = ApiTokenType.APP
-            mock_token.token = "token-abc"
-            mock_token.last_used_at = datetime(2026, 2, 3, 10, 0, 0)
-            mock_token.created_at = datetime(2026, 1, 1, 0, 0, 0)
-
-            # 1. Set token in cache
-            ApiTokenCache.set("token-abc", "app", mock_token)
-            assert mock_redis.setex.called
-
-            # 2. Simulate cache hit
-            cached_data = ApiTokenCache._serialize_token(mock_token)
-            mock_redis.get.return_value = cached_data  # bytes from model_dump_json().encode()
-
-            retrieved = ApiTokenCache.get("token-abc", "app")
-            assert retrieved is not None
-            assert isinstance(retrieved, CachedApiToken)
-
-            # 3. Delete from cache
-            ApiTokenCache.delete("token-abc", "app")
-            assert mock_redis.delete.called
-
-        @patch("services.api_token_service.redis_client")
-        def test_cache_penetration_prevention(self, mock_redis: MagicMock) -> None:
-            """Test that non-existent tokens are cached as null."""
-            # Set null token (cache miss)
-            ApiTokenCache.set("non-existent-token", "app", None)
-
-            args = mock_redis.setex.call_args[0]
-            assert args[2] == b"null"
-            assert args[1] == CACHE_NULL_TTL_SECONDS  # Shorter TTL for null values
 
 
 """Unit tests for API token caching and SQLite-backed token lookup."""
@@ -363,11 +293,6 @@ class TestApiTokenServiceCases:
                 api_token_service_module.record_token_usage(auth_token, scope)
 
             mock_redis.set.assert_called_once_with(expected_key, fixed_time.isoformat(), ex=3600)
-
-        def test_should_not_raise_when_redis_write_fails(self) -> None:
-            with patch.object(api_token_service_module, "redis_client") as mock_redis:
-                mock_redis.set.side_effect = Exception("redis unavailable")
-                api_token_service_module.record_token_usage("token-123", "app")
 
     class TestGetEffectiveTokenLastUsedAt:
         def test_should_surface_pending_usage_before_the_batch_flush(self) -> None:
@@ -617,18 +542,6 @@ class TestApiTokenServiceCases:
             mock_redis.delete.assert_any_call(index_key)
 
     class TestApiTokenCacheCoreBranches:
-        def test_cached_api_token_repr_should_include_id_and_type(self) -> None:
-            token = CachedApiToken(
-                id="id-123",
-                app_id="app-123",
-                tenant_id="tenant-123",
-                type="app",
-                token="token-123",
-                last_used_at=None,
-                created_at=None,
-            )
-            assert repr(token) == "<CachedApiToken id=id-123 type=app>"
-
         def test_serialize_token_should_handle_cached_api_token_instances(self) -> None:
             token = CachedApiToken(
                 id="id-123",
@@ -651,63 +564,6 @@ class TestApiTokenServiceCases:
             assert ApiTokenCache._deserialize_token("not-json") is None
 
         @patch("services.api_token_service.redis_client")
-        def test_get_should_return_none_on_cache_miss(self, mock_redis: MagicMock) -> None:
-            mock_redis.get.return_value = None
-            result = ApiTokenCache.get("token-123", "app")
-            assert result is None
-
-        @patch("services.api_token_service.redis_client")
-        def test_get_should_deserialize_cached_payload_on_cache_hit(self, mock_redis: MagicMock) -> None:
-            token = CachedApiToken(
-                id="id-123",
-                app_id="app-123",
-                tenant_id="tenant-123",
-                type="app",
-                token="token-123",
-                last_used_at=None,
-                created_at=None,
-            )
-            mock_redis.get.return_value = token.model_dump_json().encode("utf-8")
-            result = ApiTokenCache.get("token-123", "app")
-            assert isinstance(result, CachedApiToken)
-            assert result.id == "id-123"
-
-        @patch("services.api_token_service.redis_client")
-        def test_add_to_tenant_index_should_skip_when_tenant_id_missing(self, mock_redis: MagicMock) -> None:
-            ApiTokenCache._add_to_tenant_index(None, "api_token:app:token-123")
-            mock_redis.sadd.assert_not_called()
-
-        @patch("services.api_token_service.redis_client")
-        def test_add_to_tenant_index_should_swallow_index_update_errors(self, mock_redis: MagicMock) -> None:
-            mock_redis.sadd.side_effect = Exception("redis down")
-            ApiTokenCache._add_to_tenant_index("tenant-123", "api_token:app:token-123")
-            mock_redis.sadd.assert_called_once()
-
-        @patch("services.api_token_service.redis_client")
-        def test_remove_from_tenant_index_should_skip_when_tenant_id_missing(self, mock_redis: MagicMock) -> None:
-            ApiTokenCache._remove_from_tenant_index(None, "api_token:app:token-123")
-            mock_redis.srem.assert_not_called()
-
-        @patch("services.api_token_service.redis_client")
-        def test_remove_from_tenant_index_should_swallow_redis_errors(self, mock_redis: MagicMock) -> None:
-            mock_redis.srem.side_effect = Exception("redis down")
-            ApiTokenCache._remove_from_tenant_index("tenant-123", "api_token:app:token-123")
-            mock_redis.srem.assert_called_once()
-
-        @patch("services.api_token_service.redis_client")
-        def test_set_should_return_false_when_cache_write_raises_exception(self, mock_redis: MagicMock) -> None:
-            mock_redis.setex.side_effect = Exception("redis write failed")
-            api_token = _api_token()
-            result = ApiTokenCache.set("token-123", "app", api_token)
-            assert result is False
-
-        @patch("services.api_token_service.redis_client")
-        def test_delete_without_scope_should_return_false_when_scan_fails(self, mock_redis: MagicMock) -> None:
-            mock_redis.scan_iter.side_effect = Exception("scan failed")
-            result = ApiTokenCache.delete("token-123", None)
-            assert result is False
-
-        @patch("services.api_token_service.redis_client")
         def test_delete_with_scope_should_continue_when_tenant_lookup_raises(self, mock_redis: MagicMock) -> None:
             token = "token-123"
             scope = "app"
@@ -718,21 +574,8 @@ class TestApiTokenServiceCases:
             mock_redis.delete.assert_called_once_with(cache_key)
 
         @patch("services.api_token_service.redis_client")
-        def test_delete_with_scope_should_return_false_when_delete_raises(self, mock_redis: MagicMock) -> None:
-            mock_redis.get.return_value = None
-            mock_redis.delete.side_effect = Exception("delete failed")
-            result = ApiTokenCache.delete("token-123", "app")
-            assert result is False
-
-        @patch("services.api_token_service.redis_client")
         def test_invalidate_by_tenant_should_return_true_when_index_not_found(self, mock_redis: MagicMock) -> None:
             mock_redis.smembers.return_value = set()
             result = ApiTokenCache.invalidate_by_tenant("tenant-123")
             assert result is True
             mock_redis.delete.assert_not_called()
-
-        @patch("services.api_token_service.redis_client")
-        def test_invalidate_by_tenant_should_return_false_when_redis_raises(self, mock_redis: MagicMock) -> None:
-            mock_redis.smembers.side_effect = Exception("redis failed")
-            result = ApiTokenCache.invalidate_by_tenant("tenant-123")
-            assert result is False

@@ -54,6 +54,7 @@ single-source-of-truth index for the complete list of available primitives and u
 ## Utilities
 
 - `./styles.css` provides design tokens, theme variables, the `dark` variant, and shared utilities.
+- `./csp-provider` exports Base UI `CSPProvider` to apply a `nonce` to inline `<style>` and `<script>` tags rendered by components, or disable inline `<style>` elements.
 - `./direction-provider` exports Base UI `DirectionProvider` and `useDirection`. Set HTML `dir` as well for CSS layout; pickers propagate their resolved direction to their trigger and portaled content.
 - Composition and React helper subpaths (such as `./cn`, `./merge-props`, and `./use-render`) are listed in `docs/llms.txt`, [`llms.txt`][llms index], and [Utilities].
 

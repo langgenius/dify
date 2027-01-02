@@ -495,25 +495,16 @@ it('validates on leaving the complete picker, not when focus enters its portalle
     .getByRole('listbox', { name: 'Hour' })
     .getByRole('option', { name: '2', exact: true })
     .click()
-  let restoreFocus: FrameRequestCallback | undefined
-  const animationFrame = vi
-    .spyOn(window, 'requestAnimationFrame')
-    .mockImplementationOnce((callback) => {
-      restoreFocus = callback
-      return 0
-    })
-  try {
-    await userEvent.tab({ shift: true })
-    // Let blur timers run while the browser is waiting to render the focus-restoration frame.
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(restoreFocus).toBeDefined()
-    expect(validate).not.toHaveBeenCalled()
-    expect(stateOf(screen)).toMatchObject({ touched: false, focused: true })
-  } finally {
-    animationFrame.mockRestore()
-    restoreFocus?.(performance.now())
-  }
+  await expect
+    .element(screen.getByRole('listbox', { name: 'Hour' }).getByRole('option', { name: '2' }))
+    .toHaveFocus()
+  // Shift+Tab wraps through the focus guard to the last control of the draft.
+  await userEvent.tab({ shift: true })
+  // Let blur timers run before asserting that the wrap did not count as leaving the field.
+  await new Promise((resolve) => setTimeout(resolve, 0))
   await expect.element(screen.getByRole('button', { name: 'OK', exact: true })).toHaveFocus()
+  expect(validate).not.toHaveBeenCalled()
+  expect(stateOf(screen)).toMatchObject({ touched: false, focused: true })
   await userEvent.tab()
   await expect
     .element(screen.getByRole('listbox', { name: 'Hour' }).getByRole('option', { name: '2' }))

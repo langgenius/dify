@@ -1,5 +1,3 @@
-'use client'
-
 import type { ChannelSummary } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { SaveContactImCredentialsCommand, TestContactImConnectionCommand } from './types'
 import { ORPCError } from '@orpc/client'

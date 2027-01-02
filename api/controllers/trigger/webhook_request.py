@@ -7,7 +7,6 @@ import mimetypes
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NotRequired, TypedDict
 
-import orjson
 from flask import Request
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import RequestEntityTooLarge
@@ -23,6 +22,7 @@ from core.workflow.nodes.trigger_webhook.entities import (
 from graphon.entities.graph_config import NodeConfigDict
 from graphon.file import File
 from graphon.variables.types import ArrayValidation, SegmentType
+from libs import json_codec
 from services.trigger.webhook_service import RawWebhookDataDict, WebhookContext, WebhookFiles
 from services.workflow.entities import TriggerActor
 
@@ -211,11 +211,10 @@ class WebhookRequestParser:
             return {}, {}
 
         try:
-            body = orjson.loads(raw_body)
-        except orjson.JSONDecodeError as exc:
+            body = json_codec.loads(raw_body)
+        except ValueError as exc:
             logger.warning("Failed to parse JSON body: %s", exc)
-            message = f"{exc.msg}: line {exc.lineno} column {exc.colno} (char {exc.pos})"
-            raise WebhookRequestValidationError(f"Invalid JSON body: {message}") from exc
+            raise WebhookRequestValidationError(f"Invalid JSON body: {exc}") from exc
         return body, {}
 
     def _extract_form_body(self) -> tuple[dict[str, Any], dict[str, Any]]:

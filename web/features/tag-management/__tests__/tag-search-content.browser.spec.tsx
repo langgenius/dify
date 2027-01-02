@@ -1,10 +1,18 @@
 import type { TagResponse as Tag, TagType } from '@dify/contracts/api/console/tags/types.gen'
-import { Combobox, createComboboxItems } from '@langgenius/dify-ui/combobox'
+import {
+  Select,
+  SelectFilterProvider,
+  SelectPopup,
+  SelectPortal,
+  SelectPositioner,
+  SelectTrigger,
+} from '@langgenius/dify-ui/select'
 import { useMemo, useState } from 'react'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { guardUnexpectedFetch } from '@/test/unexpected-fetch'
+import { filterTagOption } from '../tag-option'
 import { TagSearchContent } from '../tag-search-content'
 
 const tags: Tag[] = [
@@ -12,7 +20,7 @@ const tags: Tag[] = [
   { id: 'backend', name: 'Backend', type: 'app' },
 ]
 
-// TagSearchContent consumes a controlled Combobox. Keep only that primitive state here;
+// TagSearchContent consumes a controlled filterable Select. Keep only that primitive state here;
 // tag filtering, resource selection and create-option construction belong to TagSelector.
 function SearchContent({
   type,
@@ -24,23 +32,35 @@ function SearchContent({
   empty?: boolean
 }) {
   const [selected, setSelected] = useState(['frontend'])
-  const items = useMemo(
-    () =>
-      createComboboxItems<Tag, string>(empty ? [] : tags.map((tag) => ({ ...tag, type })), {
-        getValue: (tag) => tag.id,
-        getLabel: (tag) => tag.name,
-      }),
-    [empty, type],
+  const items = useMemo(() => (empty ? [] : tags.map((tag) => ({ ...tag, type }))), [empty, type])
+  const selectItems = useMemo(
+    () => items.map((tag) => ({ value: tag.id, label: tag.name })),
+    [items],
   )
   return (
-    <Combobox<string, true, Tag>
-      items={items}
-      multiple
-      value={selected}
-      onValueChange={setSelected}
-    >
-      <TagSearchContent type={type} canBindOrUnbindTags={canBindOrUnbindTags} />
-    </Combobox>
+    <SelectFilterProvider filter={filterTagOption}>
+      <Select<string, true>
+        open
+        items={selectItems}
+        multiple
+        value={selected}
+        onValueChange={setSelected}
+      >
+        <SelectTrigger aria-label="Tags" />
+        <SelectPortal>
+          <SelectPositioner>
+            <SelectPopup aria-label="Tags">
+              <TagSearchContent
+                type={type}
+                items={items}
+                listLabel="Tags"
+                canBindOrUnbindTags={canBindOrUnbindTags}
+              />
+            </SelectPopup>
+          </SelectPositioner>
+        </SelectPortal>
+      </Select>
+    </SelectFilterProvider>
   )
 }
 
@@ -83,7 +103,7 @@ it('keeps bindings read-only without management or binding permission', async ()
   const screen = await renderContent({ permissions: [] })
   const backend = screen.getByRole('option', { name: 'Backend' })
   await expect.element(backend).toHaveAttribute('aria-disabled', 'true')
-  const input = screen.getByRole('combobox', { name: 'common.tag.searchTags' })
+  const input = screen.getByRole('searchbox', { name: 'common.tag.searchTags' })
   await input.click()
   await userEvent.keyboard('{ArrowDown}')
   await expect.element(input).toHaveAttribute('aria-activedescendant', backend.element().id)

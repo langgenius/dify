@@ -40,6 +40,23 @@ class EnterpriseFeatureConfig(BaseSettings):
         default=False,
     )
 
+    RBAC_APP_AUTO_INCLUDE_WORKSPACE_MEMBERS: bool = Field(
+        description="Whether newly created apps automatically include all workspace members in RBAC resource access.",
+        default=True,
+    )
+
+    RBAC_DATASET_AUTO_INCLUDE_WORKSPACE_MEMBERS: bool = Field(
+        description=(
+            "Whether newly created datasets automatically include all workspace members in RBAC resource access."
+        ),
+        default=False,
+    )
+
+    RBAC_AGENT_AUTO_INCLUDE_WORKSPACE_MEMBERS: bool = Field(
+        description="Whether newly created agents automatically include all workspace members in RBAC resource access.",
+        default=True,
+    )
+
     ENTERPRISE_RBAC_REQUEST_TIMEOUT: int = Field(
         ge=1,
         description="Maximum timeout in seconds for inner RBAC requests.",

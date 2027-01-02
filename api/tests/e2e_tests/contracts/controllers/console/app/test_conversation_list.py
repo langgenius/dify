@@ -32,11 +32,12 @@ from controllers.console.app.conversation import (
 from controllers.console.app.conversation_log_export import (
     ConversationLogExportApi,
     ConversationLogExportCancelApi,
-    ConversationLogExportFileApi,
+    ConversationLogExportDownloadUrlApi,
     ConversationLogExportLatestApi,
     ConversationLogExportPreviewApi,
     ConversationLogExportTaskApi,
 )
+from controllers.files.log_export_files import LogExportFileDownloadApi
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
 from extensions.ext_database import db
@@ -60,7 +61,11 @@ from services.entities.conversation_entities import ConsoleConversationLogFilter
 from services.message_query_adapters import MessageFileResolver
 from services.retention import log_export_storage as log_export_storage_module
 from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
-from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
+from services.retention.log_export_storage import (
+    issue_log_export_download_url,
+    open_log_export_csv_stream,
+    store_console_log_export_csv,
+)
 from services.retention.log_export_task import (
     ConversationLogExportStatus,
     ConversationLogExportTask,
@@ -139,10 +144,13 @@ class _Harness:
         client, headers = self._client(authenticated=True, csrf=True)
         return client.post(f"/apps/{self.target.id}/conversation-log-exports/{task_id}/cancel", headers=headers)
 
-    def get_export_file(self, task_id: str, *, authenticated: bool = True) -> TestResponse:
-        """Navigate to the export download with a session cookie and no CSRF header."""
-        client, _ = self._client(authenticated=authenticated, csrf=False)
-        return client.get(f"/console/api/apps/{self.target.id}/conversation-log-exports/{task_id}/file")
+    def post_export_download_url(self, task_id: str, *, authenticated: bool = True, csrf: bool = True) -> TestResponse:
+        """Issue a short-lived download URL through the authenticated Console POST route."""
+        client, headers = self._client(authenticated=authenticated, csrf=csrf)
+        return client.post(
+            f"/console/api/apps/{self.target.id}/conversation-log-exports/{task_id}/download-url",
+            headers=headers,
+        )
 
     def _client(self, *, authenticated: bool, csrf: bool) -> tuple[FlaskClient, dict[str, str]]:
         """Return a test client and any headers for the requested admission state."""
@@ -234,6 +242,7 @@ def harness(
         ),
         conversation_log_exports=LogExportTaskService(
             task_type=ConversationLogExportTask,
+            export_kind=LogExportKind.CONVERSATION,
             tasks=RedisLogExportTasks(
                 redis=state.redis.client, task_type=ConversationLogExportTask, export_kind=LogExportKind.CONVERSATION
             ),
@@ -241,7 +250,8 @@ def harness(
             storage_prefix="conversation-log-exports",
             store_csv=store_console_log_export_csv,
             write_csv=ConversationLogCsvWriter(logs=conversations).write_csv,
-            open_csv=open_log_export_csv,
+            issue_download_url=issue_log_export_download_url,
+            open_csv=open_log_export_csv_stream,
         ),
     )
     api = ExternalApi(app)
@@ -256,8 +266,10 @@ def harness(
         ConversationLogExportCancelApi, "/apps/<uuid:app_id>/conversation-log-exports/<uuid:task_id>/cancel"
     )
     api.add_resource(
-        ConversationLogExportFileApi, "/console/api/apps/<uuid:app_id>/conversation-log-exports/<uuid:task_id>/file"
+        ConversationLogExportDownloadUrlApi,
+        "/console/api/apps/<uuid:app_id>/conversation-log-exports/<uuid:task_id>/download-url",
     )
+    api.add_resource(LogExportFileDownloadApi, "/files/log-exports/<string:export_kind>/<uuid:task_id>")
     yield state
     with app.app_context():
         db.session.remove()
@@ -894,20 +906,22 @@ def test_get_conversation_log_export_status_checks_access_before_redis(
         membership.role = role
     monkeypatch.setattr(conversation_log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _: paid)
 
-    response = harness.get_export_file(task.task_id) if file_download else harness.get_export_status(task.task_id)
+    response = (
+        harness.post_export_download_url(task.task_id) if file_download else harness.get_export_status(task.task_id)
+    )
 
     assert response.status_code == 403
     assert response.get_json()["code"] == error_code
     harness.redis.get.assert_not_called()
 
 
-def test_download_conversation_log_export_redirects_to_cloud_archive_storage(
+def test_download_conversation_log_export_issues_cloud_archive_url(
     harness: _Harness,
     created_export: tuple[str, ConversationLogExportTask],
     log_export_storage: LogExportStorageIo,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Authorize the navigation and sign the stored key without reading the CSV."""
+    """Authorize the POST request and return a short-lived signed Cloud URL without reading the CSV."""
     key, task = created_export
     storage_key = "private/export.csv"
     archive_storage = LogExportArchiveStorageIo()
@@ -919,30 +933,31 @@ def test_download_conversation_log_export_redirects_to_cloud_archive_storage(
             "expires_at": task.created_at + timedelta(days=7),
         }
     ).model_dump_json()
-    response = harness.get_export_file(task.task_id)
+    response = harness.post_export_download_url(task.task_id)
 
-    assert response.status_code == 302
-    assert (
-        response.headers["Location"] == f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
-    )
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body is not None
+    assert body["download_url"] == f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"
+    assert datetime.fromisoformat(body["expires_at"]) > task.created_at
     assert response.cache_control.no_store
     harness.redis.get.assert_called_once_with(key)
+    assert archive_storage.exists_checks == [storage_key]
     assert archive_storage.signing_requests == [
-        (storage_key, 3600, f"conversation-logs-{task.task_id}.csv", "text/csv; charset=utf-8")
+        (storage_key, 300, f"conversation-logs-{task.task_id}.csv", "text/csv; charset=utf-8")
     ]
     log_export_storage.generate_presigned_url.assert_not_called()
     log_export_storage.load.assert_not_called()
 
 
-def test_download_conversation_log_export_requires_login(
+def test_download_conversation_log_export_requires_login_and_csrf(
     harness: _Harness, created_export: tuple[str, ConversationLogExportTask]
 ) -> None:
-    """Refuse to resolve a download for a browser without a Console session."""
+    """Refuse to issue a download URL without a Console session and valid CSRF token."""
     _, task = created_export
 
-    response = harness.get_export_file(task.task_id, authenticated=False)
-
-    assert response.status_code == 401
+    assert harness.post_export_download_url(task.task_id, authenticated=False).status_code == 401
+    assert harness.post_export_download_url(task.task_id, csrf=False).status_code == 401
     harness.redis.get.assert_not_called()
 
 
@@ -952,8 +967,8 @@ def test_download_conversation_log_export_streams_and_closes_the_csv(
     log_export_storage: LogExportStorageIo,
     config_overrides: Callable[..., None],
 ) -> None:
-    """Stream a self-hosted export even when its S3 endpoint is private."""
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, STORAGE_TYPE=StorageType.S3)
+    """Issue a signed self-hosted URL and stream its CSV without cookies."""
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, STORAGE_TYPE=StorageType.S3, FILES_URL="")
     with harness.factory.begin() as session:
         session.add(DifySetup(version="test"))
     key, task = created_export
@@ -978,16 +993,27 @@ def test_download_conversation_log_export_streams_and_closes_the_csv(
 
     log_export_storage.load.return_value = chunks()
 
-    with harness.get_export_file(task.task_id) as response:
+    issued = harness.post_export_download_url(task.task_id)
+    assert issued.status_code == 200
+    assert issued.cache_control.no_store
+    download_url = issued.get_json()["download_url"]
+    assert download_url.startswith(f"/files/log-exports/conversation/{task.task_id}?")
+    assert storage_key not in download_url
+    log_export_storage.exists_for_read.assert_called_once_with(storage_key)
+
+    with harness.app.test_client().get(download_url) as response:
         assert response.status_code == 200
         assert response.mimetype == "text/csv"
         assert response.headers["Content-Disposition"] == f"attachment; filename=conversation-logs-{task.task_id}.csv"
         assert response.cache_control.no_store
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.headers["Referrer-Policy"] == "no-referrer"
         assert next(iter(response.response)) == header
         assert not closed
 
     assert closed
-    harness.redis.get.assert_called_once_with(key)
+    assert harness.redis.get.call_count == 2
+    harness.redis.get.assert_called_with(key)
     log_export_storage.load.assert_called_once_with(storage_key, stream=True)
 
 
@@ -1006,7 +1032,7 @@ def test_download_conversation_log_export_requires_a_ready_task(
     config_overrides(STORAGE_TYPE=StorageType.S3)
     _, task = created_export
     harness.redis.get.return_value = task.model_copy(update={"status": status}).model_dump_json()
-    response = harness.get_export_file(task.task_id)
+    response = harness.post_export_download_url(task.task_id)
 
     assert response.status_code == 409
     assert response.get_json()["code"] == "conversation_log_export_task_not_ready"
@@ -1019,7 +1045,7 @@ def test_download_conversation_log_export_reports_missing_csv(
     log_export_storage: LogExportStorageIo,
     config_overrides: Callable[..., None],
 ) -> None:
-    """Return a scoped file-not-found error before committing any download headers."""
+    """Return a scoped file-not-found error when self-hosted storage does not have the CSV."""
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, STORAGE_TYPE=StorageType.S3)
     with harness.factory.begin() as session:
         session.add(DifySetup(version="test"))
@@ -1031,12 +1057,38 @@ def test_download_conversation_log_export_reports_missing_csv(
             "expires_at": task.created_at + timedelta(days=7),
         }
     ).model_dump_json()
-    log_export_storage.load.side_effect = FileNotFoundError
-    response = harness.get_export_file(task.task_id)
+    log_export_storage.exists_for_read.return_value = False
+    response = harness.post_export_download_url(task.task_id)
 
     assert response.status_code == 404
     assert response.get_json()["code"] == "conversation_log_export_file_not_found"
     log_export_storage.generate_presigned_url.assert_not_called()
+
+
+def test_download_conversation_log_export_reports_missing_cloud_archive_csv(
+    harness: _Harness,
+    created_export: tuple[str, ConversationLogExportTask],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Return 404 without signing when the Cloud archive object no longer exists."""
+    _, task = created_export
+    storage_key = "private/export.csv"
+    archive_storage = LogExportArchiveStorageIo(missing_keys={storage_key})
+    monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
+    harness.redis.get.return_value = task.model_copy(
+        update={
+            "status": ConversationLogExportStatus.READY,
+            "storage_key": storage_key,
+            "expires_at": task.created_at + timedelta(days=7),
+        }
+    ).model_dump_json()
+
+    response = harness.post_export_download_url(task.task_id)
+
+    assert response.status_code == 404
+    assert response.get_json()["code"] == "conversation_log_export_file_not_found"
+    assert archive_storage.exists_checks == [storage_key]
+    assert archive_storage.signing_requests == []
 
 
 @pytest.mark.parametrize(

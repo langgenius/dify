@@ -1,10 +1,12 @@
-import json
 from unittest.mock import Mock, patch
 
-import jsonschema
 import pytest
+from pydantic import JsonValue
+from sqlalchemy.orm import Session
 
+from configs import dify_config
 from controllers.mcp.mcp import (
+    ToolArgumentsDict,
     build_parameter_schema,
     convert_input_form_to_parameters,
     extract_answer_from_response,
@@ -13,16 +15,31 @@ from controllers.mcp.mcp import (
     handle_initialize,
     handle_list_tools,
     handle_mcp_request,
-    handle_ping,
     negotiate_protocol_version,
     prepare_tool_arguments,
     process_mapping_response,
 )
+from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from core.mcp import types
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from models.model import App, AppMCPServer, AppMode, EndUser
 from services.errors.app import TriggerWorkflowServiceModeUnavailableError
+
+# The input schema of a chat app without variables.
+_QUERY_ONLY_SCHEMA: dict[str, JsonValue] = {
+    "type": "object",
+    "properties": {"query": {"type": "string", "description": "User Input/Question content"}},
+    "required": ["query"],
+}
+
+
+def _call_tool_request() -> types.ClientRequest:
+    return types.ClientRequest(
+        root=types.CallToolRequest(
+            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
+        )
+    )
 
 
 class TestHandleMCPRequest:
@@ -30,6 +47,7 @@ class TestHandleMCPRequest:
 
     def setup_method(self) -> None:
         """Setup test fixtures"""
+        self.session = Mock()
         self.app = App()
         self.app.name = "test_app"
         self.app.mode = AppMode.CHAT
@@ -46,374 +64,229 @@ class TestHandleMCPRequest:
         self.mcp_server.description = "Test server"
 
         self.end_user = EndUser()
-        self.user_input_form = []
 
-        self.request = types.ClientRequest(root=types.PingRequest())
+    def _handle(
+        self, request: types.ClientRequest, *, request_id: int | str = 123
+    ) -> types.JSONRPCResponse | types.JSONRPCError:
+        """Dispatch without naming a protocol version, so the default one applies."""
+        return handle_mcp_request(self.session, self.app, request, [], self.mcp_server, self.end_user, request_id)
 
-    def test_handle_ping_request(self) -> None:
-        """Test handling ping request"""
-        # Setup ping request
-        self.request.root = types.PingRequest()
+    @pytest.mark.parametrize("request_id", [123, "req-2"])
+    def test_ping_initialize_and_list_tools(self, request_id: int | str) -> None:
+        cases: list[tuple[types.ClientRequest, dict[str, JsonValue]]] = [
+            (types.ClientRequest(root=types.PingRequest()), {}),
+            (
+                types.ClientRequest(
+                    root=types.InitializeRequest(
+                        params=types.InitializeRequestParams(
+                            protocolVersion="2025-06-18",
+                            capabilities=types.ClientCapabilities(),
+                            clientInfo=types.Implementation(name="test-client", version="1.0"),
+                        )
+                    )
+                ),
+                {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": "Dify", "version": dify_config.project.version},
+                    "instructions": "Test server",
+                },
+            ),
+            (
+                types.ClientRequest(root=types.ListToolsRequest()),
+                {"tools": [{"name": "test_app", "description": "Test server", "inputSchema": _QUERY_ONLY_SCHEMA}]},
+            ),
+        ]
+        for request, expected in cases:
+            result = self._handle(request, request_id=request_id)
 
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert result.jsonrpc == "2.0"
-        assert result.id == 123
-
-    def test_handle_initialize_request(self) -> None:
-        """Test handling initialize request"""
-        # Setup initialize request
-        self.request.root = types.InitializeRequest(
-            params=types.InitializeRequestParams(
-                protocolVersion="2025-06-18",
-                capabilities=types.ClientCapabilities(),
-                clientInfo=types.Implementation(name="test-client", version="1.0"),
-            )
-        )
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert result.jsonrpc == "2.0"
-        assert result.id == 123
-
-    def test_handle_list_tools_request(self) -> None:
-        """Test handling list tools request"""
-        # Setup list tools request
-        self.request.root = types.ListToolsRequest()
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert result.jsonrpc == "2.0"
-        assert result.id == 123
-
-    def test_handle_list_tools_request_threads_protocol_version(self) -> None:
-        """The negotiated version reaches handle_list_tools through the dispatcher."""
-        self.request.root = types.ListToolsRequest()
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123, "2025-06-18"
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        tool = result.result["tools"][0]
-        assert tool["outputSchema"] == {"type": "object"}
-        assert tool["title"] == "test_app"
-
-    def test_handle_list_tools_request_legacy_serialization_unchanged(self) -> None:
-        """A 2024-11-05 tools/list response serializes without any 2025-06-18 fields."""
-        self.request.root = types.ListToolsRequest()
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123, "2024-11-05"
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        tool = result.result["tools"][0]
-        assert set(tool) == {"name", "description", "inputSchema"}
+            assert isinstance(result, types.JSONRPCResponse)
+            assert result.model_dump() == {"jsonrpc": "2.0", "id": request_id, "result": expected}
 
     @patch("extensions.ext_application_services.application_services")
     def test_handle_call_tool_request(self, application_services: Mock) -> None:
-        """Test handling call tool request"""
-        # Setup call tool request
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
+        """The app runs once, blocking, as the end user, with the query apart from the inputs."""
 
-        self.request.root = call_request
+        def generate(
+            *,
+            session: Session,
+            app_model: App,
+            user: EndUser,
+            args: ToolArgumentsDict,
+            invoke_from: InvokeFrom,
+            streaming: bool,
+        ) -> dict[str, str]:
+            expected = (
+                session is self.session
+                and app_model is self.app
+                and user is self.end_user
+                and args == {"query": "test question", "inputs": {}}
+                and invoke_from == InvokeFrom.SERVICE_API
+                and not streaming
+            )
+            return {"answer": "test answer" if expected else "unexpected generation request"}
 
-        # Mock app generate service response
-        mock_response = {"answer": "test answer"}
         app_generation = application_services.return_value.app_generation
-        app_generation.generate.return_value = mock_response
+        app_generation.generate.side_effect = generate
 
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-        )
+        result = self._handle(_call_tool_request())
 
         assert isinstance(result, types.JSONRPCResponse)
-        assert result.jsonrpc == "2.0"
-        assert result.id == 123
+        assert result.model_dump() == {
+            "jsonrpc": "2.0",
+            "id": 123,
+            "result": {"content": [{"type": "text", "text": "test answer"}], "isError": False},
+        }
 
         # Verify AppGenerateService was called
         app_generation.generate.assert_called_once()
 
     @patch("extensions.ext_application_services.application_services")
     def test_handle_call_tool_returns_trigger_workflow_business_error(self, application_services: Mock) -> None:
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        self.request.root = call_request
         application_services.return_value.app_generation.generate.side_effect = (
             TriggerWorkflowServiceModeUnavailableError()
         )
 
-        result = handle_mcp_request(
-            Mock(),
-            self.app,
-            self.request,
-            self.user_input_form,
-            self.mcp_server,
-            self.end_user,
-            123,
-        )
+        result = self._handle(_call_tool_request())
 
         assert isinstance(result, types.JSONRPCError)
-        assert result.error.code == types.INVALID_REQUEST
-        assert result.error.data == {"code": "trigger_workflow_service_mode_unavailable"}
-
-    @patch("extensions.ext_application_services.application_services")
-    def test_handle_call_tool_request_threads_protocol_version(self, application_services: Mock) -> None:
-        """The negotiated version reaches handle_call_tool through the dispatcher."""
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        self.request.root = call_request
-
-        application_services.return_value.app_generation.generate.return_value = {"answer": "test answer"}
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123, "2025-06-18"
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert result.result["structuredContent"] == {"answer": "test answer"}
-
-    @patch("extensions.ext_application_services.application_services")
-    def test_handle_call_tool_request_legacy_serialization_unchanged(self, application_services: Mock) -> None:
-        """A 2024-11-05 tools/call response serializes without structuredContent."""
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        self.request.root = call_request
-
-        application_services.return_value.app_generation.generate.return_value = {"answer": "test answer"}
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123, "2024-11-05"
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert "structuredContent" not in result.result
-        assert result.result["content"][0]["text"] == "test answer"
+        assert result.model_dump() == {
+            "jsonrpc": "2.0",
+            "id": 123,
+            "error": {
+                "code": types.INVALID_REQUEST,
+                "message": (
+                    "This workflow uses a trigger entry and cannot be invoked through "
+                    "Web App, Service API, OpenAPI, or MCP."
+                ),
+                "data": {"code": "trigger_workflow_service_mode_unavailable"},
+            },
+        }
 
     def test_handle_unknown_request_type(self) -> None:
-        """Test handling unknown request type"""
+        """A valid request type with no application-side handler."""
+        result = self._handle(types.ClientRequest(root=types.ListResourcesRequest()))
 
-        # A valid request type with no application-side handler.
-        self.request.root = types.ListResourcesRequest()
+        assert isinstance(result, types.JSONRPCError)
+        assert result.model_dump() == {
+            "jsonrpc": "2.0",
+            "id": 123,
+            "error": {
+                "code": types.METHOD_NOT_FOUND,
+                "message": "Method not found: ListResourcesRequest",
+                "data": None,
+            },
+        }
 
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-        )
+    @pytest.mark.parametrize(
+        "params",
+        [types.CallToolRequestParams(name="test_app", arguments={}), types.CallToolRequestParams(name="test_app")],
+        ids=["empty-arguments", "no-arguments"],
+    )
+    def test_call_tool_without_end_user_is_invalid_params(self, params: types.CallToolRequestParams) -> None:
+        request = types.ClientRequest(root=types.CallToolRequest(params=params))
+
+        result = handle_mcp_request(self.session, self.app, request, [], self.mcp_server, None, 123)
+
+        assert isinstance(result, types.JSONRPCError)
+        assert result.model_dump() == {
+            "jsonrpc": "2.0",
+            "id": 123,
+            "error": {"code": types.INVALID_PARAMS, "message": "End user not found", "data": None},
+        }
+
+    def test_handle_generic_exception(self) -> None:
+        """Test handling generic exception"""
+        # Inject the handler failure while preserving normal request dispatch.
+        with patch("controllers.mcp.mcp.handle_ping", side_effect=Exception("Test error")):
+            result = self._handle(types.ClientRequest(root=types.PingRequest()))
 
         assert isinstance(result, types.JSONRPCError)
         assert result.jsonrpc == "2.0"
         assert result.id == 123
-        assert result.error.code == types.METHOD_NOT_FOUND
-
-    def test_handle_value_error(self) -> None:
-        """Test handling ValueError"""
-        # Setup request that will cause ValueError
-        self.request.root = types.CallToolRequest(params=types.CallToolRequestParams(name="test_app", arguments={}))
-
-        # Don't provide end_user to cause ValueError
-        result = handle_mcp_request(Mock(), self.app, self.request, self.user_input_form, self.mcp_server, None, 123)
-
-        assert isinstance(result, types.JSONRPCError)
-        assert result.error.code == types.INVALID_PARAMS
-
-    def test_handle_generic_exception(self) -> None:
-        """Test handling generic exception"""
-        # Setup request that will cause generic exception
-        self.request.root = types.PingRequest()
-
-        # Inject the handler failure while preserving normal request dispatch.
-        with patch("controllers.mcp.mcp.handle_ping", side_effect=Exception("Test error")):
-            result = handle_mcp_request(
-                Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-            )
-
-        assert isinstance(result, types.JSONRPCError)
         assert result.error.code == types.INTERNAL_ERROR
+        assert result.error.data is None
+        assert result.error.message.startswith("Internal server error")
 
 
 class TestIndividualHandlers:
     """Test individual handler functions"""
 
-    def test_handle_ping(self) -> None:
-        """Test ping handler"""
-        result = handle_ping()
-        assert isinstance(result, types.EmptyResult)
-
-    def test_handle_initialize_echoes_supported_version(self) -> None:
-        """A supported requested version is echoed back unchanged."""
-        result = handle_initialize("Test server", "2024-11-05")
+    @pytest.mark.parametrize(
+        ("requested", "negotiated"),
+        [
+            ("2024-11-05", "2024-11-05"),
+            ("2025-03-26", "2025-03-26"),
+            ("2025-06-18", "2025-06-18"),
+            # Unsupported or malformed: the server's latest version.
+            ("1999-01-01", "2025-06-18"),
+            (20250618, "2025-06-18"),
+        ],
+    )
+    def test_handle_initialize_negotiates_the_version(self, requested: str | int, negotiated: str) -> None:
+        result = handle_initialize("Test server", requested)
 
         assert isinstance(result, types.InitializeResult)
-        assert result.protocolVersion == "2024-11-05"
+        assert result.protocolVersion == negotiated
         assert result.instructions == "Test server"
 
-    def test_handle_initialize_echoes_intermediate_version(self) -> None:
-        """The intermediate supported version (2025-03-26) is echoed back."""
-        result = handle_initialize("Test server", "2025-03-26")
+    def test_handle_list_tools_defaults_to_no_structured_output(self) -> None:
+        result = handle_list_tools("test_app", AppMode.CHAT, [], "Test server", {})
 
-        assert result.protocolVersion == "2025-03-26"
+        assert result == types.ListToolsResult(
+            tools=[types.Tool(name="test_app", description="Test server", inputSchema=_QUERY_ONLY_SCHEMA)]
+        )
 
-    def test_handle_initialize_negotiates_latest_for_modern_client(self) -> None:
-        """A 2025-06-18 client gets 2025-06-18 back."""
-        result = handle_initialize("Test server", "2025-06-18")
+    @pytest.mark.parametrize(
+        ("version", "title", "output_schema"),
+        [
+            ("2024-11-05", None, None),
+            ("2025-03-26", None, None),
+            ("2025-06-18", "test_app", {"type": "object"}),
+        ],
+    )
+    def test_handle_list_tools_adds_structured_output_from_2025_06_18(
+        self, version: str, title: str | None, output_schema: dict[str, str] | None
+    ) -> None:
+        """The tool advertises outputSchema and title only when negotiated >= 2025-06-18."""
+        (tool,) = handle_list_tools("test_app", AppMode.CHAT, [], "Test server", {}, version).tools
 
-        assert result.protocolVersion == "2025-06-18"
-
-    def test_handle_initialize_falls_back_for_unknown_version(self) -> None:
-        """An unsupported requested version falls back to the server latest."""
-        result = handle_initialize("Test server", "1999-01-01")
-
-        assert result.protocolVersion == types.SERVER_LATEST_PROTOCOL_VERSION
-        assert result.protocolVersion == "2025-06-18"
-
-    def test_handle_initialize_non_string_version_falls_back(self) -> None:
-        """A malformed (non-string) requested version falls back to the server latest."""
-        result = handle_initialize("Test server", 20250618)
-
-        assert result.protocolVersion == types.SERVER_LATEST_PROTOCOL_VERSION
-
-    def test_handle_list_tools(self) -> None:
-        """Test list tools handler"""
-        app_name = "test_app"
-        app_mode = AppMode.CHAT
-        description = "Test server"
-        parameters_dict: dict[str, str] = {}
-        user_input_form: list[VariableEntity] = []
-
-        result = handle_list_tools(app_name, app_mode, user_input_form, description, parameters_dict)
-
-        assert isinstance(result, types.ListToolsResult)
-        assert len(result.tools) == 1
-        assert result.tools[0].name == "test_app"
-        assert result.tools[0].description == "Test server"
-
-    def test_handle_list_tools_adds_structured_output_for_modern_client(self) -> None:
-        """Tool advertises outputSchema and title when negotiated >= 2025-06-18."""
-        result = handle_list_tools("test_app", AppMode.CHAT, [], "Test server", {}, "2025-06-18")
-
-        tool = result.tools[0]
-        assert tool.outputSchema == {"type": "object"}
-        assert tool.title == "test_app"
-
-    def test_handle_list_tools_omits_structured_output_for_legacy_client(self) -> None:
-        """Tool stays unchanged (no outputSchema/title) for 2024-11-05 clients."""
-        result = handle_list_tools("test_app", AppMode.CHAT, [], "Test server", {}, "2024-11-05")
-
-        tool = result.tools[0]
-        assert tool.outputSchema is None
-        assert tool.title is None
-
-    def test_handle_list_tools_omits_structured_output_for_intermediate_client(self) -> None:
-        """The 2025-03-26 negotiated version is below the structured-output threshold."""
-        result = handle_list_tools("test_app", AppMode.CHAT, [], "Test server", {}, "2025-03-26")
-
-        tool = result.tools[0]
-        assert tool.outputSchema is None
-        assert tool.title is None
+        assert tool.title == title
+        assert tool.outputSchema == output_schema
 
     @patch("extensions.ext_application_services.application_services")
     def test_handle_call_tool(self, application_services: Mock) -> None:
-        """Test call tool handler"""
-        app = App(
-            mode=AppMode.CHAT,
-        )
-
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        request = types.ClientRequest(root=call_request)
-
-        user_input_form: list[VariableEntity] = []
-        end_user = EndUser()
-
-        # Mock app generate service response
-        mock_response = {"answer": "test answer"}
-        application_services.return_value.app_generation.generate.return_value = mock_response
-
-        result = handle_call_tool(Mock(), app, request, user_input_form, end_user)
-
-        assert isinstance(result, types.CallToolResult)
-        assert len(result.content) == 1
-        # Type assertion needed due to union type
-        text_content = result.content[0]
-        assert hasattr(text_content, "text")
-        assert text_content.text == "test answer"
-
-    @patch("extensions.ext_application_services.application_services")
-    def test_handle_call_tool_structured_output_modern_client(self, application_services: Mock) -> None:
-        """structuredContent is attached alongside TextContent for >= 2025-06-18."""
-        app = App(
-            mode=AppMode.CHAT,
-        )
-
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        request = types.ClientRequest(root=call_request)
-
+        """Without a version, and for 2024-11-05 clients, the answer is text only."""
+        app = App(mode=AppMode.CHAT)
         application_services.return_value.app_generation.generate.return_value = {"answer": "test answer"}
 
-        result = handle_call_tool(Mock(), app, request, [], EndUser(), "2025-06-18")
+        default = handle_call_tool(Mock(), app, _call_tool_request(), [], EndUser())
+        legacy = handle_call_tool(Mock(), app, _call_tool_request(), [], EndUser(), "2024-11-05")
+        modern = handle_call_tool(Mock(), app, _call_tool_request(), [], EndUser(), "2025-06-18")
 
-        assert result.structuredContent == {"answer": "test answer"}
-        text_content = result.content[0]
-        assert isinstance(text_content, types.TextContent)
-        assert text_content.text == "test answer"
-
-    @patch("extensions.ext_application_services.application_services")
-    def test_handle_call_tool_no_structured_output_legacy_client(self, application_services: Mock) -> None:
-        """structuredContent is omitted for 2024-11-05 clients."""
-        app = App(
-            mode=AppMode.CHAT,
+        text_only = types.CallToolResult(content=[types.TextContent(type="text", text="test answer")])
+        assert default == text_only
+        assert legacy == text_only
+        assert modern == types.CallToolResult(
+            content=[types.TextContent(type="text", text="test answer")],
+            structuredContent={"answer": "test answer"},
         )
 
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        request = types.ClientRequest(root=call_request)
 
-        application_services.return_value.app_generation.generate.return_value = {"answer": "test answer"}
-
-        result = handle_call_tool(Mock(), app, request, [], EndUser(), "2024-11-05")
-
-        assert result.structuredContent is None
-        text_content = result.content[0]
-        assert isinstance(text_content, types.TextContent)
-        assert text_content.text == "test answer"
-
-    def test_handle_call_tool_no_end_user(self) -> None:
-        """Test call tool handler without end user"""
-        app = App()
-        request = types.ClientRequest(root=types.CallToolRequest(params=types.CallToolRequestParams(name="test_app")))
-        user_input_form: list[VariableEntity] = []
-
-        with pytest.raises(ValueError, match="End user not found"):
-            handle_call_tool(Mock(), app, request, user_input_form, None)
+# Workflow replies without an outputs mapping.
+_REPLIES_WITHOUT_OUTPUTS: list[dict[str, JsonValue] | None] = [
+    {"data": {}},
+    None,
+    {"data": "not a mapping"},
+    {"data": {"outputs": ["not", "a", "mapping"]}},
+]
 
 
 class TestUtilityFunctions:
     """Test utility functions"""
 
     def test_build_parameter_schema_chat_mode(self) -> None:
-        """Test building parameter schema for chat mode"""
-        app_mode = AppMode.CHAT
-        parameters_dict: dict[str, str] = {"name": "Enter your name"}
-
+        """The query comes first, before the app's own variables."""
         user_input_form = [
             VariableEntity(
                 type=VariableEntityType.TEXT_INPUT,
@@ -424,19 +297,19 @@ class TestUtilityFunctions:
             )
         ]
 
-        schema = build_parameter_schema(app_mode, user_input_form, parameters_dict)
+        schema = build_parameter_schema(AppMode.CHAT, user_input_form, {"name": "Enter your name"})
 
-        assert schema["type"] == "object"
-        assert "query" in schema["properties"]
-        assert "name" in schema["properties"]
-        assert "query" in schema["required"]
-        assert "name" in schema["required"]
+        assert schema == {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "User Input/Question content"},
+                "name": {"type": "string", "description": "Enter your name"},
+            },
+            "required": ["query", "name"],
+        }
 
-    def test_build_parameter_schema_workflow_mode(self) -> None:
-        """Test building parameter schema for workflow mode"""
-        app_mode = AppMode.WORKFLOW
-        parameters_dict: dict[str, str] = {"input_text": "Enter text"}
-
+    @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.COMPLETION])
+    def test_build_parameter_schema_without_query(self, mode: AppMode) -> None:
         user_input_form = [
             VariableEntity(
                 type=VariableEntityType.TEXT_INPUT,
@@ -447,78 +320,51 @@ class TestUtilityFunctions:
             )
         ]
 
-        schema = build_parameter_schema(app_mode, user_input_form, parameters_dict)
+        schema = build_parameter_schema(mode, user_input_form, {"input_text": "Enter text"})
 
-        assert schema["type"] == "object"
-        assert "query" not in schema["properties"]
-        assert "input_text" in schema["properties"]
-        assert "input_text" in schema["required"]
+        assert schema == {
+            "type": "object",
+            "properties": {"input_text": {"type": "string", "description": "Enter text"}},
+            "required": ["input_text"],
+        }
 
     def test_prepare_tool_arguments_chat_mode(self) -> None:
-        """Test preparing tool arguments for chat mode"""
-        app = App(
-            mode=AppMode.CHAT,
-        )
-
         arguments = {"query": "test question", "name": "John"}
 
-        result = prepare_tool_arguments(app, arguments)
+        result = prepare_tool_arguments(App(mode=AppMode.CHAT), arguments)
 
-        assert result["query"] == "test question"
-        assert result["inputs"]["name"] == "John"
+        assert result == {"query": "test question", "inputs": {"name": "John"}}
         # Original arguments should not be modified
-        assert arguments["query"] == "test question"
+        assert arguments == {"query": "test question", "name": "John"}
 
     def test_prepare_tool_arguments_workflow_mode(self) -> None:
-        """Test preparing tool arguments for workflow mode"""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
+        result = prepare_tool_arguments(App(mode=AppMode.WORKFLOW), {"input_text": "test input"})
 
-        arguments = {"input_text": "test input"}
-
-        result = prepare_tool_arguments(app, arguments)
-
-        assert "inputs" in result
-        assert result["inputs"]["input_text"] == "test input"
+        assert result == {"inputs": {"input_text": "test input"}}
 
     def test_prepare_tool_arguments_completion_mode(self) -> None:
-        """Test preparing tool arguments for completion mode"""
-        app = App(
-            mode=AppMode.COMPLETION,
-        )
+        result = prepare_tool_arguments(App(mode=AppMode.COMPLETION), {"name": "John"})
 
-        arguments = {"name": "John"}
-
-        result = prepare_tool_arguments(app, arguments)
-
-        assert result["query"] == ""
-        assert result["inputs"]["name"] == "John"
+        assert result == {"query": "", "inputs": {"name": "John"}}
 
     def test_extract_answer_from_mapping_response_chat(self) -> None:
-        """Test extracting answer from mapping response for chat mode"""
-        app = App(
-            mode=AppMode.CHAT,
-        )
-
         response = {"answer": "test answer", "other": "data"}
 
-        result = extract_answer_from_response(app, response)
+        assert extract_answer_from_response(App(mode=AppMode.CHAT), response) == "test answer"
 
-        assert result == "test answer"
+    @pytest.mark.parametrize(
+        ("outputs", "expected"),
+        [
+            ({"result": "test result"}, '{"result": "test result"}'),
+            ({"result": "test result", "city": "Zürich"}, '{"result": "test result", "city": "Zürich"}'),
+        ],
+        ids=["one-output", "non-ascii-output"],
+    )
+    def test_extract_answer_from_mapping_response_workflow(self, outputs: dict[str, str], expected: str) -> None:
+        """The outputs are JSON text that keeps non-ASCII characters readable."""
+        response = {"data": {"outputs": outputs}}
 
-    def test_extract_answer_from_mapping_response_workflow(self) -> None:
-        """Test extracting answer from mapping response for workflow mode"""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
-
-        response = {"data": {"outputs": {"result": "test result"}}}
-
-        result = extract_answer_from_response(app, response)
-
-        expected = json.dumps({"result": "test result"}, ensure_ascii=False)
-        assert result == expected
+        assert extract_answer_from_response(App(mode=AppMode.WORKFLOW), response) == expected
 
     def test_extract_answer_from_streaming_response(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Test extracting answer from streaming response"""
@@ -545,62 +391,23 @@ class TestUtilityFunctions:
 
     def test_extract_structured_output_workflow(self) -> None:
         """Workflow mode exposes the raw outputs mapping as structured content."""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
-
         response = {"data": {"outputs": {"result": "test result"}}}
 
-        assert extract_structured_output(app, response, "ignored") == {"result": "test result"}
+        assert extract_structured_output(App(mode=AppMode.WORKFLOW), response, "ignored") == {"result": "test result"}
 
-    def test_extract_structured_output_chat(self) -> None:
-        """Chat mode wraps the answer string under an 'answer' key."""
-        app = App(
-            mode=AppMode.CHAT,
-        )
-
-        assert extract_structured_output(app, {"answer": "hi"}, "hi") == {"answer": "hi"}
-
-    def test_extract_structured_output_workflow_missing_outputs(self) -> None:
+    @pytest.mark.parametrize(
+        "response",
+        _REPLIES_WITHOUT_OUTPUTS,
+        ids=["missing-outputs", "non-mapping-response", "non-mapping-data", "non-mapping-outputs"],
+    )
+    def test_extract_structured_output_workflow_without_outputs(self, response: dict[str, JsonValue] | None) -> None:
         """Missing or malformed outputs fall back to None."""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
+        assert extract_structured_output(App(mode=AppMode.WORKFLOW), response, "ignored") is None
 
-        assert extract_structured_output(app, {"data": {}}, "ignored") is None
-
-    def test_extract_structured_output_workflow_non_mapping_response(self) -> None:
-        """A non-mapping workflow response yields no structured output."""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
-
-        assert extract_structured_output(app, None, "ignored") is None
-
-    def test_extract_structured_output_workflow_non_mapping_data(self) -> None:
-        """A non-mapping 'data' entry yields no structured output."""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
-
-        assert extract_structured_output(app, {"data": "not a mapping"}, "ignored") is None
-
-    def test_extract_structured_output_workflow_non_mapping_outputs(self) -> None:
-        """A non-mapping 'outputs' entry yields no structured output."""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
-
-        assert extract_structured_output(app, {"data": {"outputs": ["not", "a", "mapping"]}}, "ignored") is None
-
-    @pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
-    def test_extract_structured_output_other_answer_modes(self, mode: AppMode) -> None:
+    @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
+    def test_extract_structured_output_answer_modes(self, mode: AppMode) -> None:
         """Every chat-style mode wraps the answer string under an 'answer' key."""
-        app = App(
-            mode=mode,
-        )
-
-        assert extract_structured_output(app, {"answer": "hi"}, "hi") == {"answer": "hi"}
+        assert extract_structured_output(App(mode=mode), {"answer": "hi"}, "hi") == {"answer": "hi"}
 
     def test_extract_structured_output_unknown_mode(self) -> None:
         """Modes outside the MCP surface produce no structured output."""
@@ -620,7 +427,7 @@ class TestUtilityFunctions:
 
         response = {"answer": "test"}
 
-        with pytest.raises(ValueError, match="Invalid app mode"):
+        with pytest.raises(ValueError, match="^Invalid app mode: invalid_mode$"):
             process_mapping_response(app, response)
 
     def test_convert_input_form_to_parameters(self) -> None:
@@ -684,82 +491,6 @@ class TestUtilityFunctions:
                     "additionalProperties": False,
                 },
             ),
-        ]
-
-        parameters_dict: dict[str, str] = {
-            "name": "Enter your name",
-            "category": "Select category",
-            "count": "Enter count",
-            "enabled": "Enable flag",
-            "config": "Config object",
-            "schema_config": "Config with schema",
-        }
-
-        parameters, required = convert_input_form_to_parameters(user_input_form, parameters_dict)
-
-        # Check parameters
-        assert "name" in parameters
-        assert parameters["name"]["type"] == "string"
-        assert parameters["name"]["description"] == "Enter your name"
-
-        assert "category" in parameters
-        assert parameters["category"]["type"] == "string"
-        assert parameters["category"]["enum"] == ["A", "B", "C"]
-
-        assert "count" in parameters
-        assert parameters["count"]["type"] == "number"
-
-        # FILE type is skipped entirely via `continue` — key should not exist
-        assert "upload" not in parameters
-
-        # CHECKBOX maps to boolean
-        assert parameters["enabled"]["type"] == "boolean"
-
-        # JSON_OBJECT without json_schema maps to object
-        assert parameters["config"]["type"] == "object"
-        assert "properties" not in parameters["config"]
-
-        # JSON_OBJECT with json_schema forwards schema keys
-        assert parameters["schema_config"]["type"] == "object"
-        assert parameters["schema_config"]["properties"] == {
-            "host": {"type": "string"},
-            "port": {"type": "number"},
-        }
-        assert parameters["schema_config"]["required"] == ["host"]
-        assert parameters["schema_config"]["additionalProperties"] is False
-
-        # Check required fields
-        assert "name" in required
-        assert "count" in required
-        assert "config" in required
-        assert "category" not in required
-
-    # Note: _get_request_id function has been removed as request_id is now passed as parameter
-
-    def test_convert_input_form_to_parameters_jsonschema_validation_ok(self) -> None:
-        """Generated schema with all supported types should be valid JSON Schema."""
-        user_input_form = [
-            VariableEntity(
-                type=VariableEntityType.NUMBER,
-                variable="count",
-                description="Count",
-                label="Count",
-                required=True,
-            ),
-            VariableEntity(
-                type=VariableEntityType.TEXT_INPUT,
-                variable="name",
-                description="User name",
-                label="Name",
-                required=False,
-            ),
-            VariableEntity(
-                type=VariableEntityType.CHECKBOX,
-                variable="enabled",
-                description="Toggle",
-                label="Enabled",
-                required=False,
-            ),
             VariableEntity(
                 type=VariableEntityType.JSON_OBJECT,
                 variable="metadata",
@@ -769,76 +500,55 @@ class TestUtilityFunctions:
             ),
         ]
 
-        parameters_dict = {
-            "count": "Enter count",
+        parameters_dict: dict[str, str] = {
             "name": "Enter your name",
-            "enabled": "Toggle flag",
+            "category": "Select category",
+            "count": "Enter count",
+            "enabled": "Enable flag",
+            "config": "Config object",
+            "schema_config": "Config with schema",
             "metadata": "Metadata object",
         }
 
         parameters, required = convert_input_form_to_parameters(user_input_form, parameters_dict)
 
-        # Build a complete JSON Schema
-        schema = {
-            "type": "object",
-            "properties": parameters,
-            "required": required,
-        }
-
-        # 1) The schema itself must be valid
-        jsonschema.Draft202012Validator.check_schema(schema)
-
-        # 2) Validate instances with all types
-        jsonschema.validate(instance={"count": float("3.14"), "name": "alice"}, schema=schema)
-        jsonschema.validate(
-            instance={"count": 2, "enabled": True, "metadata": {"key": "val"}},
-            schema=schema,
-        )
-
-    def test_legacy_float_type_schema_is_invalid(self) -> None:
-        """Legacy/buggy behavior: using 'float' should produce an invalid JSON Schema."""
-        # Manually construct a legacy/incorrect schema (simulating old behavior)
-        bad_schema = {
-            "type": "object",
-            "properties": {
-                "count": {
-                    "type": "float",  # Invalid type: JSON Schema does not support 'float'
-                    "description": "Enter count",
-                }
+        assert parameters == {
+            "name": {"type": "string", "description": "Enter your name"},
+            "category": {"type": "string", "description": "Select category", "enum": ["A", "B", "C"]},
+            # JSON Schema has no "float" type, so a number variable must say "number".
+            "count": {"type": "number", "description": "Enter count"},
+            # The file variable is left out.
+            "enabled": {"type": "boolean", "description": "Enable flag"},
+            "config": {"type": "object", "description": "Config object"},
+            "schema_config": {
+                "type": "object",
+                "description": "Config with schema",
+                "properties": {"host": {"type": "string"}, "port": {"type": "number"}},
+                "required": ["host"],
+                "additionalProperties": False,
             },
-            "required": ["count"],
+            "metadata": {"type": "object", "description": "Metadata object"},
         }
-
-        # The schema itself should raise a SchemaError
-        with pytest.raises(jsonschema.exceptions.SchemaError):
-            jsonschema.Draft202012Validator.check_schema(bad_schema)
-
-        # Or validation should also raise SchemaError
-        with pytest.raises(jsonschema.exceptions.SchemaError):
-            jsonschema.validate(instance={"count": 1.23}, schema=bad_schema)
+        assert required == ["name", "count", "config"]
 
 
 class TestNegotiateProtocolVersion:
     """Test the MCP-Protocol-Version header resolver."""
 
-    def test_initialize_ignores_header(self) -> None:
-        """Initialize negotiates via the request body, so its header is ignored."""
-        assert negotiate_protocol_version("anything", True) == types.DEFAULT_NEGOTIATED_VERSION
-
-    def test_absent_header_defaults(self) -> None:
-        """An absent header defaults to 2025-03-26 per the spec back-compat rule."""
-        assert negotiate_protocol_version(None, False) == types.DEFAULT_NEGOTIATED_VERSION
-
-    def test_empty_header_treated_as_absent(self) -> None:
-        """An empty header value is treated as absent and defaults to 2025-03-26."""
-        assert negotiate_protocol_version("", False) == types.DEFAULT_NEGOTIATED_VERSION
-
-    def test_supported_header_passes_through(self) -> None:
-        """All supported header values are used as the negotiated version."""
-        assert negotiate_protocol_version("2025-06-18", False) == "2025-06-18"
-        assert negotiate_protocol_version("2025-03-26", False) == "2025-03-26"
-        assert negotiate_protocol_version("2024-11-05", False) == "2024-11-05"
-
-    def test_unsupported_header_returns_none(self) -> None:
-        """An explicit but unsupported header signals an error (None)."""
-        assert negotiate_protocol_version("1999-01-01", False) is None
+    @pytest.mark.parametrize(
+        ("header", "is_initialize", "negotiated"),
+        [
+            # Initialize negotiates via the request body, so its header is ignored.
+            ("anything", True, "2025-03-26"),
+            # An absent or empty header means 2025-03-26, per the spec back-compat rule.
+            (None, False, "2025-03-26"),
+            ("", False, "2025-03-26"),
+            ("2025-06-18", False, "2025-06-18"),
+            ("2025-03-26", False, "2025-03-26"),
+            ("2024-11-05", False, "2024-11-05"),
+            # An explicit but unsupported header signals an error.
+            ("1999-01-01", False, None),
+        ],
+    )
+    def test_header_resolution(self, header: str | None, is_initialize: bool, negotiated: str | None) -> None:
+        assert negotiate_protocol_version(header, is_initialize) == negotiated

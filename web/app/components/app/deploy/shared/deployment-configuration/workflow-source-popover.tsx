@@ -1,5 +1,3 @@
-'use client'
-
 import type {
   WorkflowAsToolSource,
   WorkflowPath,
@@ -8,8 +6,8 @@ import type {
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 import AppIcon from '@/app/components/base/app-icon'
-import Link from '@/next/link'
 import { uniqueWorkflowPaths, workflowPathKey } from './utils/workflow-path'
 
 export function WorkflowReferenceIcon({ reference }: { reference: WorkflowReference }) {
@@ -30,7 +28,7 @@ function WorkflowPathLink({ path }: { path: WorkflowPath }) {
 
   return (
     <Link
-      href={`/app/${leafWorkflow.app_id}/workflow`}
+      to={`/app/${leafWorkflow.app_id}/workflow`}
       target="_blank"
       rel="noopener noreferrer"
       className="group flex min-h-7 min-w-0 items-center gap-1 rounded-md py-1 ps-1 pe-2 system-sm-regular text-text-secondary outline-hidden hover:bg-state-base-hover focus-visible:outline-1 focus-visible:outline-offset-0 focus-visible:outline-state-accent-solid focus-visible:outline-solid"

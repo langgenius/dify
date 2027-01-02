@@ -1,4 +1,3 @@
-'use client'
 import { Button } from '@langgenius/dify-ui/button'
 import {
   DialogBody,
@@ -15,9 +14,9 @@ import { Input } from '@langgenius/dify-ui/input'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import { toast } from '@/app/notifications'
-import { useRouter } from '@/next/navigation'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -34,7 +33,7 @@ const EmptyDatasetCreationContent = ({
   const [inputValue, setInputValue] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const { t } = useTranslation(['common', 'datasetCreation'])
-  const router = useRouter()
+  const navigate = useNavigate()
   const describeRequestError = useRequestErrorDescriber()
   const queryClient = useQueryClient()
   const invalidDatasetList = useCallback(() => {
@@ -65,7 +64,7 @@ const EmptyDatasetCreationContent = ({
         dataset_id: dataset.id,
       })
       onCreated()
-      router.push(`/datasets/${dataset.id}/documents`)
+      void navigate(`/datasets/${dataset.id}/documents`)
     } catch (error) {
       toast.error(
         describeRequestError(

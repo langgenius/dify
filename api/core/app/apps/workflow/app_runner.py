@@ -77,7 +77,7 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
 
     @override
     def prepare(self) -> PreparedWorkflowRun | None:
-        """Prepare graph execution and passive application observers."""
+        """Build the run from its selected entry, restoring that entry across pauses."""
         app_config = self.application_generate_entity.app_config
         app_config = cast(WorkflowAppConfig, app_config)
         invoke_from = self.application_generate_entity.invoke_from
@@ -100,7 +100,7 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
                 user_id=self.application_generate_entity.user_id,
                 user_from=user_from,
                 invoke_from=invoke_from,
-                root_node_id=self._root_node_id,
+                root_node_id=self.application_generate_entity.root_node_id or self._root_node_id,
                 app_type=get_credit_usage_app_type(app_config.app_mode),
                 trace_session_id=self.application_generate_entity.extras.get("trace_session_id"),
                 call_depth=self.application_generate_entity.call_depth,
@@ -168,6 +168,8 @@ class WorkflowAppRunner(WorkflowBasedAppRunner):
                     self.application_generate_entity.extras.get("capture_agent_evaluation_trace")
                 ),
             )
+
+        self.application_generate_entity.root_node_id = graph.root_node.id
 
         # RUN WORKFLOW
         # Create Redis command channel for this workflow execution

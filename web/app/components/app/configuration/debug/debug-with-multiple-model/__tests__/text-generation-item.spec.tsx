@@ -13,21 +13,28 @@ import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { PromptMode } from '@/models/debug'
 import { consoleQuery } from '@/service/console'
 import { createCatalogModelFixture, createModelCatalogFixture } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
   createDebugConfigurationFixture,
   createModelConfigFixture,
 } from '@/test/fixtures/debug-configuration'
+import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { TransferMethod } from '@/types/app'
 import { APP_CHAT_WITH_MULTIPLE_MODEL } from '../../types'
 import { DebugWithMultipleModelContextProvider } from '../context-provider'
 import TextGenerationItem from '../text-generation-item'
 
+const navigation = createTestNavigation({ url: '/app/app-123', params: { appId: 'app-123' } })
+const renderWithConsoleQuery = createRouterTestRenderer(
+  renderWithConsoleQueryWithoutRouter,
+  navigation,
+)
+
 const requests = vi.hoisted(() => ({
   stream: vi.fn<import('@/test/stream-recorder').RecordedStreamCall>(),
   log: vi.fn(),
-  notifyError: vi.fn(),
 }))
 
 const streams = await vi.hoisted(async () => {
@@ -60,13 +67,6 @@ vi.mock('@/service/console', async (importOriginal) => {
     }),
   }
 })
-vi.mock('@/app/components/app/configuration/toast', () => ({
-  toast: { error: requests.notifyError },
-}))
-vi.mock('@/next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/next/navigation')>()),
-  useParams: () => ({ appId: 'app-123' }),
-}))
 
 const model: ModelAndParameter = {
   id: 'model-1',
@@ -88,7 +88,6 @@ const remoteFile: VisionFile = {
   url: 'https://example.com/file.png',
   upload_file_id: '',
 }
-const DebugProvider = DebugConfigurationContext.Provider
 
 function renderItem({
   configuration = createDebugConfigurationFixture({
@@ -125,7 +124,7 @@ function renderItem({
     },
   )
   renderWithConsoleQuery(
-    <DebugProvider value={configuration}>
+    <DebugConfigurationContext value={configuration}>
       <FeaturesProvider
         features={{
           file: { enabled: fileEnabled },
@@ -147,7 +146,7 @@ function renderItem({
           </EventSource>
         </EventEmitterContextProvider>
       </FeaturesProvider>
-    </DebugProvider>,
+    </DebugConfigurationContext>,
     { queryClient },
   )
   return {
@@ -318,10 +317,9 @@ describe('TextGenerationItem', () => {
     expect(screen.queryByLabelText('common.loading')).not.toBeInTheDocument()
   })
 
-  it('reports service notification errors', () => {
+  it('delegates service notification errors to the default stream handler', () => {
     const { send } = renderItem()
     send()
-    act(() => streamCallbacks().onNotifyError?.('Base model not found'))
-    expect(requests.notifyError).toHaveBeenCalledWith('Base model not found')
+    expect(streamCallbacks().onNotifyError).toBeUndefined()
   })
 })

@@ -1,6 +1,7 @@
 import type { FileEntity } from '../types'
 import type { FileUpload } from '@/app/components/base/features/types'
 import { cn } from '@langgenius/dify-ui/cn'
+import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { useFile } from '../hooks'
 import { useStore } from '../store'
@@ -27,13 +28,36 @@ export const FileList = ({
   canPreview = true,
   disabled = false,
 }: FileListProps) => {
+  // Files from a remote URL have no ID, and one file can be listed twice.
+  const images = files.flatMap(({ name, size, base64Url, url, supportFileType }, index) => {
+    const src = base64Url || url
+    return supportFileType === SupportUploadFileTypes.image && src
+      ? [{ value: `${index}`, src, name, size }]
+      : []
+  })
+
   return (
-    <div className={cn('flex flex-wrap gap-2', className)} data-testid="file-list">
-      {files.map((file) => {
-        if (file.supportFileType === SupportUploadFileTypes.image) {
+    <Lightbox items={images}>
+      <div className={cn('flex flex-wrap gap-2', className)} data-testid="file-list">
+        {files.map((file, index) => {
+          if (file.supportFileType === SupportUploadFileTypes.image) {
+            return (
+              <FileImageItem
+                key={file.id || index}
+                previewValue={canPreview ? `${index}` : undefined}
+                file={file}
+                showDeleteAction={showDeleteAction}
+                showDownloadAction={showDownloadAction}
+                onRemove={onRemove}
+                onReUpload={onReUpload}
+                disabled={disabled}
+              />
+            )
+          }
+
           return (
-            <FileImageItem
-              key={file.id}
+            <FileItem
+              key={file.id || index}
               file={file}
               showDeleteAction={showDeleteAction}
               showDownloadAction={showDownloadAction}
@@ -43,22 +67,10 @@ export const FileList = ({
               disabled={disabled}
             />
           )
-        }
-
-        return (
-          <FileItem
-            key={file.id}
-            file={file}
-            showDeleteAction={showDeleteAction}
-            showDownloadAction={showDownloadAction}
-            onRemove={onRemove}
-            onReUpload={onReUpload}
-            canPreview={canPreview}
-            disabled={disabled}
-          />
-        )
-      })}
-    </div>
+        })}
+      </div>
+      <LightboxContent />
+    </Lightbox>
   )
 }
 

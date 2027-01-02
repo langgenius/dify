@@ -61,17 +61,27 @@ _PACK_TIMESTAMP = ">Q"
 _PACK_RAND_A = ">H"
 
 
+def canonical_uuid_or_none(value: str) -> str | None:
+    """Return a safe UUID bind value for a possibly unresolved resource reference."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
+def canonical_uuid_strings(values: Iterable[str]) -> list[str]:
+    """Collect valid IDs for a batch lookup without modifying the original references."""
+    return list(
+        dict.fromkeys(normalized for value in values if (normalized := canonical_uuid_or_none(value)) is not None)
+    )
+
+
 def filter_uuid_strings(values: Iterable[str]) -> list[str]:
     """Keep strings accepted by UUID parsing in their original spelling and order."""
 
-    def valid(value: str) -> bool:
-        try:
-            uuid.UUID(value)
-        except (TypeError, ValueError):
-            return False
-        return True
-
-    return [value for value in values if valid(value)]
+    return [value for value in values if canonical_uuid_or_none(value) is not None]
 
 
 def _create_uuidv7_bytes(timestamp_ms: int, random_bytes: bytes) -> bytes:

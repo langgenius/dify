@@ -1,8 +1,8 @@
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
-from functools import wraps
 from http import HTTPStatus
 from typing import Any, Literal
 from uuid import UUID
@@ -13,7 +13,8 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 import services
 from configs import dify_config
-from controllers.common.audio_response import audio_binary_response
+from controllers.common.audio_errors import audio_errors
+from controllers.common.audio_response import audio_binary_response, read_audio_upload
 from controllers.common.errors import (
     BlockedFileExtensionError,
     FilenameNotExistsError,
@@ -40,11 +41,13 @@ from controllers.common.fields import Parameters as ParametersResponse
 from controllers.common.fields import Site as SiteResponse
 from controllers.common.schema import (
     JsonResponseWithStatus,
+    binary_response,
     query_params_from_model,
     register_response_schema_models,
     register_schema_models,
 )
 from controllers.console import console_ns
+from controllers.console.agent.error import AgentVersionNotFoundHTTPError
 from controllers.console.app.error import (
     AppNotFoundError,
     AppUnavailableError,
@@ -55,27 +58,25 @@ from controllers.console.app.error import (
     NoAudioUploadedError,
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
-    ProviderNotSupportSpeechToTextError,
-    ProviderNotSupportTextToSpeechError,
     ProviderQuotaExceededError,
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
 from controllers.console.app.preview_admission import get_preview_app
-from controllers.console.explore.error import (
-    AgentVersionNotFoundHTTPError,
-    AppSuggestedQuestionsAfterAnswerDisabledError,
-    NotChatAppError,
-    NotCompletionAppError,
-    NotWorkflowAppError,
-)
+from controllers.console.audio_common import CONSOLE_AUDIO_ERRORS
 from controllers.console.explore.error import (
     AppPreviewOwnerUnavailableError as AppPreviewOwnerUnavailableHttpError,
 )
 from controllers.console.explore.error import (
     AppPreviewSiteUnavailableError as AppPreviewSiteUnavailableHttpError,
 )
-from controllers.console.explore.trial_app_admission import get_trial_app, get_trial_app_for_stop
+from controllers.console.explore.error import (
+    AppSuggestedQuestionsAfterAnswerDisabledError,
+    NotChatAppError,
+    NotCompletionAppError,
+    NotWorkflowAppError,
+)
+from controllers.console.explore.trial_app_admission import get_trial_app, get_trial_app_for_stop, trial_access_errors
 from controllers.console.files import FILE_UPLOAD_PARAMS, upload_file_from_request_context
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.remote_files import RemoteFileUploadPayload, upload_remote_file
@@ -102,16 +103,14 @@ from fields.message_fields import SuggestedQuestionsResponse
 from graphon.model_runtime.errors.invoke import InvokeError
 from graphon.variables import SecretVariable, VariableBase
 from libs import helper
-from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
-from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response, to_timestamp, uuid_value
-from libs.stream import close_stream
 from libs.url_utils import normalize_api_base_url
 from machinery.context import RequestContext
 from models.model import AppMode
 from services.account_errors import AccountNotFoundError
 from services.agent.errors import AgentVersionNotFoundError
+from services.app.audio.contracts import AudioAppRef, SpeechRequest
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.app_preview_query_service import (
     AppPreviewOwnerUnavailableError,
@@ -119,17 +118,8 @@ from services.app_preview_query_service import (
     AppPreviewSiteUnavailableError,
     AppPreviewUnavailableError,
 )
-from services.audio_types import AudioAppRef, AudioUpload
 from services.entities.message_entities import MessageAccount
 from services.entities.upload_file import FileUploadActor
-from services.errors.audio import (
-    AudioTooLargeServiceError,
-    NoAudioUploadedServiceError,
-    ProviderNotSupportSpeechToTextServiceError,
-    ProviderNotSupportTextToSpeechServiceError,
-    SpeechToTextDisabledServiceError,
-    UnsupportedAudioTypeServiceError,
-)
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
 from services.errors.message import (
@@ -137,12 +127,13 @@ from services.errors.message import (
     MessageNotExistsError,
     SuggestedQuestionsAfterAnswerDisabledError,
 )
-from services.trial_app_access_service import TrialAppRef
+from services.trial_app_access_service import TrialAppRef, TrialAppUnavailableError, TrialAppUsageLimitExceededError
 from services.trial_app_generation_service import (
     TrialAppNotChatError,
     TrialAppNotCompletionError,
     TrialAppNotWorkflowError,
 )
+from services.trial_app_usage import TrialReservation
 
 logger = logging.getLogger(__name__)
 
@@ -599,6 +590,8 @@ class TrialAppWorkflowRunApi(Resource):
             raise InvokeRateLimitHttpError(ex.description) from ex
         except ValueError as e:
             raise e
+        except (TrialAppUsageLimitExceededError, TrialAppUnavailableError):
+            raise
         except Exception as caught_error:
             logger.exception("internal server error.")
             raise InternalServerError() from caught_error
@@ -609,7 +602,7 @@ class TrialAppWorkflowTaskStopApi(Resource):
     @error_responses(NotWorkflowAppError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[SimpleResultResponse.__name__])
     @console_account_admission()
-    @get_trial_app
+    @get_trial_app_for_stop
     def post(self, request_context: RequestContext, trial_app: TrialAppRef, task_id: str) -> dict[str, object]:
         """
         Stop workflow task
@@ -691,6 +684,8 @@ class TrialChatApi(Resource):
             raise InvokeRateLimitHttpError(ex.description) from ex
         except ValueError as e:
             raise e
+        except (TrialAppUsageLimitExceededError, TrialAppUnavailableError):
+            raise
         except Exception as caught_error:
             logger.exception("internal server error.")
             raise InternalServerError() from caught_error
@@ -785,42 +780,17 @@ class TrialMessageSuggestedQuestionApi(Resource):
         return dump_response(SuggestedQuestionsResponse, {"data": questions})
 
 
-def _trial_audio_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
-        try:
-            return view(*args, **kwargs)
-        except (AppDefinitionUnavailableError, services.errors.app_model_config.AppModelConfigBrokenError) as error:
-            raise AppUnavailableError() from error
-        except NoAudioUploadedServiceError as error:
-            raise NoAudioUploadedError() from error
-        except AudioTooLargeServiceError as error:
-            raise AudioTooLargeError(str(error)) from error
-        except UnsupportedAudioTypeServiceError as error:
-            raise UnsupportedAudioTypeError() from error
-        except ProviderNotSupportSpeechToTextServiceError as error:
-            raise ProviderNotSupportSpeechToTextError() from error
-        except SpeechToTextDisabledServiceError as error:
-            raise SpeechToTextDisabledError() from error
-        except ProviderNotSupportTextToSpeechServiceError as error:
-            raise ProviderNotSupportTextToSpeechError() from error
-        except ProviderTokenNotInitError as error:
-            raise ProviderNotInitializeError(error.description) from error
-        except QuotaExceededError as error:
-            raise ProviderQuotaExceededError() from error
-        except ModelCurrentlyNotSupportError as error:
-            raise ProviderModelCurrentlyNotSupportError() from error
-        except InvokeError as error:
-            raise CompletionRequestError(error.description) from error
-        except AgentVersionNotFoundError as error:
-            raise AgentVersionNotFoundHTTPError() from error
-        except (BaseHTTPException, ValueError):
-            raise
-        except Exception as error:
-            logger.exception("Trial audio operation failed")
-            raise InternalServerError() from error
-
-    return decorated
+@contextmanager
+def _trial_audio(context: RequestContext, app: TrialAppRef) -> Generator[TrialReservation]:
+    """Keep the reservation through the response's initial MIME inspection."""
+    with (
+        audio_errors(CONSOLE_AUDIO_ERRORS),
+        trial_access_errors(),
+        application_services().trial_apps.usage.reserve(
+            app_id=app.app_id, account_id=context.account_id
+        ) as reservation,
+    ):
+        yield reservation
 
 
 @console_ns.route(
@@ -829,14 +799,12 @@ def _trial_audio_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
 )
 class TrialChatAudioApi(Resource):
     @error_responses(
-        AgentVersionNotFoundHTTPError,
         AppUnavailableError,
         AudioTooLargeError,
         CompletionRequestError,
         NoAudioUploadedError,
         ProviderModelCurrentlyNotSupportError,
         ProviderNotInitializeError,
-        ProviderNotSupportSpeechToTextError,
         ProviderQuotaExceededError,
         SpeechToTextDisabledError,
         UnsupportedAudioTypeError,
@@ -852,21 +820,13 @@ class TrialChatAudioApi(Resource):
     @get_trial_app
     def post(self, request_context: RequestContext, trial_app: TrialAppRef) -> dict[str, object]:
         # Let Flask handle multipart parsing errors before mapping audio operation failures.
-        file = request.files.get("file")
-        audio = AudioUpload(stream=file.stream, mime_type=file.mimetype) if file is not None else None
-        return self._transcript_asr(request_context=request_context, trial_app=trial_app, audio=audio)
-
-    @_trial_audio_errors
-    def _transcript_asr(
-        self, *, request_context: RequestContext, trial_app: TrialAppRef, audio: AudioUpload | None
-    ) -> dict[str, object]:
-        """Transcribe an upload; None lets the audio service report a missing file."""
-        transcript = application_services().app_audio.transcript_asr(
-            app=AudioAppRef(app_id=trial_app.app_id, tenant_id=trial_app.tenant_id, app_mode=trial_app.app_mode),
-            audio=audio,
-        )
-        application_services().trial_apps.usage.record(app_id=trial_app.app_id, account_id=request_context.account_id)
-        return dump_response(AudioTranscriptResponse, transcript)
+        audio = read_audio_upload()
+        with _trial_audio(request_context, trial_app):
+            transcript = application_services().apps.audio.transcript_asr(
+                app=AudioAppRef(app_id=trial_app.app_id, tenant_id=trial_app.tenant_id, app_mode=trial_app.app_mode),
+                audio=audio,
+            )
+            return dump_response(AudioTranscriptResponse, transcript)
 
 
 @console_ns.route(
@@ -875,47 +835,30 @@ class TrialChatAudioApi(Resource):
 )
 class TrialChatTextApi(Resource):
     @error_responses(
-        AgentVersionNotFoundHTTPError,
         AppUnavailableError,
         CompletionRequestError,
         ProviderModelCurrentlyNotSupportError,
         ProviderNotInitializeError,
-        ProviderNotSupportTextToSpeechError,
         ProviderQuotaExceededError,
     )
     @console_ns.expect(console_ns.models[TextToSpeechRequest.__name__])
-    @console_ns.doc(
-        produces=list(SUPPORTED_TTS_AUDIO_MIME_TYPES),
-        vendor={BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: list(SUPPORTED_TTS_AUDIO_MIME_TYPES)},
-    )
+    @binary_response(console_ns, SUPPORTED_TTS_AUDIO_MIME_TYPES, json_null=True)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AudioBinaryResponse.__name__])
     @console_account_admission()
     @get_trial_app
     @model_validate(TextToSpeechRequest)
-    @_trial_audio_errors
     def post(
         self, req_data: TextToSpeechRequest, request_context: RequestContext, trial_app: TrialAppRef
     ) -> Response | None:
-        output = application_services().app_audio.transcript_tts(
-            app=AudioAppRef(app_id=trial_app.app_id, tenant_id=trial_app.tenant_id, app_mode=trial_app.app_mode),
-            account_id=request_context.account_id,
-            text=req_data.text,
-            voice=req_data.voice,
-            message_id=req_data.message_id,
-        )
-        response = audio_binary_response(output)
-        try:
-            # Preserve usage after MIME inspection, including a missing message's
-            # null response. Early provider/MIME failures do not consume a trial.
-            application_services().trial_apps.usage.record(
-                app_id=trial_app.app_id, account_id=request_context.account_id
+        with _trial_audio(request_context, trial_app) as reservation:
+            output = application_services().apps.audio.transcript_tts(
+                app=AudioAppRef(app_id=trial_app.app_id, tenant_id=trial_app.tenant_id, app_mode=trial_app.app_mode),
+                actor=MessageAccount(request_context.account_id),
+                request=SpeechRequest(text=req_data.text, voice=req_data.voice, message_id=req_data.message_id),
             )
-        except BaseException:
-            if response is not None:
-                close_stream(response)
-            raise
-        # response-contract:ignore audio_binary_response
-        return response
+            if output is None:
+                reservation.cancel()
+            return audio_binary_response(output)
 
 
 @console_ns.route(
@@ -971,6 +914,8 @@ class TrialCompletionApi(Resource):
             raise InvokeRateLimitHttpError(ex.description) from ex
         except ValueError as e:
             raise e
+        except (TrialAppUsageLimitExceededError, TrialAppUnavailableError):
+            raise
         except Exception as caught_error:
             logger.exception("internal server error.")
             raise InternalServerError() from caught_error

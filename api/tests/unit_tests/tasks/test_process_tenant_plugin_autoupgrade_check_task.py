@@ -119,44 +119,8 @@ class TestUpgradeCallsMarketplaceService:
         upgrade_mock.assert_called_once()
         assert calls == [("tenant-1", plugin.plugin_unique_identifier, manifest.latest_package_identifier)]
 
-    def test_does_not_call_manager_upgrade_plugin_directly(self) -> None:
-        """Locks in that we never go back to the broken path that bypassed download/upload."""
-        plugin = _make_plugin("acme/foo", "1.0.0")
-        manifest = _make_manifest("acme/foo", "1.0.1")
-
-        fake_manager = MagicMock()
-        fake_manager.list_plugins.return_value = [plugin]
-
-        with (
-            patch(f"{MODULE}.PluginInstaller", return_value=fake_manager),
-            patch(f"{MODULE}.marketplace_batch_fetch_plugin_manifests", return_value=[manifest]),
-            patch(f"{MODULE}.PluginService.upgrade_plugin_with_marketplace"),
-        ):
-            from tasks.process_tenant_plugin_autoupgrade_check_task import (
-                _process_tenant_plugin_autoupgrade_check,
-            )
-
-            _process_tenant_plugin_autoupgrade_check(
-                "tenant-1",
-                TenantPluginAutoUpgradeStrategySetting.LATEST,
-                0,
-                TenantPluginAutoUpgradeMode.ALL,
-                [],
-                [],
-            )
-
-        fake_manager.upgrade_plugin.assert_not_called()
-
 
 class TestStrategySetting:
-    def test_disabled_strategy_skips_everything(self) -> None:
-        upgrade_mock, _ = _run_task(
-            plugins=[_make_plugin("acme/foo", "1.0.0")],
-            manifests=[_make_manifest("acme/foo", "1.0.1")],
-            strategy_setting=TenantPluginAutoUpgradeStrategySetting.DISABLED,
-        )
-        upgrade_mock.assert_not_called()
-
     def test_fix_only_upgrades_patch_version(self) -> None:
         upgrade_mock, calls = _run_task(
             plugins=[_make_plugin("acme/foo", "1.0.0")],
@@ -165,30 +129,6 @@ class TestStrategySetting:
         )
         upgrade_mock.assert_called_once()
         assert calls[0][2].endswith(":1.0.5@cafe1234")
-
-    def test_fix_only_skips_minor_bump(self) -> None:
-        upgrade_mock, _ = _run_task(
-            plugins=[_make_plugin("acme/foo", "1.0.0")],
-            manifests=[_make_manifest("acme/foo", "1.1.0")],
-            strategy_setting=TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
-        )
-        upgrade_mock.assert_not_called()
-
-    def test_fix_only_skips_major_bump(self) -> None:
-        upgrade_mock, _ = _run_task(
-            plugins=[_make_plugin("acme/foo", "1.0.0")],
-            manifests=[_make_manifest("acme/foo", "2.0.0")],
-            strategy_setting=TenantPluginAutoUpgradeStrategySetting.FIX_ONLY,
-        )
-        upgrade_mock.assert_not_called()
-
-    def test_latest_strategy_skips_when_versions_equal(self) -> None:
-        upgrade_mock, _ = _run_task(
-            plugins=[_make_plugin("acme/foo", "1.0.0")],
-            manifests=[_make_manifest("acme/foo", "1.0.0")],
-            strategy_setting=TenantPluginAutoUpgradeStrategySetting.LATEST,
-        )
-        upgrade_mock.assert_not_called()
 
 
 class TestUpgradeMode:

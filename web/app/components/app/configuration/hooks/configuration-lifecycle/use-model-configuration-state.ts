@@ -2,7 +2,7 @@ import type { FormValue } from '@/app/components/header/account-setting/model-pr
 import type { ModelConfig } from '@/models/debug'
 import type { VisionSettings } from '@/types/app'
 import { clone } from 'es-toolkit/object'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   DEFAULT_AGENT_SETTING,
   DEFAULT_CHAT_PROMPT_CONFIG,
@@ -81,14 +81,24 @@ export function useModelConfiguration({
     [formattingChangedDispatcher],
   )
 
-  return {
-    completionParams,
-    modelConfig,
-    modelModeTypeRef,
-    setCompletionParams: updateCompletionParams,
-    setModelConfig,
-    setTempStop,
-    setVisionConfig: updateVisionConfig,
-    visionConfig,
-  }
+  return useMemo(
+    () => ({
+      completionParams,
+      modelConfig,
+      modelModeTypeRef,
+      setCompletionParams: updateCompletionParams,
+      setModelConfig,
+      setTempStop,
+      setVisionConfig: updateVisionConfig,
+      visionConfig,
+    }),
+    [
+      completionParams,
+      modelConfig,
+      updateCompletionParams,
+      setTempStop,
+      updateVisionConfig,
+      visionConfig,
+    ],
+  )
 }

@@ -37,8 +37,19 @@ from services.external_agents.protocol import (
     VerificationResult,
 )
 
+from .receipts import ReceiptStatus, ReceiptStatusMessage
 from .transport import BoundedTransport, HTTPReply, TransportDiagnostic, TransportError
-from .types import AgentCardV1, MessageRoleV1, MessageV1, ResponseV1, SecurityRequirementV1, TaskV1, strict_json
+from .types import (
+    AgentCardV1,
+    MessageRoleV1,
+    MessageV1,
+    PartV1,
+    ResponseV1,
+    SecurityRequirementV1,
+    TaskStateV1,
+    TaskV1,
+    strict_json,
+)
 from .verification import card_field_errors, invalid_bearer_challenge
 
 _TERMINAL = frozenset({"TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"})
@@ -203,6 +214,12 @@ class A2AGateway:
                 raise GatewayError("invalid_credential", "A nonempty safe Bearer token is required.")
         return token
 
+    def verify_file_content(self, connection: ConnectionSpec, content: bytes) -> None:
+        """Reject binary output reflecting this invocation's exact pinned credential."""
+        secret = self._secret(connection)
+        if secret and (secret.encode() in content or quote(secret, safe="").encode() in content):
+            raise GatewayError("credential_reflection", "Returned file content reflected a private credential.")
+
     def _request(
         self,
         connection: ConnectionSpec,
@@ -246,8 +263,7 @@ class A2AGateway:
             known_receipt = None
             if streaming and error.partial_reply is not None and 200 <= error.partial_reply.status < 300:
                 with suppress(ValueError):
-                    known_receipt = self._stream_receipt(error.partial_reply)
-                    known_receipt = self._scrub_receipt(known_receipt, connection)
+                    known_receipt = self._scrub_receipt(self._stream_receipt(error.partial_reply), connection)
             raise GatewayError(
                 error.code,
                 "The external service request did not produce a complete verified response.",
@@ -523,6 +539,8 @@ class A2AGateway:
         }
         if request.context_id:
             message["contextId"] = request.context_id
+        if request.task_id is not None:
+            message["taskId"] = request.task_id
         try:
             MessageV1.model_validate(message)
         except ValidationError:
@@ -579,7 +597,18 @@ class A2AGateway:
                 response_issue=issue,
             ) from None
         receipt = self._scrub_receipt(receipt, connection)
-        self._correlate(receipt, request.context_id)
+        if request.task_id is not None:
+            actual_task = receipt.task_id if receipt.kind == GatewayReceiptKind.TASK else receipt.payload.get("taskId")
+            if actual_task != request.task_id:
+                raise GatewayError(
+                    "task_correlation_failed", "The response belongs to another task.", submission_unknown=True
+                )
+            if request.context_id and receipt.context_id and receipt.context_id != request.context_id:
+                raise GatewayError(
+                    "context_correlation_failed", "The response changed the requested context.", submission_unknown=True
+                )
+        else:
+            self._correlate(receipt, request.context_id)
         return receipt
 
     def get_task(self, connection: ConnectionSpec, task_id: str, *, timeout_seconds: float = 30) -> GatewayReceipt:
@@ -627,12 +656,19 @@ class A2AGateway:
         return scrubbed
 
     @staticmethod
+    def _scrub_text(value: str, secret: str | None) -> str:
+        """Keep validated public text, redacting both literal and URL-encoded credential matches."""
+        if not secret:
+            return value
+        return value.replace(secret, "[REDACTED]").replace(quote(secret, safe=""), "[REDACTED]")
+
+    @staticmethod
     def _scrub(value: JsonValue, secret: str | None) -> JsonValue:
         """Remove credential reflection recursively; never silently rewrite file bytes."""
         if not secret:
             return value
         if isinstance(value, str):
-            return value.replace(secret, "[REDACTED]").replace(quote(secret, safe=""), "[REDACTED]")
+            return A2AGateway._scrub_text(value, secret)
         if isinstance(value, list):
             return [A2AGateway._scrub(item, secret) for item in value]
         if isinstance(value, dict):
@@ -651,9 +687,33 @@ class A2AGateway:
             return {key: A2AGateway._scrub(item, secret) for key, item in value.items()}
         return value
 
+    @staticmethod
+    def _safe_task_status(task: TaskV1, secret: str | None) -> ReceiptStatus:
+        """Retain only the verified state and correlated, scrubbed authorization text after rejection."""
+        state, message = task.status.state, task.status.message
+        if (
+            state == TaskStateV1.AUTH_REQUIRED
+            and message is not None
+            and message.role == MessageRoleV1.AGENT
+            and message.taskId in (None, task.id)
+            and message.contextId in (None, task.contextId)
+        ):
+            parts = [
+                PartV1(text=A2AGateway._scrub_text(part.text, secret))
+                for part in message.parts
+                if part.text is not None and part.text.strip()
+            ]
+            if parts:
+                return ReceiptStatus(state=state, message=ReceiptStatusMessage(role=message.role, parts=parts))
+        return ReceiptStatus(state=state)
+
     def _scrub_receipt(self, receipt: GatewayReceipt, connection: ConnectionSpec) -> GatewayReceipt:
         secret = self._secret(connection)
-        if secret and any(secret in identifier for identifier in (receipt.task_id, receipt.context_id) if identifier):
+        if secret and any(
+            secret in identifier or quote(secret, safe="") in identifier
+            for identifier in (receipt.task_id, receipt.context_id)
+            if identifier
+        ):
             raise GatewayError(
                 "credential_reflection",
                 "Returned task identifiers reflected a private credential.",
@@ -667,13 +727,14 @@ class A2AGateway:
             )
         except GatewayError as error:
             known = None
-            if receipt.kind == "task":
+            if receipt.kind == GatewayReceiptKind.TASK:
+                safe_status = self._safe_task_status(TaskV1.model_validate(receipt.payload), secret)
                 known = replace(
                     receipt,
                     payload={
                         "id": receipt.task_id,
                         "contextId": receipt.context_id,
-                        "status": {"state": receipt.state},
+                        "status": safe_status.model_dump(mode="json", exclude_unset=True),
                     },
                     usage_carrier=None,
                 )

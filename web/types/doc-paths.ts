@@ -1,7 +1,7 @@
 // GENERATE BY script
 // DON NOT EDIT IT MANUALLY
 //
-// Generated from: https://raw.githubusercontent.com/langgenius/dify-docs/refs/heads/cloud/1.21.0/docs.json
+// Generated from: https://raw.githubusercontent.com/langgenius/dify-docs/refs/heads/main/docs.json
 
 // Language prefixes
 export type DocLanguage = 'en' | 'zh' | 'ja'
@@ -32,9 +32,6 @@ type UseDifyPath =
   | '/use-dify/debug/history-and-logs'
   | '/use-dify/debug/step-run'
   | '/use-dify/debug/variable-inspect'
-  | '/use-dify/evaluate/custom-evaluators'
-  | '/use-dify/evaluate/metrics'
-  | '/use-dify/evaluate/run-evaluations'
   | '/use-dify/getting-started/introduction'
   | '/use-dify/knowledge-base/create-knowledge-base'
   | '/use-dify/knowledge-base/maintain-knowledge-base'
@@ -118,10 +115,12 @@ type UseDifyPath =
   | '/use-dify/publish/webapp/web-app-authorization'
   | '/use-dify/publish/webapp/web-app-settings'
   | '/use-dify/publish/webapp/workflow-webapp'
+  | '/use-dify/workspace/access-tokens'
   | '/use-dify/workspace/api-extension/api-extension'
   | '/use-dify/workspace/api-extension/cloudflare-worker'
   | '/use-dify/workspace/api-extension/external-data-tool-api-extension'
   | '/use-dify/workspace/api-extension/moderation-api-extension'
+  | '/use-dify/workspace/app-run-limits'
   | '/use-dify/workspace/channels/dingtalk'
   | '/use-dify/workspace/channels/feishu-lark'
   | '/use-dify/workspace/channels/ms-teams'
@@ -131,6 +130,7 @@ type UseDifyPath =
   | '/use-dify/workspace/contacts'
   | '/use-dify/workspace/export-import-apps'
   | '/use-dify/workspace/model-providers'
+  | '/use-dify/workspace/permission-reference'
   | '/use-dify/workspace/personal-account-management'
   | '/use-dify/workspace/plugins'
   | '/use-dify/workspace/readme'
@@ -182,17 +182,19 @@ type ApiReferencePath =
   | '/api-reference/guides/knowledge-base-api'
   | '/api-reference/guides/streaming'
   | '/api-reference/guides/workflow'
+  | '/api-reference/guides/workspace-access-token'
 
 // Cli paths
 type CliPath =
+  | '/cli/access-tokens'
   | '/cli/build-apps'
+  | '/cli/claude-code-and-codex-plugin'
   | '/cli/connect-over-mcp'
   | '/cli/create-and-update-apps-from-dsl-files'
   | '/cli/find-and-run-commands'
   | '/cli/get-started'
   | '/cli/manage-sign-in'
   | '/cli/overview'
-  | '/cli/personal-access-tokens'
   | '/cli/reference/command-index'
   | '/cli/reference/configuration'
   | '/cli/reference/results-errors-and-exit-codes'
@@ -459,9 +461,6 @@ export const docPathProductAvailability = {
   '/use-dify/debug/history-and-logs': ['cloud', 'self-host'],
   '/use-dify/debug/step-run': ['cloud', 'self-host'],
   '/use-dify/debug/variable-inspect': ['cloud', 'self-host'],
-  '/use-dify/evaluate/custom-evaluators': ['cloud'],
-  '/use-dify/evaluate/metrics': ['cloud'],
-  '/use-dify/evaluate/run-evaluations': ['cloud'],
   '/use-dify/getting-started/introduction': ['cloud', 'self-host'],
   '/use-dify/knowledge-base/create-knowledge-base': ['cloud'],
   '/use-dify/knowledge-base/maintain-knowledge-base': ['cloud'],
@@ -480,8 +479,8 @@ export const docPathProductAvailability = {
   '/use-dify/knowledge/create-knowledge/introduction': ['cloud', 'self-host'],
   '/use-dify/knowledge/create-knowledge/setting-indexing-methods': ['cloud', 'self-host'],
   '/use-dify/knowledge/external-knowledge-api': ['cloud', 'self-host'],
-  '/use-dify/knowledge/file-security-scan': ['cloud', 'self-host'],
-  '/use-dify/knowledge/file-security-scan-custom-endpoint': ['cloud', 'self-host'],
+  '/use-dify/knowledge/file-security-scan': ['self-host'],
+  '/use-dify/knowledge/file-security-scan-custom-endpoint': ['self-host'],
   '/use-dify/knowledge/integrate-knowledge-within-application': ['cloud', 'self-host'],
   '/use-dify/knowledge/knowledge-pipeline/authorize-data-source': ['cloud', 'self-host'],
   '/use-dify/knowledge/knowledge-pipeline/create-knowledge-pipeline': ['cloud', 'self-host'],
@@ -545,10 +544,12 @@ export const docPathProductAvailability = {
   '/use-dify/publish/webapp/web-app-authorization': ['self-host'],
   '/use-dify/publish/webapp/web-app-settings': ['cloud', 'self-host'],
   '/use-dify/publish/webapp/workflow-webapp': ['cloud', 'self-host'],
+  '/use-dify/workspace/access-tokens': ['self-host'],
   '/use-dify/workspace/api-extension/api-extension': ['cloud', 'self-host'],
   '/use-dify/workspace/api-extension/cloudflare-worker': ['cloud', 'self-host'],
   '/use-dify/workspace/api-extension/external-data-tool-api-extension': ['cloud', 'self-host'],
   '/use-dify/workspace/api-extension/moderation-api-extension': ['cloud', 'self-host'],
+  '/use-dify/workspace/app-run-limits': ['cloud'],
   '/use-dify/workspace/channels/dingtalk': ['self-host'],
   '/use-dify/workspace/channels/feishu-lark': ['self-host'],
   '/use-dify/workspace/channels/ms-teams': ['self-host'],
@@ -558,6 +559,7 @@ export const docPathProductAvailability = {
   '/use-dify/workspace/contacts': ['self-host'],
   '/use-dify/workspace/export-import-apps': ['cloud', 'self-host'],
   '/use-dify/workspace/model-providers': ['cloud', 'self-host'],
+  '/use-dify/workspace/permission-reference': ['cloud'],
   '/use-dify/workspace/personal-account-management': ['cloud', 'self-host'],
   '/use-dify/workspace/plugins': ['cloud', 'self-host'],
   '/use-dify/workspace/readme': ['cloud', 'self-host'],

@@ -1,5 +1,3 @@
-'use client'
-
 import type { ReactNode } from 'react'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
 import { useHydrateAtoms } from 'jotai/utils'
@@ -8,12 +6,8 @@ import { useKnowledgeSpace } from '../../space/context'
 import {
   documentHasEditPermissionAtom,
   documentLatestTaskAtom,
-  documentSubmissionPendingAtom,
   documentSubmittedJobMissingAtom,
   documentSubmittedJobTerminalAtom,
-  documentWorkflowInitializedAtom,
-  initializeDocumentWorkflowAtom,
-  persistDocumentWorkflowAtom,
   reconcileDocumentTaskAtom,
   reconcileSubmittedDocumentJobAtom,
 } from './state/workflow'
@@ -25,31 +19,19 @@ export function DocumentWorkflowBoundary({ children }: { children: ReactNode }) 
     dangerouslyForceHydrate: true,
   })
 
-  const initialized = useAtomValueRawSync(documentWorkflowInitializedAtom)
   const latestTask = useAtomValueRawSync(documentLatestTaskAtom)
-  const submissionPending = useAtomValueRawSync(documentSubmissionPendingAtom)
   const submittedJobTerminal = useAtomValueRawSync(documentSubmittedJobTerminalAtom)
   const submittedJobMissing = useAtomValueRawSync(documentSubmittedJobMissingAtom)
-  const initializeWorkflow = useSetAtom(initializeDocumentWorkflowAtom)
-  const persistWorkflow = useSetAtom(persistDocumentWorkflowAtom)
   const reconcileTask = useSetAtom(reconcileDocumentTaskAtom)
   const reconcileSubmittedJob = useSetAtom(reconcileSubmittedDocumentJobAtom)
 
   useEffect(() => {
-    initializeWorkflow()
-  }, [initializeWorkflow])
+    void reconcileTask(latestTask)
+  }, [latestTask, reconcileTask])
 
   useEffect(() => {
-    if (initialized) persistWorkflow()
-  }, [initialized, latestTask, persistWorkflow, submissionPending])
-
-  useEffect(() => {
-    if (initialized) void reconcileTask()
-  }, [initialized, latestTask, reconcileTask])
-
-  useEffect(() => {
-    if (initialized && (submittedJobTerminal || submittedJobMissing)) void reconcileSubmittedJob()
-  }, [initialized, reconcileSubmittedJob, submittedJobMissing, submittedJobTerminal])
+    if (submittedJobTerminal || submittedJobMissing) void reconcileSubmittedJob()
+  }, [reconcileSubmittedJob, submittedJobMissing, submittedJobTerminal])
 
   return children
 }

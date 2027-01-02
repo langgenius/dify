@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { ORPCError } from '@orpc/client'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import {
@@ -75,6 +77,10 @@ it.each([
 })
 
 it('recognizes fetch failures without labelling arbitrary exceptions as network errors', () => {
+  const unreachable = Object.assign(new Error('Request failed due to a network error'), {
+    name: 'NetworkError',
+  })
+  expect(getAccessControlFailReason(unreachable)).toBe('network')
   expect(getAccessControlFailReason(new TypeError('Failed to fetch'))).toBe('network')
   expect(getIpPolicyFailReason(new Error('Unexpected failure'))).toBe('other')
 })

@@ -1,4 +1,3 @@
-'use client'
 import { Alert, AlertTitle } from '@langgenius/dify-ui/alert'
 import { memo } from 'react'
 import { useTranslation } from 'react-i18next'

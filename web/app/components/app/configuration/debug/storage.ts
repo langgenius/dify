@@ -1,25 +1,12 @@
 import type { DebugWithSingleOrMultipleModelConfigs } from './types'
-import { createLocalStorageState } from 'foxact/create-local-storage-state'
+import { isPlainObject } from 'es-toolkit/predicate'
+import { createLocalStorageItem } from '@/utils/storage'
 
-const deserializeDebugModelConfigs = (value: string): DebugWithSingleOrMultipleModelConfigs => {
-  try {
-    const parsed: unknown = JSON.parse(value)
-    return parsed && typeof parsed === 'object'
-      ? (parsed as DebugWithSingleOrMultipleModelConfigs)
-      : {}
-  } catch {
-    return {}
-  }
-}
+// Only the outer record is checked. One unusable app must not discard the settings of the others.
+const isDebugModelConfigs = (stored: unknown): stored is DebugWithSingleOrMultipleModelConfigs =>
+  isPlainObject(stored)
 
-const [useDebugModelConfigsStorage] =
-  createLocalStorageState<DebugWithSingleOrMultipleModelConfigs>(
-    'app-debug-with-single-or-multiple-models',
-    {},
-    {
-      serializer: (value) => JSON.stringify(value),
-      deserializer: deserializeDebugModelConfigs,
-    },
-  )
-
-export { useDebugModelConfigsStorage }
+export const debugModelConfigsStorage = createLocalStorageItem(
+  'app-debug-with-single-or-multiple-models',
+  { is: isDebugModelConfigs, defaultValue: {} },
+)

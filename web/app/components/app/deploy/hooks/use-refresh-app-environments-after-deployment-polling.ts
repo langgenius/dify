@@ -1,5 +1,3 @@
-'use client'
-
 import { hashKey, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { consoleQuery } from '@/service/console'

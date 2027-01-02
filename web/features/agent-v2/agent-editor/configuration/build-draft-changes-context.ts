@@ -1,5 +1,3 @@
-'use client'
-
 import type { FileTreeIconType } from '@langgenius/dify-ui/file-tree'
 import type { ReactNode } from 'react'
 import type { AgentSoulConfigFormState } from '@/features/agent-v2/agent-composer/form-state'

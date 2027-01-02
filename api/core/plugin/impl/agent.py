@@ -1,12 +1,18 @@
 from collections.abc import Generator
+from dataclasses import replace
 from typing import Any
+from uuid import uuid4
 
 from core.agent.entities import AgentInvokeMessage
+from core.logging.context import IdentityContext, get_logging_context, validate_request_id
 from core.plugin.entities.plugin_daemon import (
     PluginAgentProviderEntity,
+    PluginDaemonRawResponse,
+    as_plugin_daemon_json_array,
+    as_plugin_daemon_json_object,
 )
 from core.plugin.entities.request import PluginInvokeContext
-from core.plugin.impl.base import BasePluginClient
+from core.plugin.impl.base import BasePluginClient, observe_plugin_call
 from core.plugin.utils.chunk_merger import merge_blob_chunks
 from models.provider_ids import GenericProviderID
 
@@ -17,12 +23,15 @@ class PluginAgentClient(BasePluginClient):
         Fetch agent providers for the given tenant.
         """
 
-        def transformer(json_response: dict[str, Any]):
-            for provider in json_response.get("data", []):
-                declaration = provider.get("declaration", {}) or {}
-                provider_name = declaration.get("identity", {}).get("name")
-                for strategy in declaration.get("strategies", []):
-                    strategy["identity"]["provider"] = provider_name
+        def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
+            """Precondition: validated envelope. Postcondition: enrich valid identities and return it."""
+            for provider_value in as_plugin_daemon_json_array(json_response.data):
+                provider = as_plugin_daemon_json_object(provider_value)
+                declaration = as_plugin_daemon_json_object(provider.get("declaration"))
+                provider_name = as_plugin_daemon_json_object(declaration.get("identity")).get("name")
+                for strategy_value in as_plugin_daemon_json_array(declaration.get("strategies")):
+                    strategy = as_plugin_daemon_json_object(strategy_value)
+                    as_plugin_daemon_json_object(strategy.get("identity"))["provider"] = provider_name
 
             return json_response
 
@@ -49,13 +58,14 @@ class PluginAgentClient(BasePluginClient):
         """
         agent_provider_id = GenericProviderID(provider)
 
-        def transformer(json_response: dict[str, Any]):
-            # skip if error occurs
-            if json_response.get("data") is None or json_response.get("data", {}).get("declaration") is None:
-                return json_response
-
-            for strategy in json_response.get("data", {}).get("declaration", {}).get("strategies", []):
-                strategy["identity"]["provider"] = agent_provider_id.provider_name
+        def transformer(json_response: PluginDaemonRawResponse) -> PluginDaemonRawResponse:
+            """Precondition: validated envelope. Postcondition: enrich valid identities and return it."""
+            declaration = as_plugin_daemon_json_object(
+                as_plugin_daemon_json_object(json_response.data).get("declaration")
+            )
+            for strategy_value in as_plugin_daemon_json_array(declaration.get("strategies")):
+                strategy = as_plugin_daemon_json_object(strategy_value)
+                as_plugin_daemon_json_object(strategy.get("identity"))["provider"] = agent_provider_id.provider_name
 
             return json_response
 
@@ -87,31 +97,56 @@ class PluginAgentClient(BasePluginClient):
         message_id: str | None = None,
         context: PluginInvokeContext | None = None,
     ) -> Generator[AgentInvokeMessage]:
-        """
-        Invoke the agent with the given tenant, user, plugin, provider, name and parameters.
-        """
-
-        agent_provider_id = GenericProviderID(agent_provider)
-
-        response = self._request_with_plugin_daemon_response_stream(
-            "POST",
-            f"plugin/{tenant_id}/dispatch/agent_strategy/invoke",
-            AgentInvokeMessage,
-            data={
-                "user_id": user_id,
-                "conversation_id": conversation_id,
-                "app_id": app_id,
-                "message_id": message_id,
-                "context": context.model_dump() if context else {},
-                "data": {
-                    "agent_strategy_provider": agent_provider_id.provider_name,
-                    "agent_strategy": agent_strategy,
-                    "agent_strategy_params": agent_params,
-                },
-            },
-            headers={
-                "X-Plugin-ID": agent_provider_id.plugin_id,
-                "Content-Type": "application/json",
-            },
+        """Dispatch one strategy with a fresh parent ID and retain it until its stream closes."""
+        current = get_logging_context().for_tenant(tenant_id)
+        user_type = current.identity.user_type if current.identity.user_id == user_id else ""
+        snapshot = replace(
+            current,
+            identity=IdentityContext(tenant_id, user_id, user_type),
+            app_id=app_id or current.app_id,
+            invocation_id=str(uuid4()),
+            parent_invocation_id=current.invocation_id or current.parent_invocation_id,
+            callback_attempt_id="",
         )
-        return merge_blob_chunks(response)
+        attributes = {
+            key: value
+            for key, value in {
+                "conversation_id": validate_request_id(conversation_id),
+                "message_id": validate_request_id(message_id),
+            }.items()
+            if value
+        }
+
+        def dispatch() -> Generator[AgentInvokeMessage]:
+            """Use daemon headers for correlation without changing strategy parameters or credentials."""
+            agent_provider_id = GenericProviderID(agent_provider)
+            correlation = {
+                "X-Dify-" + key.replace("_", "-").title(): value
+                for key, value in snapshot.execution_attributes().items()
+                if validate_request_id(value)
+            }
+            response = self._request_with_plugin_daemon_response_stream(
+                "POST",
+                f"plugin/{tenant_id}/dispatch/agent_strategy/invoke",
+                AgentInvokeMessage,
+                data={
+                    "user_id": user_id,
+                    "conversation_id": conversation_id,
+                    "app_id": app_id,
+                    "message_id": message_id,
+                    "context": context.model_dump() if context else {},
+                    "data": {
+                        "agent_strategy_provider": agent_provider_id.provider_name,
+                        "agent_strategy": agent_strategy,
+                        "agent_strategy_params": agent_params,
+                    },
+                },
+                headers={
+                    **correlation,
+                    "X-Plugin-ID": agent_provider_id.plugin_id,
+                    "Content-Type": "application/json",
+                },
+            )
+            return merge_blob_chunks(response)
+
+        return observe_plugin_call("plugin.agent.dispatch", snapshot, attributes, dispatch)

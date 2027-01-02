@@ -60,7 +60,7 @@ const MetadataFilterSelector = ({
   return (
     <Menu>
       <MenuTrigger
-        render={<Button variant="secondary" size="small" onClick={(e) => e.stopPropagation()} />}
+        render={<Button variant="secondary" size="sm" onClick={(e) => e.stopPropagation()} />}
       >
         {selectedOption.value}
         <span aria-hidden className="i-ri-arrow-down-s-line size-3.5" />

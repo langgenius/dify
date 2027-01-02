@@ -23,7 +23,7 @@ const avatarSizeVariants = cva('', {
 })
 
 const avatarClassName =
-  'relative inline-flex size-[var(--avatar-size,--spacing(8))] shrink-0 items-center justify-center overflow-hidden rounded-full align-middle text-[length:var(--avatar-font-size,var(--text-xs))] border-components-panel-bg select-none group-[&]/avatar-group:border'
+  'relative inline-flex size-(--avatar-size,--spacing(8)) shrink-0 items-center justify-center overflow-hidden rounded-full align-middle text-(length:--avatar-font-size,var(--text-xs)) border-components-panel-bg select-none group-[&]/avatar-group:border'
 
 type AvatarSize = NonNullable<NonNullableVariantProps<typeof avatarSizeVariants>['size']>
 type AvatarProps = BaseAvatar.Root.Props & {

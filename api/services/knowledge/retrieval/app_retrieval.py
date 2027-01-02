@@ -34,7 +34,7 @@ def _metadata_model_config(dataset_config: DatasetEntity) -> RetrievalMetadataMo
     model_config = dataset_config.retrieve_config.metadata_model_config
     if model_config is None:
         return None
-    return RetrievalMetadataModelConfig.model_validate(model_config.model_dump())
+    return RetrievalMetadataModelConfig.model_validate(model_config, from_attributes=True)
 
 
 def _publish_retrieval_resources(

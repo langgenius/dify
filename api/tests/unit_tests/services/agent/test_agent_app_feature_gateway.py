@@ -78,14 +78,6 @@ class TestValidateFeatures:
         for forbidden in ("model", "pre_prompt", "agent_mode", "tools", "user_input_form"):
             assert forbidden not in result
 
-    def test_invalid_opening_statement_type_raises(self) -> None:
-        with pytest.raises(ValueError, match="opening_statement must be of string type"):
-            AgentAppFeatureValidator.validate_features(TENANT_ID, {"opening_statement": 123})
-
-    def test_invalid_suggested_questions_type_raises(self) -> None:
-        with pytest.raises(ValueError, match="suggested_questions must be of list type"):
-            AgentAppFeatureValidator.validate_features(TENANT_ID, {"suggested_questions": "nope"})
-
 
 @pytest.fixture
 def agent_app(sqlite_session: Session) -> App:

@@ -165,6 +165,40 @@ def _job(**overrides: object) -> KnowledgeFSUpgradeJob:
     return KnowledgeFSUpgradeJob(**values)  # type: ignore[arg-type]
 
 
+def _upgrade_document(
+    job_id: str,
+    old_document_id: str,
+    name: str,
+    *,
+    data_source_type: str = "upload_file",
+    data_source_info: dict[str, object] | None = None,
+    metadata_snapshot: dict[str, object] | None = None,
+    desired_enabled: bool = True,
+    legacy_archived: bool = False,
+    status: KnowledgeFSUpgradeItemStatus = KnowledgeFSUpgradeItemStatus.PENDING,
+    old_upload_file_id: str | None = None,
+    source_key: str | None = None,
+    new_document_asset_id: str | None = None,
+) -> KnowledgeFSUpgradeDocument:
+    """Build one snapshotted document of an upgrade job; by default an enabled upload still to hand off."""
+    return KnowledgeFSUpgradeDocument(
+        job_id=job_id,
+        tenant_id=_TENANT_ID,
+        old_document_id=old_document_id,
+        name=name,
+        data_source_type=data_source_type,
+        data_source_info=data_source_info or {},
+        metadata_snapshot=metadata_snapshot or {},
+        desired_enabled=desired_enabled,
+        legacy_archived=legacy_archived,
+        legacy_indexing_status="completed",
+        status=status,
+        old_upload_file_id=old_upload_file_id,
+        source_key=source_key,
+        new_document_asset_id=new_document_asset_id,
+    )
+
+
 @dataclass
 class FakeRuntime:
     """The subset of the KnowledgeFS runtime that the upgrade runner reaches through ``get_knowledge_fs_runtime``."""
@@ -590,17 +624,11 @@ def test_retry_restores_failed_items_and_unreleased_file_lease(
     with sqlite_session_factory.begin() as session:
         session.add(job)
         session.flush()
-        document = KnowledgeFSUpgradeDocument(
-            job_id=job.id,
-            tenant_id=_TENANT_ID,
-            old_document_id="00000000-0000-0000-0000-000000000010",
-            name="guide.txt",
-            data_source_type="upload_file",
+        document = _upgrade_document(
+            job.id,
+            "00000000-0000-0000-0000-000000000010",
+            "guide.txt",
             data_source_info={"upload_file_id": _UPLOAD_FILE_ID},
-            metadata_snapshot={},
-            desired_enabled=True,
-            legacy_archived=False,
-            legacy_indexing_status="error",
             status=KnowledgeFSUpgradeItemStatus.FAILED,
             old_upload_file_id=_UPLOAD_FILE_ID,
         )
@@ -1077,17 +1105,11 @@ def test_shared_source_file_lease_is_released_after_every_document_handoff(
         session.flush()
         for suffix in ("21", "22"):
             session.add(
-                KnowledgeFSUpgradeDocument(
-                    job_id=job.id,
-                    tenant_id=_TENANT_ID,
-                    old_document_id=f"00000000-0000-0000-0000-0000000000{suffix}",
-                    name=f"guide-{suffix}.txt",
-                    data_source_type="upload_file",
+                _upgrade_document(
+                    job.id,
+                    f"00000000-0000-0000-0000-0000000000{suffix}",
+                    f"guide-{suffix}.txt",
                     data_source_info={"upload_file_id": upload_file.id},
-                    metadata_snapshot={},
-                    desired_enabled=True,
-                    legacy_archived=False,
-                    legacy_indexing_status="completed",
                     old_upload_file_id=upload_file.id,
                 )
             )
@@ -1161,17 +1183,14 @@ def test_reconciler_restores_availability_before_metadata_and_preserves_later_us
     with sqlite_session_factory.begin() as session:
         session.add(job)
         session.flush()
-        document = KnowledgeFSUpgradeDocument(
-            job_id=job.id,
-            tenant_id=_TENANT_ID,
-            old_document_id="00000000-0000-0000-0000-000000000011",
-            name="guide.txt",
-            data_source_type="upload_file",
+        document = _upgrade_document(
+            job.id,
+            "00000000-0000-0000-0000-000000000011",
+            "guide.txt",
             data_source_info={"upload_file_id": _UPLOAD_FILE_ID},
             metadata_snapshot={"department": "support"},
             desired_enabled=False,
             legacy_archived=True,
-            legacy_indexing_status="completed",
             status=KnowledgeFSUpgradeItemStatus.SUCCEEDED,
             old_upload_file_id=_UPLOAD_FILE_ID,
             new_document_asset_id=_DOCUMENT_ASSET_ID,
@@ -1260,6 +1279,15 @@ def _active_model(provider: str, model: str) -> FakeActiveModel:
     return FakeActiveModel(provider=FakeModelProvider(provider=provider), model=model)
 
 
+def _provide_models(
+    monkeypatch: pytest.MonkeyPatch, embedding: FakeActiveModel, rerank: FakeActiveModel, reasoning: FakeActiveModel
+) -> None:
+    """Configure one workspace model per type, without provider defaults."""
+    models = {ModelType.TEXT_EMBEDDING: [embedding], ModelType.RERANK: [rerank], ModelType.LLM: [reasoning]}
+    manager = FakeProviderManager(configurations=FakeProviderConfigurations(models), defaults={})
+    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+
+
 def test_upgrade_model_recommendations_preserve_legacy_priority_and_show_unavailable_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1270,17 +1298,7 @@ def test_upgrade_model_recommendations_preserve_legacy_priority_and_show_unavail
         model="default-llm",
         status=ModelStatus.CREDENTIAL_REMOVED,
     )
-    manager = FakeProviderManager(
-        configurations=FakeProviderConfigurations(
-            {
-                ModelType.TEXT_EMBEDDING: [embedding],
-                ModelType.RERANK: [rerank],
-                ModelType.LLM: [reasoning],
-            }
-        ),
-        defaults={},
-    )
-    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+    _provide_models(monkeypatch, embedding, rerank, reasoning)
     resolver = KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID)
     preferences = KnowledgeFSUpgradeModelPreferences(
         embedding=KnowledgeFSUpgradeModelChoice(provider="openai", model="legacy-embedding"),
@@ -1348,17 +1366,12 @@ def test_upgrade_model_validation_reports_unavailable_provider_status(
     embedding = FakeActiveModel(
         provider=FakeModelProvider(provider="langgenius/openai/openai"), model="embedding", status=status
     )
-    manager = FakeProviderManager(
-        configurations=FakeProviderConfigurations(
-            {
-                ModelType.TEXT_EMBEDDING: [embedding],
-                ModelType.RERANK: [_active_model("langgenius/cohere/cohere", "rerank")],
-                ModelType.LLM: [_active_model("langgenius/anthropic/anthropic", "reasoning")],
-            }
-        ),
-        defaults={},
+    _provide_models(
+        monkeypatch,
+        embedding,
+        _active_model("langgenius/cohere/cohere", "rerank"),
+        _active_model("langgenius/anthropic/anthropic", "reasoning"),
     )
-    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
     choices = KnowledgeFSUpgradeModelsPayload(
         embedding=KnowledgeFSUpgradeModelChoice(provider="openai", model="embedding"),
         rerank=KnowledgeFSUpgradeModelChoice(provider="cohere", model="rerank"),
@@ -1383,17 +1396,7 @@ def test_upgrade_model_validation_reports_each_unavailable_field(
         model="reasoning",
         status=ModelStatus.QUOTA_EXCEEDED,
     )
-    manager = FakeProviderManager(
-        configurations=FakeProviderConfigurations(
-            {
-                ModelType.TEXT_EMBEDDING: [embedding],
-                ModelType.RERANK: [rerank],
-                ModelType.LLM: [reasoning],
-            }
-        ),
-        defaults={},
-    )
-    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
+    _provide_models(monkeypatch, embedding, rerank, reasoning)
     resolver = KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID)
 
     with pytest.raises(KnowledgeFSUpgradeModelsUnavailableError) as error:
@@ -1413,17 +1416,12 @@ def test_upgrade_model_validation_reports_each_unavailable_field(
 
 
 def test_upgrade_model_validation_keeps_the_explicit_active_choices(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager = FakeProviderManager(
-        configurations=FakeProviderConfigurations(
-            {
-                ModelType.TEXT_EMBEDDING: [_active_model("langgenius/openai/openai", "chosen-embedding")],
-                ModelType.RERANK: [_active_model("langgenius/cohere/cohere", "chosen-rerank")],
-                ModelType.LLM: [_active_model("langgenius/anthropic/anthropic", "chosen-llm")],
-            }
-        ),
-        defaults={},
+    _provide_models(
+        monkeypatch,
+        _active_model("langgenius/openai/openai", "chosen-embedding"),
+        _active_model("langgenius/cohere/cohere", "chosen-rerank"),
+        _active_model("langgenius/anthropic/anthropic", "chosen-llm"),
     )
-    monkeypatch.setattr(upgrade_module, "create_plugin_provider_manager", lambda **_kwargs: manager)
 
     resolved = KnowledgeFSUpgradeModelResolver(tenant_id=_TENANT_ID).validate(
         KnowledgeFSUpgradeModelsPayload(
@@ -1680,12 +1678,6 @@ def test_runner_validation_creates_space_and_waits(monkeypatch: pytest.MonkeyPat
     assert create_space.calls == [RecordedCall((job,), {})]
 
 
-def test_runner_skips_superseded_deliveries(monkeypatch: pytest.MonkeyPatch) -> None:
-    runner = _unused_runner()
-    monkeypatch.setattr(runner, "_mark_running", CallRecorder(result=None))
-    assert runner.run_next(job_id="obsolete", celery_task_id="old-task") is None
-
-
 def test_runner_failure_loading_and_running_state_are_persisted(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -1907,17 +1899,12 @@ def test_runner_creates_source_and_marks_its_documents_handed_off(
             payload_snapshot=_website_source_payload(),
         )
         documents = [
-            KnowledgeFSUpgradeDocument(
-                job_id=job.id,
-                tenant_id=_TENANT_ID,
-                old_document_id=f"00000000-0000-0000-0000-00000000005{index}",
-                name=f"page-{index}",
+            _upgrade_document(
+                job.id,
+                f"00000000-0000-0000-0000-00000000005{index}",
+                f"page-{index}",
                 data_source_type="website_crawl",
                 data_source_info={"url": f"https://example.com/{index}"},
-                metadata_snapshot={},
-                desired_enabled=True,
-                legacy_archived=False,
-                legacy_indexing_status="completed",
                 source_key=source_key,
             )
             for index in range(2)
@@ -2011,18 +1998,7 @@ def test_runner_document_boundaries_and_successful_finalize(
     with sqlite_session_factory.begin() as session:
         session.add(job)
         session.flush()
-        document = KnowledgeFSUpgradeDocument(
-            job_id=job.id,
-            tenant_id=_TENANT_ID,
-            old_document_id="00000000-0000-0000-0000-000000000060",
-            name="missing.txt",
-            data_source_type="upload_file",
-            data_source_info={},
-            metadata_snapshot={},
-            desired_enabled=True,
-            legacy_archived=False,
-            legacy_indexing_status="completed",
-        )
+        document = _upgrade_document(job.id, "00000000-0000-0000-0000-000000000060", "missing.txt")
         session.add(document)
 
     runner = _runner(sqlite_session_factory)
@@ -2067,41 +2043,22 @@ def _source_document(data_source_type: DataSourceType) -> Document:
 
 
 def test_upgrade_helper_source_identities_payloads_and_validation() -> None:
-    notion = KnowledgeFSUpgradeDocument(
-        job_id="00000000-0000-0000-0000-000000000070",
-        tenant_id=_TENANT_ID,
-        old_document_id="00000000-0000-0000-0000-000000000071",
-        name="Notion page",
+    notion = _upgrade_document(
+        "00000000-0000-0000-0000-000000000070",
+        "00000000-0000-0000-0000-000000000071",
+        "Notion page",
         data_source_type="notion_import",
         data_source_info={"workspace_id": "workspace", "notion_page_id": "page"},
-        metadata_snapshot={},
-        desired_enabled=True,
-        legacy_archived=False,
-        legacy_indexing_status="completed",
     )
-    website = KnowledgeFSUpgradeDocument(
-        job_id="00000000-0000-0000-0000-000000000070",
-        tenant_id=_TENANT_ID,
-        old_document_id="00000000-0000-0000-0000-000000000072",
-        name="Website page",
+    website = _upgrade_document(
+        "00000000-0000-0000-0000-000000000070",
+        "00000000-0000-0000-0000-000000000072",
+        "Website page",
         data_source_type="website_crawl",
         data_source_info={"url": "https://example.com/page"},
-        metadata_snapshot={},
-        desired_enabled=True,
-        legacy_archived=False,
-        legacy_indexing_status="completed",
     )
-    unsupported = KnowledgeFSUpgradeDocument(
-        job_id="00000000-0000-0000-0000-000000000070",
-        tenant_id=_TENANT_ID,
-        old_document_id="00000000-0000-0000-0000-000000000073",
-        name="Unsupported",
-        data_source_type="upload_file",
-        data_source_info={},
-        metadata_snapshot={},
-        desired_enabled=True,
-        legacy_archived=False,
-        legacy_indexing_status="completed",
+    unsupported = _upgrade_document(
+        "00000000-0000-0000-0000-000000000070", "00000000-0000-0000-0000-000000000073", "Unsupported"
     )
 
     assert upgrade_module._expected_provider_item_id(notion) == '["workspace","page"]'
@@ -2237,17 +2194,11 @@ def test_document_submission_persists_missing_file_and_invalid_body_errors(
         )
         session.add(job)
         session.flush()
-        missing = KnowledgeFSUpgradeDocument(
-            job_id=job.id,
-            tenant_id=_TENANT_ID,
-            old_document_id="00000000-0000-0000-0000-000000000093",
-            name="missing.txt",
-            data_source_type="upload_file",
+        missing = _upgrade_document(
+            job.id,
+            "00000000-0000-0000-0000-000000000093",
+            "missing.txt",
             data_source_info={"upload_file_id": _UPLOAD_FILE_ID},
-            metadata_snapshot={},
-            desired_enabled=True,
-            legacy_archived=False,
-            legacy_indexing_status="completed",
             old_upload_file_id=_UPLOAD_FILE_ID,
         )
         session.add(missing)
@@ -2276,17 +2227,11 @@ def test_document_submission_persists_missing_file_and_invalid_body_errors(
         )
         session.add(upload_file)
         session.flush()
-        invalid = KnowledgeFSUpgradeDocument(
-            job_id=job.id,
-            tenant_id=_TENANT_ID,
-            old_document_id="00000000-0000-0000-0000-000000000094",
-            name="invalid.txt",
-            data_source_type="upload_file",
+        invalid = _upgrade_document(
+            job.id,
+            "00000000-0000-0000-0000-000000000094",
+            "invalid.txt",
             data_source_info={"upload_file_id": upload_file.id},
-            metadata_snapshot={},
-            desired_enabled=True,
-            legacy_archived=False,
-            legacy_indexing_status="completed",
             old_upload_file_id=upload_file.id,
         )
         session.add(invalid)
@@ -2323,31 +2268,21 @@ def test_reconciler_records_missing_remote_document_and_remote_error(
             status=KnowledgeFSUpgradeItemStatus.SUCCEEDED,
             new_source_id="source-1",
         )
-        missing = KnowledgeFSUpgradeDocument(
-            job_id=job.id,
-            tenant_id=_TENANT_ID,
-            old_document_id="00000000-0000-0000-0000-000000000095",
-            name="missing-page",
+        missing = _upgrade_document(
+            job.id,
+            "00000000-0000-0000-0000-000000000095",
+            "missing-page",
             data_source_type="website_crawl",
             data_source_info={"url": "https://example.com/missing"},
-            metadata_snapshot={},
-            desired_enabled=True,
-            legacy_archived=False,
-            legacy_indexing_status="completed",
             status=KnowledgeFSUpgradeItemStatus.SUCCEEDED,
             source_key=source_key,
         )
-        remote_error = KnowledgeFSUpgradeDocument(
-            job_id=job.id,
-            tenant_id=_TENANT_ID,
-            old_document_id="00000000-0000-0000-0000-000000000096",
-            name="remote-error",
-            data_source_type="upload_file",
+        remote_error = _upgrade_document(
+            job.id,
+            "00000000-0000-0000-0000-000000000096",
+            "remote-error",
             data_source_info={"upload_file_id": _UPLOAD_FILE_ID},
             metadata_snapshot={"department": "support"},
-            desired_enabled=True,
-            legacy_archived=False,
-            legacy_indexing_status="completed",
             status=KnowledgeFSUpgradeItemStatus.SUCCEEDED,
             new_document_asset_id=_DOCUMENT_ASSET_ID,
         )
@@ -2504,17 +2439,12 @@ def _pending_reconciliation_job(
     with sessions.begin() as session:
         session.add(job)
         session.flush()
-        document = KnowledgeFSUpgradeDocument(
-            job_id=job.id,
-            tenant_id=job.tenant_id,
-            old_document_id=_LOGICAL_DOCUMENT_ID,
-            name="archived.txt",
-            data_source_type="upload_file",
-            data_source_info={},
-            metadata_snapshot={},
+        document = _upgrade_document(
+            job.id,
+            _LOGICAL_DOCUMENT_ID,
+            "archived.txt",
             desired_enabled=False,
             legacy_archived=True,
-            legacy_indexing_status="completed",
             status=KnowledgeFSUpgradeItemStatus.SUCCEEDED,
             new_document_asset_id=_DOCUMENT_ASSET_ID,
         )

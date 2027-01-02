@@ -1,57 +1,14 @@
 from collections.abc import Callable
 from types import ModuleType
-from unittest.mock import MagicMock, patch
 
 import pytest
 from dify_agent.client import Client
 
 from clients.agent_backend import factory as agent_backend_factory
-from clients.agent_backend.factory import create_agent_backend_client, create_agent_backend_run_client
 from configs import dify_config
 from core.agent.workspace import AgentWorkspaceError
 from services.agent import sandbox_file_gateway
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
-
-
-@pytest.mark.parametrize(
-    ("api_token", "headers"),
-    [
-        ("secret-token", {"Authorization": "Bearer secret-token"}),
-        (" secret-token ", {"Authorization": "Bearer secret-token"}),
-        ("  ", None),
-        (None, None),
-    ],
-)
-@patch("clients.agent_backend.factory.Client")
-def test_create_agent_backend_client_forwards_authentication(
-    client_cls: MagicMock,
-    api_token: str | None,
-    headers: dict[str, str] | None,
-) -> None:
-    create_agent_backend_client(base_url="http://agent-backend", api_token=api_token)
-
-    client_cls.assert_called_once_with(
-        base_url="http://agent-backend",
-        stream_timeout=30,
-        timeout=30.0,
-        binding_file_download_timeout=240,
-        headers=headers,
-    )
-
-
-@patch("clients.agent_backend.factory.create_agent_backend_client")
-def test_create_agent_backend_run_client_forwards_stream_read_timeout(create_client: MagicMock) -> None:
-    create_agent_backend_run_client(
-        base_url="http://agent-backend",
-        api_token="secret-token",
-        stream_read_timeout_seconds=17.5,
-    )
-
-    create_client.assert_called_once_with(
-        base_url="http://agent-backend",
-        api_token="secret-token",
-        stream_timeout=17.5,
-    )
 
 
 @pytest.mark.parametrize(

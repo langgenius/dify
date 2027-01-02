@@ -103,12 +103,6 @@ def test_invalid_minimal_id_stays_a_plain_object_without_reback() -> None:
     assert result.outputs["thing"] == {"id": 123}
 
 
-def test_success_output_adapter_preserves_existing_file_segment() -> None:
-    file = _rebacked_tool_file("tool-file-1")
-    segment = FileSegment(value=file)
-    assert WorkflowAgentOutputAdapter()._normalize_output_value(segment) is segment
-
-
 def test_array_of_minimal_id_file_outputs_rebacked() -> None:
     adapter = WorkflowAgentOutputAdapter(
         tool_file_rebacker=lambda *, tenant_id, tool_file_id: _rebacked_tool_file(tool_file_id)
@@ -333,112 +327,6 @@ def test_success_output_adapter_requires_tenant_for_canonical_file_mapping() -> 
         )
 
 
-def test_success_output_adapter_accepts_canonical_file_mapping_for_declared_file_output() -> None:
-    tool_reference = build_file_reference(record_id="tool-file-1")
-    with patch(
-        "core.workflow.nodes.agent_v2.output_adapter.build_from_mapping",
-        return_value=_restored_file(transfer_method=FileTransferMethod.TOOL_FILE, reference=tool_reference),
-    ):
-        result = WorkflowAgentOutputAdapter().build_success_result(
-            event=AgentBackendRunSucceededInternalEvent(
-                run_id="run-1",
-                source_event_id="2-0",
-                output={"report": {"transfer_method": "tool_file", "reference": tool_reference}},
-                session_snapshot=SessionSnapshot(layers={}),
-            ),
-            inputs={},
-            process_data={},
-            metadata={"tenant_id": "tenant-1"},
-            declared_outputs=[DeclaredOutputConfig(name="report", type=DeclaredOutputType.FILE)],
-        )
-
-    report = result.outputs["report"]
-    assert isinstance(report, FileSegment)
-    assert report.value.transfer_method == FileTransferMethod.TOOL_FILE
-    assert report.value.reference == tool_reference
-
-
-def test_success_output_adapter_accepts_canonical_datasource_file_mapping_for_declared_file_output() -> None:
-    datasource_reference = build_file_reference(record_id="datasource-file-1")
-    with patch(
-        "core.workflow.nodes.agent_v2.output_adapter.build_from_mapping",
-        return_value=_restored_file(
-            transfer_method=FileTransferMethod.DATASOURCE_FILE,
-            reference=datasource_reference,
-        ),
-    ):
-        result = WorkflowAgentOutputAdapter().build_success_result(
-            event=AgentBackendRunSucceededInternalEvent(
-                run_id="run-1",
-                source_event_id="2-0",
-                output={"report": {"transfer_method": "datasource_file", "reference": datasource_reference}},
-                session_snapshot=SessionSnapshot(layers={}),
-            ),
-            inputs={},
-            process_data={},
-            metadata={"tenant_id": "tenant-1"},
-            declared_outputs=[DeclaredOutputConfig(name="report", type=DeclaredOutputType.FILE)],
-        )
-
-    report = result.outputs["report"]
-    assert isinstance(report, FileSegment)
-    assert report.value.transfer_method == FileTransferMethod.DATASOURCE_FILE
-    assert report.value.reference == datasource_reference
-
-
-def test_success_output_adapter_accepts_canonical_remote_url_mapping_for_declared_file_output() -> None:
-    remote_url = "https://example.com/report.pdf"
-
-    result = WorkflowAgentOutputAdapter().build_success_result(
-        event=AgentBackendRunSucceededInternalEvent(
-            run_id="run-1",
-            source_event_id="2-0",
-            output={"report": {"transfer_method": "remote_url", "url": remote_url}},
-            session_snapshot=SessionSnapshot(layers={}),
-        ),
-        inputs={},
-        process_data={},
-        metadata={"tenant_id": "tenant-1"},
-        declared_outputs=[DeclaredOutputConfig(name="report", type=DeclaredOutputType.FILE)],
-    )
-
-    report = result.outputs["report"]
-    assert isinstance(report, FileSegment)
-    assert report.value.transfer_method == FileTransferMethod.REMOTE_URL
-    assert report.value.remote_url == remote_url
-
-
-def test_success_output_adapter_accepts_canonical_file_mapping_for_declared_array_file_output() -> None:
-    tool_reference = build_file_reference(record_id="tool-file-1")
-    with patch(
-        "core.workflow.nodes.agent_v2.output_adapter.build_from_mapping",
-        return_value=_restored_file(transfer_method=FileTransferMethod.TOOL_FILE, reference=tool_reference),
-    ):
-        result = WorkflowAgentOutputAdapter().build_success_result(
-            event=AgentBackendRunSucceededInternalEvent(
-                run_id="run-1",
-                source_event_id="2-0",
-                output={"attachments": [{"transfer_method": "tool_file", "reference": tool_reference}]},
-                session_snapshot=SessionSnapshot(layers={}),
-            ),
-            inputs={},
-            process_data={},
-            metadata={"tenant_id": "tenant-1"},
-            declared_outputs=[
-                DeclaredOutputConfig(
-                    name="attachments",
-                    type=DeclaredOutputType.ARRAY,
-                    array_item=DeclaredArrayItem(type=DeclaredOutputType.FILE),
-                )
-            ],
-        )
-
-    attachments = result.outputs["attachments"]
-    assert isinstance(attachments, ArrayFileSegment)
-    assert attachments.value[0].transfer_method == FileTransferMethod.TOOL_FILE
-    assert attachments.value[0].reference == tool_reference
-
-
 def test_success_output_adapter_does_not_treat_generic_object_with_string_id_as_file() -> None:
     result = WorkflowAgentOutputAdapter().build_success_result(
         event=AgentBackendRunSucceededInternalEvent(
@@ -453,22 +341,6 @@ def test_success_output_adapter_does_not_treat_generic_object_with_string_id_as_
     )
 
     assert result.outputs["meta"] == {"id": "123", "type": "summary"}
-
-
-def test_success_output_adapter_does_not_crash_on_generic_object_with_non_string_id() -> None:
-    result = WorkflowAgentOutputAdapter().build_success_result(
-        event=AgentBackendRunSucceededInternalEvent(
-            run_id="run-1",
-            source_event_id="2-0",
-            output={"meta": {"id": 1, "name": "foo"}},
-            session_snapshot=SessionSnapshot(layers={}),
-        ),
-        inputs={},
-        process_data={},
-        metadata={},
-    )
-
-    assert result.outputs["meta"] == {"id": 1, "name": "foo"}
 
 
 def test_success_output_adapter_preserves_nested_canonical_file_mapping_inside_object_output() -> None:

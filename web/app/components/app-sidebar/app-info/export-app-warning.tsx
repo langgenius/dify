@@ -35,7 +35,7 @@ export function ExportAppWarning({
       activeExportRef.current?.abort()
       activeExportRef.current = null
     },
-    [appDetail.id],
+    [],
   )
 
   const runExport = async () => {

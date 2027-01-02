@@ -17,15 +17,9 @@ vi.mock('@/app/components/workflow/nodes/_base/components/use-mcp-tool-availabil
   }),
 }))
 
-vi.mock(
-  '@/app/components/plugins/install-plugin/hooks/use-workspace-plugin-install-permission',
-  () => ({
-    default: () => ({
-      canInstallPlugin: true,
-      currentDifyVersion: '1.0.0',
-    }),
-  }),
-)
+vi.mock('@/app/components/plugins/plugin-access', () => ({
+  usePluginAccess: () => ({ canInstall: true }),
+}))
 
 // Installation owns its own status/permission tests; this list owns opening the selected package.
 vi.mock('@/app/components/plugins/install-plugin/install-from-marketplace', () => ({

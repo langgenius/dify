@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useTranslation } from 'react-i18next'
 import FirstEmptyActionCard from '@/app/components/apps/first-empty-state/action-card'
-import { MAIN_NAV_APP_CARD_GRID_CLASS_NAME } from '@/app/components/main-nav/app-card-grid'
+import { RESOURCE_CARD_GRID_CLASS_NAME } from '@/app/components/base/resource-card/grid'
 import { STEP_BY_STEP_TOUR_TARGETS } from '@/app/components/step-by-step-tour/target-registry'
 
 const EMPTY_PLACEHOLDER_CARD_IDS = Array.from(
@@ -75,7 +75,7 @@ function DatasetFirstEmptyState({
         <div
           className={cn(
             'pointer-events-none absolute inset-x-8 inset-y-2 grid-rows-4 gap-2.5',
-            MAIN_NAV_APP_CARD_GRID_CLASS_NAME,
+            RESOURCE_CARD_GRID_CLASS_NAME,
           )}
         >
           {EMPTY_PLACEHOLDER_CARD_IDS.map((id) => (

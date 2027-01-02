@@ -1,25 +1,6 @@
 import pytest
 
-from core.entities.parameter_entities import (
-    AppSelectorScope,
-    CommonParameterType,
-    ModelSelectorScope,
-    ToolSelectorScope,
-)
 from core.plugin.entities.parameters import PluginParameterType, cast_parameter_value
-
-
-def test_common_parameter_type_values_are_stable() -> None:
-    # Arrange / Act / Assert
-    assert CommonParameterType.SECRET_INPUT.value == "secret-input"
-    assert CommonParameterType.MODEL_SELECTOR.value == "model-selector"
-    assert CommonParameterType.DYNAMIC_SELECT.value == "dynamic-select"
-    assert CommonParameterType.ARRAY.value == "array"
-    assert CommonParameterType.OBJECT.value == "object"
-    assert CommonParameterType.DATE.value == "date"
-    assert CommonParameterType.DATE_RANGE.value == "date-range"
-    with pytest.raises(ValueError, match="'date\\-picker' is not a valid PluginParameterType"):
-        PluginParameterType("date-picker")
 
 
 def test_cast_date_accepts_only_canonical_calendar_dates() -> None:
@@ -67,10 +48,3 @@ def test_cast_date_range_validates_optional_range() -> None:
             ),
         ):
             cast_parameter_value(PluginParameterType.DATE_RANGE, value)
-
-
-def test_selector_scope_values_are_stable() -> None:
-    # Arrange / Act / Assert
-    assert AppSelectorScope.WORKFLOW.value == "workflow"
-    assert ModelSelectorScope.TEXT_EMBEDDING.value == "text-embedding"
-    assert ToolSelectorScope.BUILTIN.value == "builtin"

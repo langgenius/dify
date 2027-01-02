@@ -1,5 +1,3 @@
-'use client'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { downloadCsv } from '@/utils/csv'
 
@@ -56,4 +54,4 @@ const CSVDownload = ({ vars }: ICSVDownloadProps) => {
     </div>
   )
 }
-export default memo(CSVDownload)
+export default CSVDownload

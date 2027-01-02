@@ -1,5 +1,3 @@
-'use client'
-
 import type { AppListUrlQuery } from '@/app/components/apps/query-params'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { useTranslation } from 'react-i18next'

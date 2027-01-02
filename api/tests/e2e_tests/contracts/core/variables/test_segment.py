@@ -1,4 +1,5 @@
-import orjson
+import json
+
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -186,7 +187,7 @@ class TestSegmentDumpAndLoad:
         # Test serialization and deserialization
         model = _Segments(segments=all_segments)
         json_str = model.model_dump_json()
-        loaded = _Segments.model_validate(rebuild_serialized_graph_files_without_lookup(orjson.loads(json_str)))
+        loaded = _Segments.model_validate(rebuild_serialized_graph_files_without_lookup(json.loads(json_str)))
 
         # Verify all segments are preserved
         assert len(loaded.segments) == len(all_segments)
@@ -231,7 +232,7 @@ class TestSegmentDumpAndLoad:
         # Test serialization and deserialization
         model = _Variables(variables=all_variables)
         json_str = model.model_dump_json()
-        loaded = _Variables.model_validate(rebuild_serialized_graph_files_without_lookup(orjson.loads(json_str)))
+        loaded = _Variables.model_validate(rebuild_serialized_graph_files_without_lookup(json.loads(json_str)))
 
         # Verify all variables are preserved
         assert len(loaded.variables) == len(all_variables)
@@ -375,7 +376,7 @@ class TestSegmentUtils:
         }
 
         dumped = dumps_with_segments(data)
-        loaded = orjson.loads(dumped)
+        loaded = json.loads(dumped)
 
         assert loaded["segment"] == "hello"
         assert loaded["group"] == ["x", "y"]

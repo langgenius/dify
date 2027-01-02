@@ -1,5 +1,3 @@
-'use client'
-
 import type { PublisherEnvironment, PublisherEnvironmentTabsProps } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {

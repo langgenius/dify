@@ -1,17 +1,25 @@
+import { useQuery } from '@tanstack/react-query'
 import { COOKIEYES_SITE_KEY, IS_PROD, WEB_PREFIX, WEBAPP_COOKIEYES_SITE_KEY } from '@/config'
-import { getOptionalSystemFeatures } from '@/features/system-features/server'
-import { headers } from '@/next/headers'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { getRuntimeCspNonce } from '@/utils/csp-nonce'
 import { AnalyticsDisabled } from './analytics-disabled'
 import { CloudAnalyticsLayoutBoundary } from './cloud-analytics-layout-boundary'
 import { getCloudAnalyticsScope } from './request-boundary'
 
-export async function CloudAnalytics() {
-  const systemFeatures = await getOptionalSystemFeatures()
+function isFrameEmbedded(): boolean {
+  try {
+    return window.self !== window.top
+  } catch {
+    return true
+  }
+}
+
+export function CloudAnalytics() {
+  const { data: systemFeatures } = useQuery(systemFeaturesQueryOptions())
 
   if (!systemFeatures) return null
 
-  const requestHeaders = await headers()
-  const requestHost = requestHeaders.get('x-forwarded-host') || requestHeaders.get('host')
+  const requestHost = window.location.host
   const scope = getCloudAnalyticsScope({
     cookieYesSiteKey: COOKIEYES_SITE_KEY,
     deploymentEdition: systemFeatures.deployment_edition,
@@ -27,15 +35,14 @@ export async function CloudAnalytics() {
   const cookieYesSiteKey = webAppOnly ? WEBAPP_COOKIEYES_SITE_KEY : COOKIEYES_SITE_KEY
   if (!cookieYesSiteKey.trim()) return <AnalyticsDisabled />
 
-  const nonce = requestHeaders.get('x-nonce') ?? undefined
-  const fetchDestination = requestHeaders.get('sec-fetch-dest')
+  const nonce = getRuntimeCspNonce()
 
   return (
     <CloudAnalyticsLayoutBoundary
       cookieYesSiteKey={cookieYesSiteKey}
       nonce={nonce}
       webAppOnly={webAppOnly}
-      isEmbedded={fetchDestination === 'iframe' || fetchDestination === 'frame'}
+      isEmbedded={isFrameEmbedded()}
     />
   )
 }

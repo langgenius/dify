@@ -4,12 +4,14 @@ import uuid
 
 import pytest
 from faker import Faker
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound
 
+from enums import IconType
 from models import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.enums import AppStatus, CustomizeTokenStrategy
-from models.model import App, Site
+from models.model import App, AppMode, EndUser, Site
 from services.webapp_auth_service import WebAppAuthService
 
 
@@ -37,13 +39,14 @@ def _create_account_and_tenant(session: Session) -> tuple[Account, Tenant]:
 
 
 def _create_app_and_site(session: Session, tenant: Tenant) -> tuple[App, Site]:
+    """Persist a chat app with a site that can be looked up by code."""
     fake = Faker()
     app = App(
         tenant_id=tenant.id,
         name=fake.company(),
         description=fake.text(max_nb_chars=100),
-        mode="chat",
-        icon_type="emoji",
+        mode=AppMode.CHAT,
+        icon_type=IconType.EMOJI,
         icon="🤖",
         icon_background="#FF6B6B",
         api_rph=100,
@@ -68,16 +71,25 @@ def _create_app_and_site(session: Session, tenant: Tenant) -> tuple[App, Site]:
 
 
 def test_create_end_user(db_session_with_containers: Session) -> None:
+    """A known site creates a non-anonymous browser user in the owning app."""
     _, tenant = _create_account_and_tenant(db_session_with_containers)
     app, site = _create_app_and_site(db_session_with_containers, tenant)
 
+    assert site.code is not None
     result = WebAppAuthService.create_end_user(site.code, "test@example.com", db_session_with_containers)
 
     assert result.tenant_id == app.tenant_id
     assert result.app_id == app.id
     assert result.type == "browser"
-    assert result.is_anonymous is False
     assert result.session_id == "test@example.com"
+
+    # The public is_anonymous property always returns False, regardless of the stored flag.
+    with Session(db_session_with_containers.get_bind()) as reader:
+        stored_is_anonymous = reader.scalar(
+            select(EndUser._is_anonymous).where(EndUser.tenant_id == tenant.id, EndUser.id == result.id)
+        )
+    assert result.is_anonymous is stored_is_anonymous
+    assert stored_is_anonymous is False
 
 
 def test_create_end_user_rejects_unknown_site(db_session_with_containers: Session) -> None:

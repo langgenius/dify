@@ -1,4 +1,3 @@
-'use client'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { memo } from 'react'
@@ -16,9 +15,6 @@ const VectorSpaceFull = () => {
       select: (features) => features.billing.subscription.plan,
     }),
   )
-  const { data: vectorSpace, isPending: isVectorSpacePending } = useQuery(
-    consoleQuery.features.vectorSpace.get.queryOptions({ meta: { errorToast: false } }),
-  )
 
   return (
     <GridMask
@@ -34,13 +30,7 @@ const VectorSpaceFull = () => {
           </div>
           <UpgradeBtn loc="knowledge-add-file" />
         </div>
-        {plan && !isVectorSpacePending && (
-          <VectorSpaceInfo
-            className="pt-4"
-            isSandboxPlan={plan === 'sandbox'}
-            vectorSpace={vectorSpace}
-          />
-        )}
+        {plan && <VectorSpaceInfo className="pt-4" isSandboxPlan={plan === 'sandbox'} />}
       </div>
     </GridMask>
   )

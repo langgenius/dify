@@ -19,9 +19,7 @@ export function progressCircleTypeContracts(divRef: React.Ref<HTMLDivElement>) {
   expectTypeOf<NonNullable<ProgressCircleProps['color']>>().toEqualTypeOf<
     'gray' | 'white' | 'blue' | 'warning' | 'error'
   >()
-  expectTypeOf<NonNullable<ProgressCircleProps['size']>>().toEqualTypeOf<
-    'small' | 'medium' | 'large'
-  >()
+  expectTypeOf<NonNullable<ProgressCircleProps['size']>>().toEqualTypeOf<'sm' | 'md' | 'lg'>()
 
   const labelled = (
     <ProgressCircle
@@ -30,7 +28,7 @@ export function progressCircleTypeContracts(divRef: React.Ref<HTMLDivElement>) {
       min={0}
       max={100}
       color="blue"
-      size="medium"
+      size="md"
       circleStrokeWidth={1.5}
       aria-label="Uploading file"
       getAriaValueText={(formattedValue, value) => {
@@ -52,16 +50,16 @@ export function progressCircleTypeContracts(divRef: React.Ref<HTMLDivElement>) {
     <ProgressCircle
       value={null}
       color="warning"
-      size="large"
+      size="lg"
       aria-labelledby="upload-progress-title"
       render={(props, state) => <div {...props} data-progress-status={state.status} />}
     />
   )
 
   const allColorsAndSizes = [
-    <ProgressCircle key="gray" value={0} color="gray" size="small" aria-label="Gray" />,
-    <ProgressCircle key="white" value={50} color="white" size="medium" aria-label="White" />,
-    <ProgressCircle key="error" value={100} color="error" size="large" aria-label="Error" />,
+    <ProgressCircle key="gray" value={0} color="gray" size="sm" aria-label="Gray" />,
+    <ProgressCircle key="white" value={50} color="white" size="md" aria-label="White" />,
+    <ProgressCircle key="error" value={100} color="error" size="lg" aria-label="Error" />,
   ]
 
   // @ts-expect-error ProgressCircle requires an accessible name via aria-label or aria-labelledby.

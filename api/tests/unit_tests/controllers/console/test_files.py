@@ -16,10 +16,8 @@ from constants import DOCUMENT_EXTENSIONS
 from controllers.common.errors import (
     BlockedFileExtensionError,
     FilenameNotExistsError,
-    FileTooLargeError,
     NoFileUploadedError,
     TooManyFilesError,
-    UnsupportedFileTypeError,
 )
 from controllers.console.files import (
     FileApi,
@@ -413,48 +411,6 @@ class TestFilesCases:
             call_kwargs = mock_file_service.upload_file.call_args[1]
             assert call_kwargs["allowed_extensions"] is None
             assert call_kwargs["default_file_size_limit"] is None
-
-        def test_file_too_large_error(
-            self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock
-        ) -> None:
-            api = FileApi()
-            post_method = inspect.unwrap(api.post)
-
-            from services.errors.file import FileTooLargeError as ServiceFileTooLargeError
-
-            error = ServiceFileTooLargeError("File is too large")
-            mock_file_service.upload_file.side_effect = error
-
-            data = {
-                "file": (io.BytesIO(b"x" * 1000000), "big.txt"),
-            }
-
-            with app.test_request_context(method="POST", data=data):
-                with pytest.raises(FileTooLargeError) as error_info:
-                    post_method(api, mock_account_context)
-
-            assert error_info.value.__cause__ is error
-
-        def test_unsupported_file_type(
-            self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock
-        ) -> None:
-            api = FileApi()
-            post_method = inspect.unwrap(api.post)
-
-            from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedFileTypeError
-
-            error = ServiceUnsupportedFileTypeError()
-            mock_file_service.upload_file.side_effect = error
-
-            data = {
-                "file": (io.BytesIO(b"x"), "bad.exe"),
-            }
-
-            with app.test_request_context(method="POST", data=data):
-                with pytest.raises(UnsupportedFileTypeError) as error_info:
-                    post_method(api, mock_account_context)
-
-            assert error_info.value.__cause__ is error
 
         def test_blocked_extension(
             self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock

@@ -15,7 +15,7 @@ const AuthorizedInDataSourceNode = ({
   const { t } = useTranslation(['plugin'])
 
   return (
-    <Button size="small" onClick={onJumpToDataSourcePage}>
+    <Button size="sm" onClick={onJumpToDataSourcePage}>
       <StatusDot status="success" />
       {authorizationsNum > 1
         ? t(($) => $['auth.authorizations'], { ns: 'plugin' })

@@ -1,6 +1,7 @@
 import type { usePluginAuth } from '../hooks/use-plugin-auth'
 import type { Credential, PluginPayload } from '../types'
 import type { CredentialPermission } from '@/models/permission'
+import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { useMutation } from '@tanstack/react-query'
 import { memo, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,9 +10,10 @@ import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
 import { openOAuthPopup } from '@/hooks/use-oauth'
 import { PermissionLevel } from '@/models/permission'
 import { consoleQuery } from '@/service/console'
-import OAuthClientSettings from '../authorize/oauth-client-settings'
+import { OAuthClientSettingsDialogContent } from '../authorize/oauth-client-settings'
 import OAuthVisibilityDialog from '../authorize/oauth-visibility-dialog'
 import ConnectionSelector from '../connections/connection-selector'
+import { useIsSavingOAuthClient } from '../hooks/use-credential-saving'
 import { useOAuthClient } from '../hooks/use-oauth-client'
 import { CredentialTypeEnum } from '../types'
 import { useWorkspaceConnectionOperations } from './use-workspace-connection-operations'
@@ -70,12 +72,12 @@ const WorkspaceConnectionSelector = ({
         credentials.some(
           (credential) => credential.credential_type === CredentialTypeEnum.API_KEY,
         )),
-    onUpdate: invalidPluginCredentialInfo,
+    onUpdate: () => void invalidPluginCredentialInfo(),
   })
   const oauthClient = useOAuthClient(pluginPayload, active && !!canOAuth)
   const oauthSchema = oauthClient.query
-  const [oauthSettingsSession, setOauthSettingsSession] = useState(0)
-  const [oauthSettingsOpen, setOauthSettingsOpen] = useState(false)
+  const [oauthSettingsDialog] = useState(() => createDialogHandle())
+  const isSavingOAuthClient = useIsSavingOAuthClient(pluginPayload)
   const [visibilityOpen, setVisibilityOpen] = useState(false)
   const [visibility, setVisibility] = useState<CredentialPermission>(
     defaultVisibility ?? PermissionLevel.onlyMe,
@@ -132,7 +134,7 @@ const WorkspaceConnectionSelector = ({
     if (!credential) return t(($) => $['auth.unavailable'], { ns: 'plugin' })
     if (credential.not_allowed_to_use) return t(($) => $['auth.unavailable'], { ns: 'plugin' })
     if (credential.credential_type === CredentialTypeEnum.API_KEY) {
-      for (const field of operations.apiKey.schemas) {
+      for (const field of operations.apiKeySchema) {
         if (field.type !== FormTypeEnum.secretInput) continue
         const value = credential.credentials?.[field.name]
         // Only show a schema-identified, already-masked value; never reveal raw credentials.
@@ -144,8 +146,7 @@ const WorkspaceConnectionSelector = ({
   }
   const openOAuthSettings = () => {
     if (!canManageCredential || notAllowCustomCredential) return
-    setOauthSettingsSession((session) => session + 1)
-    setOauthSettingsOpen(true)
+    oauthSettingsDialog.open(null)
   }
   const startOAuth = () => {
     if (!canManageCredential || notAllowCustomCredential || oauthSchema.isPending) return
@@ -197,7 +198,7 @@ const WorkspaceConnectionSelector = ({
           oauthDisabled: !canManageCredential || oauthSchema.isPending || oauthSchema.isError,
           pluginPayload,
           emptyState: 'picker',
-          apiKey: { ...operations.apiKey, defaultVisibility },
+          defaultVisibility,
           connectionActions: operations.connectionActions,
           providerName,
           subtitle,
@@ -205,18 +206,29 @@ const WorkspaceConnectionSelector = ({
             if (!canUseCredential) return
             onAuthorizationItemClick(credential.id)
           },
-          onCreated: (id) => {
-            if (canUseCredential) onAuthorizationItemClick(id)
+          onCreated: async (id) => {
+            try {
+              await invalidPluginCredentialInfo({ throwOnError: true })
+            } catch {
+              // Creation succeeded. Keep the selection and let the list show its refresh error.
+              return
+            }
+            if (id && canUseCredential) onAuthorizationItemClick(id)
           },
           addOAuth: startOAuth,
           openOAuthClientSettings: openOAuthSettings,
         }}
       />
-      {oauthSettingsSession > 0 && (
-        <OAuthClientSettings
-          key={oauthSettingsSession}
-          open={oauthSettingsOpen}
-          onOpenChange={setOauthSettingsOpen}
+      <Dialog
+        handle={oauthSettingsDialog}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!open && isSavingOAuthClient && details.reason !== 'imperative-action')
+            details.cancel()
+        }}
+      >
+        <OAuthClientSettingsDialogContent
+          onClose={() => oauthSettingsDialog.close()}
           pluginPayload={pluginPayload}
           schemas={oauthClient.schemas}
           redirectUri={oauthClient.redirectUri}
@@ -233,7 +245,7 @@ const WorkspaceConnectionSelector = ({
             setVisibilityOpen(true)
           }}
         />
-      )}
+      </Dialog>
       <OAuthVisibilityDialog
         open={visibilityOpen}
         onOpenChange={setVisibilityOpen}

@@ -1,4 +1,3 @@
-'use client'
 import type { ToolWithProvider } from '@/app/components/workflow/types'
 import { Separator } from '@langgenius/dify-ui/separator'
 import PluginAuthInAgent from '@/app/components/plugins/plugin-auth/plugin-auth-in-agent'

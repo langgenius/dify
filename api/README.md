@@ -116,6 +116,15 @@ do not change access to the current publication.
 Execution also checks the selected workflow version, including explicit historical
 versions and graphs reloaded by queued or resumed tasks. These paths cannot bypass
 the restriction by selecting a different publication after app-level admission.
+An empty or malformed published graph blocks EndUser admission because the
+Service API cannot determine the workflow's authentication requirements.
+
+Service API audio requests validate input before provisioning an EndUser.
+For speech synthesis, omit `user` when no identifier is available. A supplied
+`user` must be a string. Supply nonblank `text` or a valid `message_id` UUID.
+An empty UUID string is invalid even with text. A voice selection cannot enable
+disabled speech synthesis. For transcription, missing, unsupported or oversized
+uploads return the upload error before the speech feature check.
 
 The [API schema guide](controllers/API_SCHEMA_GUIDE.md) owns schema changes and verification. Generate the OpenAPI specifications and TypeScript/Zod contracts through the workspace script:
 

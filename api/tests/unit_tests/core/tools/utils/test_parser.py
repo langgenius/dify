@@ -1,5 +1,5 @@
 from json.decoder import JSONDecodeError
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 from unittest.mock import patch
 
 import httpx
@@ -459,13 +459,24 @@ def test_auto_parse_openapi_swagger_then_plugin() -> None:
     assert schema_type == ApiProviderSchemaType.OPENAI_PLUGIN
 
 
-def _minimal_openapi(servers: list[dict[str, Any]]) -> dict[str, Any]:
+class _ServerVariable(TypedDict):
+    default: str
+    enum: NotRequired[list[str]]
+
+
+class _Server(TypedDict):
+    url: str
+    env: NotRequired[str]
+    variables: NotRequired[dict[str, _ServerVariable]]
+
+
+def _minimal_openapi(servers: list[_Server], path: str) -> dict[str, Any]:
     return {
         "openapi": "3.0.0",
         "info": {"title": "Simple API", "version": "1.0.0"},
         "servers": servers,
         "paths": {
-            "/": {
+            path: {
                 "get": {
                     "summary": "Root endpoint",
                     "responses": {"200": {"description": "Successful response"}},
@@ -475,30 +486,78 @@ def _minimal_openapi(servers: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def test_parse_openapi_to_tool_bundle_request_env_without_env_key(app: Flask) -> None:
-    # A standard OpenAPI schema has no "env" key on its servers. When the
-    # X-Request-Env header is present, parsing must fall back to the first
-    # server URL instead of raising KeyError.
-    openapi = _minimal_openapi([{"url": "http://localhost:3000"}])
-    with app.test_request_context(headers={"X-Request-Env": "prod"}):
-        tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+@pytest.mark.parametrize(
+    ("servers", "path", "headers", "expected_url"),
+    [
+        # A standard OpenAPI schema has no "env" key on its servers. When the
+        # X-Request-Env header is present, parsing must fall back to the first
+        # server URL instead of raising KeyError.
+        pytest.param(
+            [{"url": "http://localhost:3000"}],
+            "/",
+            {"X-Request-Env": "prod"},
+            "http://localhost:3000/",
+            id="request-env-without-env-key",
+        ),
+        pytest.param(
+            [{"url": "http://localhost:3000", "env": "dev"}, {"url": "http://prod.example.com", "env": "prod"}],
+            "/",
+            {"X-Request-Env": "prod"},
+            "http://prod.example.com/",
+            id="request-env-matches-env-key",
+        ),
+        pytest.param(
+            [{"url": "https://api.example.com/v1/"}],
+            "/items",
+            dict[str, str](),
+            "https://api.example.com/v1/items",
+            id="trailing-slash-is-not-doubled",
+        ),
+        pytest.param(
+            [{"url": "https://api.example.com/v1"}],
+            "/items",
+            dict[str, str](),
+            "https://api.example.com/v1/items",
+            id="no-trailing-slash",
+        ),
+        pytest.param(
+            [
+                {
+                    "url": "https://{region}.api.example.com/{version}",
+                    "variables": {
+                        "region": {"default": "eu"},
+                        "version": {"default": "v2", "enum": ["v1", "v2"]},
+                    },
+                }
+            ],
+            "/",
+            dict[str, str](),
+            "https://eu.api.example.com/v2/",
+            id="server-variables-use-defaults",
+        ),
+        pytest.param(
+            [
+                {"url": "http://localhost:3000", "env": "dev"},
+                {
+                    "url": "https://{tenant}.example.com",
+                    "env": "prod",
+                    "variables": {"tenant": {"default": "acme"}},
+                },
+            ],
+            "/",
+            {"X-Request-Env": "prod"},
+            "https://acme.example.com/",
+            id="variables-of-the-request-env-server",
+        ),
+    ],
+)
+def test_parse_openapi_to_tool_bundle_server_url(
+    app: Flask, servers: list[_Server], path: str, headers: dict[str, str], expected_url: str
+) -> None:
+    with app.test_request_context(headers=headers):
+        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(_minimal_openapi(servers, path))
 
-    assert len(tool_bundles) == 1
-    assert tool_bundles[0].server_url == "http://localhost:3000/"
-
-
-def test_parse_openapi_to_tool_bundle_request_env_matches_env_key(app: Flask) -> None:
-    openapi = _minimal_openapi(
-        [
-            {"url": "http://localhost:3000", "env": "dev"},
-            {"url": "http://prod.example.com", "env": "prod"},
-        ]
-    )
-    with app.test_request_context(headers={"X-Request-Env": "prod"}):
-        tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
-
-    assert len(tool_bundles) == 1
-    assert tool_bundles[0].server_url == "http://prod.example.com/"
+    assert [bundle.server_url for bundle in bundles] == [expected_url]
 
 
 def test_openapi_31_nullable_union_parameter_type_is_parsed() -> None:
@@ -515,75 +574,6 @@ def test_openapi_31_union_with_only_null_returns_none() -> None:
     parameter = {"name": "value", "schema": {"type": ["null"]}}
 
     assert ApiBasedToolSchemaParser._get_tool_parameter_type(parameter) is None
-
-
-def test_parse_openapi_to_tool_bundle_avoids_double_slash_in_server_url(app: Flask) -> None:
-    openapi = {
-        "openapi": "3.0.0",
-        "info": {"title": "API", "version": "1.0.0"},
-        "servers": [{"url": "https://api.example.com/v1/"}],
-        "paths": {"/items": {"get": {"summary": "List items", "responses": {"200": {"description": "OK"}}}}},
-    }
-
-    with app.test_request_context():
-        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
-
-    assert len(bundles) == 1
-    assert bundles[0].server_url == "https://api.example.com/v1/items"
-
-
-def test_parse_openapi_to_tool_bundle_keeps_server_url_without_trailing_slash(app: Flask) -> None:
-    openapi = {
-        "openapi": "3.0.0",
-        "info": {"title": "API", "version": "1.0.0"},
-        "servers": [{"url": "https://api.example.com/v1"}],
-        "paths": {"/items": {"get": {"summary": "List items", "responses": {"200": {"description": "OK"}}}}},
-    }
-
-    with app.test_request_context():
-        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
-
-    assert len(bundles) == 1
-    assert bundles[0].server_url == "https://api.example.com/v1/items"
-
-
-def test_parse_openapi_to_tool_bundle_fills_server_variables_with_defaults(app: Flask) -> None:
-    openapi = _minimal_openapi(
-        [
-            {
-                "url": "https://{region}.api.example.com/{version}",
-                "variables": {
-                    "region": {"default": "eu"},
-                    "version": {"default": "v2", "enum": ["v1", "v2"]},
-                },
-            }
-        ]
-    )
-
-    with app.test_request_context():
-        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
-
-    assert len(bundles) == 1
-    assert bundles[0].server_url == "https://eu.api.example.com/v2/"
-
-
-def test_parse_openapi_to_tool_bundle_fills_variables_of_the_request_env_server(app: Flask) -> None:
-    openapi = _minimal_openapi(
-        [
-            {"url": "http://localhost:3000", "env": "dev"},
-            {
-                "url": "https://{tenant}.example.com",
-                "env": "prod",
-                "variables": {"tenant": {"default": "acme"}},
-            },
-        ]
-    )
-
-    with app.test_request_context(headers={"X-Request-Env": "prod"}):
-        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
-
-    assert len(bundles) == 1
-    assert bundles[0].server_url == "https://acme.example.com/"
 
 
 def test_auto_parse_swagger_2_uses_host_base_path_and_schemes() -> None:

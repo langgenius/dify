@@ -257,58 +257,45 @@ def test_publish_validation_rejects_non_upstream_previous_output_ref(sqlite_sess
         )
 
 
-def test_draft_validation_allows_unbound_agent_node(sqlite_session: Session) -> None:
-    WorkflowAgentNodeValidator.validate_draft_workflow(
-        session=sqlite_session,
-        workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
-    )
-
-
-def test_draft_validation_allows_missing_previous_node(sqlite_session: Session) -> None:
-    node_job = WorkflowNodeJobConfig.model_validate(
-        {"previous_node_output_refs": [{"node_id": "missing-node", "output": "text"}]}
-    )
-    _persist_validation_scope(sqlite_session, node_job=node_job)
-
-    WorkflowAgentNodeValidator.validate_draft_workflow(
-        session=sqlite_session,
-        workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
-    )
-
-
-def test_draft_validation_allows_non_upstream_previous_output_ref(sqlite_session: Session) -> None:
-    node_job = WorkflowNodeJobConfig.model_validate(
-        {"previous_node_output_refs": [{"node_id": "later-node", "output": "text"}]}
-    )
-    _persist_validation_scope(sqlite_session, node_job=node_job)
-
-    WorkflowAgentNodeValidator.validate_draft_workflow(
-        session=sqlite_session,
-        workflow=_workflow(
-            _graph(
-                [
-                    {"source": "start", "target": "agent-node"},
-                    {"source": "agent-node", "target": "later-node"},
-                ]
-            )
+@pytest.mark.parametrize(
+    ("case", "edges"),
+    [
+        pytest.param("unbound", [{"source": "start", "target": "agent-node"}], id="unbound-agent-node"),
+        pytest.param("missing-prev", [{"source": "start", "target": "agent-node"}], id="missing-previous-node"),
+        pytest.param(
+            "non-upstream",
+            [{"source": "start", "target": "agent-node"}, {"source": "agent-node", "target": "later-node"}],
+            id="non-upstream-previous-output-ref",
         ),
-    )
-
-
-def test_draft_validation_allows_missing_agent_soul_model(sqlite_session: Session) -> None:
-    node_job = WorkflowNodeJobConfig.model_validate({})
-    snapshot = AgentConfigSnapshot(
-        id="snapshot-1",
-        tenant_id="tenant-1",
-        agent_id="agent-1",
-        version=1,
-        config_snapshot=AgentSoulConfig(),
-    )
-    _persist_validation_scope(sqlite_session, node_job=node_job, snapshot=snapshot)
+        pytest.param("missing-model", [{"source": "start", "target": "agent-node"}], id="missing-agent-soul-model"),
+    ],
+)
+def test_draft_validation_allows_incomplete_configurations(
+    sqlite_session: Session, case: str, edges: list[WorkflowGraphEdge]
+) -> None:
+    if case == "missing-prev":
+        node_job = WorkflowNodeJobConfig.model_validate(
+            {"previous_node_output_refs": [{"node_id": "missing-node", "output": "text"}]}
+        )
+        _persist_validation_scope(sqlite_session, node_job=node_job)
+    elif case == "non-upstream":
+        node_job = WorkflowNodeJobConfig.model_validate(
+            {"previous_node_output_refs": [{"node_id": "later-node", "output": "text"}]}
+        )
+        _persist_validation_scope(sqlite_session, node_job=node_job)
+    elif case == "missing-model":
+        snapshot = AgentConfigSnapshot(
+            id="snapshot-1",
+            tenant_id="tenant-1",
+            agent_id="agent-1",
+            version=1,
+            config_snapshot=AgentSoulConfig(),
+        )
+        _persist_validation_scope(sqlite_session, node_job=WorkflowNodeJobConfig.model_validate({}), snapshot=snapshot)
 
     WorkflowAgentNodeValidator.validate_draft_workflow(
         session=sqlite_session,
-        workflow=_workflow(_graph([{"source": "start", "target": "agent-node"}])),
+        workflow=_workflow(_graph(edges)),
     )
 
 
@@ -702,17 +689,19 @@ def test_publish_validation_rejects_missing_or_out_of_scope_knowledge_datasets(
     assert lookups == [([dataset_id], "tenant-1")]
 
 
-def test_publish_validation_accepts_tool_node_agentic_manual_mode(unbound_session: Session) -> None:
+@pytest.mark.parametrize(
+    "agentic_mode",
+    [
+        pytest.param({"state": "manual"}, id="manual-mode"),
+        pytest.param({"state": "agentic", "parameter_draft": {"query": "x"}}, id="agentic-parameter-draft"),
+    ],
+)
+def test_publish_validation_accepts_valid_tool_node_agentic_config(
+    unbound_session: Session, agentic_mode: dict[str, JsonValue]
+) -> None:
     WorkflowAgentNodeValidator.validate_published_workflow(
         session=unbound_session,
-        workflow=_workflow(_tool_graph({"agentic_mode": {"state": "manual"}})),
-    )
-
-
-def test_publish_validation_accepts_tool_node_agentic_parameter_draft(unbound_session: Session) -> None:
-    WorkflowAgentNodeValidator.validate_published_workflow(
-        session=unbound_session,
-        workflow=_workflow(_tool_graph({"agentic_mode": {"state": "agentic", "parameter_draft": {"query": "x"}}})),
+        workflow=_workflow(_tool_graph({"agentic_mode": agentic_mode})),
     )
 
 

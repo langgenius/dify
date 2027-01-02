@@ -1,7 +1,7 @@
 {
   "allExternalTip": "When using external knowledge only, the user can choose whether to enable the Rerank model. If not enabled, retrieved chunks will be sorted based on scores. When the retrieval strategies of different knowledge bases are inconsistent, it will be inaccurate.",
   "allKnowledge": "All Knowledge",
-  "allKnowledgeDescription": "Select to display all knowledge in this workspace. Only the Workspace Owner can manage all knowledge.",
+  "allKnowledgeDescription": "Select to show all knowledge bases in this workspace. Management actions depend on your access to each knowledge base.",
   "appCount": " linked apps",
   "batchAction.archive": "Archive",
   "batchAction.cancel": "Cancel",
@@ -76,7 +76,7 @@
   "firstEmpty.connectDescription": "Already have a knowledge base? Connect it via API without migrating data.",
   "firstEmpty.createDescription": "Upload documents and let Dify handle the rest. The fastest way to get started.",
   "firstEmpty.createTitle": "Create a ready-to-use knowledge base",
-  "firstEmpty.noCreatePermission": "No accessible knowledge bases.\nContact the resource maintainer or your Workspace Owner to request access.",
+  "firstEmpty.noCreatePermission": "No knowledge bases are available to you.\nRequest access from the person who manages the knowledge base you need.",
   "firstEmpty.or": "Or",
   "firstEmpty.pipelineDescription": "Build a custom data processing workflow with flexible nodes and steps.",
   "firstEmpty.pipelineTitle": "Build a custom knowledge base",

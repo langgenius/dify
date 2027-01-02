@@ -1,5 +1,3 @@
-'use client'
-
 import type { FileEntity, FilePreviewKind } from './types'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -10,16 +8,14 @@ import {
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import dynamic from 'next/dynamic'
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { useObjectUrl } from '@/hooks/use-object-url'
 
-const PdfPreview = dynamic(() => import('./pdf-preview').then((module) => module.PdfPreview), {
-  ssr: false,
-  loading: () => <LoadingPlaceholder className="h-64" />,
-})
+const PdfPreview = lazy(() =>
+  import('./pdf-preview').then((module) => ({ default: module.PdfPreview })),
+)
 
 type FilePreviewContentProps = {
   file: FileEntity
@@ -40,12 +36,12 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
 
   return (
     <>
-      <DialogBackdrop className="bg-transparent" />
+      <DialogBackdrop forceRender className="bg-black/80" />
       <DialogPopup
         ref={popupRef}
         initialFocus={closeRef}
         className={cn(
-          'fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden bg-black/80 p-8',
+          'fixed inset-0 flex h-dvh w-screen items-center justify-center overflow-hidden p-8',
           kind === 'pdf' && 'max-sm:p-0',
         )}
       >
@@ -62,7 +58,11 @@ function FilePreviewPopup({ file, kind }: FilePreviewContentProps) {
             <track kind="captions" />
           </video>
         )}
-        {url && kind === 'pdf' && <PdfPreview url={url} popupRef={popupRef} />}
+        {url && kind === 'pdf' && (
+          <Suspense fallback={<LoadingPlaceholder className="h-64" />}>
+            <PdfPreview url={url} popupRef={popupRef} />
+          </Suspense>
+        )}
         <DialogClose
           render={
             <IconButton

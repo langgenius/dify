@@ -12,11 +12,30 @@ import {
 export function NumberFieldSizesDemo() {
   return (
     <div className="grid w-full max-w-80 gap-3">
+      <Field name="retries">
+        <div className="flex items-baseline justify-between gap-2">
+          <FieldLabel>Retries</FieldLabel>
+          <span aria-hidden="true" className="system-xs-regular text-text-tertiary">
+            sm
+          </span>
+        </div>
+        <NumberField defaultValue={3} min={0} max={10} smallStep={1}>
+          <NumberFieldGroup size="sm">
+            <NumberFieldInput placeholder="e.g. 3" />
+            <NumberFieldUnit>times</NumberFieldUnit>
+            <NumberFieldControls>
+              <NumberFieldIncrement />
+              <NumberFieldDecrement />
+            </NumberFieldControls>
+          </NumberFieldGroup>
+        </NumberField>
+        <FieldDescription>From 0 to 10 times.</FieldDescription>
+      </Field>
       <Field name="timeout">
         <div className="flex items-baseline justify-between gap-2">
           <FieldLabel>Request timeout</FieldLabel>
           <span aria-hidden="true" className="system-xs-regular text-text-tertiary">
-            medium
+            md
           </span>
         </div>
         <NumberField defaultValue={30} min={1} max={600} smallStep={1}>
@@ -35,16 +54,16 @@ export function NumberFieldSizesDemo() {
         <div className="flex items-baseline justify-between gap-2">
           <FieldLabel>Max tokens</FieldLabel>
           <span aria-hidden="true" className="system-xs-regular text-text-tertiary">
-            large
+            lg
           </span>
         </div>
         <NumberField defaultValue={512} min={1} max={4096} step={32} smallStep={32}>
-          <NumberFieldGroup size="large">
-            <NumberFieldInput size="large" placeholder="e.g. 512" />
-            <NumberFieldUnit size="large">tokens</NumberFieldUnit>
+          <NumberFieldGroup size="lg">
+            <NumberFieldInput placeholder="e.g. 512" />
+            <NumberFieldUnit>tokens</NumberFieldUnit>
             <NumberFieldControls>
-              <NumberFieldIncrement size="large" />
-              <NumberFieldDecrement size="large" />
+              <NumberFieldIncrement />
+              <NumberFieldDecrement />
             </NumberFieldControls>
           </NumberFieldGroup>
         </NumberField>

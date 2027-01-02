@@ -1,13 +1,11 @@
 import { act, waitFor } from '@testing-library/react'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { useInputVariables } from '../hooks'
 
 const { getParams } = vi.hoisted(() => ({ getParams: vi.fn() }))
 vi.mock('@/context/dataset-detail', () => ({
-  useDatasetDetailContextWithSelector: (
-    selector: (state: { dataset: { pipeline_id: string } }) => unknown,
-  ) => selector({ dataset: { pipeline_id: 'pipeline-1' } }),
+  useDatasetDetailContext: () => ({ dataset: { pipeline_id: 'pipeline-1' } }),
 }))
 vi.mock('@/service/console', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/service/console')>()

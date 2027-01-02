@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { createStore } from 'jotai'
 import { describe, expect, it } from 'vite-plus/test'
 import { defaultAgentSoulConfigFormState } from '../../form-state'

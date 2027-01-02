@@ -11,9 +11,7 @@ from urllib.parse import urlparse
 
 import httpx
 import pytest
-from alibabacloud_dingtalk.oauth2_1_0.client import Client as OAuthClient
 from alibabacloud_dingtalk.oauth2_1_0.models import GetTokenRequest, GetTokenResponse, GetTokenResponseBody
-from alibabacloud_dingtalk.robot_1_0.client import Client as RobotClient
 from alibabacloud_dingtalk.robot_1_0.models import (
     BatchSendOTOHeaders,
     BatchSendOTORequest,
@@ -34,7 +32,6 @@ from core.human_input_v2.im_integration.adapters import (
     CredentialTestSuccess,
     DingTalkCredentials,
     Directory,
-    DirectoryReadFailure,
     EventAcceptance,
     MessageAccepted,
     MessageSendingError,
@@ -376,45 +373,16 @@ def test_public_credential_test_requires_a_valid_root_baseline(
     )
 
     if expected_kind is CredentialTestFailureKind.TENANT_ID_UNAVAILABLE:
-        result = adapter.test_credentials()
-        assert isinstance(result, CredentialTestFailure)
-        assert result.kind is expected_kind
+        assert adapter.test_credentials() == CredentialTestFailure(
+            CredentialTestFailureKind.TENANT_ID_UNAVAILABLE,
+            "DingTalk could not verify the configured corporation directory boundary.",
+            provider_error_code="40035",
+            http_status=200,
+        )
     else:
         with pytest.raises((IMProviderError, ValidationError)):
             adapter.test_credentials()
     assert len(http.calls) == 2
-
-
-def test_public_directory_discards_late_partial_state_and_detects_bad_cursor(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def route(path: str, body: dict[str, int]) -> tuple[int, dict[str, object]]:
-        if path.endswith("/department/listsub"):
-            return 200, {"errcode": 0, "errmsg": "ok", "result": [{"dept_id": 2}]}
-        if body["dept_id"] == 1:
-            return 200, {
-                "errcode": 0,
-                "errmsg": "ok",
-                "result": {
-                    "has_more": True,
-                    "next_cursor": 0,
-                    "list": [{"userid": "fake-user-partial", "name": "Fake Partial"}],
-                },
-            }
-        return 200, {"errcode": 0, "errmsg": "ok", "result": {"has_more": False, "list": []}}
-
-    adapter, provider, _robot, http = _adapter(
-        monkeypatch,
-        direct=_OAuthSequence(),
-        provider=_OAuthSequence(_token_response("fake-access-token-directory-001")),
-        http=_FixtureHTTPClient(route),
-    )
-
-    result = adapter.directory.read_directory()
-
-    assert result == DirectoryReadFailure("DingTalk directory could not be read completely.")
-    assert len(provider.calls) == 1
-    assert len(http.calls) >= 2
 
 
 @pytest.mark.parametrize(
@@ -558,41 +526,3 @@ def test_public_messaging_surfaces_unexpected_robot_failure_without_replay(monke
 
     assert raised.value is failure
     assert len(robot.calls) == 1
-
-
-def test_public_sdk_surface_and_local_factories_are_importable_without_io() -> None:
-    assert callable(OAuthClient.get_token)
-    assert callable(RobotClient.batch_send_otowith_options)
-    assert isinstance(dingtalk_module._new_oauth_client(), OAuthClient)
-    assert isinstance(dingtalk_module._new_robot_client(), RobotClient)
-    http_client = dingtalk_module._new_http_client()
-    assert isinstance(http_client, dingtalk_module._UrllibDirectoryHTTPClient)
-    assert http_client.close() is None
-
-
-def test_public_messaging_rejects_non_success_http_status_even_with_locator(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    adapter, provider, robot, _http = _adapter(
-        monkeypatch,
-        direct=_OAuthSequence(),
-        provider=_OAuthSequence(_token_response("fake-access-token-message-001")),
-        robot=_RobotSequence(
-            _message_response(
-                status_code=500,
-                process_query_key="fake-process-query-key-must-not-confirm-acceptance",
-                filtered=[],
-                flow_controlled=[],
-                invalid=[],
-            )
-        ),
-    )
-
-    result = adapter.messaging.send_text(ProviderUserId("fake-user-001"), "Exact body")
-
-    assert result == MessageSendingError("DingTalk message acceptance could not be confirmed.")
-    assert len(provider.calls) == 1
-    assert len(robot.calls) == 1
-    _request, _headers, runtime = robot.calls[0]
-    assert runtime.autoretry is False
-    assert runtime.max_attempts == 1

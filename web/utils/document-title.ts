@@ -11,3 +11,17 @@ export const getApplicationTitle = (
 
 export const formatDocumentTitle = (title: string, applicationTitle: string) =>
   title ? `${title} - ${applicationTitle}` : applicationTitle
+
+let activeClientDocumentTitleCount = 0
+
+export const registerActiveClientDocumentTitle = () => {
+  activeClientDocumentTitleCount += 1
+  let active = true
+  return () => {
+    if (!active) return
+    active = false
+    activeClientDocumentTitleCount = Math.max(0, activeClientDocumentTitleCount - 1)
+  }
+}
+
+export const hasActiveClientDocumentTitle = () => activeClientDocumentTitleCount > 0

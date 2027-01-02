@@ -8,7 +8,7 @@ import {
 } from '@/app/components/workflow/editor-resource/state'
 import { useStore as useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useWorkflow } from '../../../hooks/use-workflow'
+import { useWorkflowGraph } from '../../../hooks/use-workflow'
 import { useWorkflowVariables } from '../../../hooks/use-workflow-variables'
 import { inputVarTypeToVarType } from '../../data-source/utils'
 import { appendSnippetInputFieldVars, filterSnippetSystemVars } from './snippet-input-field-vars'
@@ -32,7 +32,8 @@ const useAvailableVarList = (
 ) => {
   const { t } = useTranslation(['snippet'])
   const snippetInputFields = useSnippetDraftStore((s) => s.inputFields)
-  const { getTreeLeafNodes, getNodeById, getBeforeNodesInSameBranchIncludeParent } = useWorkflow()
+  const { getTreeLeafNodes, getNodeById, getBeforeNodesInSameBranchIncludeParent } =
+    useWorkflowGraph()
   const { getNodeAvailableVars } = useWorkflowVariables()
   const isChatflow = useAtomValue(isChatflowAtom)
   const isSnippetFlow = useAtomValue(editorResourceKindAtom) === 'snippet'

@@ -1,10 +1,8 @@
 import type { FileEntity } from '../types'
-import type { ImageInfo } from '@/app/components/datasets/common/image-previewer'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop } from '@langgenius/dify-ui/file-drop'
-import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ImagePreviewer from '@/app/components/datasets/common/image-previewer'
+import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
 import { ACCEPT_TYPES } from '../constants'
 import { useUpload } from '../hooks/use-upload'
 import { FileContextProvider } from '../provider'
@@ -28,29 +26,7 @@ const ImageUploaderInRetrievalTesting = ({
 }: ImageUploaderInRetrievalTestingProps) => {
   const { t } = useTranslation(['datasetHitTesting'])
   const files = useFileStoreWithSelector((s) => s.files)
-  const [previewIndex, setPreviewIndex] = useState(0)
-  const [previewImages, setPreviewImages] = useState<ImageInfo[]>([])
   const { handleFilesSelect, handleRemoveFile, handleReUploadFile } = useUpload()
-
-  const handleImagePreview = useCallback(
-    (fileId: string) => {
-      const index = files.findIndex((item) => item.id === fileId)
-      if (index === -1) return
-      setPreviewIndex(index)
-      setPreviewImages(
-        files.map((item) => ({
-          url: item.base64Url || item.sourceUrl || '',
-          name: item.name,
-          size: item.size,
-        })),
-      )
-    },
-    [files],
-  )
-
-  const handleClosePreview = useCallback(() => {
-    setPreviewImages([])
-  }, [])
 
   return (
     <FileDrop
@@ -67,18 +43,27 @@ const ImageUploaderInRetrievalTesting = ({
       </div>
       {textArea}
       {showUploader && !!files.length && (
-        <div className="flex flex-wrap gap-1 bg-background-default px-4 py-2">
-          {files.map((file) => (
-            <ImageItem
-              key={file.id}
-              file={file}
-              showDeleteAction
-              onRemove={handleRemoveFile}
-              onReUpload={handleReUploadFile}
-              onPreview={handleImagePreview}
-            />
-          ))}
-        </div>
+        <Lightbox
+          items={files.map((file) => ({
+            value: file.id,
+            src: file.base64Url || file.sourceUrl || '',
+            name: file.name,
+            size: file.size,
+          }))}
+        >
+          <div className="flex flex-wrap gap-1 bg-background-default px-4 py-2">
+            {files.map((file) => (
+              <ImageItem
+                key={file.id}
+                file={file}
+                showDeleteAction
+                onRemove={handleRemoveFile}
+                onReUpload={handleReUploadFile}
+              />
+            ))}
+          </div>
+          <LightboxContent />
+        </Lightbox>
       )}
       <div
         className={cn(
@@ -90,12 +75,6 @@ const ImageUploaderInRetrievalTesting = ({
         {showUploader && <ImageInput />}
         {actionButton}
       </div>
-      <ImagePreviewer
-        open={previewImages.length > 0}
-        images={previewImages}
-        initialIndex={previewIndex}
-        onClose={handleClosePreview}
-      />
     </FileDrop>
   )
 }

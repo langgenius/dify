@@ -11,6 +11,7 @@ export const DELETE_WORKFLOW_VARIABLE_BLOCK_COMMAND = createCommand<void>(
 export type UpdateWorkflowNodesMapPayload = {
   workflowNodesMap: NonNullable<WorkflowVariableBlockType['workflowNodesMap']>
   availableVariables: NonNullable<WorkflowVariableBlockType['variables']>
+  getVarType?: WorkflowVariableBlockType['getVarType']
 }
 export const UPDATE_WORKFLOW_NODES_MAP = createCommand<UpdateWorkflowNodesMapPayload>(
   'UPDATE_WORKFLOW_NODES_MAP',

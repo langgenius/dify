@@ -20,7 +20,6 @@
   "authorize.ssoSubtitle": "difyctl 正在通过 SSO 请求访问权限。如果您不是从终端发起此操作，请关闭此标签页。",
   "authorize.title": "授权 difyctl",
   "authorize.viaSSO": "通过 SSO",
-  "authorize.workspace": "工作空间：",
   "chooser.signInAccount": "使用 Dify 账户登录",
   "chooser.signInSSO": "使用 SSO 登录",
   "chooser.subtitle": "验证码 <codeTag>{{code}}</codeTag> 有效。请选择登录方式。",

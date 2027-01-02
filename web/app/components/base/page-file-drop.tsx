@@ -1,5 +1,3 @@
-'use client'
-
 import type { FileDropProps } from '@langgenius/dify-ui/file-drop'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop } from '@langgenius/dify-ui/file-drop'

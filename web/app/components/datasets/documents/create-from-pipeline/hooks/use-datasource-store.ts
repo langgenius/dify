@@ -1,5 +1,3 @@
-import type { DataSourceNotionPageMap, DataSourceNotionWorkspace } from '@/models/common'
-import { useCallback, useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { CrawlStep } from '@/models/datasets'
 import { useDataSourceStore, useDataSourceStoreWithSelector } from '../data-source/store'
@@ -16,15 +14,12 @@ export const useLocalFile = () => {
   )
   const dataSourceStore = useDataSourceStore()
 
-  const allFileLoaded = useMemo(
-    () => localFileList.length > 0 && localFileList.every((file) => file.file.id),
-    [localFileList],
-  )
+  const allFileLoaded = localFileList.length > 0 && localFileList.every((file) => file.file.id)
 
-  const hidePreviewLocalFile = useCallback(() => {
+  const hidePreviewLocalFile = () => {
     const { setCurrentLocalFile } = dataSourceStore.getState()
     setCurrentLocalFile(undefined)
-  }, [dataSourceStore])
+  }
 
   return {
     localFileList,
@@ -38,59 +33,31 @@ export const useLocalFile = () => {
  * Hook for online document datasource store operations
  */
 export const useOnlineDocument = () => {
-  const { documentsData, onlineDocuments, currentDocument } = useDataSourceStoreWithSelector(
+  const { onlineDocuments, currentDocument } = useDataSourceStoreWithSelector(
     useShallow((state) => ({
-      documentsData: state.documentsData,
       onlineDocuments: state.onlineDocuments,
       currentDocument: state.currentDocument,
     })),
   )
   const dataSourceStore = useDataSourceStore()
 
-  const currentWorkspace = documentsData[0]
-
-  const PagesMapAndSelectedPagesId: DataSourceNotionPageMap = useMemo(() => {
-    const pagesMap = (documentsData || []).reduce(
-      (prev: DataSourceNotionPageMap, next: DataSourceNotionWorkspace) => {
-        next.pages.forEach((page) => {
-          prev[page.page_id] = {
-            ...page,
-            workspace_id: next.workspace_id,
-          }
-        })
-
-        return prev
-      },
-      {},
-    )
-    return pagesMap
-  }, [documentsData])
-
-  const hidePreviewOnlineDocument = useCallback(() => {
+  const hidePreviewOnlineDocument = () => {
     const { setCurrentDocument } = dataSourceStore.getState()
     setCurrentDocument(undefined)
-  }, [dataSourceStore])
+  }
 
-  const clearOnlineDocumentData = useCallback(() => {
-    const {
-      setDocumentsData,
-      setSearchValue,
-      setSelectedPagesId,
-      setOnlineDocuments,
-      setCurrentDocument,
-    } = dataSourceStore.getState()
-    setDocumentsData([])
+  const clearOnlineDocumentData = () => {
+    const { setSearchValue, setSelectedPagesId, setOnlineDocuments, setCurrentDocument } =
+      dataSourceStore.getState()
     setSearchValue('')
     setSelectedPagesId(new Set())
     setOnlineDocuments([])
     setCurrentDocument(undefined)
-  }, [dataSourceStore])
+  }
 
   return {
-    currentWorkspace,
     onlineDocuments,
     currentDocument,
-    PagesMapAndSelectedPagesId,
     hidePreviewOnlineDocument,
     clearOnlineDocumentData,
   }
@@ -108,13 +75,13 @@ export const useWebsiteCrawl = () => {
   )
   const dataSourceStore = useDataSourceStore()
 
-  const hideWebsitePreview = useCallback(() => {
+  const hideWebsitePreview = () => {
     const { setCurrentWebsite, setPreviewIndex } = dataSourceStore.getState()
     setCurrentWebsite(undefined)
     setPreviewIndex(-1)
-  }, [dataSourceStore])
+  }
 
-  const clearWebsiteCrawlData = useCallback(() => {
+  const clearWebsiteCrawlData = () => {
     const { setStep, setCrawlResult, setWebsitePages, setPreviewIndex, setCurrentWebsite } =
       dataSourceStore.getState()
     setStep(CrawlStep.init)
@@ -122,7 +89,7 @@ export const useWebsiteCrawl = () => {
     setCurrentWebsite(undefined)
     setWebsitePages([])
     setPreviewIndex(-1)
-  }, [dataSourceStore])
+  }
 
   return {
     websitePages,
@@ -144,11 +111,11 @@ export const useOnlineDrive = () => {
   )
   const dataSourceStore = useDataSourceStore()
 
-  const selectedOnlineDriveFileList = useMemo(() => {
-    return selectedFileIds.map((id) => onlineDriveFileList.find((item) => item.id === id)!)
-  }, [onlineDriveFileList, selectedFileIds])
+  const selectedOnlineDriveFileList = selectedFileIds.map((id) =>
+    onlineDriveFileList.find((item) => item.id === id)!,
+  )
 
-  const clearOnlineDriveData = useCallback(() => {
+  const clearOnlineDriveData = () => {
     const { setOnlineDriveFileList, setBucket, setPrefix, setKeywords, setSelectedFileIds } =
       dataSourceStore.getState()
     setOnlineDriveFileList([])
@@ -156,7 +123,7 @@ export const useOnlineDrive = () => {
     setPrefix([])
     setKeywords('')
     setSelectedFileIds([])
-  }, [dataSourceStore])
+  }
 
   return {
     onlineDriveFileList,

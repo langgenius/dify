@@ -1,5 +1,6 @@
 @workflows @authenticated @core
 Feature: Published workflow version isolation
+  # spec: workflow-authoring/published-executions-remain-isolated-from-draft-edits-until-republished
   Scenario: Visitors receive draft changes only after the author publishes an update
     Given a template workflow returning "E2EPublishedResult" has been published
     When an anonymous visitor opens the Web App

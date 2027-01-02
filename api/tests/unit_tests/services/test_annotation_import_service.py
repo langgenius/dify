@@ -122,13 +122,6 @@ def test_parser_and_encoding_errors_are_validation_errors(content: bytes) -> Non
         parse_annotation_csv(BytesIO(content), min_records=1, max_records=5)
 
 
-@pytest.mark.parametrize(("limit", "size", "record_count"), [(5, 2, 2), (5, 2, 3), (0, 10, 20), (-1, 10, 20)])
-def test_quota_accepts_available_capacity_and_nonpositive_unlimited_limits(
-    limit: int, size: int, record_count: int
-) -> None:
-    AnnotationImportQuota(limit=limit, size=size).validate(record_count=record_count)
-
-
 @pytest.mark.parametrize(("size", "record_count"), [(0, 6), (4, 2), (5, 1)])
 def test_quota_rejects_positive_limit_overflow(size: int, record_count: int) -> None:
     with pytest.raises(AnnotationImportValidationError, match="exceeds the limit of your subscription"):

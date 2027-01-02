@@ -6,7 +6,11 @@ const CustomNode = (props: NodeProps) => {
   const nodeData = props.data
   const NodeComponent = NodeComponentMap[nodeData.type]
 
-  return <BaseNode {...props}>{NodeComponent && <NodeComponent />}</BaseNode>
+  return (
+    <BaseNode id={props.id} data={nodeData}>
+      {NodeComponent && <NodeComponent id={props.id} data={nodeData} />}
+    </BaseNode>
+  )
 }
 
 export default CustomNode

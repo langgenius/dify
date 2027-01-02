@@ -1,9 +1,7 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vite-plus/test'
-import {
-  getClientLoginFallback,
-  getServerLoginFallback,
-  resolveLoginRedirectTarget,
-} from '../login-redirect'
+import { getClientLoginFallback, resolveLoginRedirectTarget } from '../login-redirect'
 
 const currentOrigin = 'http://localhost:3000'
 
@@ -148,14 +146,5 @@ describe('login redirect fallbacks', () => {
       kind: 'internal',
       href: '/',
     })
-  })
-
-  it.each([
-    ['', '/'],
-    ['/', '/'],
-    ['/console', '/console/'],
-    ['/console/', '/console/'],
-  ])('should include basePath %s in the server deployment fallback', (basePath, href) => {
-    expect(getServerLoginFallback(basePath)).toEqual({ kind: 'internal', href })
   })
 })

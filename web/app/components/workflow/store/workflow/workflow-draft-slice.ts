@@ -2,7 +2,21 @@ import type { Viewport } from 'reactflow'
 import type { StateCreator } from 'zustand'
 import type { Edge, EnvironmentVariable, Node } from '@/app/components/workflow/types'
 import type { RAGPipelineVariables } from '@/models/pipeline'
-import { debounce } from 'es-toolkit/compat'
+import debounce from 'es-toolkit/compat/debounce'
+import { isAgentV2NodeData } from '../../nodes/agent-v2/types'
+import { isGraphNode } from '../../utils/published-workflow'
+
+// Persisted bindings can lag behind the canvas while draft saves are queued.
+// Composer saves separately refresh changes to an inline agent's snapshot.
+function getAgentBindings(nodes: unknown[]) {
+  const bindings: Record<string, string> = {}
+  for (const node of nodes) {
+    if (!isGraphNode(node) || !isAgentV2NodeData(node.data)) continue
+    const binding = node.data.agent_binding
+    if (binding?.agent_id) bindings[node.id] = `${binding.binding_type}:${binding.agent_id}`
+  }
+  return bindings
+}
 
 type DebouncedFunc = {
   (fn: () => void): void
@@ -23,6 +37,7 @@ export type WorkflowDraftSliceShape = {
   setBackupDraft: (backupDraft?: WorkflowDraftSliceShape['backupDraft']) => void
   debouncedSyncWorkflowDraft: DebouncedFunc
   syncWorkflowDraftHash: string
+  syncedAgentBindings: Record<string, string>
   syncWorkflowDraftIsEmpty: boolean | undefined
   setSyncWorkflowDraftHash: (hash: string, graph?: { nodes: unknown[]; edges: unknown[] }) => void
   isSyncingWorkflowDraft: boolean
@@ -48,10 +63,12 @@ export const createWorkflowDraftSlice: StateCreator<WorkflowDraftSliceShape> = (
     setBackupDraft: (backupDraft) => set(() => ({ backupDraft })),
     debouncedSyncWorkflowDraft: debouncedFn,
     syncWorkflowDraftHash: '',
+    syncedAgentBindings: {},
     syncWorkflowDraftIsEmpty: undefined,
     setSyncWorkflowDraftHash: (syncWorkflowDraftHash, graph) =>
       set(() => ({
         syncWorkflowDraftHash,
+        ...(graph && { syncedAgentBindings: getAgentBindings(graph.nodes) }),
         syncWorkflowDraftIsEmpty: graph
           ? graph.nodes.length === 0 && graph.edges.length === 0
           : undefined,

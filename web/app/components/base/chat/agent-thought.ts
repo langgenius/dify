@@ -31,6 +31,7 @@ export const toAgentThoughtItem = (thought: AgentThought, conversationId: string
   tool_activity: thought.tool_activity,
   message_id: thought.message_id,
   conversation_id: conversationId,
+  ...(thought.created_at != null ? { created_at: thought.created_at } : {}),
   observation: thought.observation ?? '',
   position: thought.position,
   files: thought.files,

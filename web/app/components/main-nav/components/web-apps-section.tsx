@@ -1,16 +1,14 @@
-'use client'
-
 import { useAtomValue } from 'jotai'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import { isInstalledAppPath } from '@/app/components/explore/installed-app/routes'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
-import { usePathname } from '@/next/navigation'
 import { hasPermission } from '@/utils/permission'
 import MainNavLink from './nav-link'
 
 const WebAppsSection = () => {
   const { t } = useTranslation(['navigation'])
-  const pathname = usePathname()
+  const { pathname } = useLocation()
   const workspacePermissionKeys = useAtomValue(workspacePermissionKeysAtom)
   if (!hasPermission(workspacePermissionKeys, 'app_library.access')) return null
 

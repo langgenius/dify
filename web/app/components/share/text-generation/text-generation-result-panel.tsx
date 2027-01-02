@@ -200,11 +200,7 @@ const TextGenerationResultPanel = ({
                 })}
               </AlertTitle>
               <AlertActions>
-                <Button
-                  size="small"
-                  disabled={!connectionsReady}
-                  onClick={handleRetryAllFailedTask}
-                >
+                <Button size="sm" disabled={!connectionsReady} onClick={handleRetryAllFailedTask}>
                   {t(($) => $['generation.batchFailed.retry'], { ns: 'share' })}
                 </Button>
               </AlertActions>

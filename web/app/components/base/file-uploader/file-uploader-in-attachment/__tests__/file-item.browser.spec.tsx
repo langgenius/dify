@@ -160,7 +160,7 @@ it.each([
     await expect.element(image).toBeVisible()
     await expect.poll(() => (image.element() as HTMLImageElement).naturalWidth).toBe(80)
     expect(open).not.toHaveBeenCalled()
-    await dialog.getByRole('button', { name: 'common.operation.cancel' }).click()
+    await dialog.getByRole('button', { name: 'common.operation.close' }).click()
     await expect.element(dialog).not.toBeInTheDocument()
     await expect.element(action('view', 'photo.svg')).toHaveFocus()
   },

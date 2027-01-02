@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { demoGraphBounds } from '../demo-graph'
 import { getDemoViewport } from '../demo-viewport'
 import { demoCommentPosition } from '../playback-script'

@@ -1,5 +1,3 @@
-'use client'
-
 import type { KnowledgeFsSpaceCreatePayload } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import type {
   DatasourceParameters,
@@ -13,8 +11,8 @@ import type { SourceEditValues } from './source-list-model'
 import type { CrawlPreviewPage, Source, SourceSyncPolicy } from './source-models'
 import { Button } from '@langgenius/dify-ui/button'
 import {
-  Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -131,43 +129,39 @@ function connectedDraftFromSource(source: Source): ConnectedSourceDraft | undefi
   }
 }
 
-export function SourceEditDialog({
+export function SourceEditDialogContent({
   controlSpaceId,
+  onClose,
   onEdit,
-  onOpenChange,
-  open,
   pending,
   source,
 }: {
   controlSpaceId: string
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
-  open: boolean
   pending: boolean
   source: Source
 }) {
   const connectedDraft = connectedDraftFromSource(source)
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} disablePointerDismissal>
-      <DialogContent className={connectedDraft ? 'w-180' : 'w-160'}>
-        <SourceEditDialogContent
-          connectedDraft={connectedDraft}
-          controlSpaceId={controlSpaceId}
-          onEdit={onEdit}
-          onOpenChange={onOpenChange}
-          pending={pending}
-          source={source}
-        />
-      </DialogContent>
-    </Dialog>
+    <DialogContent className={connectedDraft ? 'w-180' : 'w-160'}>
+      <SourceEditSession
+        connectedDraft={connectedDraft}
+        controlSpaceId={controlSpaceId}
+        onClose={onClose}
+        onEdit={onEdit}
+        pending={pending}
+        source={source}
+      />
+    </DialogContent>
   )
 }
 
-function SourceEditDialogContent(props: {
+function SourceEditSession(props: {
   connectedDraft?: ConnectedSourceDraft
   controlSpaceId: string
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
@@ -180,15 +174,15 @@ function SourceEditDialogContent(props: {
 function ConnectedSourceEditDialogContent({
   controlSpaceId,
   initialDraft,
+  onClose,
   onEdit,
-  onOpenChange,
   pending,
   source,
 }: {
   controlSpaceId: string
   initialDraft: ConnectedSourceDraft
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
@@ -248,19 +242,16 @@ function ConnectedSourceEditDialogContent({
     typeof datasource === 'string' &&
     typeof pluginId === 'string' &&
     typeof provider === 'string'
-  const previewBinding = useMemo(
-    () =>
-      bindingReady && installedProviderOption
-        ? {
-            credentialId,
-            datasource,
-            pluginId,
-            provider,
-            providerDisplayName: installedProviderOption.label,
-          }
-        : undefined,
-    [bindingReady, credentialId, datasource, installedProviderOption, pluginId, provider],
-  )
+  const previewBinding =
+    bindingReady && installedProviderOption
+      ? {
+          credentialId,
+          datasource,
+          pluginId,
+          provider,
+          providerDisplayName: installedProviderOption.label,
+        }
+      : undefined
   useEffect(() => {
     if (
       source.connectionId &&
@@ -301,7 +292,7 @@ function ConnectedSourceEditDialogContent({
           : { items: submission.selection, kind: 'online_drive' },
       syncPolicy,
     })
-    if (accepted) onOpenChange(false)
+    if (accepted) onClose()
     return accepted
   }
 
@@ -355,16 +346,16 @@ function ConnectedSourceEditDialogContent({
             initialDraft={initialDraft}
             previewBinding={previewBinding}
             providerOption={installedProviderOption}
-            onCancel={() => onOpenChange(false)}
+            onCancel={onClose}
             onSubmit={submitEdit}
           />
         )}
       </DialogBody>
       {(loading || unavailable) && (
         <DialogFooter>
-          <Button disabled={pending} onClick={() => onOpenChange(false)} type="button">
+          <DialogClose render={<Button disabled={pending} type="button" />}>
             {tCommon(($) => $['operation.cancel'])}
-          </Button>
+          </DialogClose>
         </DialogFooter>
       )}
     </>
@@ -372,13 +363,13 @@ function ConnectedSourceEditDialogContent({
 }
 
 function BasicSourceEditDialogContent({
+  onClose,
   onEdit,
-  onOpenChange,
   pending,
   source,
 }: {
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
@@ -408,7 +399,7 @@ function BasicSourceEditDialogContent({
         syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours),
       })
     )
-      onOpenChange(false)
+      onClose()
   }
 
   return (
@@ -457,9 +448,9 @@ function BasicSourceEditDialogContent({
         />
       </DialogBody>
       <DialogFooter>
-        <Button disabled={pending} onClick={() => onOpenChange(false)} type="button">
+        <DialogClose render={<Button disabled={pending} type="button" />}>
           {tCommon(($) => $['operation.cancel'])}
-        </Button>
+        </DialogClose>
         <Button
           disabled={!nextName.trim() || !customIntervalValid}
           loading={pending}
@@ -482,14 +473,14 @@ function cancelPreviewJob(jobId: string | undefined) {
 
 function WebsiteSourceEditDialogContent({
   controlSpaceId,
+  onClose,
   onEdit,
-  onOpenChange,
   pending,
   source,
 }: {
   controlSpaceId: string
+  onClose: () => void
   onEdit: (values: SourceEditValues) => Promise<boolean>
-  onOpenChange: (open: boolean) => void
   pending: boolean
   source: Source
 }) {
@@ -734,7 +725,7 @@ function WebsiteSourceEditDialogContent({
         syncPolicy: syncPolicyConfiguration(nextSyncMode, nextCustomIntervalHours),
       })
     )
-      onOpenChange(false)
+      onClose()
   }
 
   const sourceNameField = (
@@ -777,17 +768,9 @@ function WebsiteSourceEditDialogContent({
                 additionalPrimaryField={sourceNameField}
                 disabled={pending}
                 parameters={displayedParameters}
+                loading={providerLoading}
                 primaryFallback={
-                  providerConfigurationReady ? undefined : providerLoading ? (
-                    <div
-                      role="status"
-                      aria-label={tCommon(($) => $.loading)}
-                      className="space-y-2 pt-0.5"
-                    >
-                      <span className="block h-4 w-24 animate-pulse rounded bg-util-colors-gray-gray-200 motion-reduce:animate-none" />
-                      <span className="block h-8 w-full animate-pulse rounded-lg bg-util-colors-gray-gray-200 motion-reduce:animate-none" />
-                    </div>
-                  ) : (
+                  providerConfigurationReady || providerLoading ? undefined : (
                     <p role="alert" className="pt-7 system-sm-regular text-text-destructive">
                       {providerLoadFailed
                         ? t(($) => $.providerLoadFailed)
@@ -824,7 +807,7 @@ function WebsiteSourceEditDialogContent({
               </Button>
             </div>
           )}
-          {initialSource.type === 'web' && providerConfigurationReady && (
+          {initialSource.type === 'web' && (providerConfigurationReady || providerLoading) && (
             <div className="mt-4">
               {!previewPages.length && (
                 <Button
@@ -884,9 +867,9 @@ function WebsiteSourceEditDialogContent({
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button disabled={pending} onClick={() => onOpenChange(false)} type="button">
+          <DialogClose render={<Button disabled={pending} type="button" />}>
             {tCommon(($) => $['operation.cancel'])}
-          </Button>
+          </DialogClose>
           <Button
             disabled={
               !nextName.trim() ||

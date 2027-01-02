@@ -1,5 +1,5 @@
 import type { KeyValue } from '../types'
-import { uniqueId } from 'es-toolkit/compat'
+import uniqueId from 'es-toolkit/compat/uniqueId'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 const UNIQUE_ID_PREFIX = 'key-value-'
@@ -36,17 +36,14 @@ const useKeyValueList = (value: string, onChange: (value: string) => void, noFil
     listRef.current = next
     doSetList(next)
   }, [])
-  const setList = useCallback(
-    (nextList: KeyValue[]) => {
-      const normalized = normalizeList(nextList)
-      commitList(normalized)
-      if (noFilter) return
+  const setList = (nextList: KeyValue[]) => {
+    const normalized = normalizeList(nextList)
+    commitList(normalized)
+    if (noFilter) return
 
-      const newValue = stringifyList(normalized, noFilter)
-      if (newValue !== value) onChange(newValue)
-    },
-    [commitList, noFilter, onChange, value],
-  )
+    const newValue = stringifyList(normalized, noFilter)
+    if (newValue !== value) onChange(newValue)
+  }
 
   useEffect(() => {
     Promise.resolve().then(() => {
@@ -64,7 +61,7 @@ const useKeyValueList = (value: string, onChange: (value: string) => void, noFil
       commitList(normalizeList(reconciled))
     })
   }, [value, noFilter, commitList])
-  const addItem = useCallback(() => {
+  const addItem = () => {
     setList([
       ...listRef.current,
       {
@@ -73,7 +70,7 @@ const useKeyValueList = (value: string, onChange: (value: string) => void, noFil
         value: '',
       },
     ])
-  }, [setList])
+  }
 
   const [isKeyValueEdit, setIsKeyValueEdit] = useState(true)
 

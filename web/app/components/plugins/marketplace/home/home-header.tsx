@@ -1,6 +1,6 @@
 import type { HomeCatalogTab, HomeCatalogTabLabels } from './home-catalog-tabs'
 import { cn } from '@langgenius/dify-ui/cn'
-import Link from '@/next/link'
+import { Link } from 'react-router'
 import { MarketplaceLogo } from '../marketplace-logo'
 import HomeCatalogTabs from './home-catalog-tabs'
 import { HOME_HEADER_HEIGHT_PX } from './home-constants'
@@ -35,7 +35,7 @@ const HomeHeader = ({
         <Link
           // In the embedded console "/" leaves the marketplace entirely, so
           // the brand mark points back at the marketplace home instead.
-          href={isMarketplacePlatform ? '/' : '/marketplace'}
+          to={isMarketplacePlatform ? '/' : '/marketplace'}
           aria-label="Dify Marketplace"
           className="flex h-full w-[141.933px] shrink-0 items-center"
         >

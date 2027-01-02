@@ -1,4 +1,3 @@
-'use client'
 import type { TraceAppConfigResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactNode } from 'react'
 import type { ConfigurableTracingProvider } from './providers'
@@ -56,7 +55,7 @@ export function ProviderPanel({
       selectable={hasConfigured && !configError && !readOnly}
       actions={
         configError ? (
-          <Button size="small" disabled={configError.isRetrying} onClick={configError.onRetry}>
+          <Button size="sm" disabled={configError.isRetrying} onClick={configError.onRetry}>
             {t(($) => $['errorBoundary.tryAgain'], { ns: 'common' })}
           </Button>
         ) : (
@@ -64,7 +63,7 @@ export function ProviderPanel({
             <div className="relative flex items-center justify-between space-x-1">
               {hasConfigured && (
                 <a
-                  className={buttonVariants({ size: 'small' })}
+                  className={buttonVariants({ size: 'sm' })}
                   href={projectUrl || undefined}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -75,7 +74,7 @@ export function ProviderPanel({
                   {t(($) => $[`${I18N_PREFIX}.view`], { ns: 'app' })}
                 </a>
               )}
-              <DialogTrigger payload={type} render={<Button size="small" disabled={pending} />}>
+              <DialogTrigger payload={type} render={<Button size="sm" disabled={pending} />}>
                 <span aria-hidden className="i-ri-equalizer-2-line size-3.5" />
                 {t(($) => $[`${I18N_PREFIX}.config`], { ns: 'app' })}
               </DialogTrigger>

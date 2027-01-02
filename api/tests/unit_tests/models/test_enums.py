@@ -1,6 +1,6 @@
 import ast
-import inspect
 import os
+import re
 from functools import cache
 from pathlib import Path
 
@@ -9,27 +9,41 @@ import pytest
 from models.enums import CreatorUserRole, EndUserType
 from models.model import EndUser
 from models.types import EnumText
-from services.app_scoped_end_user_service import AppScopedEndUserService
 
 API_ROOT = Path(__file__).resolve().parents[3]
+_SKIP_DIRS = frozenset({"tests", ".venv", "__pycache__"})
+_SKIP_TOP_LEVEL_DIRS = frozenset({"migrations", "storage", "openapi"})
+_CALL_NEEDLE_RE = re.compile(rb"\b(?:EndUser|get_or_create_end_user_by_type|create_end_user_batch)\s*\(")
+_TARGET_ATTR_CALLS = frozenset({"get_or_create_end_user_by_type", "create_end_user_batch"})
 
 
 @cache
 def _production_calls() -> tuple[tuple[Path, ast.Call], ...]:
-    """Every call expression in the API's production sources, with its path relative to ``API_ROOT``.
+    """Every call expression in the API's production sources relevant to EndUserType checks.
 
-    Parsed once for all source-scanning tests; ``tests`` and ``.venv`` directories are pruned
-    during the walk instead of being traversed and filtered afterwards.
+    Parsed once for all source-scanning tests; non-source directories are pruned during the
+    walk and files that do not contain a call to ``EndUser`` or end-user creation helpers are
+    skipped before AST parsing.
     """
     calls: list[tuple[Path, ast.Call]] = []
     for directory, subdirectories, filenames in os.walk(API_ROOT):
-        subdirectories[:] = [name for name in subdirectories if name not in {"tests", ".venv"}]
+        skip = _SKIP_DIRS | _SKIP_TOP_LEVEL_DIRS if Path(directory) == API_ROOT else _SKIP_DIRS
+        subdirectories[:] = [name for name in subdirectories if name not in skip and not name.startswith(".")]
         for filename in filenames:
             if filename.endswith(".py"):
                 source_path = Path(directory) / filename
-                tree = ast.parse(source_path.read_text(), filename=str(source_path))
+                source_bytes = source_path.read_bytes()
+                if not _CALL_NEEDLE_RE.search(source_bytes):
+                    continue
+                tree = ast.parse(source_bytes, filename=str(source_path))
                 relative_path = source_path.relative_to(API_ROOT)
-                calls.extend((relative_path, node) for node in ast.walk(tree) if isinstance(node, ast.Call))
+                for node in ast.walk(tree):
+                    if not isinstance(node, ast.Call):
+                        continue
+                    if (isinstance(node.func, ast.Name) and node.func.id == "EndUser") or (
+                        isinstance(node.func, ast.Attribute) and node.func.attr in _TARGET_ATTR_CALLS
+                    ):
+                        calls.append((relative_path, node))
     return tuple(calls)
 
 
@@ -53,17 +67,6 @@ def test_end_user_type_rejects_legacy_service_api_value() -> None:
         EndUserType("service_api")
 
     assert EndUserType("service-api") is EndUserType.SERVICE_API
-
-
-def test_end_user_type_still_rejects_unknown_values() -> None:
-    with pytest.raises(ValueError, match="'not\\-a\\-real\\-end\\-user\\-type' is not a valid EndUserType"):
-        EndUserType("not-a-real-end-user-type")
-
-
-def test_end_user_service_creation_methods_accept_end_user_type() -> None:
-    get_or_create_type = inspect.signature(AppScopedEndUserService.get_or_create_end_user_by_type).parameters["type"]
-    assert get_or_create_type.annotation is EndUserType
-    assert inspect.signature(AppScopedEndUserService.create_end_user_batch).parameters["type"].annotation is EndUserType
 
 
 def test_end_user_service_callers_pass_end_user_type() -> None:

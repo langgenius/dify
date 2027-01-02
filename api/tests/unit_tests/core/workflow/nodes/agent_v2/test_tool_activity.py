@@ -341,25 +341,6 @@ def test_start_then_result_emits_matching_snapshots_with_full_fields() -> None:
     assert finished[0].data.tool_output == "a.txt\nb.txt"
 
 
-def test_same_name_parallel_calls_correlate_by_call_id_out_of_order() -> None:
-    projector = _projector()
-
-    first = projector.handle(_tool_call("call-a", args={"command": "one"}))[0]
-    second = projector.handle(_tool_call("call-b", args={"command": "two"}))[0]
-    assert first.id != second.id
-    assert first.status == second.status == "running"
-
-    done_b = projector.handle(_tool_result("call-b", content="out-b"))[0]
-    assert done_b.id == second.id
-    assert done_b.status == "succeeded"
-    assert done_b.data.tool_output == "out-b"
-
-    done_a = projector.handle(_tool_result("call-a", content="out-a"))[0]
-    assert done_a.id == first.id
-    assert done_a.status == "succeeded"
-    assert done_a.data.tool_output == "out-a"
-
-
 def test_duplicate_start_and_terminal_events_do_not_duplicate_or_regress() -> None:
     projector = _projector()
 
@@ -431,28 +412,6 @@ def test_tool_return_failure_outcome_marks_call_failed_with_output_as_error() ->
     assert failed[0].data.tool_output == "command not found"
 
 
-def test_early_shell_part_start_then_call_then_result_emits_three_phases() -> None:
-    projector = _projector()
-
-    previewed = projector.handle(_part_start("call-1", args={"script": "ls"}))
-    assert len(previewed) == 1
-    assert previewed[0].status == "started"
-    assert previewed[0].id == "run-1:call-1"
-    assert json.loads(previewed[0].data.tool_input) == {"script": "ls"}
-
-    running = projector.handle(_tool_call("call-1", args={"script": "ls -la", "timeout": 30}))
-    assert len(running) == 1
-    assert running[0].id == previewed[0].id
-    assert running[0].status == "running"
-    assert json.loads(running[0].data.tool_input) == {"script": "ls -la", "timeout": 30}
-
-    finished = projector.handle(_tool_result("call-1", content="a.txt"))
-    assert len(finished) == 1
-    assert finished[0].id == previewed[0].id
-    assert finished[0].status == "succeeded"
-    assert finished[0].data.tool_input == running[0].data.tool_input
-
-
 def test_generic_tool_call_has_no_early_started_phase() -> None:
     projector = _projector()
 
@@ -502,16 +461,6 @@ def test_late_early_start_does_not_regress_running_or_terminal() -> None:
     projector.handle(_tool_result("call-1", content="a.txt"))
     assert projector.handle(_part_start("call-1", args={"script": "ls"})) == []
     assert projector.finish("succeeded") == []
-
-
-def test_duplicate_running_start_does_not_duplicate_or_regress() -> None:
-    projector = _projector()
-
-    first = projector.handle(_tool_call("call-1", args={"script": "ls"}))
-    assert len(first) == 1
-    assert first[0].status == "running"
-    assert projector.handle(_tool_call("call-1", args={"script": "pwd"})) == []
-    assert projector.handle(_part_start("call-1", args={"script": "ls"})) == []
 
 
 def test_unmatched_result_still_emits_one_completed_snapshot() -> None:

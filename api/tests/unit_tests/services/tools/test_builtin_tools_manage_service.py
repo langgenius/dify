@@ -11,6 +11,7 @@ from sqlalchemy import event, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin_daemon import CredentialType
@@ -18,6 +19,7 @@ from core.plugin.impl import base as client_module
 from core.plugin.impl.oauth import OAuthHandler
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin, ToolProviderIdentity
+from core.tools.errors import ToolProviderNotFoundError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from models.tools import BuiltinToolProvider, ToolOAuthSystemClient, ToolOAuthTenantClient
 from repositories.credentials.query_repository import CredentialQueryRepository
@@ -438,8 +440,8 @@ class TestUpdateBuiltinToolProvider:
         controller = MagicMock(need_credentials=True)
         monkeypatch.setattr(service_module.ToolManager, "get_builtin_provider", MagicMock(return_value=controller))
         encrypter = MagicMock()
-        encrypter.decrypt.return_value = {"key": "old"}
-        encrypter.encrypt.return_value = {"key": "new"}
+        encrypter.decrypt.return_value = {"key": "old", "secret": "old-secret"}
+        encrypter.encrypt.side_effect = lambda values: {name: f"encrypted:{value}" for name, value in values.items()}
         cache = MagicMock()
         monkeypatch.setattr(
             BuiltinToolManageService,
@@ -457,19 +459,30 @@ class TestUpdateBuiltinToolProvider:
         cache.delete.side_effect = lambda: events.append("invalidate")
         try:
             result = BuiltinToolManageService.update_builtin_tool_provider(
-                "u", "tenant-1", "google", "cred-1", credentials={"key": "value"}
+                "u",
+                "tenant-1",
+                "google",
+                "cred-1",
+                credentials={"key": "value", "secret": HIDDEN_VALUE, "never_saved": HIDDEN_VALUE},
             )
         finally:
             event.remove(engine, "commit", committed)
 
         assert result == {"result": "success"}
         assert events == ["commit", "invalidate"]
-        controller.validate_credentials.assert_called_once_with("u", {"key": "value"})
+        # A hidden value means "unchanged": the stored secret is validated and saved, never the placeholder.
+        controller.validate_credentials.assert_called_once_with(
+            "u", {"key": "value", "secret": "old-secret", "never_saved": UNKNOWN_VALUE}
+        )
         cache.delete.assert_called_once()
         repository_session.expire_all()
         provider = repository_session.get(BuiltinToolProvider, "cred-1")
         assert provider is not None
-        assert provider.credentials == {"key": "new"}
+        assert provider.credentials == {
+            "key": "encrypted:value",
+            "secret": "encrypted:old-secret",
+            "never_saved": f"encrypted:{UNKNOWN_VALUE}",
+        }
 
 
 class TestGetOauthClientSchema:
@@ -630,7 +643,7 @@ class TestSaveCustomOauthClientParams:
     def test_raises_when_provider_not_found(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(service_module.ToolManager, "get_builtin_provider", MagicMock(return_value=None))
 
-        with pytest.raises((ValueError, Exception), match="not found|Provider"):
+        with pytest.raises(ToolProviderNotFoundError, match="^Provider p not found$"):
             BuiltinToolManageService.save_custom_oauth_client_params("t", "p", enable_oauth_custom_client=True)
 
 

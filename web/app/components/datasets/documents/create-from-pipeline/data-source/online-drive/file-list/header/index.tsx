@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import Breadcrumbs from './breadcrumbs'
@@ -37,7 +36,7 @@ const Header = ({
         isInPipeline={isInPipeline}
       />
       <SearchInput
-        className="h-8 w-50 shrink-0"
+        className="w-50 shrink-0"
         value={inputValue}
         onValueChange={onSearchValueChange}
         aria-label={searchLabel}
@@ -47,4 +46,4 @@ const Header = ({
   )
 }
 
-export default memo(Header)
+export default Header

@@ -1,7 +1,12 @@
 import type { Model } from '@/types/app'
-import { createLocalStorageState } from 'foxact/create-local-storage-state'
+import { isPlainObject } from 'es-toolkit/predicate'
+import { createLocalStorageItem } from '@/utils/storage'
 
-const [useAutoGenModel, _useAutoGenModelValue, _useSetAutoGenModel] =
-  createLocalStorageState<Model>('auto-gen-model')
+// `mode` is not checked: model selection stores none when the provider reports none.
+export const isStoredModel = (stored: unknown): stored is Model =>
+  isPlainObject(stored) &&
+  typeof stored.provider === 'string' &&
+  typeof stored.name === 'string' &&
+  isPlainObject(stored.completion_params)
 
-export { useAutoGenModel }
+export const autoGenModelStorage = createLocalStorageItem('auto-gen-model', { is: isStoredModel })

@@ -1,7 +1,6 @@
-'use client'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -35,4 +34,4 @@ const EditedBeacon = ({ fieldId, onReset }: Props) => {
     </>
   )
 }
-export default memo(EditedBeacon)
+export default EditedBeacon

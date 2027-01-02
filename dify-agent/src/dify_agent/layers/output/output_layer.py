@@ -10,13 +10,14 @@ import re
 from collections.abc import Iterable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import cache
 from typing import Any, Final, cast
 from urllib.parse import unquote
 
 from jsonschema import SchemaError
 from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from jsonschema.protocols import Validator as JsonSchemaValidator
-from jsonschema.validators import validator_for
+from jsonschema.validators import extend, validator_for
 from pydantic import BaseModel, ConfigDict, GetCoreSchemaHandler, GetJsonSchemaHandler, JsonValue
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_ai.capabilities import AbstractCapability
@@ -24,6 +25,7 @@ from pydantic_ai.output import OutputSpec, ToolOutput
 from pydantic_core import PydanticCustomError, core_schema
 from typing_extensions import assert_never
 
+from dify_agent.agent_stub.protocol import is_canonical_dify_file_reference
 from dify_agent.layers.output.configs import DifyOutputLayerConfig
 from dify_agent.runtime.context import Deps
 
@@ -102,6 +104,28 @@ class Capability(AbstractCapability[Deps]):
         )
 
 
+def _validate_file_reference(
+    _validator: JsonSchemaValidator, title: str, instance: object, schema: dict[str, JsonValue]
+) -> Iterable[JsonSchemaValidationError]:
+    """Check only the file mapping schema emitted by the workflow request builder."""
+    if title != "AgentStubFileMapping" or "anyOf" not in schema:
+        return
+    if not isinstance(instance, dict) or instance.get("transfer_method") != "tool_file":
+        return
+    reference = instance.get("reference")
+    if isinstance(reference, str) and not is_canonical_dify_file_reference(reference):
+        yield JsonSchemaValidationError(
+            "Invalid tool_file reference. Copy the exact reference from dify-agent file upload, including padding.",
+            path=["reference"],
+        )
+
+
+@cache
+def _output_validator_class(validator_class: type[JsonSchemaValidator]) -> type[JsonSchemaValidator]:
+    # Let jsonschema locate file fields inside objects, arrays and local refs.
+    return extend(validator_class, {"title": _validate_file_reference})
+
+
 def _build_json_schema_validator(schema: dict[str, JsonValue]) -> JsonSchemaValidator:
     """Build a reusable validator after checking the schema itself."""
     validator_class = validator_for(schema)
@@ -109,7 +133,7 @@ def _build_json_schema_validator(schema: dict[str, JsonValue]) -> JsonSchemaVali
         validator_class.check_schema(schema)
     except SchemaError as exc:
         raise ValueError(str(exc)) from exc
-    return validator_class(schema)
+    return _output_validator_class(validator_class)(schema)
 
 
 def _build_validated_output_type(

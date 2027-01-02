@@ -73,9 +73,9 @@ export const isValidCronExpression = (cronExpression: string): boolean => {
   if (parts.length !== 5 && !cronExpression.startsWith('@')) return false
 
   try {
-    // Use cron-parser to validate the expression
-    CronExpressionParser.parse(cronExpression)
-    return true
+    const { fields } = CronExpressionParser.parse(cronExpression)
+    // The backend's croniter rejects LW (last weekday of the month).
+    return !fields.dayOfMonth.hasLastWeekdayChar
   } catch {
     return false
   }

@@ -12,7 +12,7 @@ import type {
 import type { ConditionWrapProps } from '../condition-wrap'
 import type { Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { LogicalOperator } from '../../types'
 import ConditionItem from './condition-item'
 
@@ -60,27 +60,16 @@ const ConditionList = ({
 }: ConditionListProps) => {
   const { conditions, logical_operator } = caseItem
 
-  const doToggleConditionLogicalOperator = useCallback(() => {
+  const doToggleConditionLogicalOperator = () => {
     if (isSubVariable) onToggleSubVariableConditionLogicalOperator?.(caseId, conditionId!)
     else onToggleConditionLogicalOperator?.(caseId)
-  }, [
-    caseId,
-    conditionId,
-    isSubVariable,
-    onToggleConditionLogicalOperator,
-    onToggleSubVariableConditionLogicalOperator,
-  ])
+  }
 
   const isValueFieldShort = useMemo(() => {
     if (isSubVariable && conditions.length > 1) return true
 
     return false
   }, [conditions.length, isSubVariable])
-  const conditionItemClassName = useMemo(() => {
-    if (!isSubVariable) return ''
-    if (conditions.length < 2) return ''
-    return logical_operator === LogicalOperator.and ? 'pl-[51px]' : 'pl-[42px]'
-  }, [conditions.length, isSubVariable, logical_operator])
 
   return (
     <div className={cn('relative', !isSubVariable && 'ps-15')}>
@@ -107,7 +96,11 @@ const ConditionList = ({
       {caseItem.conditions.map((condition) => (
         <ConditionItem
           key={condition.id}
-          className={conditionItemClassName}
+          className={cn(
+            isSubVariable &&
+              conditions.length > 1 &&
+              (logical_operator === LogicalOperator.and ? 'ps-[51px]' : 'ps-10.5'),
+          )}
           disabled={disabled}
           caseId={caseId}
           conditionId={isSubVariable ? conditionId! : condition.id}

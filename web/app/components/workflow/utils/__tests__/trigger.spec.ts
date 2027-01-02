@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { TriggerWithProvider } from '../../block-selector/types'
 import type { PluginTriggerNodeType } from '../../nodes/trigger-plugin/types'
 import { CollectionType } from '@/app/components/tools/types'

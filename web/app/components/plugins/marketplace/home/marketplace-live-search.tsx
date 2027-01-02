@@ -1,9 +1,7 @@
-'use client'
-
 import { cn } from '@langgenius/dify-ui/cn'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useRouter } from '@/next/navigation'
+import { useNavigate } from 'react-router'
 import { markMarketplaceSiteSearch } from '@/utils/marketplace-site-track'
 
 type MarketplaceLiveSearchProps = {
@@ -26,11 +24,11 @@ export default function MarketplaceLiveSearch({
   preserveParams,
   query,
 }: MarketplaceLiveSearchProps) {
-  const router = useRouter()
+  const navigate = useNavigate()
   const [value, setValue] = useState(query)
   const debouncedSearch = useDebouncedValue(value.trim(), 300)
   const routedSearchRef = useRef(query.trim())
-  const navigate = useCallback(
+  const search = useCallback(
     (nextQuery: string) => {
       if (nextQuery) markMarketplaceSiteSearch(nextQuery)
       const searchParams = new URLSearchParams()
@@ -41,17 +39,20 @@ export default function MarketplaceLiveSearch({
         searchParams.set('languages', preserveParams.languages.join(','))
       const queryString = searchParams.toString()
 
-      router.replace(`${action}${queryString ? `?${queryString}` : ''}`, { scroll: false })
+      void navigate(`${action}${queryString ? `?${queryString}` : ''}`, {
+        replace: true,
+        preventScrollReset: true,
+      })
     },
-    [action, language, preserveParams, router],
+    [action, language, preserveParams, navigate],
   )
 
   useEffect(() => {
     if (debouncedSearch === routedSearchRef.current) return
 
     routedSearchRef.current = debouncedSearch
-    navigate(debouncedSearch)
-  }, [debouncedSearch, navigate])
+    search(debouncedSearch)
+  }, [debouncedSearch, search])
 
   return (
     <form
@@ -61,7 +62,7 @@ export default function MarketplaceLiveSearch({
         event.preventDefault()
         const nextQuery = value.trim()
         routedSearchRef.current = nextQuery
-        navigate(nextQuery)
+        search(nextQuery)
       }}
     >
       <span

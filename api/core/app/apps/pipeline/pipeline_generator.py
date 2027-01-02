@@ -36,11 +36,11 @@ from core.datasource.entities.datasource_entities import (
     DatasourceProviderType,
 )
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
+from core.db.session_factory import session_factory
 from core.entities.knowledge_entities import PipelineDataset, PipelineDocument
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.workflow.file_reference import resolve_local_file_record_id
 from core.workflow.nodes.knowledge_index.protocols import SummaryIndexServiceProtocol
-from extensions.ext_database import db
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader
 from libs.datetime_utils import naive_utc_now
@@ -598,7 +598,7 @@ class PipelineGenerator(BaseAppGenerator):
 
         with preserve_flask_contexts(flask_app, context_vars=context):
             try:
-                with Session(db.engine, expire_on_commit=False) as session:
+                with session_factory.create_session() as session:
                     workflow = session.scalar(
                         select(Workflow).where(
                             Workflow.tenant_id == application_generate_entity.app_config.tenant_id,

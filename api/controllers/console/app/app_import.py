@@ -5,7 +5,7 @@ from flask import request
 from flask_restx import Resource
 from werkzeug.exceptions import Forbidden
 
-from controllers.common.rbac import PlainApp, RBACCheck, Workspace
+from controllers.common.rbac import AgentBehindApp, PlainApp, RBACCheck, Workspace
 from controllers.common.schema import register_enum_models, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import (
@@ -160,9 +160,19 @@ class AppImportCheckDependenciesApi(Resource):
     )
     @console_account_admission(
         allowed_roles=_EDIT_ROLES,
-        rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())],
+        rbac_checks=[
+            RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),
+            RBACCheck(RBACPermission.AGENT_PREVIEW, AgentBehindApp()),
+        ],
     )
     def get(self, context: RequestContext, app_id: str):
+        """Return missing plugin dependencies for an admitted plain App or Roster Agent App.
+
+        Preconditions: ``context`` identifies an authenticated workspace member admitted for
+        ``app_id`` (as a plain App or a Roster Agent's backing App).
+        Postconditions: returns serialized ``CheckDependenciesResult`` with HTTP 200, or raises
+        ``AppNotFoundError`` when the App is not visible in the active workspace.
+        """
         try:
             result = application_services().apps.console.check_import_dependencies(context, app_id)
         except ConsoleAppNotFoundError as exc:

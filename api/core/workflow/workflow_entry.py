@@ -1,15 +1,20 @@
 import logging
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from contextvars import copy_context
+from dataclasses import replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict, override
 from uuid import uuid4
+
+from pydantic import ValidationError
 
 from configs import dify_config
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import (
+    DIFY_RUN_CONTEXT_KEY,
+    DifyRunContext,
     InvokeFrom,
     UserFrom,
     build_dify_run_context,
@@ -19,6 +24,7 @@ from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.credit_usage import CreditUsageAppType
+from core.logging.context import IdentityContext, get_logging_context, use_logging_context, validate_request_id
 from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_factory import (
@@ -28,23 +34,29 @@ from core.workflow.node_factory import (
     resolve_workflow_node_class,
 )
 from core.workflow.node_runtime import build_knowledge_index_files
+from core.workflow.node_validation_error import format_node_validation_error, raw_node_data_from_graph
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
+from core.workflow.nodes.human_input._exc import InvalidConfigError as HumanInputInvalidConfigError
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
 from core.workflow.system_variables import (
+    SystemVariableKey,
     default_system_variables,
     get_node_creation_preload_selectors,
+    get_system_text,
     inject_default_system_variable_mappings,
     preload_node_creation_variables,
 )
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
 from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
 from core.workflow.workflow_tool_container_handler import (
+    WORKFLOW_TOOL_CALLER,
+    WorkflowToolCaller,
     WorkflowToolContainerHandler,
     WorkflowToolEventListenerFactory,
     WorkflowToolNestedContainerHandler,
 )
 from domain.workflow.agent_node import is_dify_agent_node_data
-from extensions.otel.runtime import is_instrument_flag_enabled
+from extensions.otel.instrumentation import set_correlation_span_attributes, should_start_span
 from factories import file_factory
 from graphon.engine import Engine
 from graphon.engine.command import CommandChannel, InMemoryChannel
@@ -79,24 +91,27 @@ _file_access_controller = DatabaseFileAccessController()
 def _normalize_dify_agent_debug_inputs(
     node_id: str, variable_mapping: Mapping[str, Sequence[str]], user_inputs: Mapping[str, Any]
 ) -> Mapping[str, Any]:
-    """Copy legacy Agent V2 inputs to their canonical keys unless a standard key is present.
+    """Move legacy Agent V2 inputs to their canonical keys; a standard key wins over a legacy one.
 
     The mapping must use canonical Agent V2 keys. An explicit value, including
     None, is present by key membership. The original inputs are left untouched.
+    No legacy key is left over, so it does not count as an input the node does not read.
     """
     normalized = dict(user_inputs)
     for key, selector in variable_mapping.items():
         dotted = ".".join(selector)
+        aliases = (
+            f"{node_id}.{dotted}",
+            dotted,
+            f"{node_id}.metadata_filter.{dotted}",
+            f"metadata_filter.{dotted}",
+        )
         if key not in user_inputs and f"#{dotted}#" not in user_inputs:
-            aliases = (
-                f"{node_id}.{dotted}",
-                dotted,
-                f"{node_id}.metadata_filter.{dotted}",
-                f"metadata_filter.{dotted}",
-            )
             alias = next((candidate for candidate in aliases if candidate in user_inputs), None)
             if alias is not None:
                 normalized[key] = user_inputs[alias]
+        for alias in aliases:
+            normalized.pop(alias, None)
     return normalized
 
 
@@ -146,6 +161,56 @@ class _EdgeConfigDict(TypedDict):
 class SingleNodeGraphDict(TypedDict):
     nodes: list[_NodeConfigDict]
     edges: list[_EdgeConfigDict]
+
+
+class _NodeCorrelationLayer(Layer):
+    """Enter after host context and node span activation, including container resumes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        # Graphon schedules at most one worker per execution ID. Suspension
+        # releases that worker, while a failed attempt ends before retry.
+        self._attempts: dict[str, str] = {}
+
+    @override
+    @contextmanager
+    def node_run_context(self, node: Node, *, parent_execution_id: str | None = None) -> Generator[None]:
+        """Scope an already bound execution to this worker, without changing a suspended caller."""
+        current = get_logging_context()
+        owner = node.run_context.get(DIFY_RUN_CONTEXT_KEY)
+        if isinstance(owner, DifyRunContext):
+            current = current.for_tenant(owner.tenant_id)
+            user_type = current.identity.user_type if current.identity.user_id == owner.user_id else ""
+            current = replace(
+                current, app_id=owner.app_id, identity=IdentityContext(owner.tenant_id, owner.user_id, user_type)
+            )
+        caller = node.run_context.get(WORKFLOW_TOOL_CALLER)
+        if isinstance(caller, WorkflowToolCaller):
+            current = replace(
+                current, caller_workflow_id=caller.workflow_id, caller_node_execution_id=caller.node_execution_id
+            )
+        run_id = get_system_text(self.runtime_state.variable_pool, SystemVariableKey.WORKFLOW_EXECUTION_ID)
+        snapshot = replace(
+            current,
+            workflow_id=node.workflow_id,
+            workflow_run_id=run_id or current.workflow_run_id,
+            node_id=validate_request_id(node.id),
+            node_execution_id=node.execution_id,
+            node_attempt_id=self._attempts.setdefault(node.execution_id, str(uuid4())),
+        )
+        with use_logging_context(snapshot):
+            set_correlation_span_attributes()
+            yield
+
+    @override
+    def on_node_run_end(self, node: Node, error: Exception | None, result_event: NodeEvent | None = None) -> None:
+        """Release the attempt on terminal delivery, including failures before a retry."""
+        self._attempts.pop(node.execution_id, None)
+
+    @override
+    def on_graph_end(self, error: Exception | None) -> None:
+        """Drop suspended container attempts on pause, failure or cancellation."""
+        self._attempts.clear()
 
 
 class WorkflowEntry:
@@ -236,8 +301,9 @@ class WorkflowEntry:
             self.graph_engine.add_layer(ExternalWorkflowBudgetLayer(application_services().external_agents.repository))
 
         # Add observability layer when OTel is enabled
-        if dify_config.ENABLE_OTEL or is_instrument_flag_enabled():
+        if should_start_span():
             self.graph_engine.add_layer(ObservabilityLayer())
+        self.graph_engine.add_layer(_NodeCorrelationLayer())
 
     def _create_workflow_tool_event_listener(
         self, source: WorkflowToolSource, caller_workflow_id: str, caller_node_execution_id: str
@@ -272,6 +338,7 @@ class WorkflowEntry:
         knowledge_retrieval: "KnowledgeRetriever",
         variable_loader: VariableLoader = DUMMY_VARIABLE_LOADER,
         execution_driver: "WorkflowRunDriver | None",
+        reject_unread_inputs: bool = False,
     ) -> tuple[Node, Generator[NodeEvent | ContainerAwaitRequest]]:
         """
         Single step run workflow node.
@@ -281,6 +348,10 @@ class WorkflowEntry:
         the node. Built-in Agent V2 accepts earlier selector keys and shares one
         debug input per selector across task, routes and value-bearing manual
         knowledge filters. Unresolved inputs fail before node construction.
+        A user input the node does not read is otherwise dropped and the loaded value used;
+        ``reject_unread_inputs`` raises ``ValueError`` naming the inputs the node reads instead.
+        Start nodes take their inputs directly and are not checked. The console leaves the check off
+        because its run form only sends the inputs the node reads.
         :param workflow: Workflow instance
         :param node_id: node id
         :param user_id: user id
@@ -344,6 +415,15 @@ class WorkflowEntry:
             )
         except NotImplementedError:
             variable_mapping = {}
+        except (ValidationError, HumanInputInvalidConfigError) as exc:
+            adapted_data = node_config_data.model_dump(mode="python")
+            raw_data = raw_node_data_from_graph(workflow.graph_dict, node_id, adapted_data)
+            raise format_node_validation_error(
+                node_id=node_id,
+                raw_data=raw_data,
+                adapted_data=adapted_data,
+                error=exc,
+            ) from exc
         is_dify_agent = is_dify_agent_node_data(node_config_data)
         if is_dify_agent:
             # Agent Soul lives in its owned snapshot, outside graph node data.
@@ -393,6 +473,8 @@ class WorkflowEntry:
             variable_pool=variable_pool,
             user_inputs=user_inputs,
         )
+        if reject_unread_inputs and not is_start_node_type(node_type):
+            _reject_unread_inputs(variable_mapping, user_inputs)
         if node_type != BuiltinNodeTypes.DATASOURCE:
             cls.mapping_user_inputs_to_variable_pool(
                 variable_mapping=variable_mapping,
@@ -531,7 +613,10 @@ class WorkflowEntry:
         )
 
         # init workflow run state
-        node_config = NodeConfigDictAdapter.validate_python({"id": node_id, "data": node_data})
+        try:
+            node_config = NodeConfigDictAdapter.validate_python({"id": node_id, "data": node_data})
+        except ValidationError as exc:
+            raise format_node_validation_error(node_id=node_id, raw_data=node_data, error=exc) from exc
         node_factory = DifyNodeFactory.from_graph_init_context(
             graph_init_context=graph_init_context,
             runtime_state=graph_runtime_state,
@@ -546,6 +631,13 @@ class WorkflowEntry:
                 )
             except NotImplementedError:
                 variable_mapping = {}
+            except (ValidationError, HumanInputInvalidConfigError) as exc:
+                raise format_node_validation_error(
+                    node_id=node_id,
+                    raw_data=node_data,
+                    adapted_data=node_config["data"].model_dump(mode="python"),
+                    error=exc,
+                ) from exc
             variable_mapping = inject_default_system_variable_mappings(
                 node_id=node_id,
                 node_type=node_type,
@@ -624,13 +716,7 @@ class WorkflowEntry:
         # Modify with caution.
         # Apply whole objects before nested overrides, independent of editor field order.
         for node_variable, variable_selector in sorted(variable_mapping.items(), key=lambda item: len(item[1])):
-            # fetch node id and variable key from node_variable
-            node_variable_list = node_variable.split(".")
-            if len(node_variable_list) < 1:
-                raise ValueError(f"Invalid node variable {node_variable}")
-
-            node_variable_key = ".".join(node_variable_list[1:])
-            input_key = node_variable if node_variable in user_inputs else node_variable_key
+            input_key = node_variable if node_variable in user_inputs else _local_input_key(node_variable)
             has_input = input_key in user_inputs
 
             if not has_input and not variable_pool.get(variable_selector):
@@ -678,7 +764,10 @@ class WorkflowEntry:
         command_channel = InMemoryChannel()
         runtime_state = ReadOnlyRuntimeStateWrapper(node.runtime_state)
         with use_workflow_file_runtime(file_runtime):
-            layers: Sequence[Layer] = (ExecutionContextLayer(), ObservabilityLayer())
+            layers: list[Layer] = [ExecutionContextLayer()]
+            if should_start_span():
+                layers.append(ObservabilityLayer())
+            layers.append(_NodeCorrelationLayer())
             for layer in layers:
                 layer.initialize(runtime_state, command_channel)
                 layer.on_graph_start()
@@ -744,3 +833,26 @@ class WorkflowEntry:
                 snippet_context.run(events.close)
 
         return scoped_events()
+
+
+def _local_input_key(mapping_key: str) -> str:
+    """A mapping key is ``<node_id>.<input key>``; a user input applies under either form."""
+    return mapping_key.partition(".")[2]
+
+
+def _settable_by_user(selector: Sequence[str]) -> bool:
+    if not selector:
+        return True
+    return selector[0] != ENVIRONMENT_VARIABLE_NODE_ID
+
+
+def _reject_unread_inputs(variable_mapping: Mapping[str, Sequence[str]], user_inputs: Mapping[str, Any]) -> None:
+    """Raise ``ValueError`` naming the inputs the node reads when a user input is not one of them.
+
+    Environment variables are never taken from user inputs, so their keys count as unread.
+    """
+    accepted = {key for key, selector in variable_mapping.items() if _settable_by_user(selector)}
+    readable = {_local_input_key(key) for key in accepted} - {""}
+    unread = [key for key in user_inputs if key not in accepted and key not in readable]
+    if unread:
+        raise ValueError(f"The node does not read inputs {unread}. It reads: {sorted(readable)}")

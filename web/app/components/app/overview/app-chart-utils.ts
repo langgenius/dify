@@ -2,7 +2,7 @@ import type { DeploymentEdition } from '@dify/contracts/api/console/system-featu
 import type { EChartsOption, LineSeriesOption } from 'echarts'
 import dayjs from 'dayjs'
 import Decimal from 'decimal.js'
-import { get } from 'es-toolkit/compat'
+import get from 'es-toolkit/compat/get'
 import { formatNumber } from '@/utils/format'
 
 export const OVERVIEW_QUERY_DATE_FORMAT = 'YYYY-MM-DD HH:mm'

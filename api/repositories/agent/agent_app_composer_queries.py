@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from libs.helper import to_timestamp
-from libs.uuid_utils import filter_uuid_strings
+from libs.uuid_utils import canonical_uuid_strings
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
@@ -16,6 +16,7 @@ from models.agent import (
 from models.dataset import Dataset
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft, project_agent_draft_summary
+from repositories.agent.composer_candidate_repository import agent_composer_scope, read_composer_revision
 from services.agent.app_composer_store import (
     AgentComposerAgentMissingError,
     AgentComposerDatasetLabel,
@@ -32,7 +33,7 @@ def read_composer_dataset_labels(
     session: Session, *, tenant_id: str, dataset_ids: list[str]
 ) -> dict[str, AgentComposerDatasetLabel]:
     """Read labels for valid dataset IDs in the admitted tenant without loading ORM entities."""
-    ids = filter_uuid_strings(dataset_ids)
+    ids = canonical_uuid_strings(dataset_ids)
     if not ids:
         return {}
     rows = session.execute(
@@ -161,6 +162,9 @@ def read_composer_state(session: Session, *, agent: Agent, published_only: bool 
         backing_app_id=identity.backing_app_id,
         hidden_app_backed=identity.hidden_app_backed,
         chat_endpoint=f"/console/api/agent/{agent.id}/chat-messages",
+        config_revision=read_composer_revision(
+            session, tenant_id=agent.tenant_id, scope=agent_composer_scope(agent.id)
+        ),
     )
 
 

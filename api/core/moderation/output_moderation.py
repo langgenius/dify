@@ -1,8 +1,9 @@
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
+from pydantic import BaseModel
 
 from configs import dify_config
 from core.moderation.base import ModerationAction, ModerationOutputsResult
@@ -16,7 +17,8 @@ class ModerationRule(BaseModel):
     config: dict[str, Any]
 
 
-class OutputModeration(BaseModel):
+@dataclass(kw_only=True)
+class OutputModeration:
     """Own sequential app output checks on the response consumer, without a worker or locks.
 
     The buffer holds raw text, while the answer contains only checked text or
@@ -30,18 +32,15 @@ class OutputModeration(BaseModel):
     rule: ModerationRule
     buffer: str = ""
     final_output: str | None = None
-    output_evaluator: Callable[[str], ModerationOutputsResult | None] | None = Field(
+    output_evaluator: Callable[[str], ModerationOutputsResult | None] | None = field(
         default=None,
-        exclude=True,
         repr=False,
-        description="Injected app use case; None retains the independent legacy backend",
     )
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-    _answer: str = PrivateAttr(default="")
-    _checked_length: int = PrivateAttr(default=0)
-    _streamed: bool = PrivateAttr(default=False)
-    _finished: bool = PrivateAttr(default=False)
-    _error: Exception | None = PrivateAttr(default=None)
+    _answer: str = field(default="", init=False, repr=False)
+    _checked_length: int = field(default=0, init=False, repr=False)
+    _streamed: bool = field(default=False, init=False, repr=False)
+    _finished: bool = field(default=False, init=False, repr=False)
+    _error: Exception | None = field(default=None, init=False, repr=False)
 
     def should_direct_output(self) -> bool:
         """Return whether a checked segment replaced the entire answer and stopped further evaluation."""

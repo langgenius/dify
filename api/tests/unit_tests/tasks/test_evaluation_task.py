@@ -82,7 +82,6 @@ from tasks.evaluation_task import (
     _compute_metrics_summary,
     _create_runner,
     _delete_stored_result_file,
-    _enqueue_retired_agent_binding,
     _evaluate_agent_row,
     _evaluate_retrieval_results,
     _evaluate_with_customized_workflow,
@@ -336,6 +335,7 @@ def test_customized_workflow_uses_pinned_version_and_keeps_row_errors(
     assert generated[0]["workflow"] is workflow
     assert generated[0]["args"] == {"inputs": {"prompt": "first"}}
     assert generated[1]["args"] == {"inputs": {"prompt": "second"}}
+    assert all(call["allow_human_input"] is False for call in generated)
     assert results[0].metrics[0].name == "score"
     assert results[0].metrics[0].value == 0.8
     _assert_public_error(results[1].error, EvaluationErrorCode.CUSTOM_EVALUATOR_FAILED)
@@ -2234,14 +2234,6 @@ def test_retire_agent_binding_enqueues_only_a_successful_retirement(
             assert binding.status is AgentWorkingResourceStatus.ACTIVE
         elif retire_result is None:
             assert binding is None
-
-
-def test_retired_agent_binding_enqueue_failure_is_contained(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail_enqueue(**_kwargs: object) -> None:
-        raise RuntimeError("queue unavailable")
-
-    monkeypatch.setattr("tasks.evaluation_task.enqueue_agent_resource_collection", fail_enqueue)
-    _enqueue_retired_agent_binding("tenant-1", "binding-1")
 
 
 def test_resume_agent_rows_reuses_target_checkpoint(

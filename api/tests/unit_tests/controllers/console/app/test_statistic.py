@@ -97,8 +97,37 @@ class _Harness:
         return self.client.get(f"/console/api/apps/{app_id}/{endpoint.path}", headers=self.headers, query_string=query)
 
 
+@pytest.fixture(scope="module")
+def _statistic_app() -> Flask:
+    app = Flask(__name__)
+    app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite:///:memory:")
+    db.init_app(app)
+    login_manager = DifyLoginManager()
+    login_manager.request_loader(load_user_from_request)
+    login_manager.unauthorized_handler(unauthorized_handler)
+    login_manager.init_app(app)
+    blueprint = Blueprint("console", __name__, url_prefix="/console/api")
+    api = ExternalApi(blueprint)
+    for endpoint in _ENDPOINTS:
+        api.add_resource(endpoint.resource, f"/apps/<uuid:app_id>/{endpoint.path}")
+    app.register_blueprint(blueprint)
+
+    @app.after_request
+    def assert_request_sessions_closed(response: Response) -> Response:
+        observed = app.extensions.get("_observed_sessions", ())
+        assert all(not session.in_transaction() and not session.identity_map for session in observed)
+        return response
+
+    return app
+
+
 @pytest.fixture
-def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]) -> Iterator[_Harness]:
+def harness(
+    _statistic_app: Flask,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[_Harness]:
     with (
         Redis() as redis_client,
         config_overrides_context(
@@ -109,9 +138,9 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
             SECRET_KEY="statistics-http-test-secret-at-least-32-bytes",
         ),
     ):
-        app = Flask(__name__)
-        app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
-        db.init_app(app)
+        app = _statistic_app
+        monkeypatch.setitem(app.config, "SQLALCHEMY_DATABASE_URI", str(sqlite_engine.url))
+        monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
         redis = RedisClientWrapper()
         redis.initialize(redis_client)
         services = build_application_services(
@@ -120,17 +149,10 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
             initialization_password="",
             redis=redis,
         )
-        app.extensions["application_services"] = services
+        sessions: list[Session] = []
+        monkeypatch.setitem(app.extensions, "application_services", services)
+        monkeypatch.setitem(app.extensions, "_observed_sessions", sessions)
         bind_account_loader(app, services.accounts.identity.load_user)
-        login_manager = DifyLoginManager()
-        login_manager.request_loader(load_user_from_request)
-        login_manager.unauthorized_handler(unauthorized_handler)
-        login_manager.init_app(app)
-        blueprint = Blueprint("console", __name__, url_prefix="/console/api")
-        api = ExternalApi(blueprint)
-        for endpoint in _ENDPOINTS:
-            api.add_resource(endpoint.resource, f"/apps/<uuid:app_id>/{endpoint.path}")
-        app.register_blueprint(blueprint)
 
         now = naive_utc_now()
         with sqlite_session_factory.begin() as session:
@@ -169,15 +191,9 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
             "Authorization": f"Bearer {PassportService().issue({'user_id': account_id})}",
             HEADER_NAME_CSRF_TOKEN: csrf_token,
         }
-        sessions: list[Session] = []
 
         def observe_session(session: Session, transaction: SessionTransaction, connection: Connection) -> None:
             sessions.append(session)
-
-        @app.after_request
-        def assert_request_sessions_closed(response: Response) -> Response:
-            assert all(not session.in_transaction() and not session.identity_map for session in sessions)
-            return response
 
         event.listen(Session, "after_begin", observe_session)
         try:
@@ -187,7 +203,6 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
             _is_setup_completed.reset_success()
             with app.app_context():
                 db.session.remove()
-                db.engine.dispose()
 
 
 @pytest.mark.parametrize("endpoint", _ENDPOINTS, ids=lambda endpoint: endpoint.path)
