@@ -112,6 +112,12 @@ func (s *PtySanitizer) consumeRune(r rune, out []byte) []byte {
 }
 
 func (s *PtySanitizer) consumeVisible(r rune, out []byte) []byte {
+	// CR only moves the cursor, so the line stays until something is drawn over
+	// it. A program's "\r\n" reaches us as "\r\r\n" because the PTY adds a CR.
+	if r == '\r' {
+		s.pendingCR = true
+		return out
+	}
 	if s.pendingCR {
 		if r == '\n' {
 			out = append(out, s.lineBuffer...)
@@ -125,10 +131,6 @@ func (s *PtySanitizer) consumeVisible(r rune, out []byte) []byte {
 		s.pendingCR = false
 	}
 
-	if r == '\r' {
-		s.pendingCR = true
-		return out
-	}
 	if r == '\n' {
 		out = append(out, s.lineBuffer...)
 		out = append(out, '\n')
