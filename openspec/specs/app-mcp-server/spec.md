@@ -43,6 +43,16 @@ The App MCP server SHALL support `initialize`, `ping`, `tools/list`, `tools/call
 - **THEN** `initialize` negotiates `"2024-11-05"` or falls back to `"2025-06-18"` respectively
 - **AND** `tools/list` with unsupported header `2099-01-01` fails with JSON-RPC error `-32600` (`Unsupported MCP-Protocol-Version: 2099-01-01`)
 
+### Requirement: Preserve request IDs in responses
+
+Responses to valid requests SHALL preserve the request ID's value and string or integer type.
+
+#### Scenario: Responses preserve request IDs
+
+- **GIVEN** an active App MCP server
+- **WHEN** a client sends requests with IDs `"001"`, `"1"`, and integer `1`
+- **THEN** success and error responses echo each ID with its original value and type
+
 ### Requirement: Resolve server-scoped end users and Enterprise forwarded SSO identity
 
 On `initialize`, the server SHALL create a server-scoped `MCP` end user (`<clientInfo.name>@<clientInfo.version>`) if absent. On `tools/call`, when Enterprise MCP identity forwarding is enabled and `X-Dify-SSO-Token` is sent, the server SHALL verify the token against the app (rejecting invalid tokens with `-32600`) and run as an email-scoped `MCP` end user; otherwise it SHALL use the server-scoped end user, failing with `-32602` if uninitialized.

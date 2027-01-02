@@ -224,6 +224,24 @@ def _post(api: module.MCPAppApi, payload: module.MCPRequestPayloadInput) -> Resp
     return unwrap(api.post)("server-1")
 
 
+# spec: app-mcp-server/responses-preserve-request-ids
+def test_responses_preserve_request_ids(app: Flask) -> None:
+    _publish(_app(module.AppMode.CHAT, with_model_config=True))
+    client = app.test_client()
+
+    replies = []
+    for request_id in ("001", "1", 1):
+        for method, key in (("ping", "result"), ("resources/list", "error")):
+            response = client.post(
+                "/mcp/server/server-1/mcp", json={"jsonrpc": "2.0", "method": method, "id": request_id}
+            )
+            assert response.status_code == 200
+            body = response.get_json()
+            assert key in body
+            replies.append(body["id"])
+    assert replies == ["001", "001", "1", "1", 1, 1]
+
+
 @pytest.mark.usefixtures("flask_req_ctx")
 class TestMCPAppApi:
     def test_success_request(self) -> None:
