@@ -103,7 +103,9 @@ type PickerFieldProps = Pick<PopoverProps, 'open' | 'defaultOpen'> & {
   children: React.ReactNode
 }
 
-type PickerContextValue = Omit<PickerFieldProps, 'children'> & {
+type PickerContextValue = Pick<PickerFieldProps, 'placeholder' | 'readOnly' | 'required'> & {
+  disabled: boolean
+  invalid: boolean
   displayValue: string
   serializedValue: string
   triggerId: string | undefined
@@ -149,13 +151,24 @@ function usePickerFocusRef<ElementType extends HTMLElement>(
 }
 
 function PickerRoot({
+  open,
+  defaultOpen,
+  onOpenChange,
+  placeholder,
+  disabled: disabledProp,
+  readOnly,
+  required,
+  requiredLabel,
+  invalid: invalidProp,
+  name: nameProp,
+  form,
+  validationMessage,
   value,
   displayValue,
   serializedValue,
   onClear,
   onReset,
   children,
-  ...props
 }: PickerFieldProps & {
   value: string | Date | null
   displayValue: string
@@ -176,22 +189,22 @@ function PickerRoot({
   const inputRef = React.useRef<HTMLInputElement>(null)
   const focusedPartRef = React.useRef<HTMLElement | null>(null)
   const actionsRef = React.useRef<PopoverActions>(null)
-  const disabled = Boolean(field.disabled || props.disabled)
-  const name = field.name ?? props.name
+  const disabled = Boolean(field.disabled || disabledProp)
+  const name = field.name ?? nameProp
   const [eligible, setEligible] = React.useState(false)
   const [validationAttempted, setValidationAttempted] = React.useState(false)
   const [resetVersion, setResetVersion] = React.useState(0)
   const handledResetVersionRef = React.useRef(0)
-  const errorMessage = props.invalid
-    ? (props.validationMessage ?? 'Choose a valid value.')
-    : validationAttempted && props.required && !serializedValue
-      ? (props.validationMessage ?? 'Choose a value.')
+  const errorMessage = invalidProp
+    ? (validationMessage ?? 'Choose a valid value.')
+    : validationAttempted && required && !serializedValue
+      ? (validationMessage ?? 'Choose a value.')
       : undefined
   const invalid = Boolean(errorMessage || field.state.valid === false)
   const canOpen = useStableCallback(() => !disabled && !inputRef.current?.matches(':disabled'))
-  const canEdit = useStableCallback(() => canOpen() && !props.readOnly)
+  const canEdit = useStableCallback(() => canOpen() && !readOnly)
   const formValue = useStableCallback(() => serializedValue)
-  useRegisterFieldControl(triggerRef, triggerId, value, formValue, eligible, props.name)
+  useRegisterFieldControl(triggerRef, triggerId, value, formValue, eligible, nameProp)
 
   const { registerInput: registerFieldInput } = field.validation
   const { setFilled } = field
@@ -202,8 +215,8 @@ function PickerRoot({
   )
   const mergedInputRef = useMergedRefs(inputRef, field.validation.inputRef, registerInput)
 
-  const customValidationMessage = props.invalid
-    ? (props.validationMessage ?? 'Choose a valid value.').replace(/\r\n?/g, '\n')
+  const customValidationMessage = invalidProp
+    ? (validationMessage ?? 'Choose a valid value.').replace(/\r\n?/g, '\n')
     : ''
   React.useLayoutEffect(() => {
     inputRef.current?.setCustomValidity(customValidationMessage)
@@ -318,58 +331,88 @@ function PickerRoot({
   }, [resetVersion, resetFieldFeedback])
   React.useEffect(() => {
     const input = inputRef.current
-    const form = input?.form ?? (props.form == null ? formElementRef.current : null)
-    if (!form) return
+    const resetForm = input?.form ?? (form == null ? formElementRef.current : null)
+    if (!resetForm) return
     function reset(event: Event) {
       // Wait for delegated React onReset handlers to be able to cancel the native reset.
       resetTimeout.start(0, () => resetPicker(event))
     }
-    form.addEventListener('reset', reset)
+    resetForm.addEventListener('reset', reset)
     return () => {
-      form.removeEventListener('reset', reset)
+      resetForm.removeEventListener('reset', reset)
       resetTimeout.clear()
     }
-  }, [props.form, formElementRef, resetPicker, resetTimeout])
+  }, [form, formElementRef, resetPicker, resetTimeout])
+
+  const valueId = `${id}-value`
+  const combinedLabelId =
+    Array.from(new Set([fieldLabelId, labelId].filter(Boolean))).join(' ') || undefined
+  const errorId = errorMessage ? `${id}-error` : ''
+  const requiredId = `${id}-required`
+  const clear = useStableCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+    if (!canEdit()) return
+    const details = createChangeEventDetails('clear-press', event.nativeEvent, event.currentTarget)
+    if (!onClear(details)) return
+    triggerRef.current?.focus()
+    actionsRef.current?.close()
+  })
+  const close = useStableCallback(() => actionsRef.current?.close())
+  const contextValue = React.useMemo<PickerContextValue>(
+    () => ({
+      placeholder,
+      readOnly,
+      required,
+      disabled,
+      invalid,
+      displayValue,
+      serializedValue,
+      triggerId,
+      valueId,
+      labelId: combinedLabelId,
+      setLabelId,
+      errorId,
+      requiredId,
+      triggerRef,
+      clear,
+      canEdit,
+      focus,
+      releaseFocus,
+      blur,
+      popupRef,
+      clearRef,
+      close,
+    }),
+    [
+      placeholder,
+      readOnly,
+      required,
+      disabled,
+      invalid,
+      displayValue,
+      serializedValue,
+      triggerId,
+      valueId,
+      combinedLabelId,
+      setLabelId,
+      errorId,
+      requiredId,
+      triggerRef,
+      clear,
+      canEdit,
+      focus,
+      releaseFocus,
+      blur,
+      popupRef,
+      clearRef,
+      close,
+    ],
+  )
 
   return (
-    <PickerContext
-      value={{
-        ...props,
-        disabled,
-        invalid,
-        displayValue,
-        serializedValue,
-        triggerId,
-        valueId: `${id}-value`,
-        labelId:
-          Array.from(new Set([fieldLabelId, labelId].filter(Boolean))).join(' ') || undefined,
-        setLabelId,
-        errorId: errorMessage ? `${id}-error` : '',
-        requiredId: `${id}-required`,
-        triggerRef,
-        clearRef,
-        popupRef,
-        canEdit,
-        focus,
-        releaseFocus,
-        blur,
-        clear: (event) => {
-          if (!canEdit()) return
-          const details = createChangeEventDetails(
-            'clear-press',
-            event.nativeEvent,
-            event.currentTarget,
-          )
-          if (!onClear(details)) return
-          triggerRef.current?.focus()
-          actionsRef.current?.close()
-        },
-        close: () => actionsRef.current?.close(),
-      }}
-    >
-      {props.required && (
-        <span id={`${id}-required`} style={visuallyHidden}>
-          {props.requiredLabel ?? 'Required'}
+    <PickerContext value={contextValue}>
+      {required && (
+        <span id={requiredId} style={visuallyHidden}>
+          {requiredLabel ?? 'Required'}
         </span>
       )}
       <input
@@ -381,11 +424,11 @@ function PickerRoot({
         type="text"
         autoComplete="off"
         name={name}
-        form={props.form}
+        form={form}
         value={serializedValue}
-        required={props.required}
+        required={required}
         disabled={disabled}
-        readOnly={props.readOnly}
+        readOnly={readOnly}
         onChange={() => {}}
         onFocus={() => triggerRef.current?.focus({ focusVisible: true })}
         onInvalid={(event) => {
@@ -403,14 +446,14 @@ function PickerRoot({
       />
       <Popover
         modal="trap-focus"
-        open={props.open}
-        defaultOpen={props.defaultOpen}
-        onOpenChange={(open, details) => {
-          if (open && !canOpen()) details.cancel()
-          props.onOpenChange?.(open, details)
+        open={open}
+        defaultOpen={defaultOpen}
+        onOpenChange={(nextOpen, details) => {
+          if (nextOpen && !canOpen()) details.cancel()
+          onOpenChange?.(nextOpen, details)
           if (
             !details.isCanceled &&
-            !open &&
+            !nextOpen &&
             (details.reason === 'focus-out' || details.reason === 'outside-press')
           ) {
             if (details.reason === 'outside-press') {
@@ -441,7 +484,7 @@ function PickerRoot({
         {children}
       </Popover>
       {errorMessage && (
-        <span id={`${id}-error`} role="alert" className="system-xs-regular text-text-destructive">
+        <span id={errorId} role="alert" className="system-xs-regular text-text-destructive">
           {errorMessage}
         </span>
       )}
