@@ -77,6 +77,12 @@ class MCPJSONRPCErrorResponse(ResponseModel):
     error: mcp_types.ErrorData
 
 
+class MCPJSONRPCSuccessResponse(mcp_types.JSONRPCResponse):
+    """Preserve the request ID type in App MCP success responses."""
+
+    id: int | str
+
+
 class MCPJSONRPCResponse(RootModel[mcp_types.JSONRPCResponse | MCPJSONRPCErrorResponse]):
     pass
 
@@ -487,7 +493,7 @@ def handle_mcp_request(
 
     def create_success_response(result_data: mcp_types.Result) -> mcp_types.JSONRPCResponse:
         """Create success response with business result data"""
-        return mcp_types.JSONRPCResponse(
+        return MCPJSONRPCSuccessResponse(
             jsonrpc="2.0",
             id=request_id,
             result=result_data.model_dump(by_alias=True, mode="json", exclude_none=True),
