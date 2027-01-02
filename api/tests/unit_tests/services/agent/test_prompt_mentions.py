@@ -19,6 +19,7 @@ from services.agent.prompt_mentions import (
     build_node_job_mention_resolver,
     build_soul_mention_resolver,
     expand_prompt_mentions,
+    extract_workflow_context_variable_selectors,
     extract_workflow_node_output_selectors,
     extract_workflow_variable_selectors,
     find_malformed_mention_markers,
@@ -148,6 +149,27 @@ def test_extract_workflow_node_output_selectors_supports_current_frontend_marker
         "and {{#node-1.output#}} again."
     )
     assert selectors == [("node-1", "output")]
+
+
+def test_extract_workflow_context_variable_selectors_returns_deduplicated_context_namespaces_only() -> None:
+    prompt = (
+        "Use {{#node-1.output#}}, {{#sys.user_id#}}, {{#sys.conversation_id#}}, {{#env.API_URL#}}, "
+        "{{#conversation.profile.name#}}, {{#rag.kb_node.chunk#}}, {{#sys.user_id#}} again, "
+        "ignore {{#current.value#}} {{#last_run.value#}} {{#error_message.text#}} {{#$output.text#}} "
+        "and [§node_output:legacy-node.report:PREV/report§]."
+    )
+    context_selectors = extract_workflow_context_variable_selectors(prompt)
+    node_selectors = extract_workflow_node_output_selectors(prompt)
+
+    assert context_selectors == [
+        ("sys", "user_id"),
+        ("sys", "conversation_id"),
+        ("env", "API_URL"),
+        ("conversation", "profile", "name"),
+        ("rag", "kb_node", "chunk"),
+    ]
+    assert set(context_selectors).isdisjoint(node_selectors)
+    assert extract_workflow_context_variable_selectors("") == []
 
 
 def test_workflow_previous_node_output_refs_from_selectors_materializes_refs() -> None:

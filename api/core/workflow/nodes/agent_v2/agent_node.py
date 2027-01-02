@@ -66,7 +66,10 @@ from graphon.runtime.container_state import IterationFrameState, IterationRunSta
 from graphon.runtime.execution import ROOT_FRAME_ID, GraphExecution
 from models.agent_config_entities import WorkflowNodeJobConfig, WorkflowOutputRoutes
 from services.agent.knowledge_citations import knowledge_sources_from_stream_event
-from services.agent.prompt_mentions import extract_workflow_node_output_selectors
+from services.agent.prompt_mentions import (
+    extract_workflow_context_variable_selectors,
+    extract_workflow_node_output_selectors,
+)
 from services.agent_calls.logs import AgentCallThinking
 
 from .binding_resolver import WorkflowAgentBindingError, WorkflowAgentBindingResolver
@@ -1163,10 +1166,14 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
     ) -> Mapping[str, Sequence[str]]:
         """Map each task or enabled route dependency to one debug input key.
 
-        Task mentions use the publish parser. Enabled route conditions use
-        Graphon template selectors, including environment and system variables;
-        disabled jobs do not load their saved conditions. Both parsers produce
-        selectors without loading or modifying the referenced values.
+        Preconditions: ``node_data`` is a validated ``DifyAgentNodeData`` or
+        equivalent mapping containing ``agent_task`` and ``agent_output_routes``.
+        Postconditions: Task markers include upstream node outputs and workflow
+        context variables (``sys``, ``env``, ``conversation``, ``rag``), while
+        excluding non-variable pseudo-prefixes and legacy ``[§node_output:...§]``
+        mentions. Enabled route conditions use Graphon template selectors;
+        disabled routes do not load saved conditions. Returns deduplicated
+        ``node_id.#selector#`` keys without loading or modifying variable state.
         """
         del graph_config
 
@@ -1176,7 +1183,10 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         else:
             task = node_data.agent_task
             routes = node_data.agent_output_routes
-        selectors = list(extract_workflow_node_output_selectors(task))
+        selectors = [
+            *extract_workflow_node_output_selectors(task),
+            *extract_workflow_context_variable_selectors(task),
+        ]
         if routes.enabled:
             for route in routes.routes:
                 selectors.extend(

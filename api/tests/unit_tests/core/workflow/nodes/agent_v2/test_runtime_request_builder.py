@@ -46,11 +46,13 @@ from core.workflow.nodes.agent_v2.runtime_request_builder import (
     WorkflowAgentRuntimeRequestBuildError,
     build_shell_layer_config,
 )
+from core.workflow.system_variables import build_bootstrap_variables, build_system_variables
 from core.workflow.workflow_entry import WorkflowEntry
 from extensions.tracing import bind_tracing
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from graphon.runtime.variable_pool import VariablePool
+from graphon.variables import ObjectVariable, SecretVariable, StringVariable, VariableBase
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment, StringSegment
 from models.agent import (
     Agent,
@@ -449,9 +451,9 @@ def test_single_step_loads_variables_referenced_only_by_knowledge_filters(
     requested_selectors: list[list[str]] = []
 
     class DraftVariableLoader:
-        def load_variables(self, selectors):
+        def load_variables(self, selectors: list[list[str]]) -> list[VariableBase]:
             requested_selectors.extend(list(selector) for selector in selectors)
-            return [value for selector in selectors if (value := source_pool.get(selector)) is not None]
+            return [value for selector in selectors if isinstance((value := source_pool.get(selector)), VariableBase)]
 
     pool = VariablePool()
     WorkflowEntry.single_step_run(
@@ -2405,3 +2407,306 @@ def test_workflow_agent_runtime_decrypts_difyctl_pat_into_shell_layer_and_omits_
     )
     assert redacted_shell["difyctl_token"] == "[REDACTED]"
     assert "dpat_workflow_decrypted_secret" not in json.dumps(result_with.redacted_request)
+
+
+def test_workflow_context_variables_are_rendered_deduplicated_and_secrets_redacted() -> None:
+    uploaded_file = File(
+        type=FileType.DOCUMENT,
+        transfer_method=FileTransferMethod.LOCAL_FILE,
+        reference=build_file_reference(record_id="uploaded-doc-1"),
+        filename="brief.pdf",
+        mime_type="application/pdf",
+    )
+    pool = VariablePool()
+    for variable in build_bootstrap_variables(
+        system_variables=build_system_variables(
+            query="Check my order status",
+            files=[uploaded_file],
+            user_id="user-42",
+            conversation_id="conv-99",
+            dialogue_count=4,
+        ),
+        environment_variables=[
+            StringVariable(id="env-1", name="BASE_URL", value="https://api.example.test"),
+            SecretVariable(id="env-2", name="API_KEY", value="sk-live-secret-987654"),
+        ],
+        conversation_variables=[
+            StringVariable(id="conv-1", name="topic", value="billing"),
+            ObjectVariable(id="conv-2", name="profile", value={"name": "Alice"}),
+        ],
+    ):
+        pool.add(variable.selector, variable)
+    pool.add(["rag", "kb_node"], {"chunk": "Refund window is 30 days."})
+    pool.add(["previous-node", "text"], "Upstream answer")
+
+    context = replace(_context(), variable_pool=pool)
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {
+            "workflow_prompt": (
+                "Query {{#sys.query#}}, files {{#sys.files#}}, user {{#sys.user_id#}}, "
+                "conv {{#sys.conversation_id#}}, turns {{#sys.dialogue_count#}}, "
+                "missing {{#sys.document_id#}}, base {{#env.BASE_URL#}}, key {{#env.API_KEY#}}, "
+                "topic {{#conversation.topic#}}, name {{#conversation.profile.name#}}, "
+                "rag {{#rag.kb_node.chunk#}}, repeat {{#sys.user_id#}}, prev {{#previous-node.text#}}."
+            ),
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    layers = _request_layers(result)
+    job_config = layers["workflow_node_job_prompt"]["config"]
+    assert isinstance(job_config, dict)
+    job_prompt = job_config["user"]
+    assert isinstance(job_prompt, str)
+    assert "{{#sys.user_id#}}" in job_prompt
+    assert "{{#conversation.topic#}}" in job_prompt
+
+    user_prompt = _workflow_user_prompt(result)
+    prompt_lines = user_prompt.splitlines()
+    assert "- User query: Check my order status" in prompt_lines
+    assert "- Uploaded workflow files:" in prompt_lines
+    assert "- Previous node outputs:" in prompt_lines
+    assert "  - previous-node.text: Upstream answer" in prompt_lines
+    assert "- Workflow variables:" in prompt_lines
+    assert prompt_lines.count("  - sys.user_id: user-42") == 1
+    assert "  - sys.conversation_id: conv-99" in prompt_lines
+    assert "  - sys.dialogue_count: 4" in prompt_lines
+    assert "  - env.BASE_URL: https://api.example.test" in prompt_lines
+    assert "  - env.API_KEY: sk-live-secret-987654" in prompt_lines
+    assert "  - conversation.topic: billing" in prompt_lines
+    assert "  - conversation.profile.name: Alice" in prompt_lines
+    assert "  - rag.kb_node.chunk: Refund window is 30 days." in prompt_lines
+    # Dedicated query/files sections are not duplicated under Workflow variables.
+    assert "  - sys.query: Check my order status" not in prompt_lines
+    assert (
+        prompt_lines.count(
+            f'  - sys.files: [{{"transfer_method":"local_file","reference":"{uploaded_file.reference}"}}]'
+        )
+        == 1
+    )
+    # Absent optional system variables are omitted rather than failing the build.
+    assert all("sys.document_id" not in line for line in prompt_lines)
+
+    # Persisted log copy masks SecretVariable values without mutating the live request.
+    redacted_serialized = json.dumps(result.redacted_request)
+    assert "sk-live-secret-987654" not in redacted_serialized
+    assert "  - env.API_KEY: [REDACTED]" in redacted_serialized
+    assert "https://api.example.test" in redacted_serialized
+    assert "  - env.API_KEY: sk-live-secret-987654" in _workflow_user_prompt(result)
+
+
+def test_workflow_context_variables_render_when_query_files_and_previous_outputs_are_absent() -> None:
+    pool = VariablePool()
+    pool.add(["sys", "user_id"], "user-only")
+    pool.add(["conversation", "locale"], "zh-Hans")
+
+    context = replace(_context(), variable_pool=pool)
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {
+            "workflow_prompt": "Greet {{#sys.user_id#}} in {{#conversation.locale#}}.",
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    user_prompt = _workflow_user_prompt(result)
+    assert user_prompt != WorkflowAgentRuntimeRequestBuilder._WORKFLOW_USER_PROMPT_FALLBACK
+    assert "- Workflow variables:" in user_prompt
+    assert "  - sys.user_id: user-only" in user_prompt
+    assert "  - conversation.locale: zh-Hans" in user_prompt
+    assert "- User query:" not in user_prompt
+    assert "- Uploaded workflow files:" not in user_prompt
+    assert "- Previous node outputs:" not in user_prompt
+
+
+def test_workflow_context_variable_text_truncation_records_diagnostics() -> None:
+    at_limit = "界🙂" * 2_000
+    pool = VariablePool()
+    pool.add(["conversation", "notes"], at_limit + "余")
+
+    context = replace(_context(), variable_pool=pool)
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {
+            "workflow_prompt": "Summarize {{#conversation.notes#}} and {{#conversation.notes#}} again.",
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    prompt_lines = _workflow_user_prompt(result).splitlines()
+    assert prompt_lines.count(f"  - conversation.notes: {at_limit}...[truncated]") == 1
+    assert result.input_text_truncations == (
+        {
+            "selector": ("conversation", "notes"),
+            "original_characters": 4_001,
+            "limit": 4_000,
+            "sent_characters": 4_000,
+        },
+    )
+
+
+@pytest.mark.parametrize("supports_vision", [True, False])
+def test_workflow_context_file_variables_emit_download_mappings_and_vision_images(
+    monkeypatch: pytest.MonkeyPatch, supports_vision: bool
+) -> None:
+    shared_image = File(
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.LOCAL_FILE,
+        reference=build_file_reference(record_id="shared-ctx-image"),
+        filename="shared.png",
+        mime_type="image/png",
+    )
+    conv_image = File(
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.LOCAL_FILE,
+        reference=build_file_reference(record_id="conv-image-1"),
+        filename="conv.png",
+        mime_type="image/png",
+    )
+    unused_image = File(
+        type=FileType.IMAGE,
+        transfer_method=FileTransferMethod.LOCAL_FILE,
+        reference=build_file_reference(record_id="unused-conv-image"),
+        filename="unused.png",
+        mime_type="image/png",
+    )
+    rag_doc = File(
+        type=FileType.DOCUMENT,
+        transfer_method=FileTransferMethod.TOOL_FILE,
+        reference=build_file_reference(record_id="rag-doc-1"),
+        filename="guide.pdf",
+        mime_type="application/pdf",
+    )
+
+    pool = VariablePool()
+    pool.add(["sys", "files"], [shared_image])
+    pool.add(["conversation", "attachments"], [shared_image.model_copy(), conv_image])
+    pool.add(["conversation", "unused_image"], unused_image)
+    pool.add(["rag", "kb_node"], {"doc": rag_doc})
+    pool.add(
+        ["env", "API_TOKEN"],
+        SecretVariable(id="env-secret", name="API_TOKEN", value="tok-vision-secret-123"),
+    )
+
+    monkeypatch.setattr(
+        "core.app.llm.model_access.resolve_model_runtime_profile",
+        lambda **_kwargs: ModelRuntimeProfile(32_768, ["vision"] if supports_vision else []),
+    )
+    converted: list[str | None] = []
+
+    def convert(file: File, **_kwargs: object) -> ImagePromptMessageContent:
+        converted.append(file.filename)
+        return ImagePromptMessageContent(format="png", base64_data="aW1hZ2U=", mime_type="image/png")
+
+    monkeypatch.setattr(file_manager, "to_prompt_message_content", convert)
+
+    context = replace(_context(), variable_pool=pool)
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {
+            "workflow_prompt": (
+                "Inspect {{#conversation.attachments#}}, {{#rag.kb_node.doc#}}, and token {{#env.API_TOKEN#}}."
+            ),
+        }
+    )
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(context)
+
+    assert converted == (["shared.png", "conv.png"] if supports_vision else [])
+    layers = _request_layers(result)
+    config = layers["user_prompt" if supports_vision else "workflow_user_prompt"]["config"]
+    assert isinstance(config, dict)
+    prompt_text = config["text" if supports_vision else "user"]
+    assert isinstance(prompt_text, str)
+    assert isinstance(conv_image.reference, str)
+    assert isinstance(rag_doc.reference, str)
+    assert conv_image.reference in prompt_text
+    assert rag_doc.reference in prompt_text
+    assert "unused-conv-image" not in prompt_text
+    if supports_vision:
+        files = config["files"]
+        assert isinstance(files, list)
+        assert len(files) == 2
+    redacted_serialized = json.dumps(result.redacted_request)
+    assert "tok-vision-secret-123" not in redacted_serialized
+    assert "  - env.API_TOKEN: [REDACTED]" in redacted_serialized
+
+
+def test_single_step_loads_workflow_context_variables_from_agent_task(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apply_config_overrides(monkeypatch, AGENT_BACKEND_BASE_URL="http://agent-backend.invalid")
+    context = _context()
+    context.binding.workflow_version = "draft"
+    context.binding.binding_type = WorkflowAgentBindingType.INLINE_AGENT
+    context.binding.node_job_config = WorkflowNodeJobConfig.model_validate(
+        {
+            "workflow_prompt": "User {{#sys.user_id#}}, topic {{#conversation.topic#}}, endpoint {{#env.BASE_URL#}}.",
+        }
+    )
+    context.agent.scope = AgentScope.WORKFLOW_ONLY
+    context.agent.source = AgentSource.WORKFLOW
+    sqlite_session.add_all([context.agent, context.snapshot, context.binding])
+    sqlite_session.commit()
+
+    workflow = Workflow(
+        id=context.workflow_id,
+        tenant_id=context.dify_context.tenant_id,
+        app_id=context.dify_context.app_id,
+        graph=json.dumps(
+            {
+                "nodes": [
+                    {
+                        "id": context.node_id,
+                        "data": {
+                            "type": "agent",
+                            "version": "2",
+                            "agent_node_kind": "dify_agent",
+                            "title": "Agent",
+                            "agent_task": (
+                                "User {{#sys.user_id#}}, topic {{#conversation.topic#}}, endpoint {{#env.BASE_URL#}}."
+                            ),
+                        },
+                    }
+                ],
+                "edges": [],
+            }
+        ),
+    )
+
+    source_pool = VariablePool()
+    for variable in build_bootstrap_variables(
+        system_variables=build_system_variables(user_id="debug-user-1"),
+        environment_variables=[StringVariable(id="env-1", name="BASE_URL", value="https://debug.example.test")],
+        conversation_variables=[StringVariable(id="conv-1", name="topic", value="chatflow-vars")],
+    ):
+        source_pool.add(variable.selector, variable)
+
+    requested_selectors: list[list[str]] = []
+
+    class DraftVariableLoader:
+        def load_variables(self, selectors: list[list[str]]) -> list[VariableBase]:
+            requested_selectors.extend(list(selector) for selector in selectors)
+            return [value for selector in selectors if isinstance((value := source_pool.get(selector)), VariableBase)]
+
+    pool = VariablePool()
+    WorkflowEntry.single_step_run(
+        workflow=workflow,
+        node_id=context.node_id,
+        user_id=context.dify_context.user_id,
+        user_inputs={},
+        variable_pool=pool,
+        variable_loader=DraftVariableLoader(),
+        knowledge_retrieval=make_knowledge_retriever(),
+        execution_driver=None,
+    )
+
+    assert ["sys", "user_id"] in requested_selectors
+    assert ["conversation", "topic"] in requested_selectors
+    assert ["env", "BASE_URL"] in requested_selectors
+
+    result = WorkflowAgentRuntimeRequestBuilder().build(replace(context, variable_pool=pool))
+    user_prompt = _workflow_user_prompt(result)
+    assert "  - sys.user_id: debug-user-1" in user_prompt
+    assert "  - conversation.topic: chatflow-vars" in user_prompt
+    assert "  - env.BASE_URL: https://debug.example.test" in user_prompt
