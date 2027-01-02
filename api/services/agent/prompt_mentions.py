@@ -14,11 +14,12 @@ Workflow Agent tasks also carry frontend workflow variable markers:
 
 Those frontend markers are a separate path from slash-reference expansion. They
 are parsed by ``core.agent.workflow_references``, re-exported here to derive
-``previous_node_output_refs`` from the current task text. The markers remain
-literal in the workflow task prompt, while their resolved values appear under
-the workflow context prompt's ``Previous node outputs:`` section. Legacy
-``[§node_output:...§]`` mention syntax is not part
-of that derivation path.
+``previous_node_output_refs`` and referenced workflow context variables
+(``sys``, ``env``, ``conversation``, ``rag``) from the current task text. The
+markers remain literal in the workflow task prompt, while their resolved values
+appear under the workflow context prompt's ``Previous node outputs:`` and
+``Workflow variables:`` sections. Legacy ``[§node_output:...§]`` mention syntax
+is not part of that derivation path.
 
 Frontend output blocks still accept a legacy bare ``§output:...§`` form during
 migrations, so the mention parser keeps that alias for output mentions only.
@@ -33,7 +34,9 @@ from enum import StrEnum
 from uuid import UUID
 
 from core.agent.workflow_references import (
+    WORKFLOW_CONTEXT_VARIABLE_PREFIXES,
     WORKFLOW_NODE_OUTPUT_RESERVED_PREFIXES,
+    extract_workflow_context_variable_selectors,
     extract_workflow_node_output_selectors,
     extract_workflow_variable_selectors,
     workflow_previous_node_output_refs_from_selectors,
@@ -392,6 +395,7 @@ __all__ = [
     "MENTION_PATTERN",
     "NODE_JOB_PROMPT_ALLOWED_KINDS",
     "SOUL_PROMPT_ALLOWED_KINDS",
+    "WORKFLOW_CONTEXT_VARIABLE_PREFIXES",
     "WORKFLOW_NODE_OUTPUT_RESERVED_PREFIXES",
     "MentionKind",
     "MentionResolver",
@@ -401,6 +405,7 @@ __all__ = [
     "build_node_job_mention_resolver",
     "build_soul_mention_resolver",
     "expand_prompt_mentions",
+    "extract_workflow_context_variable_selectors",
     "extract_workflow_node_output_selectors",
     "extract_workflow_variable_selectors",
     "find_malformed_mention_markers",

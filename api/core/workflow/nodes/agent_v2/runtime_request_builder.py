@@ -45,6 +45,7 @@ from sqlalchemy.exc import OperationalError
 from adapters.agent_call_launch import AgentCallLaunch, AgentCallLaunchGateway
 from adapters.agent_call_temporary_plan import ResolvedRuntimeSkill, capture_temporary_configuration
 from clients.agent_backend import (
+    WORKFLOW_USER_PROMPT_LAYER_ID,
     AgentBackendModelConfig,
     AgentBackendOutputConfig,
     AgentBackendRunRequestBuilder,
@@ -60,11 +61,16 @@ from core.helper.encrypter import decrypt_token
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
 from core.tools.entities.tool_entities import EmojiIconDict
-from core.workflow.system_variables import SystemVariableKey, get_system_text, get_system_value
+from core.workflow.system_variables import (
+    SystemVariableKey,
+    get_system_text,
+    get_system_value,
+    system_variable_selector,
+)
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
-from graphon.variables.segments import Segment
+from graphon.variables.segments import SecretSegment, Segment
 from graphon.variables.template_resolution import convert_template
 from libs.workflow_template_values import resolve_template_value
 from models.agent import Agent, AgentConfigSnapshot, WorkflowAgentNodeBinding
@@ -90,6 +96,7 @@ from services.agent.prompt_mentions import (
     build_node_job_mention_resolver,
     build_soul_mention_resolver,
     expand_prompt_mentions,
+    extract_workflow_context_variable_selectors,
     extract_workflow_node_output_selectors,
     normalize_previous_node_output_selector,
     parse_prompt_mentions,
@@ -184,11 +191,15 @@ class WorkflowAgentRuntimeRequest:
     tool_icons: Mapping[str, str | EmojiIconDict] = field(default_factory=dict)
     # Only the workflow execution record uses these diagnostics.
     input_text_truncations: tuple[WorkflowAgentTextTruncation, ...] = ()
+    _secret_prompt_redactions: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
     @property
     def redacted_request(self) -> dict[str, Any]:
         """Serialize and redact the full request on every read. Only the first attempt needs this copy."""
-        return redact_run_request_for_log(self.request)
+        redacted = redact_run_request_for_log(self.request)
+        if not self._secret_prompt_redactions:
+            return redacted
+        return _apply_secret_prompt_redactions(redacted, self._secret_prompt_redactions)
 
 
 class WorkflowAgentRuntimeRequestBuilder:
@@ -228,9 +239,10 @@ class WorkflowAgentRuntimeRequestBuilder:
         effective_node_job = node_job.model_copy(
             update={"previous_node_output_refs": self._effective_previous_node_output_refs(node_job)}
         )
+        context_variable_selectors = extract_workflow_context_variable_selectors(effective_node_job.workflow_prompt)
         workflow_task_prompt = self._build_workflow_task_prompt(context, effective_node_job)
-        workflow_context_prompt, input_text_truncations = self._build_workflow_context_prompt(
-            context, effective_node_job
+        workflow_context_prompt, input_text_truncations, secret_prompt_redactions = self._build_workflow_context_prompt(
+            context, effective_node_job, context_variable_selectors
         )
         workflow_job_prompt = workflow_task_prompt or self._WORKFLOW_JOB_PROMPT_FALLBACK
         user_prompt = workflow_context_prompt or self._WORKFLOW_USER_PROMPT_FALLBACK
@@ -392,6 +404,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                 else self._build_user_images(
                     context,
                     effective_node_job.previous_node_output_refs,
+                    context_variable_selectors,
                     supports_vision="vision" in model_profile.supported_modalities,
                 ),
                 output=self._build_output_config(
@@ -431,6 +444,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                 name: icon if isinstance(icon, str) else icon.copy() for name, icon in tool_layers.tool_icons.items()
             },
             input_text_truncations=input_text_truncations,
+            _secret_prompt_redactions=secret_prompt_redactions,
         )
 
     @staticmethod
@@ -453,21 +467,33 @@ class WorkflowAgentRuntimeRequestBuilder:
     def _build_user_images(
         context: WorkflowAgentRuntimeBuildContext,
         previous_node_output_refs: Sequence[WorkflowPreviousNodeOutputRef],
+        context_variable_selectors: Sequence[tuple[str, ...]],
         *,
         supports_vision: bool,
     ) -> list[DifyUserPromptImageConfig]:
         """Convert uploaded and explicitly referenced images for vision models.
 
-        Inputs are trusted workflow File values and the already resolved model's
-        vision capability; no additional schema query or mapping rebuild occurs.
-        Text references remain unchanged, and each transport/reference pair is sent
-        once. Missing/invalid refs and unsupported image transports fail the run.
-        Non-vision models return no image content and perform no file conversion.
+        Preconditions: ``context.variable_pool`` holds trusted workflow values,
+        ``previous_node_output_refs`` are validated upstream node refs,
+        ``context_variable_selectors`` are deduplicated workflow context
+        variable selectors referenced in the task prompt, and
+        ``supports_vision`` reflects the already resolved model capability.
+        Postconditions: Text references remain unchanged, and each
+        ``(transfer_method, reference)`` pair is sent at most once across
+        ``sys.files``, previous node outputs, and referenced context variables.
+        Missing/invalid previous-node refs and unsupported image transports fail
+        the run; absent optional context variables are skipped. Non-vision
+        models return no image content and perform no file conversion.
         """
         values: list[Any] = [get_system_value(context.variable_pool, SystemVariableKey.FILES)]
         values.extend(
             WorkflowAgentRuntimeRequestBuilder._resolve_previous_node_output(context.variable_pool, ref)[1]
             for ref in previous_node_output_refs
+        )
+        values.extend(
+            segment.value
+            for selector in context_variable_selectors
+            if (segment := context.variable_pool.get(selector)) is not None
         )
         images_by_reference: dict[tuple[FileTransferMethod, str | None], File] = {}
         for value in values:
@@ -564,21 +590,43 @@ class WorkflowAgentRuntimeRequestBuilder:
         self,
         context: WorkflowAgentRuntimeBuildContext,
         node_job: WorkflowNodeJobConfig,
-    ) -> tuple[str, tuple[WorkflowAgentTextTruncation, ...]]:
-        """Render the context and describe any text prefixes sent in place of full values.
+        context_variable_selectors: Sequence[tuple[str, ...]],
+    ) -> tuple[str, tuple[WorkflowAgentTextTruncation, ...], tuple[tuple[str, str], ...]]:
+        """Render workflow context, text truncation diagnostics, and secret log redactions.
 
-        Each reference must resolve before the request can be sent. Diagnostics
-        describe the rendered context and contain only selectors and counts.
+        Preconditions: ``node_job.previous_node_output_refs`` contains effective
+        upstream node references and ``context_variable_selectors`` contains
+        deduplicated referenced context variable selectors from the task prompt.
+        Postconditions: Previous-node references must resolve before the request
+        can be sent; absent optional context variables are omitted. Selectors
+        already rendered under ``- User query:`` or
+        ``- Uploaded workflow files:`` are not duplicated under
+        ``- Workflow variables:``. Diagnostics contain only selectors and
+        character counts, and ``SecretSegment`` entries return log-only line
+        redaction pairs without mutating the pool or runtime prompt.
         """
         lines: list[str] = []
         query = get_system_text(context.variable_pool, SystemVariableKey.QUERY)
         uploaded_files = self._summarize_uploaded_workflow_files(context.variable_pool)
-        resolved_outputs, input_text_truncations = self._resolve_previous_node_outputs(
+        resolved_outputs, output_text_truncations = self._resolve_previous_node_outputs(
             context.variable_pool,
             node_job.previous_node_output_refs,
         )
-        if not query and uploaded_files is None and not resolved_outputs:
-            return "", ()
+        skipped_selectors: set[tuple[str, ...]] = set()
+        if query:
+            skipped_selectors.add(system_variable_selector(SystemVariableKey.QUERY))
+        if uploaded_files is not None:
+            skipped_selectors.add(system_variable_selector(SystemVariableKey.FILES))
+        resolved_variables, variable_text_truncations, secret_prompt_redactions = (
+            self._resolve_workflow_context_variables(
+                context.variable_pool,
+                context_variable_selectors,
+                skipped_selectors=frozenset(skipped_selectors),
+            )
+        )
+        input_text_truncations = (*output_text_truncations, *variable_text_truncations)
+        if not query and uploaded_files is None and not resolved_outputs and not resolved_variables:
+            return "", (), ()
 
         lines.append("Workflow context loaded for this run:")
         if query:
@@ -592,8 +640,13 @@ class WorkflowAgentRuntimeRequestBuilder:
             for label, value in resolved_outputs:
                 lines.append(f"  - {label}: {value}")
 
+        if resolved_variables:
+            lines.append("- Workflow variables:")
+            for label, value in resolved_variables:
+                lines.append(f"  - {label}: {value}")
+
         lines.append("The above workflow context is run-specific. Do not treat it as Agent Soul or persistent memory.")
-        return "\n".join(lines), tuple(input_text_truncations)
+        return "\n".join(lines), input_text_truncations, tuple(secret_prompt_redactions)
 
     def _summarize_uploaded_workflow_files(self, variable_pool: VariablePoolReader) -> str | None:
         files = get_system_value(variable_pool, SystemVariableKey.FILES)
@@ -628,6 +681,34 @@ class WorkflowAgentRuntimeRequestBuilder:
             extract_workflow_node_output_selectors(node_job.workflow_prompt)
         )
 
+    def _format_context_value(
+        self,
+        selector: tuple[str, ...],
+        value: Any,
+    ) -> tuple[str, WorkflowAgentTextTruncation | None]:
+        """Format one workflow context value and return truncation diagnostics when clipped.
+
+        Preconditions: ``selector`` is a non-empty canonical selector tuple.
+        Postconditions: String values exceeding
+        ``WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT`` are clipped with
+        ``_TRUNCATION_SUFFIX`` and accompanied by a truncation record containing
+        only the selector and counts; non-string values are rendered via
+        ``_summarize_value`` with no truncation record. Does not mutate ``value``.
+        """
+        limit = WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT
+        if isinstance(value, str):
+            original_characters = len(value)
+            if original_characters > limit:
+                truncation: WorkflowAgentTextTruncation = {
+                    "selector": selector,
+                    "original_characters": original_characters,
+                    "limit": limit,
+                    "sent_characters": limit,
+                }
+                return value[:limit] + _TRUNCATION_SUFFIX, truncation
+            return value, None
+        return self._summarize_value(value), None
+
     def _resolve_previous_node_outputs(
         self,
         variable_pool: VariablePoolReader,
@@ -636,26 +717,47 @@ class WorkflowAgentRuntimeRequestBuilder:
         """Resolve each reference before rendering and record each clipped text value."""
         resolved: list[tuple[str, str]] = []
         truncations: list[WorkflowAgentTextTruncation] = []
-        limit = WORKFLOW_AGENT_TEXT_VARIABLE_CHARACTER_LIMIT
         for ref in refs:
             selector, value = self._resolve_previous_node_output(variable_pool, ref)
-            if isinstance(value, str):
-                original_characters = len(value)
-                if original_characters > limit:
-                    truncations.append(
-                        {
-                            "selector": selector,
-                            "original_characters": original_characters,
-                            "limit": limit,
-                            "sent_characters": limit,
-                        }
-                    )
-                    value = value[:limit] + _TRUNCATION_SUFFIX
-                rendered_value = value
-            else:
-                rendered_value = self._summarize_value(value)
+            rendered_value, truncation = self._format_context_value(selector, value)
+            if truncation is not None:
+                truncations.append(truncation)
             resolved.append((".".join(selector), rendered_value))
         return resolved, truncations
+
+    def _resolve_workflow_context_variables(
+        self,
+        variable_pool: VariablePoolReader,
+        selectors: Sequence[tuple[str, ...]],
+        *,
+        skipped_selectors: frozenset[tuple[str, ...]],
+    ) -> tuple[list[tuple[str, str]], list[WorkflowAgentTextTruncation], list[tuple[str, str]]]:
+        """Resolve referenced workflow context variables while skipping absent optional entries.
+
+        Preconditions: ``selectors`` contains deduplicated context-variable
+        selectors and ``skipped_selectors`` lists selectors already rendered in
+        dedicated context sections.
+        Postconditions: Present non-skipped selectors are formatted in input
+        order using the same text truncation limit and file download-mapping
+        rules as previous node outputs; absent selectors are omitted. Any
+        ``SecretSegment`` produces a log-redaction pair so persisted request
+        diagnostics mask the secret value. Does not mutate ``variable_pool``.
+        """
+        resolved: list[tuple[str, str]] = []
+        truncations: list[WorkflowAgentTextTruncation] = []
+        secret_redactions: list[tuple[str, str]] = []
+        for selector in selectors:
+            if selector not in skipped_selectors:
+                segment = variable_pool.get(selector)
+                if segment is not None:
+                    label = ".".join(selector)
+                    rendered_value, truncation = self._format_context_value(selector, segment.value)
+                    if truncation is not None:
+                        truncations.append(truncation)
+                    if isinstance(segment, SecretSegment):
+                        secret_redactions.append((f"  - {label}: {rendered_value}", f"  - {label}: [REDACTED]"))
+                    resolved.append((label, rendered_value))
+        return resolved, truncations, secret_redactions
 
     @staticmethod
     def _resolve_previous_node_output(
@@ -974,6 +1076,44 @@ class WorkflowAgentRuntimeRequestBuilder:
         schema["properties"] = properties
         if required:
             schema["required"] = required
+
+
+def _apply_secret_prompt_redactions(
+    redacted: dict[str, Any],
+    replacements: Sequence[tuple[str, str]],
+) -> dict[str, Any]:
+    """Redact rendered SecretSegment context lines inside a serialized run request copy.
+
+    Preconditions: ``redacted`` is a fresh serialized copy produced by
+    ``redact_run_request_for_log`` and ``replacements`` maps rendered
+    ``- Workflow variables:`` lines to their redacted replacements.
+    Postconditions: Updates only the user-prompt text field of
+    ``workflow_user_prompt`` or ``user_prompt`` layers in ``redacted`` and
+    returns ``redacted``; leaves unrelated layers and original ``CreateRunRequest``
+    instances untouched.
+    """
+    composition = redacted.get("composition")
+    layers = composition.get("layers") if isinstance(composition, dict) else None
+    if not isinstance(layers, list):
+        return redacted
+    for layer in layers:
+        if isinstance(layer, dict):
+            layer_name = layer.get("name")
+            config = layer.get("config")
+            if isinstance(config, dict):
+                prompt_key = (
+                    "user"
+                    if layer_name == WORKFLOW_USER_PROMPT_LAYER_ID
+                    else "text"
+                    if layer_name == "user_prompt"
+                    else None
+                )
+                if prompt_key is not None and isinstance(config.get(prompt_key), str):
+                    prompt_text = config[prompt_key]
+                    for raw_line, masked_line in replacements:
+                        prompt_text = prompt_text.replace(raw_line, masked_line)
+                    config[prompt_key] = prompt_text
+    return redacted
 
 
 def build_shell_layer_config(

@@ -799,9 +799,9 @@ def test_extract_variable_selector_to_variable_mapping_uses_frontend_agent_task_
         node_id="agent-node",
         node_data={
             "agent_task": (
-                "Review {{#previous-node.report#}}, ignore {{#sys.query#}}, "
-                "ignore {{#env.token#}} {{#conversation.state#}} {{#rag.result#}} {{#current.value#}} "
-                "{{#last_run.value#}} {{#error_message.text#}} {{#$output.text#}} "
+                "Review {{#previous-node.report#}}, include {{#sys.query#}}, "
+                "{{#env.token#}} {{#conversation.state#}} {{#rag.result#}}, "
+                "ignore {{#current.value#}} {{#last_run.value#}} {{#error_message.text#}} {{#$output.text#}} "
                 "ignore [§node_output:legacy-node.output:LEGACY§], then use {{#previous-node.report#}} again "
                 "and {{#other-node.report#}}."
             )
@@ -811,6 +811,10 @@ def test_extract_variable_selector_to_variable_mapping_uses_frontend_agent_task_
     assert mapping == {
         "agent-node.#previous-node.report#": ["previous-node", "report"],
         "agent-node.#other-node.report#": ["other-node", "report"],
+        "agent-node.#sys.query#": ["sys", "query"],
+        "agent-node.#env.token#": ["env", "token"],
+        "agent-node.#conversation.state#": ["conversation", "state"],
+        "agent-node.#rag.result#": ["rag", "result"],
     }
 
 
