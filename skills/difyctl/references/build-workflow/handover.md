@@ -38,7 +38,7 @@ Start when every slice in `plan.md` is ticked. `<mode>` is `workflow` or `advanc
      difyctl set webapp_access --app-id <app_id> --access-mode <access_mode> --json
      ```
 
-6. Smoke test the live app with one acceptance case. Chatflow also takes `--query "<message>"`.
+6. Smoke test the live app with one acceptance case. Chatflow also takes `--query "<message>"`. For a trigger-started workflow, skip the command: `difyctl run` cannot manually invoke it (see Limits in `build-workflow.md`). Report the draft acceptance results from step 1 instead, and say that the live trigger was not tested; the access setting from step 5 still applies.
 
    ```bash
    difyctl run console_app <mode> --app-id <app_id> --inputs '{"<var>": "<value>"}' --json
