@@ -38,15 +38,26 @@ def _load_huggingface_tokenizer_base() -> type[_HuggingFaceTokenizer]:
     return PreTrainedTokenizerBase
 
 
+_IMMUTABLE_METADATA_TYPES = (str, int, float, bool, type(None))
+_REGEX_META_CHARS = frozenset(".^$*+?{}[]\\|()")
+
+
+def _is_literal_separator(separator: str) -> bool:
+    return not any(ch in _REGEX_META_CHARS for ch in separator)
+
+
 def _split_text_with_regex(text: str, separator: str, keep_separator: bool) -> list[str]:
     # Now that we have the separator, split the text
     if separator:
         if keep_separator:
-            # The parentheses in the pattern keep the delimiters in the result.
-            _splits = re.split(f"({re.escape(separator)})", text)
-            splits = [_splits[i - 1] + _splits[i] for i in range(1, len(_splits), 2)]
-            if len(_splits) % 2 != 0:
-                splits += _splits[-1:]
+            parts = text.split(separator)
+            if len(parts) > 1:
+                splits = [part + separator for part in parts[:-1]]
+                splits.append(parts[-1])
+            else:
+                splits = parts
+        elif _is_literal_separator(separator):
+            splits = text.split(separator)
         else:
             splits = re.split(separator, text)
     else:
@@ -94,8 +105,10 @@ class TextSplitter(BaseDocumentTransformer, ABC):
         documents = []
         for i, text in enumerate(texts):
             index = -1
+            src_metadata = _metadatas[i]
+            needs_deep_copy = any(not isinstance(v, _IMMUTABLE_METADATA_TYPES) for v in src_metadata.values())
             for chunk in self.split_text(text):
-                metadata = copy.deepcopy(_metadatas[i])
+                metadata = copy.deepcopy(src_metadata) if needs_deep_copy else src_metadata.copy()
                 if self._add_start_index:
                     index = text.find(chunk, index + 1)
                     metadata["start_index"] = index
@@ -296,7 +309,8 @@ class RecursiveCharacterTextSplitter(TextSplitter):
             if _s == "":
                 separator = _s
                 break
-            if re.search(_s, text):
+            found = (_s in text) if _is_literal_separator(_s) else (re.search(_s, text) is not None)
+            if found:
                 separator = _s
                 new_separators = separators[i + 1 :]
                 break
