@@ -634,7 +634,10 @@ def test_search_by_full_text_branches_for_bigm_and_standard(monkeypatch: pytest.
     assert len(docs) == 1
     assert docs[0].metadata["score"] == pytest.approx(0.7)
     [standard_sql] = cursor.executed_sql
-    assert "to_tsvector(text) @@ plainto_tsquery(%s)" in standard_sql
+    assert "string_agg(quote_literal(lexeme), ' | ')" in standard_sql
+    assert "to_tsvector(text) @@ search.query" in standard_sql
+    assert "plainto_tsquery" not in standard_sql
+    assert cursor.executed_params == [("hello world",)]
 
     cursor.replace_rows([({"doc_id": "2"}, "text-2", 0.6)])
     vector.pg_bigm = True
