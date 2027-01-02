@@ -80,9 +80,9 @@ type TimePickerProps = PickerFieldProps &
      */
     labels?: Partial<TimePickerLabels>
   }
-type ContextValue = Omit<
+type ContextValue = Pick<
   TimePickerProps,
-  'value' | 'defaultValue' | 'onValueChange' | 'children' | 'labels'
+  'hourCycle' | 'minuteStep' | 'isTimeUnavailable' | 'locale' | 'timeZone'
 > & {
   labels: TimePickerLabels
   value: Exclude<TimePickerProps['value'], undefined>
@@ -119,37 +119,49 @@ function TimePicker({
   defaultValue = null,
   onValueChange,
   children,
-  ...props
+  hourCycle,
+  minuteStep,
+  isTimeUnavailable,
+  locale,
+  timeZone,
+  labels: labelsProp,
+  ...fieldProps
 }: TimePickerProps) {
   const { value, commit } = usePickerValue<string>({
     value: valueProp,
     defaultValue,
     onValueChange,
-    disabled: props.disabled,
-    readOnly: props.readOnly,
+    disabled: fieldProps.disabled,
+    readOnly: fieldProps.readOnly,
     name: 'TimePicker',
   })
   requireTimeValue(value)
   const unavailable = Boolean(
-    value &&
-    (props.isTimeUnavailable?.(value) || Number(value.slice(3)) % (props.minuteStep ?? 1) !== 0),
+    value && (isTimeUnavailable?.(value) || Number(value.slice(3)) % (minuteStep ?? 1) !== 0),
   )
 
-  const labels = { ...defaultLabels, ...props.labels }
+  const labels = React.useMemo(
+    () => (labelsProp ? { ...defaultLabels, ...labelsProp } : defaultLabels),
+    [labelsProp],
+  )
+  const contextValue = React.useMemo<ContextValue>(
+    () => ({ hourCycle, minuteStep, isTimeUnavailable, locale, timeZone, value, commit, labels }),
+    [hourCycle, minuteStep, isTimeUnavailable, locale, timeZone, value, commit, labels],
+  )
 
   return (
-    <Context value={{ ...props, value, commit, labels }}>
+    <Context value={contextValue}>
       <PickerRoot
-        {...props}
-        invalid={props.invalid || unavailable}
-        validationMessage={unavailable ? labels.unavailable : props.validationMessage}
-        placeholder={props.placeholder ?? 'Select time'}
+        {...fieldProps}
+        invalid={fieldProps.invalid || unavailable}
+        validationMessage={unavailable ? labels.unavailable : fieldProps.validationMessage}
+        placeholder={fieldProps.placeholder ?? 'Select time'}
         displayValue={
           value
-            ? new Intl.DateTimeFormat(props.locale ?? 'en-US', {
+            ? new Intl.DateTimeFormat(locale ?? 'en-US', {
                 hour: 'numeric',
                 minute: '2-digit',
-                hour12: props.hourCycle !== 24,
+                hour12: hourCycle !== 24,
                 timeZone: 'UTC',
               }).format(new Date(`2025-01-01T${value}:00Z`))
             : ''

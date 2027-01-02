@@ -1,6 +1,7 @@
 import type { BaseUIChangeEventDetails } from '@base-ui/react/types'
 import { useFieldRootContext } from '@base-ui/react/internals/field-root-context'
 import { useControlled } from '@base-ui/utils/useControlled'
+import { useStableCallback } from '@base-ui/utils/useStableCallback'
 
 type PickerChangeEventReason = 'item-press' | 'clear-press' | 'reset'
 type PickerChangeEventDetails = BaseUIChangeEventDetails<PickerChangeEventReason>
@@ -29,14 +30,14 @@ function usePickerValue<Value extends string | Date>({
   const field = useFieldRootContext()
   const [value, setValue] = useControlled({ controlled: valueProp, default: defaultValue, name })
 
-  function commit(next: Value | null, details: PickerChangeEventDetails) {
+  const commit = useStableCallback((next: Value | null, details: PickerChangeEventDetails) => {
     if (details.reason !== 'reset' && (disabled || field.disabled || readOnly)) return false
     if (arePickerValuesEqual(next, value)) return true
     onValueChange?.(next, details)
     if (details.isCanceled) return false
     setValue(next)
     return true
-  }
+  })
 
   return { value, commit }
 }

@@ -77,9 +77,15 @@ type DateTimePickerProps = PickerFieldProps &
      */
     labels?: Partial<DateTimePickerLabels>
   }
-type ContextValue = Omit<
+type ContextValue = Pick<
   DateTimePickerProps,
-  'value' | 'defaultValue' | 'onValueChange' | 'children' | 'labels'
+  | 'timeZone'
+  | 'locale'
+  | 'minDate'
+  | 'maxDate'
+  | 'isDateUnavailable'
+  | 'isTimeUnavailable'
+  | 'hourCycle'
 > & {
   labels: DateTimePickerLabels
   value: Exclude<DateTimePickerProps['value'], undefined>
@@ -123,50 +129,86 @@ function DateTimePicker({
   defaultValue = null,
   onValueChange,
   children,
-  ...props
+  timeZone,
+  locale,
+  minDate,
+  maxDate,
+  isDateUnavailable,
+  isTimeUnavailable,
+  hourCycle,
+  labels: labelsProp,
+  ...fieldProps
 }: DateTimePickerProps) {
   const { value, commit } = usePickerValue<Date>({
     value: valueProp,
     defaultValue,
     onValueChange,
-    disabled: props.disabled,
-    readOnly: props.readOnly,
+    disabled: fieldProps.disabled,
+    readOnly: fieldProps.readOnly,
     name: 'DateTimePicker',
   })
   if (value && Number.isNaN(value.getTime())) throw new RangeError('Invalid DateTimePicker value')
-  if (props.minDate) requireDateValue(props.minDate)
-  if (props.maxDate) requireDateValue(props.maxDate)
-  if (props.minDate && props.maxDate && props.minDate > props.maxDate)
-    throw new RangeError('minDate exceeds maxDate')
-  const wall = value ? getZonedWallTime(value, props.timeZone) : null
+  if (minDate) requireDateValue(minDate)
+  if (maxDate) requireDateValue(maxDate)
+  if (minDate && maxDate && minDate > maxDate) throw new RangeError('minDate exceeds maxDate')
+  const wall = value ? getZonedWallTime(value, timeZone) : null
   const unavailable = Boolean(
     wall &&
-    ((props.minDate && wall.date < props.minDate) ||
-      (props.maxDate && wall.date > props.maxDate) ||
-      props.isDateUnavailable?.(wall.date) ||
-      props.isTimeUnavailable?.(wall)),
+    ((minDate && wall.date < minDate) ||
+      (maxDate && wall.date > maxDate) ||
+      isDateUnavailable?.(wall.date) ||
+      isTimeUnavailable?.(wall)),
   )
 
-  const labels = { ...defaultLabels, ...props.labels }
+  const labels = React.useMemo(
+    () => (labelsProp ? { ...defaultLabels, ...labelsProp } : defaultLabels),
+    [labelsProp],
+  )
+  const contextValue = React.useMemo<ContextValue>(
+    () => ({
+      timeZone,
+      locale,
+      minDate,
+      maxDate,
+      isDateUnavailable,
+      isTimeUnavailable,
+      hourCycle,
+      value,
+      commit,
+      labels,
+    }),
+    [
+      timeZone,
+      locale,
+      minDate,
+      maxDate,
+      isDateUnavailable,
+      isTimeUnavailable,
+      hourCycle,
+      value,
+      commit,
+      labels,
+    ],
+  )
 
   return (
-    <Context value={{ ...props, value, commit, labels }}>
+    <Context value={contextValue}>
       <PickerRoot
-        {...props}
-        invalid={props.invalid || unavailable}
-        validationMessage={unavailable ? labels.unavailable : props.validationMessage}
-        placeholder={props.placeholder ?? 'Select date and time'}
+        {...fieldProps}
+        invalid={fieldProps.invalid || unavailable}
+        validationMessage={unavailable ? labels.unavailable : fieldProps.validationMessage}
+        placeholder={fieldProps.placeholder ?? 'Select date and time'}
         displayValue={
           value
-            ? new Intl.DateTimeFormat(props.locale?.code ?? 'en-US', {
+            ? new Intl.DateTimeFormat(locale?.code ?? 'en-US', {
                 year: 'numeric',
                 calendar: 'gregory',
                 month: 'short',
                 day: 'numeric',
                 hour: 'numeric',
                 minute: '2-digit',
-                timeZone: props.timeZone,
-                hour12: props.hourCycle !== 24,
+                timeZone,
+                hour12: hourCycle !== 24,
               }).format(value)
             : ''
         }

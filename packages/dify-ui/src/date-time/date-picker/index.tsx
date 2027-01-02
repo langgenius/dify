@@ -61,9 +61,9 @@ type DatePickerProps = PickerFieldProps &
      */
     labels?: Partial<DatePickerLabels>
   }
-type ContextValue = Omit<
+type ContextValue = Pick<
   DatePickerProps,
-  'value' | 'defaultValue' | 'onValueChange' | 'children' | 'labels'
+  'locale' | 'minDate' | 'maxDate' | 'isDateUnavailable'
 > & {
   labels: DatePickerLabels
   value: Exclude<DatePickerProps['value'], undefined>
@@ -99,40 +99,49 @@ function DatePicker({
   defaultValue = null,
   onValueChange,
   children,
-  ...props
+  locale,
+  minDate,
+  maxDate,
+  isDateUnavailable,
+  labels: labelsProp,
+  ...fieldProps
 }: DatePickerProps) {
   const { value, commit } = usePickerValue<string>({
     value: valueProp,
     defaultValue,
     onValueChange,
-    disabled: props.disabled,
-    readOnly: props.readOnly,
+    disabled: fieldProps.disabled,
+    readOnly: fieldProps.readOnly,
     name: 'DatePicker',
   })
   const parsedValue = requireDateValue(value)
-  if (props.minDate) requireDateValue(props.minDate)
-  if (props.maxDate) requireDateValue(props.maxDate)
-  if (props.minDate && props.maxDate && props.minDate > props.maxDate)
-    throw new RangeError('minDate exceeds maxDate')
+  if (minDate) requireDateValue(minDate)
+  if (maxDate) requireDateValue(maxDate)
+  if (minDate && maxDate && minDate > maxDate) throw new RangeError('minDate exceeds maxDate')
   const unavailable = Boolean(
     value &&
-    ((props.minDate && value < props.minDate) ||
-      (props.maxDate && value > props.maxDate) ||
-      props.isDateUnavailable?.(value)),
+    ((minDate && value < minDate) || (maxDate && value > maxDate) || isDateUnavailable?.(value)),
   )
 
-  const labels = { ...defaultLabels, ...props.labels }
+  const labels = React.useMemo(
+    () => (labelsProp ? { ...defaultLabels, ...labelsProp } : defaultLabels),
+    [labelsProp],
+  )
+  const contextValue = React.useMemo<ContextValue>(
+    () => ({ locale, minDate, maxDate, isDateUnavailable, value, commit, labels }),
+    [locale, minDate, maxDate, isDateUnavailable, value, commit, labels],
+  )
 
   return (
-    <Context value={{ ...props, value, commit, labels }}>
+    <Context value={contextValue}>
       <PickerRoot
-        {...props}
-        invalid={props.invalid || unavailable}
-        validationMessage={unavailable ? labels.unavailable : props.validationMessage}
-        placeholder={props.placeholder ?? 'Select date'}
+        {...fieldProps}
+        invalid={fieldProps.invalid || unavailable}
+        validationMessage={unavailable ? labels.unavailable : fieldProps.validationMessage}
+        placeholder={fieldProps.placeholder ?? 'Select date'}
         displayValue={
           parsedValue
-            ? new Intl.DateTimeFormat(props.locale?.code ?? 'en-US', {
+            ? new Intl.DateTimeFormat(locale?.code ?? 'en-US', {
                 year: 'numeric',
                 calendar: 'gregory',
                 month: 'short',
