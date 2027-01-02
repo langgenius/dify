@@ -8,8 +8,9 @@ asks for those exports.
 
 from __future__ import annotations
 
-from importlib import import_module
 from typing import TYPE_CHECKING, Any
+
+from shellctl._lazy import lazy_dir, lazy_getattr
 
 if TYPE_CHECKING:
     from shellctl.client import (
@@ -115,13 +116,8 @@ _EXPORTS = {
 
 
 def __getattr__(name: str) -> Any:
-    if name not in _EXPORTS:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    module = import_module(_EXPORTS[name])
-    value = getattr(module, name)  # guard-ignore: no-new-getattr -- lazy export proxy
-    globals()[name] = value
-    return value
+    return lazy_getattr(__name__, _EXPORTS, name, globals())
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(__all__))
+    return lazy_dir(globals(), __all__)
