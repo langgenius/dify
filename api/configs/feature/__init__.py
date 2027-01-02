@@ -805,6 +805,16 @@ class HttpConfig(BaseSettings):
         default=None,
     )
 
+    SSRF_PROXY_ALLOW_PRIVATE_IPS: str | None = Field(
+        description="Comma- or whitespace-separated IP addresses or CIDR ranges allowed by SSRF protection",
+        default=None,
+    )
+
+    SSRF_PROXY_ALLOW_PRIVATE_DOMAINS: str | None = Field(
+        description="Comma- or whitespace-separated domain names or leading-dot suffixes allowed by SSRF protection",
+        default=None,
+    )
+
     SSRF_DEFAULT_TIME_OUT: PositiveFloat = Field(
         description="The default timeout period used for network requests (SSRF)",
         default=5,

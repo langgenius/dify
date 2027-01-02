@@ -7,6 +7,7 @@ from typing import Any, cast, override
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from core.helper import ssrf_proxy
 from core.rag.extractor.extractor_base import BaseExtractor
 from core.rag.models.document import Document
 
@@ -87,7 +88,7 @@ class NotionExtractor(BaseExtractor):
             if next_cursor:
                 current_query["start_cursor"] = next_cursor
 
-            res = httpx.post(
+            res = ssrf_proxy.post(
                 DATABASE_URL_TMPL.format(database_id=database_id),
                 headers={
                     "Authorization": "Bearer " + self._notion_access_token,
@@ -96,6 +97,7 @@ class NotionExtractor(BaseExtractor):
                 },
                 json=current_query,
                 timeout=_REQUEST_TIMEOUT,
+                max_retries=0,
             )
 
             res.raise_for_status()
@@ -153,8 +155,7 @@ class NotionExtractor(BaseExtractor):
         while True:
             query_dict: Mapping[str, Any] = MappingProxyType({}) if not start_cursor else {"start_cursor": start_cursor}
             try:
-                res = httpx.request(
-                    "GET",
+                res = ssrf_proxy.get(
                     block_url,
                     headers={
                         "Authorization": "Bearer " + self._notion_access_token,
@@ -163,6 +164,7 @@ class NotionExtractor(BaseExtractor):
                     },
                     params=query_dict,
                     timeout=_REQUEST_TIMEOUT,
+                    max_retries=0,
                 )
                 if res.status_code != 200:
                     raise ValueError(f"Error fetching Notion block data: {res.text}")
@@ -215,8 +217,7 @@ class NotionExtractor(BaseExtractor):
         while True:
             query_dict: Mapping[str, Any] = MappingProxyType({}) if not start_cursor else {"start_cursor": start_cursor}
 
-            res = httpx.request(
-                "GET",
+            res = ssrf_proxy.get(
                 block_url,
                 headers={
                     "Authorization": "Bearer " + self._notion_access_token,
@@ -225,6 +226,7 @@ class NotionExtractor(BaseExtractor):
                 },
                 params=query_dict,
                 timeout=_REQUEST_TIMEOUT,
+                max_retries=0,
             )
             data = res.json()
             if "results" not in data or data["results"] is None:
@@ -287,8 +289,7 @@ class NotionExtractor(BaseExtractor):
         while has_more:
             query_dict: Mapping[str, Any] = MappingProxyType({}) if not start_cursor else {"start_cursor": start_cursor}
 
-            res = httpx.request(
-                "GET",
+            res = ssrf_proxy.get(
                 block_url,
                 headers={
                     "Authorization": "Bearer " + self._notion_access_token,
@@ -297,6 +298,7 @@ class NotionExtractor(BaseExtractor):
                 },
                 params=query_dict,
                 timeout=_REQUEST_TIMEOUT,
+                max_retries=0,
             )
             res.raise_for_status()
             data = _NotionTablePage.model_validate(res.json())
@@ -335,8 +337,7 @@ class NotionExtractor(BaseExtractor):
         else:
             retrieve_page_url = RETRIEVE_PAGE_URL_TMPL.format(page_id=obj_id)
 
-        res = httpx.request(
-            "GET",
+        res = ssrf_proxy.get(
             retrieve_page_url,
             headers={
                 "Authorization": "Bearer " + self._notion_access_token,
@@ -344,6 +345,7 @@ class NotionExtractor(BaseExtractor):
                 "Notion-Version": "2022-06-28",
             },
             timeout=_REQUEST_TIMEOUT,
+            max_retries=0,
         )
 
         data = res.json()

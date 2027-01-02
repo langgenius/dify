@@ -103,7 +103,10 @@ class TestNotionDatabase:
             "has_more": False,
             "next_cursor": None,
         }
-        post = mocker.patch("httpx.post", side_effect=[_response(first_page), _response(second_page)])
+        post = mocker.patch(
+            "core.rag.extractor.notion_extractor.ssrf_proxy.post",
+            side_effect=[_response(first_page), _response(second_page)],
+        )
 
         documents = extractor._get_notion_database_data("database-id", {"filter": {"x": 1}})
 
@@ -134,7 +137,7 @@ class TestNotionDatabase:
             return httpx.Response(503, text="unavailable")
 
         with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-            monkeypatch.setattr(notion_extractor.httpx, "post", client.post)
+            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
             with pytest.raises(httpx.HTTPStatusError):
                 _extractor(page_type="database").extract()
 
@@ -142,7 +145,7 @@ class TestNotionDatabase:
 
     def test_database_empty_results_return_no_documents(self, mocker: MockerFixture) -> None:
         mocker.patch(
-            "httpx.post",
+            "core.rag.extractor.notion_extractor.ssrf_proxy.post",
             return_value=_response({"results": [], "has_more": False, "next_cursor": None}),
         )
         assert _extractor(page_type="database").extract() == []
@@ -167,7 +170,7 @@ class TestNotionBlocks:
             ],
             "next_cursor": None,
         }
-        request = mocker.patch("httpx.request", return_value=_response(payload))
+        request = mocker.patch("core.rag.extractor.notion_extractor.ssrf_proxy.get", return_value=_response(payload))
 
         lines = _extractor()._get_notion_block_data("page-id")
 
@@ -200,7 +203,10 @@ class TestNotionBlocks:
             "next_cursor": "next-page",
         }
         second_page: dict[str, object] = {"results": list[object](), "next_cursor": None}
-        mocker.patch("httpx.request", side_effect=[_response(first_page), _response(second_page)])
+        mocker.patch(
+            "core.rag.extractor.notion_extractor.ssrf_proxy.get",
+            side_effect=[_response(first_page), _response(second_page)],
+        )
         mocker.patch.object(extractor, "_read_table_rows", return_value="TABLE")
         mocker.patch.object(extractor, "_read_block", return_value="CHILD")
 
@@ -221,12 +227,12 @@ class TestNotionBlocks:
         response: mock.Mock,
         message: str,
     ) -> None:
-        mocker.patch("httpx.request", return_value=response)
+        mocker.patch("core.rag.extractor.notion_extractor.ssrf_proxy.get", return_value=response)
         with pytest.raises(ValueError, match=message):
             _extractor()._get_notion_block_data("page-id")
 
     def test_block_data_translates_transport_errors(self, mocker: MockerFixture) -> None:
-        mocker.patch("httpx.request", side_effect=httpx.HTTPError("network"))
+        mocker.patch("core.rag.extractor.notion_extractor.ssrf_proxy.get", side_effect=httpx.HTTPError("network"))
         with pytest.raises(ValueError, match="Error fetching Notion block data"):
             _extractor()._get_notion_block_data("page-id")
 
@@ -257,7 +263,7 @@ class TestNotionBlocks:
             ],
             "next_cursor": None,
         }
-        mocker.patch("httpx.request", return_value=_response(payload))
+        mocker.patch("core.rag.extractor.notion_extractor.ssrf_proxy.get", return_value=_response(payload))
 
         markdown = _extractor()._read_table_rows("table-id")
 
@@ -309,7 +315,7 @@ def test_table_rows_skip_empty_pages(
         return httpx.Response(200, json=remaining.pop(request.url.params.get("start_cursor")))
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        monkeypatch.setattr(notion_extractor.httpx, "request", client.request)
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
         content = _table_extractor()._read_table_rows("table")
 
     assert content == expected_content
@@ -335,7 +341,7 @@ def test_table_rows_http_errors_do_not_return_empty_or_partial_content(
         )
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        monkeypatch.setattr(notion_extractor.httpx, "request", client.request)
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
         with pytest.raises(httpx.HTTPStatusError) as caught:
             _table_extractor()._read_table_rows("table")
 
@@ -351,7 +357,7 @@ def test_table_rows_http_errors_are_checked_before_decoding_json(monkeypatch: py
         return httpx.Response(503, text="<html>Service unavailable</html>")
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        monkeypatch.setattr(notion_extractor.httpx, "request", client.request)
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
         with pytest.raises(httpx.HTTPStatusError) as caught:
             _table_extractor()._read_table_rows("table")
 
@@ -373,7 +379,7 @@ def test_table_rows_success_with_invalid_json_does_not_return_partial_content(
         return httpx.Response(200, text="not-json")
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        monkeypatch.setattr(notion_extractor.httpx, "request", client.request)
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
         with pytest.raises(json.JSONDecodeError):
             _table_extractor()._read_table_rows("table")
 
@@ -416,7 +422,7 @@ def test_table_rows_reject_malformed_success_responses(
         return httpx.Response(200, json=invalid_page)
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        monkeypatch.setattr(notion_extractor.httpx, "request", client.request)
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
         with pytest.raises(ValidationError):
             _table_extractor()._read_table_rows("table")
 
@@ -431,7 +437,7 @@ def test_table_rows_network_errors_propagate(monkeypatch: pytest.MonkeyPatch) ->
         raise httpx.ConnectError("Synthetic connection failure", request=request)
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        monkeypatch.setattr(notion_extractor.httpx, "request", client.request)
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
         with pytest.raises(httpx.ConnectError, match="Synthetic connection failure"):
             _table_extractor()._read_table_rows("table")
 
@@ -466,7 +472,7 @@ def test_page_import_does_not_return_a_partial_document_when_table_loading_fails
         )
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        monkeypatch.setattr(notion_extractor.httpx, "request", client.request)
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
         with pytest.raises(httpx.HTTPStatusError) as caught:
             _table_extractor()._load_data_as_documents("page", "page")
 
@@ -475,19 +481,48 @@ def test_page_import_does_not_return_a_partial_document_when_table_loading_fails
 
 def test_last_edited_time_uses_resource_specific_url(mocker: MockerFixture) -> None:
     request = mocker.patch(
-        "httpx.request",
+        "core.rag.extractor.notion_extractor.ssrf_proxy.get",
         return_value=_response({"last_edited_time": "2026-10-30T00:00:00Z"}),
     )
 
     assert _extractor(object_id="page-id").get_notion_last_edited_time() == "2026-10-30T00:00:00Z"
-    assert "pages/page-id" in request.call_args.args[1]
+    assert "pages/page-id" in request.call_args.args[0]
 
     request = mocker.patch(
-        "httpx.request",
+        "core.rag.extractor.notion_extractor.ssrf_proxy.get",
         return_value=_response({"last_edited_time": "2026-10-31T00:00:00Z"}),
     )
     assert (
         _extractor(object_id="database-id", page_type="database").get_notion_last_edited_time()
         == "2026-10-31T00:00:00Z"
     )
-    assert "databases/database-id" in request.call_args.args[1]
+    assert "databases/database-id" in request.call_args.args[0]
+
+
+def test_notion_extractor_routes_requests_through_ssrf_proxy_not_direct_httpx(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """All Notion API calls flow through ssrf_proxy and never invoke direct httpx helpers."""
+    captured: list[tuple[str, str]] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        captured.append((request.method, str(request.url)))
+        if request.method == "POST":
+            return httpx.Response(200, json={"results": [], "has_more": False, "next_cursor": None})
+        return httpx.Response(200, json={"last_edited_time": "2026-11-01T00:00:00Z"})
+
+    def forbid_direct_httpx(*_args: object, **_kwargs: object) -> object:
+        pytest.fail("NotionExtractor bypassed core.helper.ssrf_proxy")
+
+    monkeypatch.setattr(httpx, "post", forbid_direct_httpx)
+    monkeypatch.setattr(httpx, "request", forbid_direct_httpx)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
+        assert _extractor(object_id="db-1", page_type="database").extract() == []
+        assert _extractor(object_id="page-1", page_type="page").get_notion_last_edited_time() == "2026-11-01T00:00:00Z"
+
+    assert captured == [
+        ("POST", "https://api.notion.com/v1/databases/db-1/query"),
+        ("GET", "https://api.notion.com/v1/pages/page-1"),
+    ]
