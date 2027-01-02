@@ -292,6 +292,61 @@ def test_a_workflow_that_fails_before_it_starts_fails_the_job_with_its_error(
     assert (record.status, record.error, record.failure) == (JobStatus.FAILED, "bad input", None)
 
 
+def test_a_pre_runtime_messageless_error_fails_the_job_with_non_empty_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Pre-runtime worker failures with empty str(exc) must still surface a non-empty job error."""
+    from services.errors.conversation import ConversationNotExistsError
+
+    topic = _RecordedTopic()
+    monkeypatch.setattr(
+        workflow_execute_task.MessageBasedAppGenerator, "get_response_topic", lambda *_args, **_kwargs: topic
+    )
+    exec_params = workflow_execute_task.AppExecutionParams(
+        app_id=OWNER.app_id,
+        workflow_id=WORKFLOW_ID,
+        tenant_id=OWNER.tenant_id,
+        app_mode=AppMode.ADVANCED_CHAT,
+        user=workflow_execute_task._EndUser(end_user_id="end-user-1"),
+        args={"inputs": {}, "query": "hi"},
+        invoke_from=InvokeFrom.OPENAPI,
+        streaming=True,
+        workflow_run_id=RUN_ID,
+    )
+
+    workflow_execute_task._publish_failed_workflow_terminal_events(ConversationNotExistsError(), exec_params)
+    events = list(stream_topic_events(subscription=_Replay(topic.published), idle_timeout=0))
+    frames = list(BaseAppGenerator.convert_to_event_stream(event for event in events))
+
+    record = _read(AppMode.ADVANCED_CHAT, frames, caplog)
+
+    assert record.run_id == RUN_ID
+    assert (record.status, record.error, record.failure) == (
+        JobStatus.FAILED,
+        "ConversationNotExistsError",
+        None,
+    )
+
+
+def test_a_messageless_stream_error_fails_the_job_with_non_empty_error(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A messageless BaseServiceError in ErrorStreamResponse must not leave the job error blank."""
+    from services.errors.conversation import ConversationNotExistsError
+
+    stream = _workflow_stream(ErrorStreamResponse(task_id=TASK_ID, err=ConversationNotExistsError()))
+    frames = _graph_frames(monkeypatch, AppMode.WORKFLOW, WorkflowAppGenerateResponseConverter, stream)
+
+    record = _read(AppMode.WORKFLOW, frames, caplog)
+
+    assert record.run_id == RUN_ID
+    assert (record.status, record.error, record.failure) == (
+        JobStatus.FAILED,
+        "ConversationNotExistsError",
+        None,
+    )
+
+
 def test_a_chatflow_job_takes_its_ids_and_ending_from_cores_stream(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -164,3 +164,57 @@ def test_unhandled_stream_error_logs_original_exception(caplog: pytest.LogCaptur
     assert record.message == "Unhandled error in app generate stream"
     assert record.exc_info
     assert record.exc_info[1] is (cause if has_cause else error)
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_message"),
+    [
+        (ValueError(), "ValueError"),
+        (ValueError("   "), "ValueError"),
+    ],
+)
+def test_stream_error_mapping_falls_back_to_class_name_for_blank_messages(
+    error: Exception, expected_message: str
+) -> None:
+    assert AppGenerateResponseConverter._error_to_stream_response(error) == {
+        "status": 400,
+        "code": "invalid_param",
+        "message": expected_message,
+    }
+
+
+def test_stream_error_mapping_formats_base_service_errors() -> None:
+    from services.errors.conversation import ConversationNotExistsError
+    from services.errors.file import FileTooLargeError
+
+    assert AppGenerateResponseConverter._error_to_stream_response(ConversationNotExistsError()) == {
+        "status": 400,
+        "code": "invalid_param",
+        "message": "ConversationNotExistsError",
+    }
+    assert AppGenerateResponseConverter._error_to_stream_response(
+        FileTooLargeError("File size exceeded. The limit is 10 MiB.")
+    ) == {
+        "status": 400,
+        "code": "invalid_param",
+        "message": "File size exceeded. The limit is 10 MiB.",
+    }
+
+
+def test_stream_error_mapping_prefers_description_over_str() -> None:
+    from core.errors.error import AppInvokeQuotaExceededError, ModelCurrentlyNotSupportError
+
+    assert AppGenerateResponseConverter._error_to_stream_response(
+        AppInvokeQuotaExceededError("internal quota detail")
+    ) == {
+        "status": 400,
+        "code": "invalid_param",
+        "message": "App Invoke Quota Exceeded",
+    }
+    assert AppGenerateResponseConverter._error_to_stream_response(
+        ModelCurrentlyNotSupportError("internal model detail")
+    ) == {
+        "status": 400,
+        "code": "model_currently_not_support",
+        "message": "Model Currently Not Support",
+    }

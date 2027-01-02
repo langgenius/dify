@@ -705,6 +705,7 @@ def test_get_task_id(event: str | Mapping[str, object] | BaseModel, expected: st
         ({"message": "workflow error"}, "workflow error"),
         (_StreamEventModel(message="workflow error"), "workflow error"),
         ({"message": ""}, None),
+        ({"message": "   "}, None),
         ({"message": 123}, None),
         ({}, None),
         ("workflow error", None),
@@ -1442,6 +1443,93 @@ def test_app_runner_streaming_failure_publishes_started_then_failed_workflow_fin
     assert finished_payload["data"]["files"] == []
 
 
+@pytest.mark.parametrize(
+    ("exc_factory", "expected_error"),
+    [
+        pytest.param(
+            lambda: _make_conversation_not_exists_error(),
+            "ConversationNotExistsError",
+            id="messageless-service-error",
+        ),
+        pytest.param(
+            lambda: _make_provider_token_not_init_error(),
+            "Provider Token Not Init",
+            id="description-only-error",
+        ),
+        pytest.param(lambda: RuntimeError(), "RuntimeError", id="messageless-runtime-error"),
+        pytest.param(lambda: RuntimeError("   "), "RuntimeError", id="whitespace-runtime-error"),
+    ],
+)
+def test_app_runner_streaming_failure_formats_blank_and_description_exceptions(
+    response_publisher: _ResponsePublisher,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    knowledge_retrieval: KnowledgeRetriever,
+    exc_factory: Callable[[], Exception],
+    expected_error: str,
+) -> None:
+    runner = _make_runner(monkeypatch, sqlite_session_factory, knowledge_retrieval, {"inputs": {}, "query": "test"})
+    raised_exc = exc_factory()
+
+    def fail(**_kwargs: object) -> Never:
+        raise raised_exc
+
+    monkeypatch.setattr(runner, "_run_app", fail)
+
+    with pytest.raises(type(raised_exc)):
+        runner.run()
+
+    _, finished_payload = [json.loads(payload) for payload in response_publisher.attempts]
+    assert finished_payload["event"] == "workflow_finished"
+    assert finished_payload["data"]["status"] == WorkflowExecutionStatus.FAILED
+    assert finished_payload["data"]["error"] == expected_error
+
+
+def _make_conversation_not_exists_error() -> Exception:
+    from services.errors.conversation import ConversationNotExistsError
+
+    return ConversationNotExistsError()
+
+
+def _make_provider_token_not_init_error() -> Exception:
+    from core.errors.error import ProviderTokenNotInitError
+
+    return ProviderTokenNotInitError()
+
+
+def test_iteration_failure_formats_description_and_blank_exceptions(
+    response_publisher: _ResponsePublisher,
+) -> None:
+    from core.errors.error import ProviderTokenNotInitError
+    from services.errors.conversation import ConversationNotExistsError
+
+    for exc, expected_error in [
+        (ConversationNotExistsError(), "ConversationNotExistsError"),
+        (ProviderTokenNotInitError(), "Provider Token Not Init"),
+        (RuntimeError("   "), "RuntimeError"),
+    ]:
+        response_publisher.attempts.clear()
+
+        def response_stream(current_exc: Exception = exc) -> Generator[Mapping[str, object]]:
+            raise current_exc
+            yield  # pragma: no cover
+
+        with pytest.raises(type(exc)):
+            _publish_streaming_response(
+                response_stream(),
+                "workflow-run-id",
+                app_mode=AppMode.ADVANCED_CHAT,
+                workflow_id="workflow-id",
+                inputs={},
+                started_reason=WorkflowStartReason.INITIAL,
+            )
+
+        _, finished = [json.loads(payload) for payload in response_publisher.attempts]
+        assert finished["event"] == "workflow_finished"
+        assert finished["data"]["status"] == WorkflowExecutionStatus.FAILED
+        assert finished["data"]["error"] == expected_error
+
+
 def test_app_runner_resolves_account_without_switching_tenant(
     sqlite_session_factory: sessionmaker[Session],
     knowledge_retrieval: KnowledgeRetriever,
@@ -2062,6 +2150,60 @@ def test_rejected_connection_resume_finishes_run_and_publishes_failure(
     assert event["workflow_run_id"] == "run-id"
     _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=make_knowledge_retriever())
     assert response_publisher.empty()
+
+
+def test_rejected_messageless_connection_resume_uses_class_name_error(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    response_publisher: _ResponsePublisher,
+) -> None:
+    from services.end_user_connections.errors import ConnectionError as EndUserConnectionError
+
+    _persist_resumption_models(sqlite_session_factory, workflow_run_id="run-id")
+    with sqlite_session_factory.begin() as session:
+        run = session.get(WorkflowRun, "run-id")
+        assert run is not None
+        run.status = WorkflowExecutionStatus.PAUSED
+        pause_model = WorkflowPause(workflow_id="wf-id", workflow_run_id="run-id", state_object_key="state")
+        pause_model.id = "pause-id"
+        session.add(pause_model)
+    monkeypatch.setitem(workflow_execute_task_module.db._app_engines, app, {None: sqlite_engine})
+    entity = _build_workflow_generate_entity(stream=True)
+    entity.user_id = "account-id"
+    entity.app_config = WorkflowUIBasedAppConfig(
+        tenant_id="tenant-id", app_id="app-id", app_mode=AppMode.WORKFLOW, workflow_id="wf-id"
+    )
+    entity.connection_context = ConnectionExecutionContext(
+        tenant_id="tenant-id",
+        app_id="app-id",
+        end_user_id="end-user-id",
+        account_id="account-id",
+        workflow_id="wf-id",
+        connection_revision="connection-revision",
+        selections=(),
+    )
+    state = _dump_resumption_context(entity).encode()
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.load", lambda _key: state)
+    monkeypatch.setattr(workflow_execute_task_module, "_resolve_user_for_run", lambda *_args: _make_account())
+
+    def reject(*_args: object, **_kwargs: object) -> None:
+        raise EndUserConnectionError()
+
+    monkeypatch.setattr(workflow_execute_task_module, "validate_connection_execution", reject)
+    monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.delete", lambda _key: None)
+    _resume_app_execution({"workflow_run_id": "run-id"}, knowledge_retrieval=make_knowledge_retriever())
+
+    with sqlite_session_factory() as session:
+        run = session.get(WorkflowRun, "run-id")
+        assert run is not None
+        assert run.status == WorkflowExecutionStatus.FAILED
+        assert run.error == "ConnectionError"
+    event = json.loads(response_publisher.get_nowait())
+    assert event["event"] == "workflow_finished"
+    assert event["data"]["status"] == "failed"
+    assert event["data"]["error"] == "ConnectionError"
 
 
 def test_task_restores_trusted_w3c_and_nested_lineage_on_worker_failure(

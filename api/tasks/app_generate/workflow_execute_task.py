@@ -22,6 +22,7 @@ from configs import dify_config
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
+from core.app.apps.exc import format_exception_message
 from core.app.apps.execution_coordinator import clear_app_task_cancellation_signals
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.streaming_utils import STREAM_COMPLETE_SIGNAL
@@ -434,7 +435,7 @@ def _publish_failed_workflow_terminal_events(exc: Exception, exec_params: AppExe
             workflow_id=exec_params.workflow_id,
             status=WorkflowExecutionStatus.FAILED,
             outputs=None,
-            error=str(exc),
+            error=format_exception_message(exc),
             elapsed_time=0.0,
             total_tokens=0,
             total_steps=0,
@@ -484,7 +485,7 @@ def _get_error_message(event: str | Mapping[str, Any] | BaseModel) -> str | None
         return None
 
     message = event_data.get("message")
-    return message if isinstance(message, str) and message else None
+    return message if isinstance(message, str) and message.strip() else None
 
 
 def _discard_publish_broken_pipe(exc: OSError | RedisConnectionError, previous: BaseException | None) -> bool:
@@ -642,7 +643,7 @@ def _publish_streaming_response(
                 normalized_workflow_run_id,
             )
             _publish_failed_terminal_event(
-                error_message=str(exc) or exc.__class__.__name__,
+                error_message=format_exception_message(exc),
                 task_id=last_task_id,
                 publish_started=not started_published,
             )
@@ -869,7 +870,7 @@ def _resume_saved_run(workflow_run_id: str, *, knowledge_retrieval: KnowledgeRet
                 app_id=workflow_run.app_id,
                 workflow_run_id=workflow_run_id,
                 pause_id=pause_entity.id,
-                error=str(exc),
+                error=format_exception_message(exc),
             )
             if failed_run is not None:
                 response = WorkflowResponseConverter.workflow_run_result_to_finish_response(

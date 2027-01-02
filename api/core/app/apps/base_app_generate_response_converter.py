@@ -16,7 +16,7 @@ from clients.agent_backend.errors import (
     backend_error_detail,
     backend_reported_failure,
 )
-from core.app.apps.exc import ModerationInvocationError
+from core.app.apps.exc import ModerationInvocationError, format_exception_message
 from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import AppBlockingResponse, AppStreamResponse
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
@@ -205,7 +205,7 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
                 data = v.copy()
 
         if data:
-            data.setdefault("message", getattr(e, "description", None) or str(e))
+            data.setdefault("message", format_exception_message(e, prefer_description=True))
         else:
             logger.error("Unhandled error in app generate stream", exc_info=e.__cause__ or e)
             data = {
