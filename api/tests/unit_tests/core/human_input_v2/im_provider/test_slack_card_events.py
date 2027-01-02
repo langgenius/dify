@@ -725,3 +725,55 @@ def test_decoder_rejects_malformed_socket_mode_envelope() -> None:
 
     with pytest.raises(IMCardEventDecodingError):
         SlackIMProviderAdapter.card_event_decoder().decode(_event(callback, ingress_kind=IMEventIngressKind.STREAM))
+
+
+def test_recognition_models_ignore_extra_fields() -> None:
+    callback = _fixture(_WEBHOOK_FIXTURE)
+    callback["ignored_extra"] = {"unexpected": True}
+    payload = _SlackCardCodec._JSON_OBJECT_ADAPTER.validate_python(callback, strict=True)
+
+    recognition = _SlackCardCodec._recognize_submission(payload)
+
+    assert recognition is not None
+    assert recognition.has_dify_submission_action is True
+    assert _SlackCardCodec._RecognitionPayload.model_config.get("extra") == "ignore"
+    assert _SlackCardCodec._RecognitionAction.model_config.get("extra") == "ignore"
+    assert recognition.model_extra is None
+    assert all(
+        action.model_extra is None
+        for action in recognition.actions
+        if isinstance(action, _SlackCardCodec._RecognitionAction)
+    )
+
+
+def test_decoder_validates_recognized_payload_without_recognition_model_dump(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _fail_model_dump(self: object, *args: object, **kwargs: object) -> object:
+        del self, args, kwargs
+        raise AssertionError("_RecognitionPayload.model_dump should not be called during decode")
+
+    monkeypatch.setattr(_SlackCardCodec._RecognitionPayload, "model_dump", _fail_model_dump)
+    decoder = SlackIMProviderAdapter.card_event_decoder()
+
+    webhook_result = decoder.decode(_event(_fixture(_WEBHOOK_FIXTURE)))
+    socket_result = decoder.decode(_event(_fixture(_SOCKET_MODE_FIXTURE), ingress_kind=IMEventIngressKind.STREAM))
+
+    expected = IMCardEvent(
+        provider_user_id=ProviderUserId("U012SANITIZED"),
+        action_id="批准✅",
+        inputs={"说明📝": "你好，世界 🌍", "选择🌐": "选项 β"},
+        correlation_token=CorrelationToken("关联令牌-🌍"),
+    )
+    assert webhook_result == expected
+    assert socket_result == expected
+
+
+def test_decoder_rejects_mixed_dify_and_non_string_block_id_actions() -> None:
+    callback = _fixture(_WEBHOOK_FIXTURE)
+    actions = callback["actions"]
+    assert isinstance(actions, list)
+    actions.append({"block_id": 123, "type": "button", "action_id": "foreign_action", "value": "foreign-value"})
+
+    with pytest.raises(IMCardEventDecodingError):
+        SlackIMProviderAdapter.card_event_decoder().decode(_event(callback))
