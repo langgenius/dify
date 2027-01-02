@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
@@ -18,6 +19,8 @@ from dify_agent.protocol import (
     AgentRunUsage,
     CancelRunRequest,
     CancelRunResponse,
+    CreateRunRequest,
+    CreateRunResponse,
     PydanticAIStreamRunEvent,
     RunCancelledEvent,
     RunCancelledEventData,
@@ -2047,6 +2050,53 @@ class _CheckpointedDelegationClient(FakeAgentBackendRunClient):
                 )
                 frame = frame.model_copy(update={"data": frame.data.model_copy(update={"session_snapshot": snapshot})})
             yield frame
+
+
+def test_delegated_turn_binds_headers_once_through_stream_consumption(
+    delegated_app_turn: tuple[AgentCallLaunch, ResultOffer, str],
+) -> None:
+    launch, finished, _ = delegated_app_turn
+    steps: list[str] = []
+
+    @contextmanager
+    def bind_headers(request: CreateRunRequest, context: DifyRunContext) -> Generator[CreateRunRequest]:
+        assert context.app_id == "app-1"
+        bound = request.model_copy()
+        steps.append("bind")
+        try:
+            yield bound
+        finally:
+            assert client.request is bound
+            steps.append("release")
+
+    class RecordingClient(_CheckpointedDelegationClient):
+        @override
+        def create_run(self, request: CreateRunRequest) -> CreateRunResponse:
+            steps.append("create")
+            return super().create_run(request)
+
+        @override
+        def stream_events(
+            self, run_id: str, *, after: str | None = None, should_stop: Callable[[], bool] | None = None
+        ) -> Iterator[RunEvent]:
+            for frame in super().stream_events(run_id, after=after, should_stop=should_stop):
+                if isinstance(frame, RunSucceededEvent):
+                    steps.append("terminal")
+                yield frame
+
+    client = RecordingClient(finished)
+    runner = AgentAppRunner(
+        request_builder=_DelegatingRequestBuilder(launch),
+        agent_backend_client=client,
+        event_adapter=AgentBackendRunEventAdapter(),
+        session_store=_FakeSessionStore(),
+        text_delta_debounce_seconds=0,
+        bind_headers=bind_headers,
+    )
+
+    _run(runner, _FakeQueueManager())
+
+    assert steps == ["bind", "create", "terminal", "release"]
 
 
 @pytest.mark.usefixtures("activity_message")

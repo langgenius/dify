@@ -1,5 +1,5 @@
 import logging
-import re
+from collections.abc import Mapping
 from contextlib import AbstractContextManager, ExitStack
 from queue import Queue
 from types import TracebackType
@@ -14,6 +14,7 @@ from core.mcp.client.streamable_client import streamablehttp_client
 from core.mcp.error import MCPConnectionError
 from core.mcp.session.client_session import ClientSession
 from core.mcp.types import CallToolResult, InitializeResult, ListToolsResult, Tool
+from domain.agent.mcp_headers import PLACEHOLDER, resolve
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,9 @@ class MCPClient:
         sse_transport: _MCPTransportFactory | None = None,
         streamable_transport: _MCPTransportFactory | None = None,
         session_factory: _MCPSessionFactory | None = None,
+        caller_headers: Mapping[str, str] | None = None,
     ):
+        """Prepare headers once. Only legacy callers without an explicit mapping use Flask."""
         self.server_url = server_url
         self.headers = headers.copy() if headers else {}
         self.timeout = timeout
@@ -87,17 +90,15 @@ class MCPClient:
         self._streamable_transport: _MCPTransportFactory = streamable_transport or streamablehttp_client
         self._session_factory: _MCPSessionFactory = session_factory or ClientSession
 
-        # Substitute placeholders with incoming request headers if in a request context
-        if has_request_context() and self.headers:
-            pattern = re.compile(r"\{\{\s*request\.headers?\.(.+?)\s*\}\}", re.IGNORECASE)
-            for key, value in list(self.headers.items()):
+        if caller_headers is not None:
+            self.headers = {
+                key: resolve(value, caller_headers) if isinstance(value, str) else value
+                for key, value in self.headers.items()
+            }
+        elif has_request_context():
+            for key, value in self.headers.items():
                 if isinstance(value, str):
-
-                    def replace_func(match):
-                        header_name = match.group(1)
-                        return request.headers.get(header_name, "")
-
-                    self.headers[key] = pattern.sub(replace_func, value)
+                    self.headers[key] = PLACEHOLDER.sub(lambda match: request.headers.get(match[1], ""), value)
 
         # Initialize session and client objects
         self._session: _MCPSession | None = None

@@ -9,10 +9,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
-from core.helper.encrypter import encrypt_token
+from core.helper.encrypter import decrypt_token, encrypt_token
 from core.tools.signature import get_signed_file_uri_for_plugin
 from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
@@ -61,6 +62,7 @@ from services.agent.knowledge_store import AgentKnowledgeAuthoringStore
 from services.agent.llm_inner_service import AgentLLMInnerService
 from services.agent.llm_runtime_gateway import resolve_agent_llm_model, resolve_agent_media_prompt_messages
 from services.agent.log_command_service import AgentLogCommandService
+from services.agent.mcp_header_bindings import MCPHeaderBindings
 from services.agent.observability_contracts import AgentObservability
 from services.agent.resource_collection_service import AgentResourceCollectionService
 from services.agent.resource_collection_store import AgentResourceCollectionStore
@@ -346,7 +348,11 @@ def build_agent_tool_inner_service(
     knowledge_retrieval: KnowledgeRetriever,
 ) -> AgentToolInnerService:
     """Wire detached App admission, tool execution and fresh ToolFile metadata reads."""
-    runtime = AgentToolRuntimeGateway(session_factory=database_client, knowledge_retrieval=knowledge_retrieval)
+    runtime = AgentToolRuntimeGateway(
+        session_factory=database_client,
+        knowledge_retrieval=knowledge_retrieval,
+        mcp_headers=MCPHeaderBindings(redis_client, encrypt_token, decrypt_token),
+    )
     return AgentToolInnerService(
         get_app_identity=apps.get_runtime_identity,
         execute_tool=runtime.execute,

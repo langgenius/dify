@@ -24,9 +24,11 @@ from core.tools.errors import (
     ToolProviderCredentialValidationError,
     ToolProviderNotFoundError,
 )
+from core.tools.mcp_tool.tool import MCPTool
 from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
+from services.agent.mcp_header_bindings import MCPHeaderBindings
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
 from services.errors.agent_inner import (
@@ -44,8 +46,15 @@ from services.workflow_run_agg import WorkflowRunAgg
 class AgentToolRuntimeGateway:
     """Own the execution transaction while the legacy tool runtime requires a Session."""
 
-    def __init__(self, *, session_factory: sessionmaker[Session], knowledge_retrieval: KnowledgeRetriever) -> None:
+    def __init__(
+        self,
+        *,
+        session_factory: sessionmaker[Session],
+        knowledge_retrieval: KnowledgeRetriever,
+        mcp_headers: MCPHeaderBindings,
+    ) -> None:
         """Bind the legacy runtime's session factory and knowledge retriever."""
+        self._mcp_headers = mcp_headers
         self._sessions = session_factory
         self._knowledge_retrieval = knowledge_retrieval
 
@@ -97,6 +106,10 @@ class AgentToolRuntimeGateway:
                 use_default_for_missing_form_parameters=True,
                 knowledge_retrieval=self._knowledge_retrieval,
             )
+            if isinstance(tool_runtime, MCPTool) and request.tool.mcp_header_token is not None:
+                tool_runtime.caller_headers = self._mcp_headers.load(
+                    dify_run_context, tool_runtime.server_identifier, request.tool.mcp_header_token
+                )
             tool_runtime.runtime.dify_run_context = dify_run_context
             tool_runtime.runtime.tool_invoke_from = (
                 ToolInvokeFrom.WORKFLOW if request.caller.workflow_id is not None else ToolInvokeFrom.AGENT
@@ -119,7 +132,7 @@ class AgentToolRuntimeGateway:
                     conversation_id=request.caller.conversation_id,
                 )
             )
-        except CredentialRefreshUnavailableError:
+        except (CredentialRefreshUnavailableError, AgentToolInvocationFailedError):
             raise
         except ToolProviderNotFoundError as exc:
             raise AgentToolDeclarationNotFoundError(str(exc)) from exc

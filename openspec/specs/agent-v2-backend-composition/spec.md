@@ -123,6 +123,24 @@ An explicitly supplied reservation summary SHALL carry its original limit and co
 - **WHEN** a new run supplies that summary with a different limit for the same operation
 - **THEN** the run fails validation without invoking the model or dispatching the tool
 
+### Requirement: Resolve MCP headers for an Agent App turn
+
+An Agent App SHALL resolve dynamic MCP headers from the request that started the turn.
+Only eligible custom headers referenced by the selected provider may be used. Platform
+credentials and internal transport headers SHALL NOT supply values. Static headers and
+other tool types SHALL retain their existing behavior.
+
+#### Scenario: Resolve only the selected provider's caller headers
+
+- **WHEN** two MCP providers reference different caller headers in one Agent App turn
+- **THEN** each receives only its own referenced values and missing values resolve to empty strings
+- **AND** the Agent runtime receives no caller header values in its tool configuration
+
+#### Scenario: Refuse an unavailable caller binding
+
+- **WHEN** a tool's caller binding has expired or belongs to another caller or provider
+- **THEN** the invocation fails without sending a request under another identity
+
 ## Verification References
 
 - [Module tests](../../../dify-agent/tests/local/dify_agent/runtime/test_modules.py) and [runner tests](../../../dify-agent/tests/local/dify_agent/runtime/test_runner.py) for composition validation, input and structured output.

@@ -39,3 +39,18 @@ class TestForwardIdentityShortCircuit:
     def test_default_constructor_defaults_forward_identity_to_false(self) -> None:
         client = MCPClientWithAuthRetry(server_url="https://mcp.example.com")
         assert client.forward_identity_active is False
+
+
+def test_caller_headers_prevent_retry_with_a_different_identity() -> None:
+    from tests.helpers.unit.core.mcp.fixtures import make_provider
+
+    client = MCPClientWithAuthRetry(
+        server_url="https://example.org/mcp",
+        headers={"Authorization": "Bearer {{request.headers.X-Custom-Auth}}"},
+        caller_headers={"X_CUSTOM_AUTH": "fixture-user"},
+        provider_entity=make_provider({}),
+    )
+    with pytest.raises(MCPAuthError, match="unauthorized"):
+        client._handle_auth_error(MCPAuthError("unauthorized"))
+    assert client.headers == {"Authorization": "Bearer fixture-user"}
+    assert client._has_retried is False
