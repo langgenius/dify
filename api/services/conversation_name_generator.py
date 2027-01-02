@@ -9,7 +9,6 @@ from core.credit_usage import CreditUsageCreatedBy
 from core.llm_generator.llm_generator import LLMGenerator
 from core.model_context import use_credit_usage_metadata
 from core.model_manager import ModelManager
-from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelType
 from services.conversation_name_service import ConversationNameGenerator
 from services.tracing.scopes import UNCORRELATED, TraceScopes
@@ -23,8 +22,8 @@ class DefaultModelConversationNameGenerator(ConversationNameGenerator):
 
     @override
     def __call__(self, *, tenant_id: str, app_id: str, conversation_id: str, query: str, app_mode: str) -> str:
-        """Release model-preparation sessions before LLM I/O, preserving the caller's session."""
-        # Provider resolution may commit; own its scope so it cannot affect the caller.
+        """Resolve the default model in an owned app context and return the generated conversation name."""
+        # Provider resolution may commit; it runs in its own short-lived sessions so it cannot affect the caller.
         with (
             current_app.app_context(),
             use_credit_usage_metadata(
@@ -34,7 +33,6 @@ class DefaultModelConversationNameGenerator(ConversationNameGenerator):
             model = ModelManager.for_tenant(tenant_id=tenant_id).get_default_model_instance(
                 tenant_id=tenant_id, model_type=ModelType.LLM
             )
-            db.session.remove()
             return LLMGenerator.generate_conversation_name(
                 tenant_id=tenant_id,
                 app_id=app_id,
