@@ -6,6 +6,8 @@ import pytest
 from flask import Flask
 from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
+from sqlalchemy.dialects.mysql.pymysql import MySQLDialect_pymysql
+from sqlalchemy.engine import make_url
 from yarl import URL
 
 from configs.app_config import DifyConfig
@@ -382,3 +384,38 @@ def test_non_mysql_engine_options_omit_isolation_level(db_type: str) -> None:
     config = _make_config(DB_TYPE=db_type)
 
     assert "isolation_level" not in config.SQLALCHEMY_ENGINE_OPTIONS
+
+
+@pytest.mark.parametrize("db_type", ["oceanbase", "seekdb"])
+def test_oceanbase_and_seekdb_engine_options_disable_session_autocommit(db_type: str) -> None:
+    # OceanBase and SeekDB can omit SERVER_STATUS_AUTOCOMMIT during handshake while keeping session autocommit=1,
+    # causing PyMySQL to skip SET AUTOCOMMIT=0 and breaking SAVEPOINT release (#38312).
+    default_config = _make_config(DB_TYPE=db_type)
+    assert default_config.SQLALCHEMY_ENGINE_OPTIONS["connect_args"] == {
+        "init_command": "SET SESSION autocommit=0",
+    }
+
+    extras_config = _make_config(DB_TYPE=db_type, DB_EXTRAS="charset=utf8mb4")
+    _, connect_params = MySQLDialect_pymysql().create_connect_args(make_url(extras_config.SQLALCHEMY_DATABASE_URI))
+    connect_params.update(extras_config.SQLALCHEMY_ENGINE_OPTIONS["connect_args"])
+    assert connect_params["charset"] == "utf8mb4"
+    assert connect_params["init_command"] == "SET SESSION autocommit=0"
+
+
+@pytest.mark.parametrize("db_type", ["oceanbase", "seekdb"])
+def test_oceanbase_and_seekdb_engine_options_preserve_explicit_init_command(db_type: str) -> None:
+    config = _make_config(
+        DB_TYPE=db_type,
+        DB_EXTRAS="init_command=SET%20SESSION%20time_zone%3D%27%2B00%3A00%27",
+    )
+
+    assert config.SQLALCHEMY_ENGINE_OPTIONS["connect_args"] == {}
+    _, connect_params = MySQLDialect_pymysql().create_connect_args(make_url(config.SQLALCHEMY_DATABASE_URI))
+    connect_params.update(config.SQLALCHEMY_ENGINE_OPTIONS["connect_args"])
+    assert connect_params["init_command"] == "SET SESSION time_zone='+00:00'"
+
+
+def test_mysql_engine_options_omit_init_command() -> None:
+    config = _make_config(DB_TYPE="mysql")
+
+    assert config.SQLALCHEMY_ENGINE_OPTIONS["connect_args"] == {}

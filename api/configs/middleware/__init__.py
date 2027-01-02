@@ -258,14 +258,21 @@ class DatabaseConfig(BaseSettings):
     def SQLALCHEMY_ENGINE_OPTIONS(self) -> SQLAlchemyEngineOptionsDict:
         """Build the SQLAlchemy ``create_engine`` options.
 
-        Postconditions: the result always contains the pooling keys declared by
-        ``SQLAlchemyEngineOptionsDict``; when ``DB_TYPE == "mysql"`` it also
-        contains ``isolation_level="READ COMMITTED"`` so MySQL sessions match
-        PostgreSQL's default isolation. OceanBase and SeekDB keep their server
-        defaults.
+        Preconditions: ``self`` holds validated ``DatabaseConfig`` settings.
+        Postconditions: returns a new ``SQLAlchemyEngineOptionsDict`` without
+        mutating ``self``; the result always contains the pooling keys declared by
+        ``SQLAlchemyEngineOptionsDict``. On PostgreSQL, ``connect_args["options"]``
+        merges ``DB_EXTRAS`` ``options`` with ``DB_SESSION_TIMEZONE_OVERRIDE`` when
+        non-empty. On OceanBase and SeekDB, ``connect_args["init_command"]`` defaults
+        to ``"SET SESSION autocommit=0"`` unless ``DB_EXTRAS`` already specifies
+        ``init_command``, ensuring PyMySQL disables session autocommit despite the
+        handshake status mismatch so SQLAlchemy transactions and ``SAVEPOINT``
+        releases remain valid. When ``DB_TYPE == "mysql"`` the result also contains
+        ``isolation_level="READ COMMITTED"`` so MySQL sessions match PostgreSQL's
+        default isolation; OceanBase and SeekDB keep their server isolation defaults.
         """
-        # Parse DB_EXTRAS for 'options'
-        db_extras_dict = dict(parse_qsl(self.DB_EXTRAS))
+        # Parse DB_EXTRAS for 'options' and explicit driver overrides
+        db_extras_dict = dict(parse_qsl(self.DB_EXTRAS, keep_blank_values=True))
         options = db_extras_dict.get("options", "")
         connect_args: dict[str, str] = {}
         # Use the dynamic SQLALCHEMY_DATABASE_URI_SCHEME property
@@ -277,6 +284,11 @@ class DatabaseConfig(BaseSettings):
                 merged_options = f"{merged_options} {timezone_opt}".strip() if merged_options else timezone_opt
             if merged_options:
                 connect_args = {"options": merged_options}
+        elif self.DB_TYPE in {"oceanbase", "seekdb"} and "init_command" not in db_extras_dict:
+            # OceanBase and SeekDB can omit SERVER_STATUS_AUTOCOMMIT during the MySQL
+            # handshake while leaving the session at autocommit=1, which causes PyMySQL
+            # to skip SET AUTOCOMMIT=0 and breaks SAVEPOINT release (#38312).
+            connect_args = {"init_command": "SET SESSION autocommit=0"}
 
         result: SQLAlchemyEngineOptionsDict = {
             "pool_size": self.SQLALCHEMY_POOL_SIZE,
