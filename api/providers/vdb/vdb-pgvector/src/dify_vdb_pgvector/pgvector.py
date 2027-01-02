@@ -238,15 +238,22 @@ class PGVector(BaseVector):
                     (f"'{query}'", f"'{query}'"),
                 )
             else:
+                # Match chunks that contain any word of the query and rank them with ts_rank.
+                # plainto_tsquery joins the words with AND, so a question such as "How many days
+                # do I have to get a refund?" matched only chunks that contain every word.
+                # Casting the quoted lexemes to tsquery keeps them as to_tsvector normalized them.
                 cur.execute(
-                    f"""SELECT meta, text, ts_rank(to_tsvector(coalesce(text, '')), plainto_tsquery(%s)) AS score
-                    FROM {self.table_name}
-                    WHERE to_tsvector(text) @@ plainto_tsquery(%s)
+                    f"""WITH search AS (
+                        SELECT coalesce(string_agg(quote_literal(lexeme), ' | '), '')::tsquery AS query
+                        FROM unnest(tsvector_to_array(to_tsvector(%s))) AS lexeme
+                    )
+                    SELECT meta, text, ts_rank(to_tsvector(coalesce(text, '')), search.query) AS score
+                    FROM {self.table_name}, search
+                    WHERE to_tsvector(text) @@ search.query
                     {where_clause}
                     ORDER BY score DESC
                     LIMIT {top_k}""",
-                    # f"'{query}'" is required in order to account for whitespace in query
-                    (f"'{query}'", f"'{query}'"),
+                    (query,),
                 )
 
             docs = []
