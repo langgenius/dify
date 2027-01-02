@@ -314,6 +314,13 @@ class MigrationExportService:
         report_items: list[ResourceReportItem],
         session: Session,
     ) -> None:
+        """Export the workflow tool providers named in ``provider_ids``.
+
+        Appends one entry per provider that could be read, including its labels, to
+        ``exported_workflow_tools``, and records a dependency for a backing app outside
+        ``exported_app_ids``. Appends an ``exported`` or ``unresolved`` item per provider
+        to ``report_items``. Writes nothing to the database.
+        """
         provider_ids = self._dedupe(provider_ids)
         if not provider_ids:
             return
@@ -342,6 +349,7 @@ class MigrationExportService:
                 tool_info["id"] = provider_id
                 tool_info["app_id"] = tool_info.get("workflow_app_id")
                 tool_info["source_tenant_id"] = tenant.id
+                tool_info["labels"] = tool_info["tool"]["labels"]
                 for field_name in ("workflow_tool_id", "workflow_app_id", "tool"):
                     tool_info.pop(field_name, None)
                 exported_workflow_tools.append(tool_info)
