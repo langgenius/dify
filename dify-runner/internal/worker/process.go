@@ -32,6 +32,7 @@ func (p *Pool) Run(ctx context.Context, req *app.InvokeRequest, bundle []byte, e
 		DetailView: req.DetailView,
 	}
 	if p.Hosted() {
+		job.RunToken = req.RunToken
 		job.TargetNodeId = req.TargetNodeId
 		job.CallDepth = req.CallDepth
 		job.EvaluationTaskId = req.EvaluationTaskId

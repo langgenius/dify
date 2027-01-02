@@ -399,6 +399,8 @@ def handle(
                 runtime_endpoint, os.environ.pop("INNER_API_KEY")
             )
             resources.callback(client.close)
+        if client is not None and request.run_token:
+            resources.enter_context(client.run_scope(request.run_token))
 
         def state_call(method, call, message, *, timeout):
             """Send numeric timings on the control thread only, before the terminal frame."""

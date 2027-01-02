@@ -9,7 +9,6 @@ import (
 	rt "github.com/langgenius/dify/dify-app-proto/go/runtime/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -31,9 +30,9 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 	if s.pauses == nil || (req.PauseType != "scheduled_pause" && req.PauseType != "hitl_required") {
 		return status.Error(codes.Unimplemented, "unsupported pause type")
 	}
-	invoke := &app.InvokeRequest{RunId: req.RunId, AppId: req.AppId, RevisionId: req.RevisionId, Generation: req.Generation, Actor: req.Actor, ExecutionMode: "resume", AllowPause: true}
+	invoke := &app.InvokeRequest{RunId: req.RunId, AppId: req.AppId, RevisionId: req.RevisionId, Generation: req.Generation, Actor: req.Actor, ExecutionMode: "resume", AllowPause: true, RunToken: req.RunToken}
 	if !revisionKey(invoke).Valid() || req.RunId == "" || len(req.RunId) > 256 || req.Actor.GetUserId() == "" || req.PauseId == "" ||
-		req.RunToken != "" || len(req.ResumePayloadJson) != 0 || len(req.Metadata) != 0 || (req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.executor.RuntimeEndpoint()) {
+		(req.RunToken != "" && !validRunToken(req.RunToken)) || len(req.ResumePayloadJson) != 0 || len(req.Metadata) != 0 || (req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.executor.RuntimeEndpoint()) {
 		return status.Error(codes.InvalidArgument, "invalid scheduling resume")
 	}
 	s.mu.Lock()
@@ -66,7 +65,7 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 	if s.RunnerID != "" || s.Endpoint != "" || s.Epoch != 0 {
 		claim.Runner = &rt.RunnerOwner{RunnerId: s.RunnerID, Endpoint: s.Endpoint, RunnerEpoch: s.Epoch, TimeoutSeconds: uint32(s.timeout/time.Second) + 1}
 	}
-	result, err := s.pauses.LoadResumeContext(metadata.AppendToOutgoingContext(ctx, "x-inner-api-key", s.innerKey), claim)
+	result, err := s.pauses.LoadResumeContext(s.hostRunContext(ctx, req.RunToken), claim)
 	claimedOnHost := err == nil && result.GetIdentity().GetAttemptId() != ""
 	var data []byte
 	if err == nil && (result.GetPauseId() != req.PauseId || result.GetRevisionId() != req.RevisionId ||
@@ -83,7 +82,7 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 		data, err = proto.Marshal(result)
 	}
 	if err != nil && claimedOnHost {
-		s.settleHostRun(req.RunId, result.GetIdentity(), "", "FAILED", "invalid resume context")
+		s.settleHostRun(req.RunId, result.GetIdentity(), req.RunToken, "", "FAILED", "invalid resume context")
 	}
 	s.mu.Lock()
 	delete(s.claiming, key)
@@ -98,6 +97,7 @@ func (s *Server) ResumeRun(req *app.ResumeRunRequest, stream grpc.ServerStreamin
 	now := time.Now()
 	r := &session{
 		tenantID: req.Actor.GetTenantId(), appID: req.AppId, revisionID: req.RevisionId,
+		runToken: req.RunToken,
 		identity: result.GetIdentity(), hostClaimed: true,
 		startedAt: now, createdAt: now.Unix(),
 		cancel: cancel, resume: data, resumed: true,

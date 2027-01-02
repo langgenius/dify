@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -124,7 +125,28 @@ func (s *Server) WithAsyncFinish(enabled bool) *Server {
 	return s
 }
 
-func (s *Server) settleHostRun(runID string, identity *rt.RunIdentity, triggerDeliveryID, termStatus, errMsg string) {
+func validRunToken(token string) bool {
+	if len(token) > 8192 {
+		return false
+	}
+	return strings.IndexFunc(token, func(r rune) bool { return r < 33 || r > 126 }) < 0
+}
+
+func (s *Server) hostRunContext(ctx context.Context, runToken string) context.Context {
+	pairs := make([]string, 0, 4)
+	if s.innerKey != "" {
+		pairs = append(pairs, "x-inner-api-key", s.innerKey)
+	}
+	if runToken != "" {
+		pairs = append(pairs, "authorization", "Bearer "+runToken)
+	}
+	if len(pairs) == 0 {
+		return ctx
+	}
+	return metadata.AppendToOutgoingContext(ctx, pairs...)
+}
+
+func (s *Server) settleHostRun(runID string, identity *rt.RunIdentity, runToken, triggerDeliveryID, termStatus, errMsg string) {
 	if s.execState == nil || identity == nil || runID == "" {
 		return
 	}
@@ -134,10 +156,10 @@ func (s *Server) settleHostRun(runID string, identity *rt.RunIdentity, triggerDe
 		TriggerDeliveryId: triggerDeliveryID,
 		Status:            termStatus,
 		Error:             errMsg,
-	})
+	}, runToken)
 }
 
-func (s *Server) finishHostRun(req *rt.FinishRunRequest) {
+func (s *Server) finishHostRun(req *rt.FinishRunRequest, runToken string) {
 	if s.execState == nil || req == nil {
 		return
 	}
@@ -145,9 +167,7 @@ func (s *Server) finishHostRun(req *rt.FinishRunRequest) {
 	var err error
 	for attempt := range len(backoffs) + 1 {
 		settleCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if s.innerKey != "" {
-			settleCtx = metadata.AppendToOutgoingContext(settleCtx, "x-inner-api-key", s.innerKey)
-		}
+		settleCtx = s.hostRunContext(settleCtx, runToken)
 		_, err = s.execState.FinishRun(settleCtx, req)
 		cancel()
 		if err == nil {
@@ -295,8 +315,8 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 	default:
 		return nil, status.Error(codes.Unimplemented, "unsupported execution mode")
 	}
-	if req.RunToken != "" {
-		return nil, status.Error(codes.InvalidArgument, "run_token is not supported")
+	if req.RunToken != "" && !validRunToken(req.RunToken) {
+		return nil, status.Error(codes.InvalidArgument, "invalid run_token")
 	}
 	if req.RuntimeEndpoint != "" && req.RuntimeEndpoint != s.executor.RuntimeEndpoint() {
 		return nil, status.Error(codes.PermissionDenied, "unconfigured runtime endpoint")
@@ -398,6 +418,7 @@ func (s *Server) admitContext(waitCtx context.Context, req *app.InvokeRequest) (
 	}
 	r := &session{
 		tenantID: req.Actor.GetTenantId(), appID: req.AppId, revisionID: req.RevisionId,
+		runToken: req.RunToken,
 		identity: identity, startedAt: now, createdAt: now.Unix(),
 		cancel: cancel, changed: make(chan struct{}), done: make(chan struct{}),
 		state: &app.RunStatusResponse{RunId: req.RunId, TaskId: req.RunId, WorkflowId: req.RevisionId, Status: "RUNNING", State: app.RunState_RUN_STATE_RUNNING},
@@ -440,7 +461,7 @@ func (s *Server) execute(ctx context.Context, r *session, req *app.InvokeRequest
 				s.settleSlots <- struct{}{}
 				defer func() { <-s.settleSlots }()
 			}
-			s.finishHostRun(finishReq)
+			s.finishHostRun(finishReq, r.runToken)
 			if s.shared {
 				r.writer.mu.Lock()
 				s.publish(r, true)
@@ -449,7 +470,7 @@ func (s *Server) execute(ctx context.Context, r *session, req *app.InvokeRequest
 		}()
 	} else {
 		if termStatus, errMsg, needSettle := r.unsettledOutcome(err); needSettle {
-			s.settleHostRun(req.RunId, r.identity, req.TriggerDeliveryId, termStatus, errMsg)
+			s.settleHostRun(req.RunId, r.identity, r.runToken, req.TriggerDeliveryId, termStatus, errMsg)
 		}
 		r.finish(outputs, err)
 		if s.shared {
@@ -498,7 +519,7 @@ func (s *Server) watchStop(ctx context.Context, r *session, runID string) {
 			return
 		case <-ticker.C:
 			call, cancel := context.WithTimeout(ctx, 2*time.Second)
-			resp, err := s.execState.CheckStop(metadata.AppendToOutgoingContext(call, "x-inner-api-key", s.innerKey),
+			resp, err := s.execState.CheckStop(s.hostRunContext(call, r.runToken),
 				&rt.CheckStopRequest{RunId: runID, Identity: r.identity})
 			cancel()
 			if status.Code(err) == codes.Unimplemented {
@@ -698,14 +719,14 @@ func (s *Server) Stop(ctx context.Context, req *app.StopRequest) (*app.StopRespo
 		return nil, status.Error(codes.FailedPrecondition, "runner attempt mismatch")
 	}
 	if r.state.Status == "PAUSED" {
-		pauseID, identity := r.pauseID, r.identity
+		pauseID, identity, runToken := r.pauseID, r.identity, r.runToken
 		r.mu.Unlock()
 		// Never hold the event-stream mutex across host I/O. The host fences
 		// cancellation by both pause and attempt, including concurrent resumes.
 		if s.pauses != nil && identity != nil && pauseID != "" {
 			call, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			_, err := s.pauses.CancelPause(metadata.AppendToOutgoingContext(call, "x-inner-api-key", s.innerKey),
+			_, err := s.pauses.CancelPause(s.hostRunContext(call, runToken),
 				&rt.CancelPauseRequest{RunId: req.RunId, PauseId: pauseID, Identity: identity})
 			if err != nil {
 				return nil, err

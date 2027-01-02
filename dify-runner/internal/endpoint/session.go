@@ -23,6 +23,7 @@ type session struct {
 	tenantID          string
 	appID             string
 	revisionID        string
+	runToken          string
 	identity          *rt.RunIdentity
 	hostClaimed       bool
 	admitted          chan struct{}

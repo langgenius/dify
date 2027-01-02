@@ -15,6 +15,9 @@ x-app-runtime-env: &app-runtime-env
   APP_RUNNER_ENDPOINT: ${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}
   APP_RUNNER_RESUME_ENDPOINT: ${APP_RUNNER_RESUME_ENDPOINT:-${APP_RUNNER_ENDPOINT:-app_runner:${APP_RUNNER_PORT:-50051}}}
   APP_RUNNER_ALLOW_INSECURE_CHANNEL: ${APP_RUNNER_ALLOW_INSECURE_CHANNEL:-true}
+  KMS_ENDPOINT: ${KMS_ENDPOINT:-http://kms:${KMS_PORT:-8443}}
+  KMS_ISSUER: ${KMS_ISSUER:-dify-kms}
+  KMS_AUTH_MODE: ${KMS_AUTH_MODE:-enforce}
 
 services:
   init_permissions:
@@ -22,14 +25,77 @@ services:
       - dify_app_runner_api_storage:/app/api/storage
       - dify_app_runner_plugin_storage:/app/plugin_daemon/storage
 
+  kms:
+    image: dify-kms:local
+    build:
+      context: ..
+      dockerfile: dify-kms/Dockerfile
+    restart: always
+    environment:
+      KMS_LISTEN_ADDR: 0.0.0.0
+      KMS_PORT: ${KMS_PORT:-8443}
+      KMS_ISSUER: ${KMS_ISSUER:-dify-kms}
+      KMS_BOOTSTRAP_TOKEN: ${KMS_BOOTSTRAP_TOKEN:-${INNER_API_KEY:?Set INNER_API_KEY in docker/.env}}
+      KMS_MASTER_KEY: ${KMS_MASTER_KEY:-${SECRET_KEY:-${INNER_API_KEY:?Set INNER_API_KEY in docker/.env}}}
+      KMS_DB_HOST: ${KMS_DB_HOST:-db_postgres}
+      KMS_DB_PORT: ${KMS_DB_PORT:-5432}
+      KMS_DB_USER: ${KMS_DB_USER:-${POSTGRES_USER:-postgres}}
+      KMS_DB_PASSWORD: ${KMS_DB_PASSWORD:-${POSTGRES_PASSWORD:-difyai123456}}
+      KMS_DB_NAME: ${KMS_DB_NAME:-dify_kms}
+      KMS_DB_SSLMODE: ${KMS_DB_SSLMODE:-disable}
+      KMS_AUTO_MIGRATE: ${KMS_AUTO_MIGRATE:-true}
+      KMS_DEFAULT_JWT_TTL: ${KMS_DEFAULT_JWT_TTL:-15m}
+      KMS_MAX_JWT_TTL: ${KMS_MAX_JWT_TTL:-1h}
+      KMS_ROTATE_INTERVAL: ${KMS_ROTATE_INTERVAL:-24h}
+    depends_on:
+      db_postgres:
+        condition: service_healthy
+    volumes:
+      - dify_app_runner_kms_secrets:/run/kms:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:${KMS_PORT:-8443}/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    networks:
+      - default
+      - app_runner_network
+
+  kms_init:
+    image: dify-kms:local
+    build:
+      context: ..
+      dockerfile: dify-kms/Dockerfile
+    entrypoint: ["/usr/local/bin/kms-init"]
+    command:
+      - "-endpoint"
+      - "http://kms:${KMS_PORT:-8443}"
+      - "-out-dir"
+      - "/kms-secrets"
+    environment:
+      KMS_BOOTSTRAP_TOKEN: ${KMS_BOOTSTRAP_TOKEN:-${INNER_API_KEY:?Set INNER_API_KEY in docker/.env}}
+    depends_on:
+      kms:
+        condition: service_healthy
+    volumes:
+      - dify_app_runner_kms_secrets:/kms-secrets
+    networks:
+      - app_runner_network
+
   api:
     image: dify-api:app-runner-local
     build: *api-build
     environment:
       <<: *app-runtime-env
       MODE: api
+      KMS_APPROLE_FILE: /run/kms/api-approle.json
+    depends_on:
+      kms_init:
+        condition: service_completed_successfully
     volumes: !override
       - dify_app_runner_api_storage:/app/api/storage
+      - dify_app_runner_kms_secrets:/run/kms:ro
 
   api_websocket:
     image: dify-api:app-runner-local
@@ -43,8 +109,13 @@ services:
     environment:
       <<: *app-runtime-env
       MODE: worker
+      KMS_APPROLE_FILE: /run/kms/worker-approle.json
+    depends_on:
+      kms_init:
+        condition: service_completed_successfully
     volumes: !override
       - dify_app_runner_api_storage:/app/api/storage
+      - dify_app_runner_kms_secrets:/run/kms:ro
 
   worker_beat:
     image: dify-api:app-runner-local
@@ -52,6 +123,14 @@ services:
     environment:
       <<: *app-runtime-env
       MODE: beat
+      KMS_APPROLE_FILE: /run/kms/worker-approle.json
+    depends_on:
+      kms_init:
+        condition: service_completed_successfully
+    volumes: !override
+      - dify_app_runner_kms_secrets:/run/kms:ro
+    networks:
+      - app_runner_network
 
   app_runtime:
     image: dify-api:app-runner-local
@@ -59,6 +138,9 @@ services:
     environment:
       <<: *app-runtime-env
       MIGRATION_ENABLED: "false"
+    depends_on:
+      kms:
+        condition: service_healthy
     volumes: !override
       - dify_app_runner_api_storage:/app/api/storage
 
@@ -93,3 +175,8 @@ volumes:
   dify_app_runner_postgres_data:
   dify_app_runner_redis_data:
   dify_app_runner_weaviate_data:
+  dify_app_runner_kms_secrets:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1m,mode=0755,uid=10001,gid=10001"

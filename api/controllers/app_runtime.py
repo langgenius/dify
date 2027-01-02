@@ -26,6 +26,7 @@ from dify_runner_core.constants import (
 )
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 
+from libs.kms import JWKSRunTokenVerifier, RunTokenVerificationError
 from services.app_runtime import (
     AgentNodeEventData,
     ChatModel,
@@ -118,7 +119,7 @@ def _boundary(context: grpc.ServicerContext) -> Generator[None]:
     try:
         yield
     except _DeniedError:
-        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Invalid inner API key")
+        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Unauthenticated runtime caller")
     except MissingPublicationError as error:
         context.abort(grpc.StatusCode.NOT_FOUND, str(error))
     except RunConflictError as error:
@@ -215,10 +216,17 @@ class RuntimeHost(
         evaluation_cancelled: Callable[[str], bool] | None = None,
         pipeline_handler: Callable[[Run, str, str, dict], Iterator[bytes]] | None = None,
         agent_contexts: "SQLAgentContextStore | None" = None,
+        run_token_verifier: JWKSRunTokenVerifier | None = None,
+        auth_mode: Literal["legacy", "dual", "enforce"] | None = None,
     ) -> None:
         """Fail closed on a missing key or characters invalid for gRPC metadata."""
         if not key or not key.isascii() or not key.isprintable() or " " in key:
             raise ValueError("INNER_API_KEY must be nonempty printable ASCII without whitespace")
+        resolved_mode: Literal["legacy", "dual", "enforce"] = (
+            auth_mode if auth_mode is not None else ("enforce" if run_token_verifier is not None else "legacy")
+        )
+        if resolved_mode == "enforce" and run_token_verifier is None:
+            raise ValueError("KMS run_token_verifier is required when auth_mode is enforce")
         self._runs = runs
         self._publications = publications
         self._files = files
@@ -229,6 +237,8 @@ class RuntimeHost(
         self._nodes = nodes
         self._pauses = pauses
         self._key = key
+        self._run_token_verifier = run_token_verifier
+        self._auth_mode = resolved_mode
         self._stream_model = stream_model
         self._stream_tool = stream_tool
         self._retrieve = retrieve
@@ -1190,9 +1200,45 @@ class RuntimeHost(
         if len(headers) != 1 or not isinstance(headers[0], str) or not hmac.compare_digest(headers[0], self._key):
             raise _DeniedError
 
+    def _extract_bearer_token(self, context: grpc.ServicerContext) -> str | None:
+        headers = [value for key, value in context.invocation_metadata() if key == "authorization"]
+        if not headers:
+            return None
+        if len(headers) != 1 or not isinstance(headers[0], str):
+            raise _DeniedError
+        raw = headers[0]
+        if len(raw) <= 7 or raw[:7].lower() != "bearer ":
+            raise _DeniedError
+        token = raw[7:].strip()
+        if not token:
+            raise _DeniedError
+        return token
+
     def _run(self, context: grpc.ServicerContext, run_id: str, identity: rt.RunIdentity) -> Run:
         """Admit the internal caller and validate CE selectors before querying the owner chain."""
-        self._authenticate(context)
+        claims = None
+        if self._auth_mode == "enforce":
+            token = self._extract_bearer_token(context)
+            if token is None or self._run_token_verifier is None:
+                raise _DeniedError
+            try:
+                claims = self._run_token_verifier.verify_run_token(token)
+            except RunTokenVerificationError as exc:
+                raise _DeniedError from exc
+        elif self._auth_mode == "dual":
+            token = self._extract_bearer_token(context)
+            if token is not None:
+                if self._run_token_verifier is None:
+                    raise _DeniedError
+                try:
+                    claims = self._run_token_verifier.verify_run_token(token)
+                except RunTokenVerificationError as exc:
+                    raise _DeniedError from exc
+            else:
+                self._authenticate(context)
+        else:
+            self._authenticate(context)
+
         scope = _Scope.model_validate(identity.scope, from_attributes=True)
         if identity.scope.deployment_id:
             raise UnsupportedWorkflowError("Deployments are unsupported")
@@ -1215,7 +1261,7 @@ class RuntimeHost(
                 or identity.internal_actor_role not in ("account", "end-user")
             ):
                 raise ValueError("Invalid internal actor")
-        return Run(
+        run = Run(
             scope.revision(),
             str(UUID(run_id)),
             str(UUID(identity.end_user_id)),
@@ -1225,6 +1271,18 @@ class RuntimeHost(
             identity.internal_source,
             identity.internal_actor_role,
         )
+        if claims is not None:
+            if (
+                claims.run_id != run.run_id
+                or claims.tenant_id != run.revision.tenant_id
+                or claims.app_id != run.revision.app_id
+                or claims.revision_id != run.revision.revision_id
+                or claims.generation != run.revision.generation
+                or claims.user_id != run.end_user_id
+                or claims.environment_id != scope.environment_id
+            ):
+                raise _DeniedError
+        return run
 
     @override
     def Describe(self, request: rt.DescribeRuntimeRequest, context: grpc.ServicerContext) -> rt.RuntimeDescriptor:

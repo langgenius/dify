@@ -878,6 +878,48 @@ class InnerAPIConfig(BaseSettings):
         default=False,
         description="Allow plaintext gRPC to APP_RUNNER_ENDPOINT on trusted private container networks",
     )
+    KMS_ENDPOINT: str | None = Field(
+        default=None,
+        description="Base URL of Dify KMS service (e.g. http://kms:8443) for run-scoped JWT signing and JWKS",
+    )
+    KMS_ISSUER: str = Field(
+        default="dify-kms",
+        description="Expected JWT issuer (iss) for Dify KMS tokens",
+    )
+    KMS_ROLE_ID: str | None = Field(
+        default=None,
+        description="AppRole role_id for authenticating to Dify KMS (overridden by KMS_APPROLE_FILE if set)",
+    )
+    KMS_SECRET_ID: str | None = Field(
+        default=None,
+        description="AppRole secret_id for authenticating to Dify KMS (overridden by KMS_APPROLE_FILE if set)",
+    )
+    KMS_APPROLE_FILE: str | None = Field(
+        default=None,
+        description="Path to tmpfs JSON file written by kms-init containing role_id and secret_id",
+    )
+    KMS_K8S_TOKEN_FILE: str | None = Field(
+        default=None,
+        description="Path to Kubernetes Projected ServiceAccount Token file (e.g. /var/run/secrets/dify-kms/token) for /v1/auth/k8s/login",
+    )
+    KMS_TLS_CA: str | None = Field(
+        default=None,
+        description="Optional PEM CA bundle path for verifying TLS connections to Dify KMS",
+    )
+    KMS_RUN_TOKEN_TTL_SECONDS: PositiveInt = Field(
+        default=900,
+        le=3600,
+        description="TTL in seconds for run-scoped ES256 RunTokens issued by Dify KMS",
+    )
+    KMS_JWKS_CACHE_TTL_SECONDS: PositiveInt = Field(
+        default=60,
+        le=3600,
+        description="Local JWKS cache TTL in seconds for RuntimeHost token verification",
+    )
+    KMS_AUTH_MODE: Literal["legacy", "dual", "enforce"] = Field(
+        default="enforce",
+        description="Authentication mode for app_runtime run-scoped RPCs: legacy, dual, or enforce",
+    )
 
 
 class LoggingConfig(BaseSettings):

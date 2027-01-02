@@ -3,6 +3,7 @@
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from typing import Literal
 
 import grpc
 import httpx
@@ -24,6 +25,7 @@ from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.runtime import VariablePool
 from libs.datetime_utils import ensure_naive_utc
+from libs.kms import JWKSRunTokenVerifier, get_run_token_verifier
 from models.dataset import AppDatasetJoin, SegmentAttachmentBinding
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import UploadFile
@@ -97,6 +99,8 @@ def build_runtime_server(
     stream_agent_node: StreamAgentNodeFn | None = None,
     evaluation_cancelled: Callable[[str], bool] | None = None,
     pipeline_app: Flask | None = None,
+    run_token_verifier: JWKSRunTokenVerifier | None = None,
+    auth_mode: Literal["legacy", "dual", "enforce"] | None = None,
 ) -> grpc.Server:
     """Wire scoped persistence and transport. Missing adapters or an empty allowlist disable tool dispatch."""
     from adapters.app_runner.pipeline_host import build_pipeline_handler
@@ -238,6 +242,11 @@ def build_runtime_server(
     from extensions.application_services.end_user_connections import initialize_conversation_connections
 
     conversations = _ChatTurnBuilder(query_annotation_reply, initialize_conversation_connections)
+    verifier = run_token_verifier if run_token_verifier is not None else get_run_token_verifier()
+    resolved_auth_mode: Literal["legacy", "dual", "enforce"] | None = auth_mode
+    if resolved_auth_mode is None and verifier is not None:
+        resolved_auth_mode = dify_config.KMS_AUTH_MODE
+
     # grpcio supplies concrete UNIMPLEMENTED handlers for unused RPCs; mypy-protobuf marks them abstract.
     host = RuntimeHost(  # pyrefly: ignore[bad-instantiation]
         key,
@@ -273,6 +282,8 @@ def build_runtime_server(
         evaluation_cancelled=evaluation_cancelled,
         pipeline_handler=build_pipeline_handler(sessions, pipeline_app),
         agent_contexts=SQLAgentContextStore(sessions),
+        run_token_verifier=verifier,
+        auth_mode=resolved_auth_mode,
     )
     engine = sessions.kw.get("bind")
     if dify_config.APP_RUNNER_AUDIT_PERCENT and isinstance(engine, Engine):

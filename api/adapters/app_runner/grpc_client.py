@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
+from libs.kms import KMSClient, get_kms_client
 
 from .audit import rpc
 from .balancing import ReplicaPool
@@ -87,7 +88,14 @@ def runner_channel(endpoint: str, *, app_id: str = "") -> Generator[grpc.Channel
 class GrpcApplication:
     """Client for the Runner application RPCs."""
 
-    def __init__(self, channel: grpc.Channel, *, key: str, timeout: float = 130) -> None:
+    def __init__(
+        self,
+        channel: grpc.Channel,
+        *,
+        key: str,
+        timeout: float = 130,
+        kms_client: KMSClient | None = None,
+    ) -> None:
         """Use a trusted caller-owned channel. No automatic failover or invocation retry."""
         if not key or not key.isascii() or not key.isprintable() or " " in key or timeout <= 0:
             raise ValueError("Invalid runner configuration")
@@ -95,6 +103,30 @@ class GrpcApplication:
         self._metadata = ((INNER_API_KEY_HEADER, key),)
         self._typed = (*self._metadata, (EVENT_FORMAT_HEADER, EVENT_FORMAT_TYPED))
         self._timeout = timeout
+        self._kms_client = kms_client
+
+    def _with_run_token[T: (app.InvokeRequest, app.ResumeRunRequest)](self, request: T) -> T:
+        """Mint and attach a run-scoped ES256 RunToken when KMS is configured."""
+        if request.run_token:
+            return request
+        kms = self._kms_client if self._kms_client is not None else get_kms_client()
+        if kms is None:
+            return request
+        if not request.run_id or not request.revision_id or not request.actor.tenant_id or not request.actor.user_id:
+            return request
+        token = kms.sign_run_token(
+            run_id=request.run_id,
+            tenant_id=request.actor.tenant_id,
+            environment_id=request.actor.environment_id or DEFAULT_ENVIRONMENT_ID,
+            app_id=request.app_id,
+            revision_id=request.revision_id,
+            generation=request.generation,
+            user_id=request.actor.user_id,
+        )
+        signed = type(request)()
+        signed.CopyFrom(request)
+        signed.run_token = token
+        return signed
 
     def health_check(self) -> app.HealthCheckResponse:
         return self._stub.HealthCheck(app.HealthCheckRequest(), metadata=self._metadata, timeout=5)
@@ -103,6 +135,7 @@ class GrpcApplication:
         return self._stub.Warmup(request, metadata=self._metadata, timeout=15)
 
     def start(self, request: app.InvokeRequest) -> app.StartResponse:
+        request = self._with_run_token(request)
         with rpc("Start", request, self._timeout) as call:
             response = self._stub.Start(request, metadata=self._metadata, timeout=self._timeout)
             if call is not None:
@@ -131,6 +164,7 @@ class GrpcApplication:
         yield from self._stream(request, self._timeout)
 
     def resume_run(self, request: app.ResumeRunRequest) -> Generator[app.ApplicationEvent]:
+        request = self._with_run_token(request)
         stream = self._stub.ResumeRun(request, metadata=self._typed, timeout=self._timeout)
         try:
             yield from stream
@@ -138,6 +172,7 @@ class GrpcApplication:
             stream.cancel()
 
     def invoke(self, request: app.InvokeRequest) -> app.InvokeResponse:
+        request = self._with_run_token(request)
         with rpc("Invoke", request, self._timeout) as call:
             response = self._stub.Invoke(request, metadata=self._metadata, timeout=self._timeout)
             if call is not None:
@@ -145,7 +180,7 @@ class GrpcApplication:
             return response
 
     def invoke_stream(self, request: app.InvokeRequest) -> Generator[app.ApplicationEvent]:
-        yield from self._stream(request, self._timeout)
+        yield from self._stream(self._with_run_token(request), self._timeout)
 
     def _stream(
         self, request: app.InvokeRequest | app.AttachStreamRequest, timeout: float
