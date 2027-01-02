@@ -1,4 +1,5 @@
 import time
+from enum import Enum
 
 import pytest
 
@@ -175,3 +176,57 @@ def test_added_trusted_upload_file_ids_ignores_unchanged_historical_references()
     }
 
     assert added_trusted_upload_file_ids(previous=previous, current=current) == {"new-file"}
+
+
+def test_trusted_upload_file_ids_ignores_non_string_transfer_method_and_visits_nested_values() -> None:
+    class _NonStringMethod(Enum):
+        SCHEMA = {"type": "string"}
+
+    canonical_id = _ID_2
+    payload = {
+        "agent_backend_request": {
+            "composition": {
+                "layers": [
+                    {
+                        "config": {
+                            "tools": [
+                                {
+                                    "name": "md_to_docx",
+                                    "parameters_json_schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "docx_template_file": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "transfer_method": {
+                                                        "enum": ["remote_url"],
+                                                        "type": "string",
+                                                    },
+                                                    "url": {"type": "string"},
+                                                    "example_upload": {
+                                                        "transfer_method": "local_file",
+                                                        "upload_file_id": _ID_1,
+                                                    },
+                                                },
+                                            }
+                                        },
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        },
+        "list_transfer_method_holder": {
+            "transfer_method": ["local_file"],
+            "nested_reference": f"ref {build_file_reference(record_id=canonical_id)}",
+        },
+        "enum_non_string_holder": {
+            "transfer_method": _NonStringMethod.SCHEMA,
+            "nested_upload": {"transfer_method": "local_file", "upload_file_id": _ID_3},
+        },
+    }
+
+    assert trusted_upload_file_ids(payload) == {_ID_1, canonical_id, _ID_3}
+    assert trusted_upload_file_ids({}, execution_results=payload) == {_ID_1, canonical_id, _ID_3}
