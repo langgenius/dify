@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import MappingProxyType
 from typing import ClassVar
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 import numpy as np
@@ -14,6 +15,7 @@ import core.tools.utils.message_transformer as mt
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.tools.entities.tool_entities import ToolInvokeMessage
+from core.tools.signature import verify_tool_file_signature
 from core.tools.tool_engine import ToolEngine
 from core.tools.utils.message_transformer import ToolFileMessageTransformer, safe_json_dict, safe_json_value
 from models.tools import ToolFile
@@ -104,7 +106,7 @@ class TestMessageTransformerCases:
         o = out[0]
         assert o.type == ToolInvokeMessage.MessageType.BINARY_LINK
         assert isinstance(o.message, ToolInvokeMessage.TextMessage)
-        assert o.message.text.endswith(".bin")
+        assert urlsplit(o.message.text).path.endswith(".bin")
         # The transformer preserves the original MIME metadata.
         assert o.meta is not None
         assert o.meta["mime_type"] == mime_type
@@ -137,7 +139,7 @@ class TestMessageTransformerCases:
         assert _FakeToolFileManager.last_file.name == "report.docx"
         assert len(out) == 1
         assert isinstance(out[0].message, ToolInvokeMessage.TextMessage)
-        assert out[0].message.text.endswith(".docx")
+        assert urlsplit(out[0].message.text).path.endswith(".docx")
 
     @staticmethod
     def test_transform_tool_invoke_messages_parses_existing_tool_file_link_meta() -> None:
@@ -188,6 +190,21 @@ class TestMessageTransformerCases:
 
         assert current_scope is not None
         assert "existing-tool-file" in current_scope.granted_tool_file_ids
+
+    @staticmethod
+    def test_get_tool_file_url_returns_signed_url() -> None:
+        """get_tool_file_url must sign the URL with timestamp/nonce/sign (#39222)."""
+        tool_file_id = "signed-tool-file-123"
+        url = mt.ToolFileMessageTransformer.get_tool_file_url(tool_file_id, ".png")
+
+        assert url.split("?")[0].endswith(f"/files/tools/{tool_file_id}.png")
+
+        query = parse_qs(urlsplit(url).query)
+        timestamp = query["timestamp"][0]
+        nonce = query["nonce"][0]
+        sign = query["sign"][0]
+
+        assert verify_tool_file_signature(tool_file_id, timestamp, nonce, sign)
 
 
 def _assert_same_json_value(actual: object, expected: JsonValue) -> None:
