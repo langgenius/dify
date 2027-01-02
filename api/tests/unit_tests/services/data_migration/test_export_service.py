@@ -1,21 +1,30 @@
 import pytest
-from sqlalchemy import event
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session
 
 from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.tool_manager import ApiToolProviderDetail
-from models.tools import MCPToolProvider
+from extensions.ext_database import db
+from models import TenantAccountJoin, TenantAccountRole
+from models.model import App, AppMode
+from models.tools import MCPToolProvider, ToolLabelBinding, WorkflowToolProvider
+from models.workflow import Workflow, WorkflowType
 from services.data_migration.dependency_discovery_service import DiscoveredDependency
 from services.data_migration.entities import (
     ConflictStrategy,
     DependencyKind,
     ExportedApiTool,
+    ExportSelection,
     IdStrategy,
+    ImportOptions,
     MigrationDataError,
     ResourceReportItem,
     ResourceType,
 )
 from services.data_migration.export_service import ExportConfigParser, MigrationExportService
+from services.data_migration.import_service import ImportRequest, MigrationImportService
+from services.tools.workflow_tools_manage_service import WorkflowToolManageService
+from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _TENANT_ID = "11111111-1111-1111-1111-111111111111"
 _OTHER_TENANT_ID = "22222222-2222-2222-2222-222222222222"
@@ -307,3 +316,62 @@ def test_mcp_authentication_export_omits_runtime_header_shape() -> None:
         "client_id": "id",
         "client_secret": "secret",
     }
+
+
+def test_workflow_tool_labels_survive_export_and_reimport(
+    sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
+    workflow_id = "55555555-5555-5555-5555-555555555555"
+    app = App(
+        id="44444444-4444-4444-4444-444444444444",
+        tenant_id=_TENANT_ID,
+        name="App",
+        mode=AppMode.WORKFLOW,
+        workflow_id=workflow_id,
+        enable_site=True,
+        enable_api=True,
+    )
+    workflow = Workflow(
+        id=workflow_id,
+        tenant_id=_TENANT_ID,
+        app_id=app.id,
+        type=WorkflowType.WORKFLOW,
+        version="1",
+        graph='{"nodes": [], "edges": []}',
+        _features="{}",
+        created_by=_USER_ID,
+        _environment_variables=[],
+        _conversation_variables=[],
+        _rag_pipeline_variables=[],
+    )
+    membership = TenantAccountJoin(tenant_id=_TENANT_ID, account_id=_USER_ID, role=TenantAccountRole.OWNER)
+    sqlite_session.add_all(
+        [make_tenant(tenant_id=_TENANT_ID), make_account(account_id=_USER_ID), membership, app, workflow]
+    )
+    sqlite_session.commit()
+    WorkflowToolManageService.create_workflow_tool(
+        user_id=_USER_ID,
+        tenant_id=_TENANT_ID,
+        workflow_app_id=app.id,
+        name="tool",
+        label="Tool",
+        icon={"content": "T", "background": "#FFFFFF"},
+        description="",
+        parameters=[],
+        labels=["search"],
+    )
+    selection = ExportSelection(
+        source_tenant_name="Test Tenant",
+        app_ids=[],
+        additional_workflow_tools=list(sqlite_session.scalars(select(WorkflowToolProvider.id))),
+        import_options=ImportOptions(conflict_strategy=ConflictStrategy.UPDATE),
+    )
+
+    package = MigrationExportService().export(selection, session=sqlite_session).package
+    MigrationImportService().import_package(
+        ImportRequest(package=package, cli_target_tenant="Test Tenant"), session=sqlite_session
+    )
+
+    assert package.workflow_tools[0]["labels"] == ["search"]
+    assert list(sqlite_session.scalars(select(ToolLabelBinding.label_name))) == ["search"]
