@@ -480,3 +480,48 @@ func TestSnapshotRestoreStalledPeerReleasesGate(t *testing.T) {
 		t.Fatal("gate still held after stalled peer's read deadline should have expired")
 	}
 }
+
+func TestStateSaveReturnsJSONErrorWhenArchiveWalkFailsBeforeStreaming(t *testing.T) {
+	home, workspace := setHome(t), t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(home, ".local")); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig()
+	cfg.WorkspaceDir = workspace
+	cfg.AuthToken = "test-token"
+	svc := NewService(cfg)
+	db := setupTestDB(t, t.TempDir())
+	t.Cleanup(func() { _ = db.Close() })
+	svc.db = db
+	srv := httptest.NewServer(Handler(svc, cfg))
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/v1/state/save", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+cfg.AuthToken)
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("reading error response body failed (connection aborted?): %v", err)
+	}
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500; body = %q", resp.StatusCode, body)
+	}
+	var payload struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		t.Fatalf("response is not JSON: %v (body=%q)", err, body)
+	}
+	if payload.Error.Code != "snapshot_failed" {
+		t.Fatalf("error.code = %q, want snapshot_failed", payload.Error.Code)
+	}
+}

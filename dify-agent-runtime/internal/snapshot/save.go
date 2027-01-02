@@ -55,10 +55,14 @@ func saveArchive(dst io.Writer, write func(*tar.Writer) error) error {
 	}
 	tw := tar.NewWriter(zw)
 	if err := write(tw); err != nil {
+		// Discard any buffered partial tar data instead of flushing a
+		// truncated zstd frame to dst, preserving pre-stream HTTP error handling.
+		zw.Reset(nil)
 		_ = zw.Close()
 		return err
 	}
 	if err := tw.Close(); err != nil {
+		zw.Reset(nil)
 		_ = zw.Close()
 		return err
 	}
