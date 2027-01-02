@@ -15,12 +15,13 @@ class GenerateTaskStoppedError(Exception):
     pass
 
 
-def format_exception_message(exc: Exception) -> str:
-    """Return a non-blank error string for an exception, preferring `str(exc)`, then `.description`, then class name."""
+def format_exception_message(exc: Exception, *, prefer_description: bool = False) -> str:
+    """Return a non-blank error string for an exception, falling back to its class name."""
     message = str(exc)
-    if message.strip():
-        return message
     description = getattr(exc, "description", None)
-    if isinstance(description, str) and description.strip():
-        return description
+    description_text = description if isinstance(description, str) else ""
+    candidates = (description_text, message) if prefer_description else (message, description_text)
+    for candidate in candidates:
+        if candidate.strip():
+            return candidate
     return type(exc).__name__

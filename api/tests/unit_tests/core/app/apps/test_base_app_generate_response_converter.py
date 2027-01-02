@@ -199,3 +199,22 @@ def test_stream_error_mapping_formats_base_service_errors() -> None:
         "code": "invalid_param",
         "message": "File size exceeded. The limit is 10 MiB.",
     }
+
+
+def test_stream_error_mapping_prefers_description_over_str() -> None:
+    from core.errors.error import AppInvokeQuotaExceededError, ModelCurrentlyNotSupportError
+
+    assert AppGenerateResponseConverter._error_to_stream_response(
+        AppInvokeQuotaExceededError("internal quota detail")
+    ) == {
+        "status": 400,
+        "code": "invalid_param",
+        "message": "App Invoke Quota Exceeded",
+    }
+    assert AppGenerateResponseConverter._error_to_stream_response(
+        ModelCurrentlyNotSupportError("internal model detail")
+    ) == {
+        "status": 400,
+        "code": "model_currently_not_support",
+        "message": "Model Currently Not Support",
+    }

@@ -205,7 +205,7 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
                 data = v.copy()
 
         if data:
-            data.setdefault("message", format_exception_message(e))
+            data.setdefault("message", format_exception_message(e, prefer_description=True))
         else:
             logger.error("Unhandled error in app generate stream", exc_info=e.__cause__ or e)
             data = {
