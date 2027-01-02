@@ -820,7 +820,14 @@ class Client:
         poll_interval_seconds: float = 1.0,
         timeout_seconds: float | None = None,
     ) -> RunStatusResponse:
-        """Check the current status, then poll for a terminal status until the deadline."""
+        """Check the current status, then poll for a terminal status.
+
+        ``timeout_seconds`` limits further polls, not an in-flight status request,
+        which uses the client's HTTP timeout. The initial request is always made,
+        even when the timeout is zero. A terminal response is returned even if it
+        arrives after the deadline; a nonterminal response after the deadline
+        raises ``DifyAgentTimeoutError`` without another poll. HTTP errors propagate.
+        """
         _validate_wait_options(poll_interval_seconds, timeout_seconds)
         deadline = time.monotonic() + timeout_seconds if timeout_seconds is not None else None
         while True:
@@ -842,7 +849,7 @@ class Client:
         poll_interval_seconds: float = 1.0,
         timeout_seconds: float | None = None,
     ) -> RunStatusResponse:
-        """Synchronous variant of ``wait_run``."""
+        """Synchronous variant of ``wait_run`` with the same polling timeout contract."""
         _validate_wait_options(poll_interval_seconds, timeout_seconds)
         deadline = time.monotonic() + timeout_seconds if timeout_seconds is not None else None
         while True:
