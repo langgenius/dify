@@ -1,3 +1,4 @@
+import struct
 from collections.abc import Iterator, Sequence
 from io import BytesIO
 from pathlib import Path
@@ -12,6 +13,40 @@ from PIL import Image
 import core.rag.extractor.excel_extractor as excel_module
 from core.rag.extractor.excel_extractor import ExcelExtractor
 from services.extraction.contracts import ExtractedImage, ImageReference
+
+
+def _write_biff5_xls(path: Path, rows: Sequence[Sequence[str | int | float | None]]) -> None:
+    """Write a minimal single-sheet BIFF5 `.xls` workbook readable by `xlrd`.
+
+    Precondition: `rows` contains Latin-1 strings, numeric values, or `None` for blank cells.
+    Postcondition: `path` holds a valid BIFF5 `.xls` file with one worksheet (`Sheet1`) storing
+    strings as `LABEL` records and numbers as `NUMBER` records, omitting `None` cells.
+    """
+
+    def _record(opcode: int, payload: bytes) -> bytes:
+        return struct.pack("<HH", opcode, len(payload)) + payload
+
+    cell_records: list[bytes] = []
+    for row_idx, row in enumerate(rows):
+        for col_idx, cell_value in enumerate(row):
+            if isinstance(cell_value, str):
+                encoded = cell_value.encode("latin-1")
+                cell_records.append(_record(0x0204, struct.pack("<HHHH", row_idx, col_idx, 0, len(encoded)) + encoded))
+            elif isinstance(cell_value, (int, float)):
+                cell_records.append(_record(0x0203, struct.pack("<HHHd", row_idx, col_idx, 0, float(cell_value))))
+
+    sheet_bof = _record(0x0809, struct.pack("<HHHH", 0x0500, 0x0010, 0x0000, 0x0000))
+    eof = _record(0x000A, b"")
+    sheet_stream = sheet_bof + b"".join(cell_records) + eof
+
+    globals_bof = _record(0x0809, struct.pack("<HHHH", 0x0500, 0x0005, 0x0000, 0x0000))
+    codepage = _record(0x0042, struct.pack("<H", 1252))
+    sheet_name = b"Sheet1"
+    boundsheet_record_size = 4 + 4 + 2 + 1 + len(sheet_name)
+    sheet_offset = len(globals_bof) + len(codepage) + boundsheet_record_size + len(eof)
+    boundsheet = _record(0x0085, struct.pack("<IHB", sheet_offset, 0, len(sheet_name)) + sheet_name)
+
+    path.write_bytes(globals_bof + codepage + boundsheet + eof + sheet_stream)
 
 
 def _workbook_with_rows(rows: Sequence[tuple[str | int | None, ...]] = ()) -> tuple[Workbook, Worksheet]:
@@ -295,6 +330,24 @@ class TestExcelExtractor:
 
         assert len(docs) == 1
         assert docs[0].page_content == '"note":"he said \\"hi\\"";"plain":"text"'
+
+    def test_extract_xls_preserves_integer_columns_alongside_floats_and_blanks(self, tmp_path: Path) -> None:
+        path = tmp_path / "items.xls"
+        _write_biff5_xls(
+            path,
+            [
+                ("item id", "price"),
+                (12345, 2.5),
+                (23456, None),
+            ],
+        )
+
+        docs = ExcelExtractor(str(path)).extract()
+
+        assert len(docs) == 2
+        assert docs[0].page_content == '"item id":"12345";"price":"2.5"'
+        assert docs[1].page_content == '"item id":"23456"'
+        assert all(doc.metadata == {"source": str(path)} for doc in docs)
 
     def test_extract_unsupported_extension_raises(self) -> None:
         extractor = ExcelExtractor("/tmp/sample.txt")
