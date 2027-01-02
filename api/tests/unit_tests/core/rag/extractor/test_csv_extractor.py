@@ -64,7 +64,7 @@ class TestCSVExtractor:
 
         docs = CSVExtractor(str(file_path), encoding="utf-8", csv_args=csv_args).extract()
 
-        assert docs[0].page_content == "value: 123.0;body: nan"
+        assert docs[0].page_content == "value: 123;body: nan"
         assert csv_args == {"sep": ";", "dtype": {"value": int}, "keep_default_na": True}
 
     def test_extract_success_with_source_column(self, tmp_path: Path) -> None:
@@ -145,3 +145,64 @@ class TestCSVExtractor:
 
         with pytest.raises(csv.Error, match="bad csv"):
             extractor._read_from_file(io.StringIO("x"))
+
+    def test_extract_preserves_int64_precision_with_float_column(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "precision.csv"
+        file_path.write_text(
+            "id,score\n9007199254740992,0.5\n9007199254740993,0.5\n",
+            encoding="utf-8",
+        )
+
+        docs = CSVExtractor(
+            str(file_path),
+            encoding="utf-8",
+            source_column="id",
+            csv_args={"dtype": {"id": "int64", "score": "float64"}},
+        ).extract()
+
+        assert len(docs) == 2
+        assert isinstance(docs[0].metadata["source"], int)
+        assert isinstance(docs[1].metadata["source"], int)
+        assert docs[0].metadata["source"] == 9007199254740992
+        assert docs[1].metadata["source"] == 9007199254740993
+        assert docs[0].page_content == "id: 9007199254740992;score: 0.5"
+        assert docs[1].page_content == "id: 9007199254740993;score: 0.5"
+
+    def test_extract_preserves_custom_index_and_datetime_with_mixed_dtypes(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "indexed.csv"
+        file_path.write_text(
+            "row_key,id,score,created_at\n"
+            "first,9007199254740992,1.25,2026-01-01\n"
+            "second,9007199254740993,2.5,2026-01-02\n",
+            encoding="utf-8",
+        )
+
+        docs = CSVExtractor(
+            str(file_path),
+            encoding="utf-8",
+            source_column="id",
+            csv_args={
+                "index_col": "row_key",
+                "dtype": {"id": "int64", "score": "float64"},
+                "parse_dates": ["created_at"],
+            },
+        ).extract()
+
+        assert len(docs) == 2
+        assert docs[0].metadata == {"source": 9007199254740992, "row": "first"}
+        assert docs[1].metadata == {"source": 9007199254740993, "row": "second"}
+        assert docs[0].page_content == "id: 9007199254740992;score: 1.25;created_at: 2026-01-01 00:00:00"
+        assert docs[1].page_content == "id: 9007199254740993;score: 2.5;created_at: 2026-01-02 00:00:00"
+
+    def test_extract_empty_rows_returns_empty_list(self, tmp_path: Path) -> None:
+        file_path = tmp_path / "empty.csv"
+        file_path.write_text("id,score\n", encoding="utf-8")
+
+        docs = CSVExtractor(
+            str(file_path),
+            encoding="utf-8",
+            source_column="id",
+            csv_args={"dtype": {"id": "int64", "score": "float64"}},
+        ).extract()
+
+        assert docs == []

@@ -57,23 +57,40 @@ class CSVExtractor(BaseExtractor):
         return docs
 
     def _read_from_file(self, csvfile) -> list[Document]:
+        """Parse an open CSV file object into one ``Document`` per DataFrame row.
+
+        Preconditions:
+            ``csvfile`` is a readable text stream accepted by ``pandas.read_csv``.
+            If ``self.source_column`` is truthy, it must match an exact column label.
+        Postconditions:
+            Returns documents in row order preserving per-column values without
+            row-wise ``iterrows()`` coercion and keeping the original DataFrame
+            index label in ``metadata["row"]``.
+            Raises ``ValueError`` if ``self.source_column`` is not found.
+        """
         docs = []
         try:
-            # load csv file into pandas dataframe
             df = pd.read_csv(csvfile, on_bad_lines="skip", **self.csv_args)
 
-            # check source column exists
-            if self.source_column and self.source_column not in df.columns:
-                raise ValueError(f"Source column '{self.source_column}' not found in CSV file.")
+            source_col_idx: int | None = None
+            if self.source_column:
+                try:
+                    source_col_idx = list(df.columns).index(self.source_column)
+                except ValueError:
+                    raise ValueError(f"Source column '{self.source_column}' not found in CSV file.") from None
 
-            # create document objects
+            column_labels = [str(col).strip() for col in df.columns]
 
-            for i, row in df.iterrows():
-                content = ";".join(f"{str(col).strip()}: {str(row[col]).strip()}" for col in df.columns)
-                source = row[self.source_column] if self.source_column else ""
-                metadata = {"source": source, "row": i}
-                doc = Document(page_content=content, metadata=metadata)
-                docs.append(doc)
+            # Iterate over column-preserving tuples instead of df.iterrows(), which
+            # builds a single-dtype Series per row and silently casts int64 to float64
+            # when mixed with float columns.
+            for row_index, *values in df.itertuples(index=True, name=None):
+                content = ";".join(
+                    f"{col_label}: {str(value).strip()}" for col_label, value in zip(column_labels, values, strict=True)
+                )
+                source = values[source_col_idx] if source_col_idx is not None else ""
+                metadata = {"source": source, "row": row_index}
+                docs.append(Document(page_content=content, metadata=metadata))
         except csv.Error as e:
             raise e
 
