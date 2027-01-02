@@ -16,7 +16,6 @@ from core.model_context import use_credit_usage_metadata, with_credit_usage_crea
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.impl.base import use_plugin_daemon_request_timeout
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
-from extensions.ext_database import db
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterType
@@ -90,12 +89,17 @@ class SuggestedQuestionsGenerator:
         instruction_prompt: str | None,
         model_config: object | None,
     ) -> Generator[Callable[["PreparedHistory"], list[str]] | None]:
-        """Yield a request-local generator, or None if its history model is unavailable."""
-        # Model resolution and tracing may use or commit the scoped session.
-        # Isolate them from the caller, retaining one app context across phases.
+        """Yield a request-local generator in an owned app context, or None if the history model is unavailable.
+
+        Precondition: called within an active Flask application context.
+        Postcondition: model resolution uses its own short-lived sessions, leaving
+        the caller's scoped session and transaction untouched.
+        """
+        # Model resolution and tracing use their own short-lived sessions.
+        # Keep an owned app context across phases so any Flask-scoped state stays
+        # isolated from the caller and is torn down on exit.
         with current_app.app_context():
             history_model = self._get_history_model(tenant_id=context.tenant_id)
-            db.session.remove()
             if history_model is None:
                 yield None
             else:
@@ -116,7 +120,11 @@ class SuggestedQuestionsGenerator:
         instruction_prompt: str | None,
         model_config: object | None,
     ) -> list[str]:
-        """Consume detached history within the isolation scope opened by prepare()."""
+        """Consume detached history to generate suggested questions and emit tracing.
+
+        Model resolution and tracing use their own short-lived sessions, so the
+        caller's Flask-SQLAlchemy scoped session is never touched or cleared.
+        """
         histories = history.get_prompt_text(model_instance=history_model, max_token_limit=3000)
 
         with (
@@ -124,16 +132,13 @@ class SuggestedQuestionsGenerator:
             use_credit_usage_metadata({"app_type": get_credit_usage_app_type(context.app_mode)}),
         ):
             model = self._prepare_model(tenant_id=context.tenant_id, model_config=model_config)
-            db.session.remove()
             questions: list[str] = (
                 list(self._invoke(prepared_model=model, histories=histories, instruction_prompt=instruction_prompt))
                 if model is not None
                 else []
             )
 
-        # Invocation catches provider failures, including failed database
-        # transactions. Tracing always starts with a fresh scoped session.
-        db.session.remove()
+        # Invocation catches provider failures; tracing reads its policy in its own session.
         trace_scope = self._trace_scopes.for_app(
             tenant_id=context.tenant_id, app_id=context.app_id, user_id=None, correlation=UNCORRELATED
         )
@@ -165,7 +170,7 @@ class SuggestedQuestionsGenerator:
         *,
         model_config: object | None = None,
     ) -> PreparedSuggestedQuestionsModel | None:
-        """Resolve the model before its caller releases database sessions.
+        """Resolve the model through short-lived sessions that close before invocation.
 
         ``None`` means no usable configured or default model was found. Schema
         inspection and generation belong to invocation, after the read phase.

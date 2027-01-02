@@ -97,6 +97,7 @@ def test_prepare_preserves_caller_transaction_when_stored_provider_is_invalid(
         context=context, instruction_prompt=None, model_config=None
     ) as generate:
         assert generate is None
+        assert db.session() is not caller
     assert db.session() is caller
     assert caller.in_transaction()
     assert provider in caller.dirty
@@ -485,3 +486,50 @@ def test_prepare_isolates_a_caller_transaction_failed_by_a_real_constraint(
         caller.scalar(select(Provider.id))
     caller.rollback()
     assert caller.scalar(select(Provider.id).where(Provider.id == provider_id)) == provider_id
+
+
+def test_direct_generate_preserves_caller_flask_session(
+    invalid_provider_tenant: str,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    app_record = make_app(app_id=str(uuid4()), tenant_id=invalid_provider_tenant)
+    with sqlite_session_factory.begin() as session:
+        session.add(app_record)
+
+    context = _context(invalid_provider_tenant, app_id=app_record.id)
+    caller = db.session()
+    provider = caller.scalars(select(Provider).where(Provider.tenant_id == invalid_provider_tenant)).one()
+    provider.quota_limit = 42
+    transaction = caller.get_transaction()
+    flask_sessions: list[Session] = []
+
+    def record_flask_session(session: Session, _transaction: SessionTransaction, _connection: Connection) -> None:
+        flask_sessions.append(session)
+
+    factory = db.session.session_factory
+    generator = SuggestedQuestionsGenerator(
+        trace_scopes=TraceScopes(
+            emitter=_TraceRecorder(),
+            policies=SQLAlchemyAppTracingConfigRepository(session_factory=sqlite_session_factory),
+            enterprise_enabled=lambda: False,
+        )
+    )
+    event.listen(factory, "after_begin", record_flask_session)
+    try:
+        questions = generator.generate(
+            PreparedHistory(prompts=()),
+            history_model=make_model_instance(provider="invalid/provider", model="unused"),
+            context=context,
+            instruction_prompt=None,
+            model_config=None,
+        )
+    finally:
+        event.remove(factory, "after_begin", record_flask_session)
+
+    assert questions == []
+    assert flask_sessions == []
+    assert db.session() is caller
+    assert caller.get_transaction() is transaction
+    assert caller.in_transaction()
+    assert provider in caller.dirty
+    assert provider.quota_limit == 42
