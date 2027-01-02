@@ -7,6 +7,7 @@ Read surrounding module, class, and function docstrings plus non-obvious comment
 Run backend checks from the repository root:
 
 - Format and lint: `make lint`
+- Static guards: `make guards`
 - Type check: `make type-check`
 - Unit tests: `make test`
 - Targeted tests: `make test TARGET_TESTS=./api/tests/<path>`
