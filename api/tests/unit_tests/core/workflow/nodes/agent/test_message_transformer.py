@@ -184,15 +184,49 @@ def test_file_from_link_message_ignores_non_text_message(transformer: AgentMessa
 def test_transform_rejects_tool_file_from_another_tenant(
     transformer: AgentMessageTransformer, sqlite_session: Session
 ) -> None:
-    message = ToolInvokeMessage(
-        type=ToolInvokeMessage.MessageType.LINK,
-        message=ToolInvokeMessage.TextMessage(text="/files/tools/other.docx"),
-        meta={"tool_file_id": "other-tenant-file"},
-    )
     _persist_tool_file(sqlite_session, file_id="other-tenant-file", tenant_id="other-tenant")
 
-    with pytest.raises(ToolFileNotFoundError, match="other-tenant-file"):
-        _run_transform(transformer, [message])
+    messages = [
+        ToolInvokeMessage(
+            type=ToolInvokeMessage.MessageType.LINK,
+            message=ToolInvokeMessage.TextMessage(text="/files/tools/other.docx"),
+            meta={"tool_file_id": "other-tenant-file"},
+        ),
+        ToolInvokeMessage(
+            type=ToolInvokeMessage.MessageType.IMAGE_LINK,
+            message=ToolInvokeMessage.TextMessage(text="/files/tools/other.png"),
+            meta={"tool_file_id": "other-tenant-file"},
+        ),
+        ToolInvokeMessage(
+            type=ToolInvokeMessage.MessageType.BINARY_LINK,
+            message=ToolInvokeMessage.TextMessage(text="/files/tools/other.bin"),
+            meta={"tool_file_id": "other-tenant-file"},
+        ),
+    ]
+    for message in messages:
+        with pytest.raises(ToolFileNotFoundError, match="other-tenant-file"):
+            _run_transform(transformer, [message])
+
+
+def test_transform_rejects_blob_tool_file_from_another_tenant(
+    transformer: AgentMessageTransformer, sqlite_session: Session
+) -> None:
+    _persist_tool_file(sqlite_session, file_id="other-tenant-blob", tenant_id="other-tenant")
+    blob_text_message = ToolInvokeMessage(
+        type=ToolInvokeMessage.MessageType.BLOB,
+        message=ToolInvokeMessage.TextMessage(text="/files/tools/other.bin"),
+        meta={"tool_file_id": "other-tenant-blob"},
+    )
+
+    with (
+        patch.object(
+            ToolFileMessageTransformer,
+            "transform_tool_invoke_messages",
+            return_value=iter([blob_text_message]),
+        ),
+        pytest.raises(ToolFileNotFoundError, match="other-tenant-blob"),
+    ):
+        _run_transform(transformer, [])
 
 
 def test_transform_keeps_fileless_link_metadata_as_text(transformer: AgentMessageTransformer) -> None:

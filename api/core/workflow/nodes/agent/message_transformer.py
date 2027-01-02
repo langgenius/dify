@@ -86,7 +86,7 @@ class AgentMessageTransformer:
                     raise ToolFileNotFoundError("missing tool_file_id metadata")
 
                 with self._session_factory() as session:
-                    stmt = select(ToolFile).where(ToolFile.id == tool_file_id)
+                    stmt = select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.tenant_id == tenant_id)
                     tool_file = session.scalar(stmt)
                     if tool_file is None:
                         raise ToolFileNotFoundError(tool_file_id)
@@ -111,7 +111,7 @@ class AgentMessageTransformer:
                 if not isinstance(tool_file_id, str) or not tool_file_id:
                     raise ToolFileNotFoundError("missing tool_file_id metadata")
                 with self._session_factory() as session:
-                    stmt = select(ToolFile).where(ToolFile.id == tool_file_id)
+                    stmt = select(ToolFile).where(ToolFile.id == tool_file_id, ToolFile.tenant_id == tenant_id)
                     tool_file = session.scalar(stmt)
                     if tool_file is None:
                         raise ToolFileNotFoundError(tool_file_id)
