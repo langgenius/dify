@@ -10,11 +10,14 @@ file URLs can be resolved through DB + storage before falling back to this SSRF
 client.
 """
 
+import ipaddress
 import logging
+import re
+import socket
 import ssl
 import time
 import urllib.request
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from http.client import HTTPResponse
@@ -40,6 +43,8 @@ BACKOFF_FACTOR = 0.5
 STATUS_FORCELIST = [429, 500, 502, 503, 504]
 
 type Headers = dict[str, str]
+type _IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
+type _IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 _HEADERS_ADAPTER: TypeAdapter[Headers] = TypeAdapter(Headers)
 
 _SSL_VERIFIED_POOL_KEY = "ssrf:verified"
@@ -220,6 +225,306 @@ class _SafeProxyHTTPTransport(httpx.HTTPTransport):
             )
 
 
+def _build_ssrf_blocked_message(target: str | httpx.URL) -> str:
+    """Format the actionable SSRF denial message referencing the private-IP allowlist."""
+    return (
+        f"Access to '{target}' was blocked by SSRF protection "
+        f"(e.g. SSRF_PROXY_ALLOW_PRIVATE_IPS=172.21.0.0/16 to "
+        f"allow 172.21.0.0/16). The URL resolves to a private, "
+        f"loopback, link-local, or otherwise non-public network "
+        f"address. See https://github.com/langgenius/dify/issues/38443."
+    )
+
+
+def _split_allowlist(raw: str | None) -> tuple[str, ...]:
+    """Split a comma- or whitespace-separated allowlist setting into non-empty tokens.
+
+    Preconditions:
+        ``raw`` is ``None`` or a configuration string.
+    Postconditions:
+        Returns a tuple of trimmed non-empty tokens in original order.
+    """
+    if not raw or not raw.strip():
+        return ()
+    return tuple(token for token in re.split(r"[,\s]+", raw.strip()) if token)
+
+
+def _parse_ip_network(token: str) -> _IPNetwork | None:
+    """Parse one IP or CIDR allowlist entry, unwrapping IPv4-mapped IPv6 networks.
+
+    Preconditions:
+        ``token`` is a non-empty allowlist token.
+    Postconditions:
+        Returns a normalized IPv4/IPv6 network on valid input, or ``None`` after
+        logging a warning on malformed input.
+    """
+    try:
+        network = ipaddress.ip_network(token, strict=False)
+    except ValueError:
+        logger.warning("Ignoring invalid SSRF_PROXY_ALLOW_PRIVATE_IPS entry: %r", token)
+        return None
+    if (
+        isinstance(network, ipaddress.IPv6Network)
+        and network.network_address.ipv4_mapped is not None
+        and network.prefixlen >= 96
+    ):
+        return ipaddress.IPv4Network((network.network_address.ipv4_mapped, network.prefixlen - 96), strict=False)
+    return network
+
+
+def _parse_allowed_ip_networks(raw: str | None) -> tuple[_IPNetwork, ...]:
+    """Parse configured ``SSRF_PROXY_ALLOW_PRIVATE_IPS`` entries into valid networks."""
+    parsed = (_parse_ip_network(token) for token in _split_allowlist(raw))
+    return tuple(network for network in parsed if network is not None)
+
+
+def _matches_domain_entry(normalized_host: str, raw_entry: str) -> bool:
+    """Return true if ``normalized_host`` matches one Squid-style domain allowlist entry."""
+    entry = raw_entry.lower().rstrip(".")
+    if not entry:
+        return False
+    if entry.startswith("."):
+        suffix = entry[1:]
+        return bool(suffix) and (normalized_host == suffix or normalized_host.endswith(entry))
+    return normalized_host == entry
+
+
+def _is_domain_allowlisted(hostname: str, raw: str | None) -> bool:
+    """Check whether ``hostname`` is permitted by ``SSRF_PROXY_ALLOW_PRIVATE_DOMAINS``.
+
+    Preconditions:
+        ``hostname`` is a non-empty host string.
+    Postconditions:
+        Matches exact hostnames and leading-dot domain suffixes case-insensitively,
+        ignoring trailing DNS root dots.
+    """
+    normalized_host = hostname.rstrip(".").lower()
+    if not normalized_host:
+        return False
+    return any(_matches_domain_entry(normalized_host, token) for token in _split_allowlist(raw))
+
+
+def _normalize_ip(ip: _IPAddress) -> _IPAddress:
+    """Unwrap IPv4-mapped IPv6 addresses to their underlying IPv4 address."""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    return ip
+
+
+def _is_ip_allowed(ip: _IPAddress, allowed_networks: tuple[_IPNetwork, ...]) -> bool:
+    """Return true if ``ip`` is globally routable (non-multicast) or explicitly allowlisted."""
+    normalized = _normalize_ip(ip)
+    if normalized.is_global and not normalized.is_multicast:
+        return True
+    return any(normalized.version == network.version and normalized in network for network in allowed_networks)
+
+
+def _parse_ip_literal(hostname: str) -> _IPAddress | None:
+    """Parse ``hostname`` as an IPv4/IPv6 literal, stripping any IPv6 zone identifier."""
+    bare_host = hostname.split("%", 1)[0]
+    try:
+        return ipaddress.ip_address(bare_host)
+    except ValueError:
+        return None
+
+
+def _resolve_host_ips(hostname: str, port: int | None) -> list[_IPAddress]:
+    """Resolve ``hostname`` to unique normalized IP addresses without issuing DNS for IP literals.
+
+    Preconditions:
+        ``hostname`` is a non-empty ASCII/IDNA host string or IP literal.
+    Postconditions:
+        Returns a non-empty list of unique normalized IP addresses.
+        Raises ``socket.gaierror`` if DNS resolution fails or returns no addresses.
+    """
+    literal_ip = _parse_ip_literal(hostname)
+    if literal_ip is not None:
+        return [_normalize_ip(literal_ip)]
+
+    infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    resolved: list[_IPAddress] = []
+    seen: set[_IPAddress] = set()
+    for _family, _socktype, _proto, _canonname, sockaddr in infos:
+        raw_ip = str(sockaddr[0]).split("%", 1)[0]
+        ip = _normalize_ip(ipaddress.ip_address(raw_ip))
+        if ip not in seen:
+            seen.add(ip)
+            resolved.append(ip)
+
+    if not resolved:
+        raise socket.gaierror(f"No IP addresses resolved for host '{hostname}'")
+    return resolved
+
+
+def _validate_host_ips(hostname: str, port: int | None) -> list[_IPAddress]:
+    """Resolve and validate every IP address for ``hostname`` against SSRF policy.
+
+    Preconditions:
+        ``hostname`` is a non-empty ASCII/IDNA host string or IP literal.
+    Postconditions:
+        Returns the list of validated IP addresses for ``hostname``.
+        Raises ``ToolSSRFError`` (naming only ``hostname``, never credentials or query
+        parameters) if any resolved IP is non-public and not allowlisted.
+        Raises ``socket.gaierror`` when DNS resolution fails.
+    """
+    allowed_networks = _parse_allowed_ip_networks(dify_config.SSRF_PROXY_ALLOW_PRIVATE_IPS)
+    resolved_ips = _resolve_host_ips(hostname, port)
+    if any(not _is_ip_allowed(ip, allowed_networks) for ip in resolved_ips):
+        raise ToolSSRFError(_build_ssrf_blocked_message(hostname))
+    return resolved_ips
+
+
+def _connect_validated_ips(
+    connector: Callable[..., httpcore.NetworkStream],
+    ips: list[_IPAddress],
+    *,
+    port: int,
+    timeout: float | None,
+    local_address: str | None,
+    socket_options: Iterable[httpcore.SOCKET_OPTION] | None,
+) -> httpcore.NetworkStream:
+    """Dial validated IP addresses in order without re-resolving DNS.
+
+    Preconditions:
+        ``ips`` is a non-empty list of already-validated IP addresses.
+    Postconditions:
+        Returns the first connected ``httpcore.NetworkStream``.
+        Re-raises the last ``httpcore.ConnectError`` or ``httpcore.ConnectTimeout``
+        when every candidate address fails.
+    """
+    last_error: Exception | None = None
+    for ip in ips:
+        try:
+            return connector(
+                host=str(ip),
+                port=port,
+                timeout=timeout,
+                local_address=local_address,
+                socket_options=socket_options,
+            )
+        except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+            last_error = exc
+    if last_error is not None:
+        raise last_error
+    raise httpcore.ConnectError("No validated IP addresses available to connect")
+
+
+def validate_ssrf_url(url: str | httpx.URL) -> None:
+    """Validate that an outbound URL targets an allowed network destination.
+
+    Preconditions:
+        ``url`` is an absolute URL string or ``httpx.URL``.
+    Postconditions:
+        Returns ``None`` when ``url`` uses ``http``/``https`` and either its wire
+        hostname is permitted by ``SSRF_PROXY_ALLOW_PRIVATE_DOMAINS`` or every
+        resolved IP address is globally routable (non-multicast) or matched by
+        ``SSRF_PROXY_ALLOW_PRIVATE_IPS``.
+        Raises ``ToolSSRFError`` when the scheme is unsupported, the host is missing,
+        or any resolved IP is disallowed.
+        Raises ``socket.gaierror`` when hostname resolution fails.
+    """
+    parsed_url = url if isinstance(url, httpx.URL) else httpx.URL(url)
+    if parsed_url.scheme.lower() not in {"http", "https"}:
+        raise ToolSSRFError(f"Unsupported URL scheme '{parsed_url.scheme}' for SSRF-protected request.")
+
+    raw_host = parsed_url.raw_host
+    if not raw_host:
+        raise ToolSSRFError("Request URL is missing a target host.")
+    hostname = raw_host.decode("ascii")
+
+    if _is_domain_allowlisted(hostname, dify_config.SSRF_PROXY_ALLOW_PRIVATE_DOMAINS):
+        return
+
+    _validate_host_ips(hostname, parsed_url.port)
+
+
+class _SSRFValidatingNetworkBackend(httpcore.SyncBackend):
+    """NetworkBackend that resolves, validates, and pins target IPs on direct TCP connects."""
+
+    @override
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+    ) -> httpcore.NetworkStream:
+        """Resolve ``host`` once, validate every IP, and connect directly to a validated IP.
+
+        Preconditions:
+            ``host`` is an ASCII/IDNA hostname or IP literal and ``port`` is a TCP port.
+        Postconditions:
+            When ``host`` matches ``SSRF_PROXY_ALLOW_PRIVATE_DOMAINS``, delegates to
+            ``super().connect_tcp`` directly. Otherwise resolves ``host`` once, rejects
+            disallowed addresses with ``ToolSSRFError``, translates DNS resolution
+            failures to ``httpcore.ConnectError``, and dials only validated IP(s) so
+            TLS SNI and HTTP Host remain intact without DNS rebinding.
+        """
+        if _is_domain_allowlisted(host, dify_config.SSRF_PROXY_ALLOW_PRIVATE_DOMAINS):
+            return super().connect_tcp(
+                host=host,
+                port=port,
+                timeout=timeout,
+                local_address=local_address,
+                socket_options=socket_options,
+            )
+
+        try:
+            validated_ips = _validate_host_ips(host, port)
+        except socket.gaierror as exc:
+            raise httpcore.ConnectError(f"Failed to resolve host '{host}'") from exc
+
+        return _connect_validated_ips(
+            super().connect_tcp,
+            validated_ips,
+            port=port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+
+
+class _SSRFValidatingHTTPTransport(httpx.HTTPTransport):
+    """HTTPTransport enforcing application-layer SSRF validation and IP pinning on direct requests."""
+
+    def __init__(
+        self,
+        *,
+        verify: ssl.SSLContext | str | bool,
+        limits: httpx.Limits,
+    ) -> None:
+        """Initialize the direct transport with ``_SSRFValidatingNetworkBackend``.
+
+        Preconditions:
+            ``verify`` and ``limits`` are valid ``httpx.HTTPTransport`` arguments.
+        Postconditions:
+            Replaces the pool's network backend with ``_SSRFValidatingNetworkBackend``
+            so every direct connection (initial request and redirect hops) validates
+            and dials only allowed IP addresses.
+        """
+        super().__init__(verify=verify, limits=limits)
+        if isinstance(self._pool, httpcore.ConnectionPool):
+            self._pool._network_backend = _SSRFValidatingNetworkBackend()
+
+    @override
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        """Reject unsupported schemes or missing hosts before dispatching a direct request.
+
+        Preconditions:
+            ``request`` is an ``httpx.Request`` dispatched without an egress proxy.
+        Postconditions:
+            Delegates to ``super().handle_request(request)`` only when ``request.url``
+            uses ``http``/``https`` and has a non-empty host; IP validation and pinning
+            run inside ``_SSRFValidatingNetworkBackend.connect_tcp``.
+        """
+        if request.url.scheme.lower() not in {"http", "https"}:
+            raise ToolSSRFError(f"Unsupported URL scheme '{request.url.scheme}' for SSRF-protected request.")
+        if not request.url.raw_host:
+            raise ToolSSRFError("Request URL is missing a target host.")
+        return super().handle_request(request)
+
+
 def _create_proxy_mounts(verify: bool) -> dict[str, httpx.HTTPTransport]:
     """Build per-scheme proxy transports with the same TLS policy and pool limits as the SSRF client.
 
@@ -250,8 +555,8 @@ def _build_ssrf_client(verify: bool) -> httpx.Client:
         ``verify`` is a boolean indicating whether TLS certificates are verified.
     Postconditions:
         Returns an ``httpx.Client`` using ``_SSRF_CLIENT_LIMITS``, a send-scoped
-        cookie jar, and ``_SafeProxyHTTPTransport`` whenever SSRF HTTP/HTTPS
-        proxies are configured.
+        cookie jar, ``_SafeProxyHTTPTransport`` whenever SSRF HTTP/HTTPS proxies are
+        configured, and ``_SSRFValidatingHTTPTransport`` for direct outbound requests.
     """
     if dify_config.SSRF_PROXY_ALL_URL:
         return httpx.Client(
@@ -273,7 +578,14 @@ def _build_ssrf_client(verify: bool) -> httpx.Client:
             cookies=_SendScopedCookieJar(),
         )
 
-    return httpx.Client(verify=verify, limits=_SSRF_CLIENT_LIMITS, cookies=_SendScopedCookieJar())
+    # Construct the default client first so httpx preserves HTTP_PROXY/HTTPS_PROXY/NO_PROXY
+    # environment mounts, then swap the direct fallback transport to enforce SSRF validation
+    # on unproxied schemes and NO_PROXY targets.
+    client = httpx.Client(verify=verify, limits=_SSRF_CLIENT_LIMITS, cookies=_SendScopedCookieJar())
+    direct_transport = _SSRFValidatingHTTPTransport(verify=verify, limits=_SSRF_CLIENT_LIMITS)
+    client._transport.close()
+    client._transport = direct_transport
+    return client
 
 
 def _normalize_timeout(timeout: Any) -> httpx.Timeout:
@@ -472,13 +784,7 @@ def make_request(
                     # squid config. Mention a concrete example CIDR (e.g. the
                     # 172.21.0.0/16 from the bug report) so they can copy-paste it.
                     response.close()
-                    raise ToolSSRFError(
-                        f"Access to '{url}' was blocked by SSRF protection "
-                        f"(e.g. SSRF_PROXY_ALLOW_PRIVATE_IPS=172.21.0.0/16 to "
-                        f"allow 172.21.0.0/16). The URL resolves to a private, "
-                        f"loopback, link-local, or otherwise non-public network "
-                        f"address. See https://github.com/langgenius/dify/issues/38443."
-                    )
+                    raise ToolSSRFError(_build_ssrf_blocked_message(url))
 
             if response.status_code not in STATUS_FORCELIST or max_retries == 0:
                 return response

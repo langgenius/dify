@@ -24,12 +24,15 @@ from core.helper.ssrf_proxy import (
     _SafeHTTPProxy,
     _SafeProxyHTTPTransport,
     _SendScopedCookieJar,
+    _SSRFValidatingHTTPTransport,
+    _SSRFValidatingNetworkBackend,
     _to_graphon_http_response,
     buffer_response,
     graphon_ssrf_proxy,
     make_request,
     max_retries_exceeded_error,
     request_error,
+    validate_ssrf_url,
 )
 from core.tools.errors import ToolSSRFError
 
@@ -1017,3 +1020,339 @@ def test_upstream_authorization_error_is_returned(
         assert returned.read() == body
     finally:
         returned.close()
+
+
+# ---------------------------------------------------------------------------
+# Application-layer SSRF IP validation (issue #38064)
+# ---------------------------------------------------------------------------
+
+
+def _fake_addrinfo(*ips: str) -> list[tuple[int, int, int, str, tuple[object, ...]]]:
+    """Build synthetic socket.getaddrinfo tuples for offline SSRF validation tests."""
+    records: list[tuple[int, int, int, str, tuple[object, ...]]] = []
+    for ip in ips:
+        if ":" in ip:
+            records.append((socket.AF_INET6, socket.SOCK_STREAM, 6, "", (ip, 0, 0, 0)))
+        else:
+            records.append((socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0)))
+    return records
+
+
+@pytest.mark.parametrize(
+    "proxy_config",
+    [
+        {"SSRF_PROXY_ALL_URL": None, "SSRF_PROXY_HTTP_URL": None, "SSRF_PROXY_HTTPS_URL": None},
+        {
+            "SSRF_PROXY_ALL_URL": None,
+            "SSRF_PROXY_HTTP_URL": "http://proxy.example.test:3128",
+            "SSRF_PROXY_HTTPS_URL": None,
+        },
+    ],
+    ids=["no-proxy", "partial-http-only-proxy"],
+)
+def test_build_ssrf_client_direct_mode_uses_validating_transport(
+    config_overrides: Callable[..., None],
+    proxy_config: dict[str, str | None],
+) -> None:
+    config_overrides(**proxy_config)
+
+    with _build_ssrf_client(verify=True) as client:
+        assert isinstance(client._transport, _SSRFValidatingHTTPTransport)
+
+
+@pytest.mark.parametrize(
+    "blocked_url",
+    [
+        "http://127.0.0.1/admin",
+        "http://10.0.0.1/internal",
+        "http://172.16.0.5/internal",
+        "http://192.168.1.10/router",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://100.64.0.1/cgnat",
+        "http://0.0.0.0/",
+        "http://224.0.0.1/",
+        "http://[::1]/",
+        "http://[fe80::1]/",
+        "http://[fe80::1%25eth0]/",
+        "http://[fc00::1]/",
+        "http://[fd00:ec2::254]/latest/meta-data/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://[::ffff:169.254.169.254]/latest/meta-data/",
+        "http://[::ffff:10.0.0.1]/",
+        "file:///etc/passwd",
+        "ftp://example.com/file",
+    ],
+)
+def test_validate_ssrf_url_blocks_non_public_literals_and_schemes(
+    config_overrides: Callable[..., None],
+    blocked_url: str,
+) -> None:
+    config_overrides(SSRF_PROXY_ALLOW_PRIVATE_IPS=None, SSRF_PROXY_ALLOW_PRIVATE_DOMAINS=None)
+
+    with pytest.raises(ToolSSRFError):
+        validate_ssrf_url(blocked_url)
+
+
+@pytest.mark.parametrize(
+    ("resolved_ips", "should_allow"),
+    [
+        (["93.184.216.34"], True),
+        (["2606:4700:4700::1111"], True),
+        (["::ffff:93.184.216.34"], True),
+        (["127.0.0.1"], False),
+        (["169.254.169.254"], False),
+        (["::ffff:169.254.169.254"], False),
+        (["93.184.216.34", "10.0.0.5"], False),
+        (["2606:4700:4700::1111", "fd00:ec2::254"], False),
+    ],
+    ids=[
+        "public-ipv4",
+        "public-ipv6",
+        "ipv4-mapped-public",
+        "loopback-dns",
+        "metadata-dns",
+        "ipv4-mapped-metadata-dns",
+        "mixed-public-and-rfc1918",
+        "mixed-public-and-ipv6-imds",
+    ],
+)
+def test_validate_ssrf_url_checks_all_dns_resolved_addresses(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    resolved_ips: list[str],
+    should_allow: bool,
+) -> None:
+    config_overrides(SSRF_PROXY_ALLOW_PRIVATE_IPS=None, SSRF_PROXY_ALLOW_PRIVATE_DOMAINS=None)
+    monkeypatch.setattr("core.helper.ssrf_proxy.socket.getaddrinfo", lambda *_a, **_kw: _fake_addrinfo(*resolved_ips))
+
+    if should_allow:
+        validate_ssrf_url("https://target.example.test/resource")
+    else:
+        with pytest.raises(ToolSSRFError, match="SSRF_PROXY_ALLOW_PRIVATE_IPS"):
+            validate_ssrf_url("https://target.example.test/resource")
+
+
+def test_validate_ssrf_url_respects_ip_and_domain_allowlists(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_overrides(
+        SSRF_PROXY_ALLOW_PRIVATE_IPS="172.21.0.0/16, 10.0.0.5, invalid-cidr",
+        SSRF_PROXY_ALLOW_PRIVATE_DOMAINS="internal_api, .corp.local",
+    )
+    monkeypatch.setattr(
+        "core.helper.ssrf_proxy.socket.getaddrinfo",
+        lambda host, *_a, **_kw: _fake_addrinfo("127.0.0.1") if "corp" in host else _fake_addrinfo("172.21.4.9"),
+    )
+
+    validate_ssrf_url("http://172.21.0.5/health")
+    validate_ssrf_url("http://[::ffff:172.21.0.5]/health")
+    validate_ssrf_url("http://10.0.0.5/api")
+    validate_ssrf_url("http://svc.example.test/api")
+    validate_ssrf_url("http://internal_api/v1")
+    validate_ssrf_url("http://api.corp.local./v1")
+    validate_ssrf_url("http://corp.local/v1")
+
+    with pytest.raises(ToolSSRFError):
+        validate_ssrf_url("http://10.0.0.6/api")
+    with pytest.raises(ToolSSRFError):
+        validate_ssrf_url("http://evilcorp.local/v1")
+
+
+def test_validate_ssrf_url_resolves_idna_punycode_and_redacts_credentials(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_overrides(SSRF_PROXY_ALLOW_PRIVATE_IPS=None, SSRF_PROXY_ALLOW_PRIVATE_DOMAINS=None)
+    queried_hosts: list[str] = []
+
+    def fake_getaddrinfo(
+        host: str, *_args: object, **_kwargs: object
+    ) -> list[tuple[int, int, int, str, tuple[object, ...]]]:
+        queried_hosts.append(host)
+        return _fake_addrinfo("127.0.0.1")
+
+    monkeypatch.setattr("core.helper.ssrf_proxy.socket.getaddrinfo", fake_getaddrinfo)
+
+    with pytest.raises(ToolSSRFError) as exc_info:
+        validate_ssrf_url("https://user:secret@exämple.com/private?token=topsecret")
+
+    assert queried_hosts == ["xn--exmple-cua.com"]
+    assert "xn--exmple-cua.com" in str(exc_info.value)
+    assert "secret" not in str(exc_info.value)
+    assert "topsecret" not in str(exc_info.value)
+
+
+class _ScriptedDirectStream(httpcore.NetworkStream):
+    """Minimal in-memory HTTP/1.1 stream for offline direct-transport redirect/pinning tests."""
+
+    def __init__(self, raw_response: bytes) -> None:
+        self._buffer = bytearray(raw_response)
+        self.closed = False
+
+    @override
+    def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        chunk = bytes(self._buffer[:max_bytes])
+        del self._buffer[:max_bytes]
+        return chunk
+
+    @override
+    def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        return None
+
+    @override
+    def close(self) -> None:
+        self.closed = True
+
+    @override
+    def get_extra_info(self, info: str) -> object:
+        return None
+
+
+def test_direct_ssrf_backend_pins_validated_ip_and_blocks_redirect_to_metadata(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_overrides(
+        SSRF_PROXY_ALL_URL=None,
+        SSRF_PROXY_HTTP_URL=None,
+        SSRF_PROXY_HTTPS_URL=None,
+        SSRF_PROXY_ALLOW_PRIVATE_IPS=None,
+        SSRF_PROXY_ALLOW_PRIVATE_DOMAINS=None,
+    )
+    for env_key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(env_key, raising=False)
+
+    dns_calls: list[str] = []
+    dialed_targets: list[tuple[str, int]] = []
+
+    def fake_getaddrinfo(
+        host: str, *_args: object, **_kwargs: object
+    ) -> list[tuple[int, int, int, str, tuple[object, ...]]]:
+        dns_calls.append(host)
+        return _fake_addrinfo("93.184.216.34")
+
+    def fake_super_connect_tcp(
+        _self: httpcore.SyncBackend,
+        host: str,
+        port: int,
+        **_kwargs: object,
+    ) -> httpcore.NetworkStream:
+        dialed_targets.append((host, port))
+        return _ScriptedDirectStream(
+            b"HTTP/1.1 302 Found\r\n"
+            b"Location: http://169.254.169.254/latest/meta-data/\r\n"
+            b"Content-Length: 0\r\n"
+            b"Connection: close\r\n\r\n"
+        )
+
+    monkeypatch.setattr("core.helper.ssrf_proxy.socket.getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", fake_super_connect_tcp)
+
+    with _build_ssrf_client(verify=True) as client:
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
+        with pytest.raises(ToolSSRFError, match=r"169\.254\.169\.254"):
+            make_request("GET", "http://public.example.test/redirect", max_retries=0, follow_redirects=True)
+
+    # DNS resolved only once for the public host; TCP connected to the pinned IP, never to metadata.
+    assert dns_calls == ["public.example.test"]
+    assert dialed_targets == [("93.184.216.34", 80)]
+
+
+def test_direct_ssrf_backend_falls_back_across_multiple_validated_ips(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_overrides(SSRF_PROXY_ALLOW_PRIVATE_IPS=None, SSRF_PROXY_ALLOW_PRIVATE_DOMAINS=None)
+    dialed_hosts: list[str] = []
+    expected_stream = _ScriptedDirectStream(b"")
+
+    def fake_super_connect_tcp(
+        _self: httpcore.SyncBackend,
+        host: str,
+        **_kwargs: object,
+    ) -> httpcore.NetworkStream:
+        dialed_hosts.append(host)
+        if host == "2606:4700:4700::1111":
+            raise httpcore.ConnectError("IPv6 unreachable")
+        return expected_stream
+
+    monkeypatch.setattr(
+        "core.helper.ssrf_proxy.socket.getaddrinfo",
+        lambda *_a, **_kw: _fake_addrinfo("2606:4700:4700::1111", "93.184.216.34"),
+    )
+    monkeypatch.setattr(httpcore.SyncBackend, "connect_tcp", fake_super_connect_tcp)
+
+    backend = _SSRFValidatingNetworkBackend()
+    stream = backend.connect_tcp("dualstack.example.test", 443)
+
+    assert stream is expected_stream
+    assert dialed_hosts == ["2606:4700:4700::1111", "93.184.216.34"]
+
+
+def test_direct_ssrf_transport_converts_dns_failure_to_connect_error(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_overrides(
+        SSRF_PROXY_ALL_URL=None,
+        SSRF_PROXY_HTTP_URL=None,
+        SSRF_PROXY_HTTPS_URL=None,
+        SSRF_PROXY_ALLOW_PRIVATE_IPS=None,
+        SSRF_PROXY_ALLOW_PRIVATE_DOMAINS=None,
+    )
+    for env_key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(env_key, raising=False)
+
+    def fail_dns(*_args: object, **_kwargs: object) -> list[object]:
+        raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+
+    monkeypatch.setattr("core.helper.ssrf_proxy.socket.getaddrinfo", fail_dns)
+    monkeypatch.setattr(
+        httpcore.SyncBackend,
+        "connect_tcp",
+        lambda *_a, **_kw: pytest.fail("must not connect when DNS resolution fails"),
+    )
+
+    with _build_ssrf_client(verify=True) as client:
+        monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _verify: client)
+        with pytest.raises(httpx.ConnectError, match=r"nonexistent\.invalid"):
+            make_request("GET", "http://nonexistent.invalid/path", max_retries=0)
+
+
+def test_direct_ssrf_client_preserves_env_proxies_and_validates_unproxied_fallbacks(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_overrides(SSRF_PROXY_ALL_URL=None, SSRF_PROXY_HTTP_URL=None, SSRF_PROXY_HTTPS_URL=None)
+    monkeypatch.setenv("HTTP_PROXY", "http://env-proxy.example.test:8080")
+    monkeypatch.delenv("HTTPS_PROXY", raising=False)
+    monkeypatch.delenv("ALL_PROXY", raising=False)
+    monkeypatch.setenv("NO_PROXY", "direct-only.example.test")
+
+    with _build_ssrf_client(verify=True) as client:
+        http_transport = client._transport_for_url(httpx.URL("http://public.example.test/"))
+        https_transport = client._transport_for_url(httpx.URL("https://public.example.test/"))
+        no_proxy_transport = client._transport_for_url(httpx.URL("http://direct-only.example.test/"))
+
+        assert not isinstance(http_transport, _SSRFValidatingHTTPTransport)
+        assert isinstance(https_transport, _SSRFValidatingHTTPTransport)
+        assert isinstance(no_proxy_transport, _SSRFValidatingHTTPTransport)
+
+
+def test_configured_egress_proxy_skips_local_dns_validation(
+    config_overrides: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_overrides(
+        SSRF_PROXY_ALL_URL="http://proxy.example.test:3128",
+        SSRF_PROXY_HTTP_URL=None,
+        SSRF_PROXY_HTTPS_URL=None,
+    )
+    monkeypatch.setattr(
+        "core.helper.ssrf_proxy.socket.getaddrinfo",
+        lambda *_a, **_kw: pytest.fail("local DNS must not run when an egress proxy is configured"),
+    )
+
+    with _build_ssrf_client(verify=True) as client:
+        assert isinstance(client._transport, _SafeProxyHTTPTransport)
