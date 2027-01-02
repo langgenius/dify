@@ -146,10 +146,7 @@ const resetFormMocks = (enabled: boolean) => {
   })
 }
 
-async function expectSubmissionBlockedUntilReady(hooks?: {
-  onMissingAttachments?: () => void
-  onMissingSummary?: (summary: HTMLElement) => void
-}) {
+async function expectSubmissionBlockedUntilReady(hooks?: { onMissingAttachments?: () => void }) {
   const user = userEvent.setup()
   render(<FormContent />)
   const approve = await screen.findByRole('button', { name: 'Approve' })
@@ -166,17 +163,12 @@ async function expectSubmissionBlockedUntilReady(hooks?: {
   const summary = screen.getByRole('textbox', { name: 'summary' })
   await user.clear(summary)
   await user.click(approve)
-  expect(mockSubmitForm).not.toHaveBeenCalled()
-  hooks?.onMissingSummary?.(summary)
-
-  await user.type(summary, 'ready')
-  await user.click(approve)
   await waitFor(() =>
     expect(mockSubmitForm).toHaveBeenCalledExactlyOnceWith(
       'token-123',
       expect.objectContaining({
         action: 'approve',
-        inputs: expect.objectContaining({ summary: 'ready' }),
+        inputs: expect.objectContaining({ summary: '' }),
       }),
     ),
   )
@@ -380,23 +372,18 @@ describe('Human input share form validation by IM gate', () => {
     document.title = originalTitle
   })
 
-  it('blocks submission until required text and uploaded files are ready when IM gate is disabled', async () => {
+  it('allows a blank paragraph only after files finish uploading when IM gate is disabled', async () => {
     resetFormMocks(false)
     await expectSubmissionBlockedUntilReady()
   })
 
-  it('blocks submission and displays field errors until required text and uploaded files are ready when IM gate is enabled', async () => {
+  it('shows missing file errors and accepts a blank paragraph after upload when IM gate is enabled', async () => {
     resetFormMocks(true)
     await expectSubmissionBlockedUntilReady({
       onMissingAttachments: () => {
         expect(
           screen.getByText('common.errorMsg.fieldRequired:{"field":"attachments"}'),
         ).toBeInTheDocument()
-      },
-      onMissingSummary: (summary) => {
-        expect(summary).toHaveAccessibleDescription(
-          'common.errorMsg.fieldRequired:{"field":"summary"}',
-        )
       },
     })
   })

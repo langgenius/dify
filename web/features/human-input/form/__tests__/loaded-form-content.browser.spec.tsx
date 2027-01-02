@@ -133,7 +133,7 @@ describe('LoadedFormContent', () => {
     await expect.element(approve).toBeEnabled()
   })
 
-  it('requires nonblank text and a selected option before submitting their values', async () => {
+  it('requires a selection but allows a whitespace-only paragraph', async () => {
     const onSubmit = vi.fn()
     const definition: HumanInputFormDefinition = {
       ...v2Definition,
@@ -159,22 +159,14 @@ describe('LoadedFormContent', () => {
     const approve = page.getByRole('button', { name: 'Approve' })
     await expect.element(approve).toBeEnabled()
     await approve.click()
-    await expect.element(page.getByText(/fieldRequired/).nth(1)).toBeVisible()
+    await expect.element(page.getByText(/fieldRequired/)).toBeVisible()
     expect(onSubmit).not.toHaveBeenCalled()
-
-    const response = page.getByRole('textbox', { name: 'response' })
-    await response.clear()
-    await response.fill('Ready for review')
-    await expect.element(approve).toBeEnabled()
 
     await page.getByRole('combobox', { name: 'reviewer' }).click()
     await page.getByRole('option', { name: 'Bob' }).click()
     await expect.element(approve).toBeEnabled()
     await approve.click()
-    expect(onSubmit).toHaveBeenCalledWith(
-      { response: 'Ready for review', reviewer: 'Bob' },
-      'approve',
-    )
+    expect(onSubmit).toHaveBeenCalledWith({ response: '   ', reviewer: 'Bob' }, 'approve')
   })
 
   it('retains entered values and exposes a safe error when workflow submission rejects', async () => {

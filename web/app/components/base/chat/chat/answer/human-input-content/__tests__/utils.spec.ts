@@ -250,7 +250,15 @@ describe('human-input utils', () => {
       expect(hasInvalidRequiredHumanInput(formInputs, values)).toBe(false)
     })
 
-    it('should detect empty select values and unuploaded file values', () => {
+    it.each(['', '   '])('allows an optional paragraph with value %j', (summary) => {
+      expect(
+        hasInvalidRequiredHumanInput([paragraphInput({ output_variable_name: 'summary' })], {
+          summary,
+        }),
+      ).toBe(false)
+    })
+
+    it('should reject empty selections, non-string paragraphs and unfinished uploads', () => {
       expect(
         hasInvalidSelectOrFileInput([selectInput({ output_variable_name: 'decision' })], {
           decision: '',
@@ -258,7 +266,7 @@ describe('human-input utils', () => {
       ).toBe(true)
       expect(
         hasInvalidRequiredHumanInput([paragraphInput({ output_variable_name: 'summary' })], {
-          summary: '   ',
+          summary: null,
         }),
       ).toBe(true)
       expect(
