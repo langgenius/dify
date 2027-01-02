@@ -123,9 +123,17 @@ def _form(
 
 def test_jsonify_form_definition() -> None:
     expiration = datetime(2024, 1, 1, tzinfo=UTC)
+    input_config = SelectInputConfig(
+        output_variable_name="choice",
+        option_source=StringListSource(type=ValueSourceType.CONSTANT, value=["a"]),
+    )
+    user_action = UserActionConfig(id="act_1", title="Action 1")
     definition = FormDefinition(
-        form_content="# Title",
-        rendered_content="# Title",
+        form_content="raw {{#123.text#}}",
+        rendered_content="rendered text",
+        inputs=[input_config],
+        default_values={"key": "val", "num": 123},
+        user_actions=[user_action],
         expiration_time=expiration,
     )
     form = _form(definition=definition)
@@ -134,7 +142,13 @@ def test_jsonify_form_definition() -> None:
 
     assert isinstance(response, Response)
     payload = json.loads(response.get_data(as_text=True))
-    assert payload["expiration_time"] == int(expiration.timestamp())
+    assert payload == {
+        "form_content": "rendered text",
+        "inputs": [input_config.model_dump(mode="json")],
+        "resolved_default_values": {"key": "val", "num": "123"},
+        "user_actions": [user_action.model_dump(mode="json")],
+        "expiration_time": int(expiration.timestamp()),
+    }
 
 
 def test_get_form_definition_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -170,8 +184,8 @@ def test_get_form_definition_success(app: Flask, monkeypatch: pytest.MonkeyPatch
         response = handler(api, "tenant-1", form_token="token")
 
     payload = json.loads(response.get_data(as_text=True))
-    assert payload["form_content"] == definition.form_content
-    assert payload["rendered_content"] == definition.rendered_content
+    assert payload["form_content"] == definition.rendered_content
+    assert "rendered_content" not in payload
     assert payload["inputs"] == [resolved_input.model_dump(mode="json")]
 
 
@@ -516,10 +530,13 @@ def test_get_form_definition_reads_real_form_via_session_factory(
     with app.test_request_context("/console/api/form/human_input/console-get-token", method="GET"):
         response = handler(api, "tenant-1", form_token="console-get-token")
 
-    parsed = FormDefinition.model_validate_json(response.get_data(as_text=True))
-    assert parsed.form_content == "# Approve release"
-    assert parsed.rendered_content == "# Approve release"
-    assert [action.id for action in parsed.user_actions] == ["approve"]
+    payload = json.loads(response.get_data(as_text=True))
+    assert payload["form_content"] == "# Approve release"
+    assert "rendered_content" not in payload
+    assert payload["inputs"] == []
+    assert payload["resolved_default_values"] == {}
+    assert [action["id"] for action in payload["user_actions"]] == ["approve"]
+    assert payload["expiration_time"] == int(expiration.replace(tzinfo=None).timestamp())
 
     with app.test_request_context("/console/api/form/human_input/console-get-token", method="GET"):
         with pytest.raises(NotFoundError):

@@ -16,7 +16,7 @@ from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.fields import EventStreamResponse
-from controllers.common.human_input import HumanInputFormSubmitPayload
+from controllers.common.human_input import HumanInputFormSubmitPayload, stringify_form_default_values
 from controllers.common.rbac import PlainApp, RBACCheck, RBACPermission, enforce_rbac_checks
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
@@ -37,6 +37,7 @@ from core.workflow.human_input_policy import HumanInputSurface, is_recipient_typ
 from core.workflow.nodes.human_input.entities import FormInputConfig
 from enums.creator import CreatorUserRole
 from libs.external_api import error_responses
+from libs.helper import to_timestamp
 from libs.login import login_required
 from models import Account, App
 from models.model import AppMode
@@ -72,10 +73,19 @@ register_response_schema_models(
 
 
 def _jsonify_form_definition(form: Form, *, inputs: Sequence[FormInputConfig] | None = None) -> Response:
-    payload = form.get_definition().model_dump()
-    if inputs is not None:
-        payload["inputs"] = [form_input.model_dump(mode="json") for form_input in inputs]
-    payload["expiration_time"] = int(form.expiration_time.timestamp())
+    definition_payload = form.get_definition().model_dump()
+    serialized_inputs = (
+        [form_input.model_dump(mode="json") for form_input in inputs]
+        if inputs is not None
+        else definition_payload.get("inputs", [])
+    )
+    payload = {
+        "form_content": definition_payload.get("rendered_content") or definition_payload.get("form_content", ""),
+        "inputs": serialized_inputs,
+        "resolved_default_values": stringify_form_default_values(definition_payload.get("default_values", {})),
+        "user_actions": definition_payload.get("user_actions", []),
+        "expiration_time": to_timestamp(form.expiration_time),
+    }
     return Response(json.dumps(payload, ensure_ascii=False), mimetype="application/json")
 
 
