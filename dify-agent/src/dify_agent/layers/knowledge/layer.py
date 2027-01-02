@@ -247,17 +247,7 @@ class _KnowledgeOperations:
         for knowledge_set in user_query_sets:
             query = (knowledge_set.query.value or "").strip()
             try:
-                response = await client.retrieve(
-                    tenant_id=caller["tenant_id"],
-                    user_id=caller["user_id"],
-                    app_id=caller["app_id"],
-                    user_from=caller["user_from"],
-                    invoke_from=caller["invoke_from"],
-                    dataset_ids=knowledge_set.dataset_ids,
-                    query=query,
-                    retrieval=knowledge_set.retrieval,
-                    metadata_filtering=knowledge_set.metadata_filtering,
-                )
+                response = await _request_knowledge(client, caller=caller, knowledge_set=knowledge_set, query=query)
             except DifyKnowledgeBaseClientError as exc:
                 if exc.retryable:
                     logger.warning(
@@ -322,17 +312,7 @@ class _KnowledgeOperations:
         retryable_observation: bool,
     ) -> str:
         try:
-            response = await client.retrieve(
-                tenant_id=caller["tenant_id"],
-                user_id=caller["user_id"],
-                app_id=caller["app_id"],
-                user_from=caller["user_from"],
-                invoke_from=caller["invoke_from"],
-                dataset_ids=knowledge_set.dataset_ids,
-                query=query,
-                retrieval=knowledge_set.retrieval,
-                metadata_filtering=knowledge_set.metadata_filtering,
-            )
+            response = await _request_knowledge(client, caller=caller, knowledge_set=knowledge_set, query=query)
         except DifyKnowledgeBaseClientError as exc:
             if exc.retryable and retryable_observation:
                 logger.warning(
@@ -364,6 +344,26 @@ class _KnowledgeOperations:
             )
             raise
         return _format_observation(response, self.config)
+
+
+async def _request_knowledge(
+    client: DifyKnowledgeBaseClient,
+    *,
+    caller: dict[str, str],
+    knowledge_set: DifyKnowledgeSetConfig,
+    query: str,
+) -> DifyKnowledgeRetrieveResponse:
+    return await client.retrieve(
+        tenant_id=caller["tenant_id"],
+        user_id=caller["user_id"],
+        app_id=caller["app_id"],
+        user_from=caller["user_from"],
+        invoke_from=caller["invoke_from"],
+        dataset_ids=knowledge_set.dataset_ids,
+        query=query,
+        retrieval=knowledge_set.retrieval,
+        metadata_filtering=knowledge_set.metadata_filtering,
+    )
 
 
 def _build_caller_context(execution_context: object) -> dict[str, str]:

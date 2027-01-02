@@ -24,9 +24,33 @@ def config(*, eager=False, query="release", dataset="dataset"):
                 "datasets": [{"id": dataset}],
                 "query": {"mode": "user_query", "value": query} if eager else {"mode": "generated_query"},
                 "retrieval": {"mode": "multiple", "top_k": 4},
+                "metadata_filtering": {
+                    "mode": "manual",
+                    "conditions": {"conditions": [{"name": "team", "comparison_operator": "is", "value": "support"}]},
+                },
             }
         ]
     )
+
+
+def assert_retrieval_request(payload):
+    assert payload["caller"] == {
+        "tenant_id": "tenant",
+        "user_id": "user",
+        "user_from": "account",
+        "app_id": "app",
+        "invoke_from": "web-app",
+    }
+    assert payload["dataset_ids"] == ["dataset"]
+    assert payload["query"] == "release"
+    assert payload["retrieval"]["top_k"] == 4
+    assert payload["metadata_filtering"] == {
+        "mode": "manual",
+        "conditions": {
+            "logical_operator": "and",
+            "conditions": [{"name": "team", "comparison_operator": "is", "value": "support"}],
+        },
+    }
 
 
 def deps_for(client, config, state=None):
@@ -84,8 +108,7 @@ async def test_eager_results_are_in_user_role_and_cache_uses_current_config():
                 "question", deps=deps
             )
         assert len(requests) == 1
-        assert requests[0]["caller"]["tenant_id"] == "tenant"
-        assert requests[0]["dataset_ids"] == ["dataset"]
+        assert_retrieval_request(requests[0])
         prompts = [
             p.content for m in seen[0] if isinstance(m, ModelRequest) for p in m.parts if isinstance(p, UserPromptPart)
         ]
@@ -139,6 +162,8 @@ async def test_generated_query_native_tool_preserves_local_validation_and_retry_
         )
         assert expected in result.output
         assert len(requests) == (0 if not query.strip() else 1)
+        if requests:
+            assert_retrieval_request(requests[0])
 
 
 @pytest.mark.anyio
