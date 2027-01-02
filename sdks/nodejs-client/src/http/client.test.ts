@@ -323,40 +323,29 @@ describe('HttpClient', () => {
     expect(response.data).toBeNull()
   })
 
-  it('maps 401 and 429 errors', async () => {
-    const fetchMock = stubFetch()
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse({ message: 'unauthorized' }, { status: 401 }))
-      .mockResolvedValueOnce(
-        jsonResponse({ message: 'rate' }, { status: 429, headers: { 'retry-after': '2' } }),
-      )
-    const client = new HttpClient({ apiKey: 'test', maxRetries: 0 })
-
-    await expect(client.requestRaw({ method: 'GET', path: '/meta' })).rejects.toBeInstanceOf(
-      AuthenticationError,
+  it.each([
+    [401, 'GET', '/meta', AuthenticationError],
+    [429, 'GET', '/meta', RateLimitError],
+    [422, 'POST', '/chat-messages', ValidationError],
+    [400, 'POST', '/files/upload', FileUploadError],
+    [400, 'POST', '/chat-messages', APIError],
+    [500, 'GET', '/meta', APIError],
+  ] as const)('maps %i errors for %s %s', async (status, method, path, ErrorClass) => {
+    const body = { message: 'request failed', code: 'test_error' }
+    stubFetch().mockResolvedValueOnce(
+      jsonResponse(body, { status, headers: { 'x-request-id': 'req-1', 'retry-after': '2' } }),
     )
-
-    const error = await client
-      .requestRaw({ method: 'GET', path: '/meta' })
-      .catch((err: unknown) => err)
-    expect(error).toBeInstanceOf(RateLimitError)
-    expect((error as RateLimitError).retryAfter).toBe(2)
-  })
-
-  it('maps validation and upload errors', async () => {
-    const fetchMock = stubFetch()
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse({ message: 'invalid' }, { status: 422 }))
-      .mockResolvedValueOnce(jsonResponse({ message: 'bad upload' }, { status: 400 }))
     const client = new HttpClient({ apiKey: 'test', maxRetries: 0 })
-
-    await expect(
-      client.requestRaw({ method: 'POST', path: '/chat-messages', data: { user: 'u' } }),
-    ).rejects.toBeInstanceOf(ValidationError)
-
-    await expect(
-      client.requestRaw({ method: 'POST', path: '/files/upload', data: { user: 'u' } }),
-    ).rejects.toBeInstanceOf(FileUploadError)
+    const request = client.requestRaw({ method, path })
+    await expect(request).rejects.toBeInstanceOf(ErrorClass)
+    await expect(request).rejects.toMatchObject({
+      name: ErrorClass.name,
+      message: body.message,
+      statusCode: status,
+      responseBody: body,
+      requestId: 'req-1',
+      retryAfter: status === 429 ? 2 : undefined,
+    })
   })
 
   it('maps timeout and network errors', async () => {
@@ -386,51 +375,40 @@ describe('HttpClient', () => {
     })
   })
 
-  it.each(['GET', 'PUT', 'DELETE'] as const)(
-    'retries replayable %s after a network failure or timeout',
-    async (method) => {
-      const failures = [
-        new Error('connection lost'),
-        Object.assign(new Error('timeout'), { name: 'AbortError' }),
-      ]
-      for (const failure of failures) {
-        const fetchMock = stubFetch()
-        fetchMock.mockRejectedValueOnce(failure).mockResolvedValueOnce(jsonResponse('ok'))
-        const client = new HttpClient({ apiKey: 'test', maxRetries: 1, retryDelay: 0 })
-
-        await client.requestRaw({ method, path: '/resource', data: { name: 'updated' } })
-
-        expect(fetchMock).toHaveBeenCalledTimes(2)
-        expect(getFetchCall(fetchMock, 1)[1]?.method).toBe(method)
-      }
+  describe.each([
+    {
+      reason: 'a network failure',
+      failure: () => new Error('connection lost'),
+      expected: NetworkError,
     },
-  )
-
-  it.each(['POST', 'PATCH'] as const)(
-    'does not retry %s after a network failure',
-    async (method) => {
+    {
+      reason: 'a timeout',
+      failure: () => Object.assign(new Error('timeout'), { name: 'AbortError' }),
+      expected: TimeoutError,
+    },
+  ])('after $reason', ({ failure, expected }) => {
+    it.each(['GET', 'PUT', 'DELETE'] as const)('retries replayable %s', async (method) => {
       const fetchMock = stubFetch()
-      fetchMock.mockRejectedValueOnce(new Error('connection lost'))
+      fetchMock.mockRejectedValueOnce(failure()).mockResolvedValueOnce(jsonResponse('ok'))
+      const client = new HttpClient({ apiKey: 'test', maxRetries: 1, retryDelay: 0 })
+
+      await client.requestRaw({ method, path: '/resource', data: { name: 'updated' } })
+
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(getFetchCall(fetchMock, 1)[1]?.method).toBe(method)
+    })
+
+    it.each(['POST', 'PATCH'] as const)('does not retry %s', async (method) => {
+      const fetchMock = stubFetch()
+      fetchMock.mockRejectedValueOnce(failure())
       const client = new HttpClient({ apiKey: 'test', maxRetries: 2, retryDelay: 0 })
 
       await expect(
         client.requestRaw({ method, path: '/workflows/run', data: { inputs: {} } }),
-      ).rejects.toBeInstanceOf(NetworkError)
+      ).rejects.toBeInstanceOf(expected)
 
       expect(fetchMock).toHaveBeenCalledTimes(1)
-    },
-  )
-
-  it.each(['POST', 'PATCH'] as const)('does not retry %s after a timeout', async (method) => {
-    const fetchMock = stubFetch()
-    fetchMock.mockRejectedValueOnce(Object.assign(new Error('timeout'), { name: 'AbortError' }))
-    const client = new HttpClient({ apiKey: 'test', maxRetries: 2, retryDelay: 0 })
-
-    await expect(
-      client.requestRaw({ method, path: '/workflows/run', data: { inputs: {} } }),
-    ).rejects.toBeInstanceOf(TimeoutError)
-
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
   })
 
   it.each(['POST', 'PUT'] as const)('does not retry %s with a readable body', async (method) => {
@@ -459,16 +437,6 @@ describe('HttpClient', () => {
       client.requestRaw({ method: 'GET', path: '/meta', query: { user: 1 } }),
     ).rejects.toBeInstanceOf(ValidationError)
     expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  it('returns APIError for other http failures', async () => {
-    const fetchMock = stubFetch()
-    fetchMock.mockResolvedValueOnce(jsonResponse({ message: 'server' }, { status: 500 }))
-    const client = new HttpClient({ apiKey: 'test', maxRetries: 0 })
-
-    await expect(client.requestRaw({ method: 'GET', path: '/meta' })).rejects.toBeInstanceOf(
-      APIError,
-    )
   })
 
   it('uses plain text bodies when json parsing is not possible', async () => {
