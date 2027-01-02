@@ -160,8 +160,6 @@ class _SlackCardCodec(IMCardEventDecoder):
         model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
 
     class _RecognitionAction(_CallbackModel):
-        model_config = ConfigDict(extra="allow", frozen=True, strict=True)
-
         block_id: str | None = None
 
         @field_validator("block_id", mode="before")
@@ -170,8 +168,6 @@ class _SlackCardCodec(IMCardEventDecoder):
             return value if isinstance(value, str) else None
 
     class _RecognitionPayload(_CallbackModel):
-        model_config = ConfigDict(extra="allow", frozen=True, strict=True)
-
         actions: list[_SlackCardCodec._RecognitionAction | None | str | int | float | bool | list[JsonValue]] = Field(
             default_factory=list
         )
@@ -445,6 +441,13 @@ class _SlackCardCodec(IMCardEventDecoder):
 
     @override
     def decode(self, event: AuthenticatedIMEvent) -> IMCardEventDecodeResult:
+        """Decode an authenticated Slack block_actions event into a card event.
+
+        Precondition: event is an authenticated IM event with a raw payload string.
+        Postcondition: returns UnrecognizedIMEvent for non-Dify events, an
+            IMCardEvent for a valid Dify submission, or raises
+            IMCardEventDecodingError on malformed Dify callback payloads.
+        """
         if event.provider is not IMProvider.SLACK or event.event_type != "block_actions":
             return UnrecognizedIMEvent()
 
@@ -461,7 +464,7 @@ class _SlackCardCodec(IMCardEventDecoder):
         if not recognition.has_dify_submission_action:
             return UnrecognizedIMEvent()
 
-        submission = self._validate_submission(recognition)
+        submission = self._validate_submission(callback_payload)
         if submission is None:
             raise IMCardEventDecodingError("Slack card event schema is invalid.")
         return IMCardEvent(
@@ -517,9 +520,16 @@ class _SlackCardCodec(IMCardEventDecoder):
             return None
 
     @classmethod
-    def _validate_submission(cls, recognition: _RecognitionPayload) -> _SubmissionPayload | None:
+    def _validate_submission(cls, callback_payload: dict[str, JsonValue]) -> _SubmissionPayload | None:
+        """Validate a recognized Slack callback payload against the submission schema.
+
+        Precondition: callback_payload is a decoded Slack callback object that
+            passed submission recognition.
+        Postcondition: returns the validated _SubmissionPayload, or None when
+            schema validation fails.
+        """
         try:
-            return cls._SubmissionPayload.model_validate(recognition.model_dump(mode="python"))
+            return cls._SubmissionPayload.model_validate(callback_payload)
         except ValidationError:
             return None
 
