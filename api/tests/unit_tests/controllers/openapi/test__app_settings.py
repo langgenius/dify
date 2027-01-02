@@ -71,6 +71,33 @@ def test_agent_settings_keep_openapi_conflict_responses(
     assert not app.enable_site
 
 
+# spec: agent-v2-lifecycle/reject-oversized-roster-agent-details
+def test_agent_info_patch_rejects_oversized_identity_fields(
+    admitted_bearer: AdmittedWorld,
+    openapi_app: Flask,
+    account_application_services: ApplicationServices,
+    sqlite_session: Session,
+) -> None:
+    """A rejected partial edit leaves both the App and Agent unchanged."""
+    openapi_app.extensions["application_services"] = account_application_services
+    world = admitted_bearer
+    app = sqlite_session.get(App, world.app_id)
+    assert app is not None
+    app.mode = AppMode.AGENT
+    agent = make_test_agent(tenant_id=world.workspace_id, app_id=app.id, source=AgentSource.AGENT_APP)
+    sqlite_session.add(agent)
+    sqlite_session.commit()
+    for field_name in ("name", "role", "icon", "icon_background"):
+        response = world.client.patch(
+            f"/openapi/v1/apps/{world.app_id}/app-info/agent", headers=world.headers, json={field_name: "a" * 256}
+        )
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    sqlite_session.refresh(agent)
+    sqlite_session.refresh(app)
+    assert app.name == "caller app"
+    assert agent.role == "assistant"
+
+
 def _context(session: Session) -> Context:
     subject = AccountSubject(
         AuthContext(

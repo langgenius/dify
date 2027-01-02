@@ -5,6 +5,10 @@ class ConsoleAppNotFoundError(Exception):
     pass
 
 
+class AgentAppMetadataTooLongError(ValueError):
+    """An Agent identity field exceeds the workspace's storage limit."""
+
+
 class AppStillDeployedError(Exception):
     """The app is deployed, or being deployed, to an environment, which would lose its source."""
 

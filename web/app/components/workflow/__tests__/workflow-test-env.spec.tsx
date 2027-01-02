@@ -114,18 +114,18 @@ describe('renderNodeComponent', () => {
 
   it('should provide WorkflowContext to node components', () => {
     function NodeWithStore(props: { id: string; data: Record<string, unknown> }) {
-      const controlMode = useStore((s) => s.controlMode)
-      return createElement('div', { 'data-testid': 'node-store' }, `${props.id}:${controlMode}`)
+      const isCommentMode = useStore((s) => s.isCommentMode)
+      return createElement('div', { 'data-testid': 'node-store' }, `${props.id}:${isCommentMode}`)
     }
 
     renderNodeComponent(
       NodeWithStore,
       {},
       {
-        initialStoreState: { controlMode: 'hand' as Shape['controlMode'] },
+        initialStoreState: { isCommentMode: true },
       },
     )
-    expect(screen.getByTestId('node-store')).toHaveTextContent('test-node-1:hand')
+    expect(screen.getByTestId('node-store')).toHaveTextContent('test-node-1:true')
   })
 })
 

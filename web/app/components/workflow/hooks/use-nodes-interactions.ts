@@ -55,7 +55,7 @@ import { useNodeLoopInteractions } from '../nodes/loop/use-interactions'
 import { getTransferredToolData } from '../nodes/tool/authorization-config'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
 import { useWorkflowStore } from '../store/workflow'
-import { BlockEnum, ControlMode, isTriggerNode } from '../types'
+import { BlockEnum, isTriggerNode } from '../types'
 import {
   isClipboardEdgeStructurallyValid,
   isClipboardNodeStructurallyValid,
@@ -467,8 +467,7 @@ export const useNodesInteractions = () => {
   }
 
   const handleNodeClick: NodeMouseHandler = (event, node) => {
-    const { controlMode } = workflowStore.getState()
-    if (controlMode === ControlMode.Comment) return
+    if (workflowStore.getState().isCommentMode) return
     if (isNoteLinkClickTarget(event.target, node)) return
     if (node.type === CUSTOM_ITERATION_START_NODE) return
     if (node.type === CUSTOM_LOOP_START_NODE) return

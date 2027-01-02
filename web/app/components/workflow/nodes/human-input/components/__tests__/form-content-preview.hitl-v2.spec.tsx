@@ -46,7 +46,6 @@ const renderPreview = (
     {
       ...options,
       initialStoreState: {
-        panelWidth: 320,
         nodes: [createNode({ id: 'node-1', data: { title: 'Classifier' } })],
         ...options.initialStoreState,
       },

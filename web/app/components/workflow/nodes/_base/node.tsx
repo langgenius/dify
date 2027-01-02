@@ -17,7 +17,7 @@ import { useNodeIterationInteractions } from '@/app/components/workflow/nodes/it
 import { useNodeLoopInteractions } from '@/app/components/workflow/nodes/loop/use-interactions'
 import CopyID from '@/app/components/workflow/nodes/tool/components/copy-id'
 import { useStore } from '@/app/components/workflow/store/workflow'
-import { BlockEnum, ControlMode, NodeRunningStatus } from '@/app/components/workflow/types'
+import { BlockEnum, NodeRunningStatus } from '@/app/components/workflow/types'
 import { hasRetryNode } from '@/app/components/workflow/utils/node'
 import { hasErrorHandleNode } from '@/app/components/workflow/utils/workflow'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -61,7 +61,7 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
   const appId = useAtomValue(editorAppIdAtom)
   const canEdit = useHooksStore((s) => s.accessControl.canEdit)
   const { nodePanelPresence } = useCollaboration(appId, canEdit)
-  const controlMode = useStore((s) => s.controlMode)
+  const isCommentMode = useStore((s) => s.isCommentMode)
   const isContextMenuTarget = useStore(
     (s) => s.contextMenuTarget?.type === 'node' && s.contextMenuTarget.nodeId === id,
   )
@@ -169,7 +169,7 @@ const BaseNode = ({ id, data, children }: BaseNodeProps) => {
         className={cn(
           'group relative pb-1 shadow-xs',
           'rounded-[15px] border border-transparent',
-          controlMode === ControlMode.Comment && 'hover:cursor-none',
+          isCommentMode && 'hover:cursor-none',
           !isContainerNode(data.type) && 'w-60 bg-workflow-block-bg',
           isContainerNode(data.type) &&
             'flex size-full flex-col border-workflow-block-border bg-workflow-block-bg-transparent',

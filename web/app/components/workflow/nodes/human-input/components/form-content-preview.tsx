@@ -16,7 +16,6 @@ import { Markdown, MarkdownSkeleton } from '@/app/components/base/markdown'
 import { editorResourceAtom } from '@/app/components/workflow/editor-resource/state'
 import useInspectVarsCrud from '@/app/components/workflow/hooks/use-inspect-vars-crud'
 import { useNodesSyncDraft } from '@/app/components/workflow/hooks/use-nodes-sync-draft'
-import { useStore } from '@/app/components/workflow/store/workflow'
 import useNodes from '@/app/components/workflow/store/workflow/use-nodes'
 import { consoleClient } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -46,13 +45,12 @@ type FormContentPreviewProps = {
 
 function PreviewSurface({ children, onClose }: { children: ReactNode; onClose: () => void }) {
   const { t } = useTranslation(['common', 'workflowHumanInput'])
-  const panelWidth = useStore((state) => state.panelWidth)
 
   return (
     <div
       className="fixed top-28 z-10 max-h-[calc(100vh-116px)] w-150 rounded-2xl border-[0.5px] border-components-panel-border bg-components-panel-bg py-3 shadow-xl"
       style={{
-        right: panelWidth + 8,
+        right: 'calc(var(--workflow-node-panel-width, 400px) + 8px)',
       }}
     >
       <div className="flex h-6.5 items-center justify-between px-4">
@@ -173,7 +171,6 @@ const ServerPreviewTrigger = ({
   const resource = useAtomValue(editorResourceAtom)
   const { doSyncWorkflowDraft } = useNodesSyncDraft()
   const { hasSetInspectVar, systemVars, conversationVars } = useInspectVarsCrud()
-  const panelWidth = useStore((state) => state.panelWidth)
   const [open, setOpen] = useState(false)
   const [inputVars, setInputVars] = useState<InputVar[]>([])
   const [inputValues, setInputValues] = useState<Record<string, string>>({})
@@ -304,7 +301,7 @@ const ServerPreviewTrigger = ({
         ) : (
           <div
             className="fixed top-28 z-10 max-h-[calc(100vh-116px)] w-150 overflow-y-auto rounded-2xl border border-components-panel-border bg-components-panel-bg p-4 shadow-xl"
-            style={{ right: panelWidth + 8 }}
+            style={{ right: 'calc(var(--workflow-node-panel-width, 400px) + 8px)' }}
           >
             <div className="flex items-center justify-between gap-4">
               {preview.isError ? (

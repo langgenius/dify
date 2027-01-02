@@ -50,7 +50,6 @@ function setup() {
     </>,
     {
       initialStoreState: {
-        previewPanelWidth: 480,
         workflowCanvasWidth: 1000,
         showDebugAndPreviewPanel: true,
       },
@@ -84,6 +83,7 @@ const widthKey = 'debug-and-preview-panel-width'
 let previousWidth: string | null
 beforeEach(() => {
   previousWidth = localStorage.getItem(widthKey)
+  localStorage.setItem(widthKey, '480')
 })
 afterEach(() => {
   if (previousWidth === null) localStorage.removeItem(widthKey)

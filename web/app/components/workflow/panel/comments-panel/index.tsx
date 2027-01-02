@@ -32,7 +32,6 @@ import {
   editorCollaborationEnabledAtom,
 } from '@/app/components/workflow/editor-resource/state'
 import { useStore } from '@/app/components/workflow/store/workflow'
-import { ControlMode } from '@/app/components/workflow/types'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
 import { consoleQuery } from '@/service/console'
@@ -45,7 +44,7 @@ const CommentsPanel = () => {
   const { t } = useTranslation(['common', 'workflowComments'])
   const activeCommentId = useStore((s) => s.activeCommentId)
   const setActiveCommentId = useStore((s) => s.setActiveCommentId)
-  const setControlMode = useStore((s) => s.setControlMode)
+  const setCommentMode = useStore((s) => s.setCommentMode)
   const showResolvedComments = useStore((s) => s.showResolvedComments)
   const setShowResolvedComments = useStore((s) => s.setShowResolvedComments)
   const appId = useAtomValue(editorAppIdAtom)
@@ -150,7 +149,7 @@ const CommentsPanel = () => {
         <IconButton
           aria-label={t(($) => $['operation.close'], { ns: 'common' })}
           onClick={() => {
-            setControlMode(ControlMode.Pointer)
+            setCommentMode(false)
             setActiveCommentId(null)
           }}
         >

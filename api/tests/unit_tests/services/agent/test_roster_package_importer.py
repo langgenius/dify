@@ -413,6 +413,38 @@ def test_template_url_rejects_embedded_credentials(
         )
 
 
+# spec: agent-v2-lifecycle/reject-oversized-roster-agent-details
+def test_import_rejects_oversized_agent_metadata_before_staging(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """Validate package roles and icon overrides before materializing any resource."""
+    storage = _MemoryStorage()
+    importer = _make_importer(sqlite_session_factory, storage_backend=storage)
+    with zipfile.ZipFile(io.BytesIO(_package())) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    app = yaml.safe_load(members["app.yaml"])
+    app["agent_packages"]["agent_1"]["metadata"]["role"] = "r" * 256
+    members["app.yaml"] = yaml.safe_dump(app).encode()
+    manifest = yaml.safe_load(members["manifest.yaml"])
+    manifest["apps"][0].update(size=len(members["app.yaml"]), sha256=hashlib.sha256(members["app.yaml"]).hexdigest())
+    members["manifest.yaml"] = yaml.safe_dump(manifest).encode()
+    for source, icon, background in [
+        (_zip(members), None, None),
+        (_package(), "x" * 256, None),
+        (_package(), None, "x" * 256),
+    ]:
+        with pytest.raises(InvalidRosterAgentPackageError):
+            importer.import_package(
+                source=io.BytesIO(source),
+                tenant_id="tenant-1",
+                account_id=_ACCOUNT_ID,
+                interface_language=_INTERFACE_LANGUAGE,
+                icon=icon,
+                icon_background=background,
+            )
+    assert storage.save_count == 0
+    with sqlite_session_factory() as session:
+        assert _count(session, App) == _count(session, Agent) == 0
+
+
 def test_package_icon_override_rejects_foreign_file_before_staging(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:

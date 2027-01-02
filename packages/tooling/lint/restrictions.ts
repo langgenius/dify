@@ -388,6 +388,7 @@ export const webServiceAndStorageOverrides = [
       'web/**/*.bench.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       'web/**/*.benchmark.{js,cjs,mjs,jsx,ts,cts,mts,tsx}',
       'web/vitest.setup.ts',
+      'web/vitest.browser.setup.ts',
       'web/instrumentation-client.ts',
     ],
     rules: {

@@ -2182,6 +2182,26 @@ describe('DocumentDetailPage', () => {
     )
   })
 
+  it('keeps a newer submission when an earlier cancel completes', async () => {
+    const user = userEvent.setup({ delay: null })
+    const storageKey = 'dify-new-rag-reindex:space-1:document-1'
+    const newerSubmission = JSON.stringify({ taskId: 'compilation-job-2' })
+    globalThis.sessionStorage.setItem(storageKey, JSON.stringify({ taskId: 'compilation-job-1' }))
+    cancelMutation.mutateAsync.mockImplementationOnce(async () => {
+      globalThis.sessionStorage.setItem(storageKey, newerSubmission)
+      return taskApiResponse(task({ state: 'canceled' }))
+    })
+
+    await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
+    const refetches = documentQuery.refetch.mock.calls.length
+    await user.click(
+      screen.getByRole('button', { name: 'knowledgeDocuments.cancelDocumentReindex' }),
+    )
+
+    await waitFor(() => expect(documentQuery.refetch.mock.calls.length).toBeGreaterThan(refetches))
+    expect(globalThis.sessionStorage.getItem(storageKey)).toBe(newerSubmission)
+  })
+
   // spec: knowledge-document-detail/member-leaves-and-returns
   it('restores an accepted re-index after the document page remounts', async () => {
     const user = userEvent.setup({ delay: null })
@@ -2269,6 +2289,26 @@ describe('DocumentDetailPage', () => {
     )
     expect(screen.queryByText('knowledgeDocuments.documentReindexStatus')).not.toBeInTheDocument()
     expect(globalThis.sessionStorage.getItem('dify-new-rag-reindex:space-1:document-1')).toBeNull()
+  })
+
+  it('clears a restored re-index when its task has ended and its job cannot be read', async () => {
+    globalThis.sessionStorage.setItem(
+      'dify-new-rag-reindex:space-1:document-1',
+      JSON.stringify({ taskId: 'compilation-job-1' }),
+    )
+    submittedJobQuery.error = createHttpError(new Response(null, { status: 403 }))
+    taskSnapshotQuery.data = task({ id: 'compilation-job-1', state: 'succeeded' })
+
+    await render(<DocumentDetailPage documentId="document-1" knowledgeSpaceId="space-1" />)
+
+    await waitFor(() =>
+      expect(
+        globalThis.sessionStorage.getItem('dify-new-rag-reindex:space-1:document-1'),
+      ).toBeNull(),
+    )
+    expect(
+      screen.getByRole('button', { name: 'knowledgeDocuments.reindexDocument' }),
+    ).toBeInTheDocument()
   })
 
   // spec: knowledge-document-detail/document-still-processing-for-the-first-time

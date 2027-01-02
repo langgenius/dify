@@ -266,12 +266,12 @@ describe('SkillDetailPage navigation', () => {
     expect(resizeHandle).toHaveAttribute('aria-valuenow', '240')
 
     fireEvent.pointerDown(resizeHandle, { button: 0, clientX: 244 })
-    fireEvent.pointerMove(document, { clientX: 600 })
+    fireEvent.pointerMove(resizeHandle, { clientX: 600 })
     expect(resizeHandle).toHaveAttribute('aria-valuenow', '420')
 
-    fireEvent.pointerMove(document, { clientX: 0 })
+    fireEvent.pointerMove(resizeHandle, { clientX: 0 })
     expect(resizeHandle).toHaveAttribute('aria-valuenow', '240')
-    fireEvent.pointerUp(document)
+    fireEvent.lostPointerCapture(resizeHandle)
 
     resizeHandle.focus()
     await user.keyboard('{ArrowRight}')
@@ -281,6 +281,10 @@ describe('SkillDetailPage navigation', () => {
     await user.keyboard('{End}')
     expect(resizeHandle).toHaveAttribute('aria-valuenow', '420')
     await user.keyboard('{Home}')
+    expect(resizeHandle).toHaveAttribute('aria-valuenow', '240')
+
+    await user.keyboard('{End}')
+    await user.dblClick(resizeHandle)
     expect(resizeHandle).toHaveAttribute('aria-valuenow', '240')
   })
 

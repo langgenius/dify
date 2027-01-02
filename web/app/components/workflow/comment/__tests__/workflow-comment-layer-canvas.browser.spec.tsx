@@ -1,7 +1,6 @@
 import type { WorkflowCommentBasic } from '@dify/contracts/api/console/apps/types.gen'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { networkError, setupFakeApi } from '@/test/fake-api'
-import { ControlMode } from '../../types'
 import {
   markers,
   openThread,
@@ -222,7 +221,7 @@ describe('panning the canvas', () => {
   }
 
   it('keeps a draft editable at its original canvas position after scrolling its marker out of view', async () => {
-    const screen = await renderLayer({ controlMode: ControlMode.Comment })
+    const screen = await renderLayer({ isCommentMode: true })
     await expect.element(markers(screen).first()).toBeVisible()
     const pane = page.elementLocator(document.querySelector('.react-flow__pane')!)
     await pane.click({ position: { x: 600, y: 300 } })

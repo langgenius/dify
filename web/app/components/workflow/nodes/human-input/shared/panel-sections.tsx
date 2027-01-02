@@ -7,7 +7,6 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import OutputVars, { VarItem } from '@/app/components/workflow/nodes/_base/components/output-vars'
 import Split from '@/app/components/workflow/nodes/_base/components/split'
-import { useStore } from '@/app/components/workflow/store/workflow'
 import { VarType } from '@/app/components/workflow/types'
 import { toast } from '@/app/notifications'
 import { isHumanInputV2NodeData } from '../../human-input-v2/types'
@@ -169,7 +168,6 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
     setStructuredOutputCollapsed,
   } = config
   const [isExpandFormContent, setIsExpandFormContent] = useState(false)
-  const nodePanelWidth = useStore((state) => state.nodePanelWidth)
 
   const addActionRef = useRef<HTMLButtonElement>(null)
   const actionsRef = useRef<HTMLDivElement>(null)
@@ -213,7 +211,7 @@ const HumanInputSharedPanelSections = <T extends HumanInputSharedNodeType>({
       <div
         data-expanded={isExpandFormContent || undefined}
         className="px-4 py-2 data-expanded:fixed data-expanded:inset-e-1 data-expanded:top-61 data-expanded:bottom-2 data-expanded:z-10 data-expanded:flex data-expanded:flex-col data-expanded:rounded-b-2xl data-expanded:bg-components-panel-bg"
-        style={{ width: isExpandFormContent ? nodePanelWidth : '100%' }}
+        style={{ width: isExpandFormContent ? 'var(--workflow-node-panel-width, 400px)' : '100%' }}
       >
         <div className="mb-1 flex shrink-0 items-center justify-between">
           <div className="flex h-6 items-center gap-0.5">
