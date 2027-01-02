@@ -207,3 +207,21 @@ func TestSaveHomeSkipsOnlyExactDefaultExcludePaths(t *testing.T) {
 		})
 	}
 }
+
+func TestSaveStateDoesNotFlushPartialArchiveOnError(t *testing.T) {
+	home := t.TempDir()
+	workspace := t.TempDir()
+	// A symlink at a runtime-state ancestor causes writeTree to fail after
+	// writing the "home/" directory header into the zstd buffer.
+	if err := os.Symlink(t.TempDir(), filepath.Join(home, ".local")); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	err := SaveState(context.Background(), &buf, home, workspace)
+	if err == nil {
+		t.Fatal("expected SaveState to fail when .local is a symlink")
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("SaveState flushed %d bytes to dst on error; expected 0", buf.Len())
+	}
+}
