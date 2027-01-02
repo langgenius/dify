@@ -20,7 +20,7 @@ type WorkflowToolFormProps = ComponentProps<typeof WorkflowToolForm>
 
 type EditWorkflowToolSheetContentProps = Pick<
   WorkflowToolFormProps,
-  'isSaving' | 'onDeleted' | 'onSave'
+  'isSaving' | 'onDeleted' | 'onSave' | 'nonConflictingOutputNames' | 'outputTypeConflicts'
 > & {
   /** The tool to edit, by its own id or by the app it runs. */
   tool: { workflow_tool_id: string } | { workflow_app_id: string }

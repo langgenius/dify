@@ -256,6 +256,99 @@ describe('WorkflowToolSheetContent', () => {
     expect(duplicateDetails).toHaveTextContent('Fallback End')
   })
 
+  it('does not warn on duplicate names proven safe by the workflow graph', () => {
+    const outputParameters: WorkflowToolPayload['outputParameters'] = [
+      {
+        name: 'result',
+        description: 'True output',
+        source: { nodeId: 'end-true', nodeTitle: 'True End', outputIndex: 0 },
+      },
+      {
+        name: 'result',
+        description: 'False output',
+        source: { nodeId: 'end-false', nodeTitle: 'False End', outputIndex: 0 },
+      },
+    ]
+
+    render(
+      <WorkflowToolSheet
+        isAdd
+        payload={createPayload({ outputParameters })}
+        nonConflictingOutputNames={['result']}
+        onCreate={vi.fn()}
+      />,
+    )
+
+    expect(screen.getAllByRole('row', { name: /result/ })).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'result' })).not.toBeInTheDocument()
+  })
+
+  it('shows the type guidance, not the unique-name warning, for a name that only clashes on type', async () => {
+    const user = userEvent.setup()
+    const outputParameters: WorkflowToolPayload['outputParameters'] = [
+      {
+        name: 'result',
+        description: 'True output',
+        source: { nodeId: 'end-true', nodeTitle: 'True End', outputIndex: 0 },
+      },
+      {
+        name: 'result',
+        description: 'False output',
+        source: { nodeId: 'end-false', nodeTitle: 'False End', outputIndex: 0 },
+      },
+    ]
+
+    render(
+      <WorkflowToolSheet
+        isAdd
+        payload={createPayload({ outputParameters })}
+        outputTypeConflicts={new Map([['result', ['object', 'string']]])}
+        onCreate={vi.fn()}
+      />,
+    )
+
+    const warnings = screen.getAllByRole('button', { name: 'result' })
+    expect(warnings).toHaveLength(2)
+    await user.click(warnings[0]!)
+
+    const dialogs = await screen.findAllByRole('dialog')
+    expect(
+      dialogs.some((dialog) =>
+        within(dialog).queryByText(/workflow\.errorMsg\.conflictingOutputVariableTypes/),
+      ),
+    ).toBe(true)
+    expect(
+      dialogs.some((dialog) =>
+        within(dialog).queryByText(/workflow\.errorMsg\.duplicateOutputVariable/),
+      ),
+    ).toBe(false)
+  })
+
+  it('renders a valid unique output named after an Object.prototype property without crashing', () => {
+    render(
+      <WorkflowToolSheet
+        isAdd
+        payload={createPayload({
+          outputParameters: [
+            { name: 'constructor', description: 'Unique constructor output' },
+            { name: 'toString', description: 'Unique toString output' },
+          ],
+        })}
+        outputTypeConflicts={new Map()}
+        onCreate={vi.fn()}
+      />,
+    )
+
+    expect(
+      screen.getByRole('row', { name: /constructor.*Unique constructor output/ }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('row', { name: /toString.*Unique toString output/ }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'constructor' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'toString' })).not.toBeInTheDocument()
+  })
+
   it('should combine reserved-name and duplicate-name issues into one warning per user output', async () => {
     const user = userEvent.setup()
     const outputParameters: WorkflowToolPayload['outputParameters'] = [

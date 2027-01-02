@@ -66,6 +66,8 @@ export function PublisherContent({
   onToggle,
   open,
   outputs,
+  nonConflictingOutputNames,
+  outputTypeConflicts,
   publishDisabled = false,
   publishNotice,
   publishedAt,
@@ -322,6 +324,8 @@ export function PublisherContent({
             <WorkflowToolSheetContent
               isAdd
               payload={workflowTool.configuration.createPayload}
+              nonConflictingOutputNames={nonConflictingOutputNames}
+              outputTypeConflicts={outputTypeConflicts}
               isSaving={workflowTool.configuration.isSaving}
               onCreate={workflowTool.configuration.handleCreate}
             />
@@ -329,6 +333,8 @@ export function PublisherContent({
             <EditWorkflowToolSheetContent
               tool={{ workflow_app_id: appDetail.id }}
               getPayload={workflowTool.configuration.getUpdatePayload}
+              nonConflictingOutputNames={nonConflictingOutputNames}
+              outputTypeConflicts={outputTypeConflicts}
               isSaving={workflowTool.configuration.isSaving}
               onSave={workflowTool.configuration.handleUpdate}
             />

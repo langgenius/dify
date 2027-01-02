@@ -333,3 +333,212 @@ def test_chatflow_starter_draft_only_lacks_a_model(sqlite_session: Session) -> N
     assert [(i.code, i.node_id, i.message) for i in issues] == [
         (IssueCode.RESOURCE_UNAVAILABLE, "llm", "Node llm (llm): Missing provider or model configuration")
     ]
+
+
+# --- End node outputs: names may repeat only on mutually exclusive branches, with one type ---------------
+
+_OUTPUT_CODES = (IssueCode.OUTPUT_NAME_DUPLICATE, IssueCode.OUTPUT_TYPE_CONFLICT)
+
+
+def _end(node_id: str, value_type: str | None = "string", *, parent: str | None = None) -> dict[str, object]:
+    output: dict[str, object] = {"variable": "result", "value_selector": ["sys", "query"]}
+    if value_type is not None:
+        output["value_type"] = value_type
+    node: dict[str, object] = {"id": node_id, "data": {"type": "end", "title": node_id, "outputs": [output]}}
+    if parent is not None:
+        node["parentId"] = parent
+    return node
+
+
+def _if_else(node_id: str) -> dict[str, object]:
+    case: dict[str, object] = {"case_id": "true", "logical_operator": "and", "conditions": []}
+    return _node(node_id, {"type": "if-else", "title": node_id, "cases": [case]})
+
+
+def _edge(source: str, target: str, handle: str = "source") -> dict[str, object]:
+    return {"id": f"{source}-{handle}-{target}", "source": source, "target": target, "sourceHandle": handle}
+
+
+def _output_issues(nodes: list[dict[str, object]], edges: list[dict[str, object]]) -> list[tuple[IssueCode, str]]:
+    issues = check_graph({"nodes": nodes, "edges": edges}, mode=AppMode.WORKFLOW)
+    return sorted((i.code, i.node_id or "") for i in issues if i.code in _OUTPUT_CODES)
+
+
+def _exclusive(first: dict[str, object], second: dict[str, object]) -> list[tuple[IssueCode, str]]:
+    return _output_issues(
+        [START, _if_else("branch"), first, second],
+        [
+            _edge("start", "branch"),
+            _edge("branch", str(first["id"]), "true"),
+            _edge("branch", str(second["id"]), "false"),
+        ],
+    )
+
+
+def test_output_name_used_by_end_nodes_running_together_is_a_duplicate() -> None:
+    issues = _output_issues([START, _end("a"), _end("b")], [_edge("start", "a"), _edge("start", "b")])
+    assert issues == [(IssueCode.OUTPUT_NAME_DUPLICATE, "a"), (IssueCode.OUTPUT_NAME_DUPLICATE, "b")]
+
+
+def test_output_name_reused_on_exclusive_if_else_branches_is_accepted() -> None:
+    assert _exclusive(_end("a"), _end("b")) == []
+
+
+@pytest.mark.parametrize("other", ["any", None])
+def test_any_or_omitted_type_is_compatible_on_exclusive_branches(other: str | None) -> None:
+    assert _exclusive(_end("a"), _end("b", other)) == []
+
+
+def test_clashing_types_on_exclusive_branches_are_a_type_conflict() -> None:
+    issues = _exclusive(_end("a", "string"), _end("b", "object"))
+    assert issues == [(IssueCode.OUTPUT_TYPE_CONFLICT, "a"), (IssueCode.OUTPUT_TYPE_CONFLICT, "b")]
+
+
+@pytest.mark.parametrize(("strategy", "expected"), [("fail-branch", []), (None, [IssueCode.OUTPUT_NAME_DUPLICATE] * 2)])
+def test_success_and_fail_branch_are_exclusive_only_with_the_fail_branch_strategy(
+    strategy: str | None, expected: list[IssueCode]
+) -> None:
+    template = _template(["sys", "query"])
+    if strategy:
+        template = {**template, "data": {**template["data"], "error_strategy": strategy}}  # type: ignore[dict-item]
+    issues = _output_issues(
+        [START, template, _end("a"), _end("b")],
+        [_edge("start", "t"), _edge("t", "a", "source"), _edge("t", "b", "fail-branch")],
+    )
+    assert [code for code, _ in issues] == expected
+
+
+def test_exclusive_outputs_stay_accepted_when_upstream_joins_exceed_the_tracked_paths() -> None:
+    chain = [f"chain-{i}" for i in range(7)]  # both exits of each wired onward: 2^7 path conditions
+    nodes = [START, *(_if_else(c) for c in chain), _if_else("final"), _end("a"), _end("b")]
+    edges = [_edge("start", chain[0])]
+    for index, node_id in enumerate(chain):
+        following = chain[index + 1] if index + 1 < len(chain) else "final"
+        edges += [_edge(node_id, following, "true"), _edge(node_id, following, "false")]
+    edges += [_edge("final", "a", "true"), _edge("final", "b", "false")]
+    assert _output_issues(nodes, edges) == []
+
+
+def _loop(node_id: str, start_node_id: str) -> dict[str, object]:
+    return _node(
+        node_id,
+        {
+            "type": "loop",
+            "title": node_id,
+            "start_node_id": start_node_id,
+            "loop_count": 3,
+            "logical_operator": "and",
+        },
+    )
+
+
+def _loop_start(node_id: str, parent: str) -> dict[str, object]:
+    return {"id": node_id, "parentId": parent, "data": {"type": "loop-start", "title": node_id}}
+
+
+def _iteration(node_id: str, start_node_id: str) -> dict[str, object]:
+    return _node(
+        node_id,
+        {
+            "type": "iteration",
+            "title": node_id,
+            "start_node_id": start_node_id,
+            "iterator_selector": ["start", "items"],
+            "output_selector": [start_node_id, "item"],
+        },
+    )
+
+
+def _iteration_start(node_id: str, parent: str) -> dict[str, object]:
+    return {"id": node_id, "parentId": parent, "data": {"type": "iteration-start", "title": node_id}}
+
+
+def test_output_names_collide_between_loop_and_following_end_node() -> None:
+    nodes = [START, _loop("loop", "loop-start"), _loop_start("loop-start", "loop"), _end("a"), _end("b", parent="loop")]
+    edges = [_edge("start", "loop"), _edge("loop", "a"), _edge("loop-start", "b")]
+    assert _output_issues(nodes, edges) == [
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "a"),
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "b"),
+    ]
+
+
+def test_output_names_collide_between_iteration_and_following_end_node() -> None:
+    nodes = [
+        START,
+        _iteration("iter", "iter-start"),
+        _iteration_start("iter-start", "iter"),
+        _end("a"),
+        _end("b", parent="iter"),
+    ]
+    edges = [_edge("start", "iter"), _edge("iter", "a"), _edge("iter-start", "b")]
+    assert _output_issues(nodes, edges) == [
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "a"),
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "b"),
+    ]
+
+
+def test_output_names_on_opposite_branches_inside_a_loop_still_collide_across_rounds() -> None:
+    branch = {**_if_else("inner"), "parentId": "loop"}
+    nodes = [
+        START,
+        _loop("loop", "loop-start"),
+        _loop_start("loop-start", "loop"),
+        branch,
+        _end("a", parent="loop"),
+        _end("b", parent="loop"),
+    ]
+    edges = [
+        _edge("start", "loop"),
+        _edge("loop-start", "inner"),
+        _edge("inner", "a", "true"),
+        _edge("inner", "b", "false"),
+    ]
+    assert _output_issues(nodes, edges) == [
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "a"),
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "b"),
+    ]
+
+
+def test_output_names_in_loop_and_top_level_are_exclusive_behind_opposite_top_level_branches() -> None:
+    nodes = [
+        START,
+        _if_else("branch"),
+        _loop("loop", "loop-start"),
+        _loop_start("loop-start", "loop"),
+        _end("a", "string", parent="loop"),
+        _end("b", "string"),
+    ]
+    edges = [
+        _edge("start", "branch"),
+        _edge("branch", "loop", "true"),
+        _edge("branch", "b", "false"),
+        _edge("loop-start", "a"),
+    ]
+    assert _output_issues(nodes, edges) == []
+
+    clashing_nodes = [*nodes[:-1], _end("b", "object")]
+    assert _output_issues(clashing_nodes, edges) == [
+        (IssueCode.OUTPUT_TYPE_CONFLICT, "a"),
+        (IssueCode.OUTPUT_TYPE_CONFLICT, "b"),
+    ]
+
+
+def test_output_names_with_missing_parent_container_report_duplicate() -> None:
+    nodes = [START, _end("a"), _end("b", parent="iteration")]
+    assert _output_issues(nodes, [_edge("start", "a")]) == [
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "a"),
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "b"),
+    ]
+
+
+def test_invalid_node_with_unhashable_type_does_not_crash_output_conflict_check() -> None:
+    invalid = _node("bad", {"type": [], "title": "Bad"})
+    issues = check_graph(
+        {"nodes": [START, invalid, _end("a"), _end("b")], "edges": [_edge("start", "a"), _edge("start", "b")]},
+        mode=AppMode.WORKFLOW,
+    )
+    assert (IssueCode.UNKNOWN_NODE_TYPE, "bad") in [(i.code, i.node_id) for i in issues]
+    assert sorted((i.code, i.node_id) for i in issues if i.code in _OUTPUT_CODES) == [
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "a"),
+        (IssueCode.OUTPUT_NAME_DUPLICATE, "b"),
+    ]

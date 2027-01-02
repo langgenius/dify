@@ -3,7 +3,10 @@ import type {
   WorkflowToolProviderOutputParameter,
   WorkflowToolProviderOutputSchema,
 } from '../types'
-import { VarType } from '@/app/components/workflow/types'
+import type { Node } from '@/app/components/workflow/types'
+import type { EndOutputConflictEdge } from '@/app/components/workflow/utils/end-output-conflicts'
+import { BlockEnum, VarType } from '@/app/components/workflow/types'
+import { getEndOutputConflicts } from '@/app/components/workflow/utils/end-output-conflicts'
 import { normalizeWorkflowOutputName } from '@/app/components/workflow/utils/variable'
 
 const validVarTypes = new Set<string>(Object.values(VarType))
@@ -51,6 +54,56 @@ export const getSourceNodeDisplayName = (
   if (sameTitleSourceCount < 2 || sourceIndex < 0) return title
 
   return `${title} (${sourceIndex + 1}/${sameTitleSourceCount})`
+}
+
+export const getNonConflictingWorkflowOutputNames = (
+  nodes: Node[],
+  edges: readonly EndOutputConflictEdge[],
+) => {
+  const conflicts = getEndOutputConflicts(nodes, edges)
+  const occurrences = new Map<string, string[]>()
+  nodes.forEach((node) => {
+    if (node.data.type !== BlockEnum.End) return
+    const outputs = (node.data as { outputs?: { variable?: string }[] }).outputs ?? []
+    outputs.forEach(({ variable }) => {
+      const name = normalizeWorkflowOutputName(variable)
+      if (name) occurrences.set(name, [...(occurrences.get(name) ?? []), node.id])
+    })
+  })
+
+  return [...occurrences]
+    .filter(
+      ([name, nodeIds]) =>
+        nodeIds.length > 1 &&
+        nodeIds.every((id) => !conflicts.get(id)?.some((conflict) => conflict.variable === name)),
+    )
+    .map(([name]) => name)
+}
+
+/**
+ * Repeated output names whose Output nodes are on mutually exclusive branches but declare clashing
+ * types, mapped to those types. The drawer shows the same "match the types" guidance as the checklist
+ * for them instead of asking for unique names.
+ */
+export const getWorkflowOutputTypeConflicts = (
+  nodes: Node[],
+  edges: readonly EndOutputConflictEdge[],
+): Map<string, string[]> => {
+  const result = new Map<string, string[]>()
+  const allConflicts = getEndOutputConflicts(nodes, edges)
+  allConflicts.forEach((conflicts) => {
+    conflicts.forEach(({ variable, kind, types }) => {
+      if (kind !== 'conflictingTypes') return
+      result.set(variable, [...new Set([...(result.get(variable) ?? []), ...(types ?? [])])].sort())
+    })
+  })
+  // A name that also loses a value somewhere is a plain duplicate; that message takes precedence.
+  allConflicts.forEach((conflicts) => {
+    conflicts.forEach(({ variable, kind }) => {
+      if (kind === 'duplicateName') result.delete(variable)
+    })
+  })
+  return result
 }
 
 export const getDuplicateWorkflowOutputGroups = (

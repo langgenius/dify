@@ -5,12 +5,15 @@ import type {
   WorkflowToolProviderOutputParameter,
   WorkflowToolProviderOutputSchema,
 } from '../../types'
-import { VarType } from '@/app/components/workflow/types'
+import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
+import { BlockEnum, VarType } from '@/app/components/workflow/types'
 import {
   buildWorkflowOutputParameters,
   getDuplicateWorkflowOutputGroups,
+  getNonConflictingWorkflowOutputNames,
   getSourceNodeDisplayName,
   getUniqueWorkflowOutputSources,
+  getWorkflowOutputTypeConflicts,
 } from '../utils'
 
 describe('workflow output sources', () => {
@@ -32,6 +35,115 @@ describe('workflow output sources', () => {
   it('numbers sources with the same title without exposing their node IDs', () => {
     expect(getSourceNodeDisplayName(duplicateSources[0]!, duplicateSources)).toBe('Output (1/2)')
     expect(getSourceNodeDisplayName(duplicateSources[1]!, duplicateSources)).toBe('Output (2/2)')
+  })
+})
+
+describe('getNonConflictingWorkflowOutputNames', () => {
+  const start = createNode({ id: 'start', data: { type: BlockEnum.Start, title: 'Start' } })
+  const branch = createNode({ id: 'branch', data: { type: BlockEnum.IfElse, title: 'If/Else' } })
+  const end = (id: string, type: VarType = VarType.string) =>
+    createNode({
+      id,
+      data: {
+        type: BlockEnum.End,
+        title: id,
+        outputs: [{ variable: 'result', value_type: type, value_selector: ['sys', 'result'] }],
+      },
+    })
+  const edge = (source: string, target: string, sourceHandle?: string) =>
+    createEdge({ source, target, ...(sourceHandle ? { sourceHandle } : {}) })
+  const nodes = [start, branch, end('end-true'), end('end-false')]
+  const edges = [
+    edge('start', 'branch'),
+    edge('branch', 'end-true', 'true'),
+    edge('branch', 'end-false', 'false'),
+  ]
+
+  it('allows same-typed output names behind opposite IF/ELSE handles', () => {
+    expect(getNonConflictingWorkflowOutputNames(nodes, edges)).toEqual(['result'])
+  })
+
+  it('keeps the warning for outputs that can run together', () => {
+    expect(
+      getNonConflictingWorkflowOutputNames(nodes, [
+        edge('start', 'end-true'),
+        edge('start', 'end-false'),
+      ]),
+    ).toEqual([])
+  })
+
+  it('maps a name reused on exclusive branches with clashing types to those types', () => {
+    const typed = [start, branch, end('end-true'), end('end-false', VarType.object)]
+    expect(getWorkflowOutputTypeConflicts(typed, edges)).toEqual(
+      new Map([['result', [VarType.object, VarType.string]]]),
+    )
+  })
+
+  it('leaves same-typed names on exclusive branches out of the type conflicts', () => {
+    expect(getWorkflowOutputTypeConflicts(nodes, edges)).toEqual(new Map())
+  })
+
+  it('reports a name as a duplicate, not a type conflict, when the outputs can run together', () => {
+    const typed = [start, branch, end('end-true'), end('end-false', VarType.object)]
+    expect(
+      getWorkflowOutputTypeConflicts(typed, [
+        edge('start', 'end-true'),
+        edge('start', 'end-false'),
+      ]),
+    ).toEqual(new Map())
+  })
+
+  it('handles Object.prototype property names without prototype inheritance collisions', () => {
+    const namedEnd = (id: string, variable: string, type: VarType = VarType.string) =>
+      createNode({
+        id,
+        data: {
+          type: BlockEnum.End,
+          title: id,
+          outputs: [{ variable, value_type: type, value_selector: ['sys', variable] }],
+        },
+      })
+
+    const unique = [start, namedEnd('end-unique', 'constructor')]
+    const uniqueConflicts = getWorkflowOutputTypeConflicts(unique, [edge('start', 'end-unique')])
+    expect(uniqueConflicts.get('constructor')).toBeUndefined()
+
+    const clashing = [
+      start,
+      branch,
+      namedEnd('end-true', 'constructor', VarType.string),
+      namedEnd('end-false', 'constructor', VarType.object),
+    ]
+    expect(getWorkflowOutputTypeConflicts(clashing, edges)).toEqual(
+      new Map([['constructor', [VarType.object, VarType.string]]]),
+    )
+  })
+
+  it('keeps the warning when exclusive outputs have conflicting types', () => {
+    expect(
+      getNonConflictingWorkflowOutputNames(
+        [start, branch, end('end-true'), end('end-false', VarType.object)],
+        edges,
+      ),
+    ).toEqual([])
+  })
+
+  it('keeps the warning when an Output inside a Loop collides with an Output after the Loop', () => {
+    const loop = createNode({ id: 'loop', data: { type: BlockEnum.Loop, title: 'Loop' } })
+    const loopStart = createNode({
+      id: 'loop-start',
+      parentId: 'loop',
+      data: { type: BlockEnum.LoopStart, title: 'Loop Start' },
+    })
+    const inLoop = { ...end('end-in-loop'), parentId: 'loop' }
+    const afterLoop = end('end-after-loop')
+
+    expect(
+      getNonConflictingWorkflowOutputNames(
+        [start, loop, loopStart, inLoop, afterLoop],
+        [edge('start', 'loop'), edge('loop', 'end-after-loop'), edge('loop-start', 'end-in-loop')],
+      ),
+    ).toEqual([])
   })
 })
 

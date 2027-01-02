@@ -19,9 +19,17 @@ from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
+from graphon.nodes.end.entities import EndNodeData
 from graphon.variables import VariableBase
 from models import AppMode
 from services.workflow.node_defaults import complete_sub_models, editor_defaults, node_data_type
+from services.workflow.output_conflicts import (
+    ConflictKind,
+    OutputAnalysisEdge,
+    OutputAnalysisNode,
+    OutputDecl,
+    output_conflicts,
+)
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow_service import WorkflowService
 from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch_handles
@@ -49,6 +57,7 @@ class IssueCode(StrEnum):
     REFERENCE_MISSING = "reference_missing"
     CONTAINER_START_MISSING = "container_start_missing"
     OUTPUT_NAME_DUPLICATE = "output_name_duplicate"
+    OUTPUT_TYPE_CONFLICT = "output_type_conflict"
     BRANCH_UNCONNECTED = "branch_unconnected"
     RESOURCE_UNAVAILABLE = "resource_unavailable"
 
@@ -115,6 +124,7 @@ class _Node:
     data: Mapping[str, Any]
     issues: tuple[GraphIssue, ...] = ()
     references: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    outputs: tuple[OutputDecl, ...] = ()
 
     @property
     def type(self) -> str:
@@ -125,6 +135,8 @@ class _Node:
 class _Graph:
     nodes: Mapping[str, _Node]
     edges: Sequence[Mapping[str, Any]]
+    # Node id -> its Iteration / Loop container id, "" at the top level.
+    parents: Mapping[str, str] = field(default_factory=dict)
 
 
 def _data_loc(node_id: str, *path: str | int) -> tuple[str | int, ...]:
@@ -143,14 +155,28 @@ def _read_known_node(node_id: str, raw_data: Mapping[str, Any], node_class: type
     model = node_data_type(node_class.node_type, node_class)
     config = adapt_node_config_for_graph({"id": node_id, "data": data})
     try:
-        model.model_validate(config["data"])
+        validated = model.model_validate(config["data"])
     except ValidationError as error:
         problems = error.errors(include_url=False, include_input=False, include_context=False)
         issues = tuple(
             GraphIssue(IssueCode.NODE_DATA_INVALID, p["msg"], node_id, _data_loc(node_id, *p["loc"])) for p in problems
         )
         return _Node(node_id, data, issues)
-    return _Node(node_id, complete_sub_models(model, data), references=_references(node_class, config))
+    outputs = (
+        tuple(
+            OutputDecl(index=index, variable=variable, value_type=output.value_type.value)
+            for index, output in enumerate(validated.outputs)
+            if (variable := output.variable.strip())
+        )
+        if isinstance(validated, EndNodeData)
+        else ()
+    )
+    return _Node(
+        node_id,
+        complete_sub_models(model, data),
+        references=_references(node_class, config),
+        outputs=outputs,
+    )
 
 
 def _read_node(node_id: str, raw: Mapping[str, Any]) -> _Node:
@@ -243,25 +269,52 @@ def _unconnected_branch_issues(graph: _Graph) -> Iterable[GraphIssue]:
 
 
 def _output_name_issues(graph: _Graph) -> Iterable[GraphIssue]:
-    """End nodes share one set of workflow outputs, so the console refuses to publish a name used twice."""
-    places: dict[str, list[tuple[str, int]]] = {}
-    for node in graph.nodes.values():
-        outputs = node.data.get("outputs")
-        if node.type != BuiltinNodeTypes.END or not isinstance(outputs, list):
+    """End nodes share one set of workflow outputs. Like the editor, a name may repeat only on End nodes that never
+    run together (mutually exclusive branches), and then only with one declared type."""
+    admitted_nodes = [
+        OutputAnalysisNode(
+            id=node.id,
+            node_type=node.type,
+            parent_id=graph.parents.get(node.id, ""),
+            selects_one_branch=branch_handles(node.data) is not None,
+            outputs=node.outputs,
+        )
+        for node in graph.nodes.values()
+        if not node.issues
+    ]
+    admitted_edges: list[OutputAnalysisEdge] = []
+    for edge in graph.edges:
+        source = edge.get("source")
+        target = edge.get("target")
+        if not isinstance(source, str) or not isinstance(target, str):
             continue
-        for index, output in enumerate(outputs):
-            name = str(output.get("variable") or "").strip() if isinstance(output, Mapping) else ""
-            if name:
-                places.setdefault(name, []).append((node.id, index))
-    for name, found in places.items():
-        if len(found) < 2:
-            continue
-        for node_id, index in found:
+        source_handle = edge.get("sourceHandle")
+        edge_data = edge.get("data")
+        admitted_edges.append(
+            OutputAnalysisEdge(
+                source=source,
+                target=target,
+                source_handle=source_handle if isinstance(source_handle, str) and source_handle else SOURCE_HANDLE,
+                is_temp=bool(isinstance(edge_data, Mapping) and edge_data.get("_isTemp")),
+            )
+        )
+    for conflict in output_conflicts(admitted_nodes, admitted_edges):
+        loc = _data_loc(conflict.node_id, "outputs", conflict.output_index, "variable")
+        if conflict.kind is ConflictKind.DUPLICATE_NAME:
             yield GraphIssue(
                 IssueCode.OUTPUT_NAME_DUPLICATE,
-                f"Output {name!r} is used by more than one End node output; output names must be unique",
-                node_id,
-                _data_loc(node_id, "outputs", index, "variable"),
+                f"Output {conflict.variable!r} is used by End node outputs that can run in the same execution; "
+                "rename one, or move them onto mutually exclusive branches",
+                conflict.node_id,
+                loc,
+            )
+        else:
+            yield GraphIssue(
+                IssueCode.OUTPUT_TYPE_CONFLICT,
+                f"Output {conflict.variable!r} is declared as {', '.join(conflict.types)} on branches that never "
+                "run together; End nodes reusing a name must declare the same type",
+                conflict.node_id,
+                loc,
             )
 
 
@@ -334,6 +387,7 @@ def _read_graph(graph: Mapping[str, Any]) -> tuple[_Graph, dict[str, Mapping[str
     view = _Graph(
         nodes={node_id: _read_node(node_id, raw) for node_id, raw in raw_nodes.items()},
         edges=graph.get("edges") or [],
+        parents={node_id: str(raw.get("parentId") or "") for node_id, raw in raw_nodes.items()},
     )
     return view, raw_nodes
 
