@@ -42,6 +42,7 @@ from dify_agent.protocol import (
     RunFailedEvent,
     RunFailedEventData,
     RunStartedEvent,
+    RunStatusResponse,
     RunSucceededEvent,
     RunSucceededEventData,
 )
@@ -329,21 +330,22 @@ def test_async_methods_and_wait_run_parse_protocol_dtos() -> None:
     asyncio.run(scenario())
 
 
+class PollingClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    async def sleep_async(self, seconds: float) -> None:
+        self.sleep(seconds)
+
+
 @pytest.mark.parametrize("sync", [False, True], ids=["async", "sync"])
 def test_wait_run_does_not_poll_after_its_deadline(monkeypatch: pytest.MonkeyPatch, sync: bool) -> None:
-    class PollingClock:
-        def __init__(self) -> None:
-            self.now = 0.0
-
-        def monotonic(self) -> float:
-            return self.now
-
-        def sleep(self, seconds: float) -> None:
-            self.now += seconds
-
-        async def sleep_async(self, seconds: float) -> None:
-            self.sleep(seconds)
-
     clock = PollingClock()
     request_count = 0
 
@@ -373,6 +375,35 @@ def test_wait_run_does_not_poll_after_its_deadline(monkeypatch: pytest.MonkeyPat
             asyncio.run(scenario())
     assert request_count == 1
     assert clock.now == 1
+
+
+@pytest.mark.parametrize("sync", [False, True], ids=["async", "sync"])
+def test_wait_run_returns_terminal_response_after_deadline(monkeypatch: pytest.MonkeyPatch, sync: bool) -> None:
+    clock = PollingClock()
+    monkeypatch.setattr(client_module, "time", clock)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == "/runs/run-1"
+        clock.sleep(0.3)
+        return httpx.Response(200, json=_run_status_json("succeeded"))
+
+    transport = httpx.MockTransport(handler)
+    if sync:
+        with httpx.Client(transport=transport) as http_client:
+            client = Client(base_url="http://testserver", sync_http_client=http_client)
+            status = client.wait_run_sync("run-1", timeout_seconds=0.05)
+    else:
+
+        async def scenario() -> RunStatusResponse:
+            async with httpx.AsyncClient(transport=transport) as http_client:
+                client = Client(base_url="http://testserver", async_http_client=http_client)
+                return await client.wait_run("run-1", timeout_seconds=0.05)
+
+        status = asyncio.run(scenario())
+
+    assert status.status == "succeeded"
+    assert clock.now == 0.3
 
 
 def test_cancel_run_and_wait_sync_resumes_after_cursor_and_returns_cancelled_snapshot() -> None:
