@@ -6,7 +6,7 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
 import uniqueId from 'es-toolkit/compat/uniqueId'
 import { produce } from 'immer'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputWithVar from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import { VarType } from '@/app/components/workflow/types'
@@ -56,6 +56,20 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
   }, [data])
   const stringValue = keyValueBodyTypes.includes(type) ? '' : bodyPayload[0]?.value || ''
 
+  // Appending a trailing row in the same event must see the value the editor just emitted.
+  const payloadRef = useRef(payload)
+  useEffect(() => {
+    payloadRef.current = payload
+  }, [payload])
+
+  const commitPayload = (next: Body) => {
+    payloadRef.current = next
+    onChange(next)
+  }
+  const updatePayload = (updater: (draft: Body) => void) => {
+    commitPayload(produce(payloadRef.current, updater))
+  }
+
   const { availableVars, availableNodes } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
     filterVar: (varPayload: Var) => {
@@ -67,7 +81,7 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
     const keyValueBodyTypes: readonly BodyType[] = [BodyType.formData, BodyType.xWwwFormUrlencoded]
 
     const hasKeyValue = keyValueBodyTypes.includes(newType)
-    onChange({
+    commitPayload({
       type: newType,
       data: hasKeyValue
         ? [
@@ -83,7 +97,7 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
   }
 
   const handleAddBody = () => {
-    const newPayload = produce(payload, (draft) => {
+    updatePayload((draft) => {
       ;(draft.data as BodyPayload).push({
         id: uniqueId(UNIQUE_ID_PREFIX),
         type: BodyPayloadValueType.text,
@@ -91,14 +105,12 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
         value: '',
       })
     })
-    onChange(newPayload)
   }
 
   const handleBodyPayloadChange = (newList: KeyValueType[]) => {
-    const newPayload = produce(payload, (draft) => {
+    updatePayload((draft) => {
       draft.data = newList as BodyPayload
     })
-    onChange(newPayload)
   }
 
   const filterOnlyFileVariable = (varPayload: Var) => {
@@ -108,7 +120,7 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
   }
 
   const handleBodyValueChange = (value: string) => {
-    const newBody = produce(payload, (draft: Body) => {
+    updatePayload((draft: Body) => {
       if ((draft.data as BodyPayload).length === 0) {
         ;(draft.data as BodyPayload).push({
           id: uniqueId(UNIQUE_ID_PREFIX),
@@ -119,11 +131,10 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
       }
       ;(draft.data as BodyPayload)[0]!.value = value
     })
-    onChange(newBody)
   }
 
   const handleFileChange = (value: ValueSelector | string) => {
-    const newBody = produce(payload, (draft: Body) => {
+    updatePayload((draft: Body) => {
       if ((draft.data as BodyPayload).length === 0) {
         ;(draft.data as BodyPayload).push({
           id: uniqueId(UNIQUE_ID_PREFIX),
@@ -132,7 +143,6 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
       }
       ;(draft.data as BodyPayload)[0]!.file = value as ValueSelector
     })
-    onChange(newBody)
   }
 
   return (
