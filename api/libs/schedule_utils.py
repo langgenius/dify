@@ -1,7 +1,44 @@
+import re
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from croniter import croniter
+
+_WEEKDAY_NAMES = ("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+_LAST_WEEKDAY = re.compile(rf"([0-7]|{'|'.join(_WEEKDAY_NAMES)})L", re.IGNORECASE)
+
+
+def _split_last_weekdays(cron_expression: str) -> list[str]:
+    """Split an expression into croniter expressions that together cover its runs.
+
+    croniter spells ``5L`` or ``FRIL`` as ``L5`` and cannot combine it with ordinary
+    weekdays or a day of the month. Cron runs when any of those match, so the last
+    weekdays become one expression and the remaining days another. Expressions
+    without a last weekday, or that list ``*`` beside one, are returned unchanged for
+    croniter to validate.
+    """
+    fields = cron_expression.split()
+    if len(fields) != 5:
+        return [cron_expression]
+
+    minute, hour, day_of_month, month, day_of_week = fields
+    last_weekdays: list[str] = []
+    weekdays: list[str] = []
+    for item in day_of_week.split(","):
+        match = _LAST_WEEKDAY.fullmatch(item)
+        if match is None:
+            weekdays.append(item)
+            continue
+        weekday = match[1].upper()
+        last_weekdays.append(f"L{_WEEKDAY_NAMES.index(weekday) if weekday in _WEEKDAY_NAMES else weekday}")
+
+    if not last_weekdays or "*" in weekdays:
+        return [cron_expression]
+
+    expressions = [f"{minute} {hour} * {month} {','.join(last_weekdays)}"]
+    if weekdays or day_of_month not in ("*", "?"):
+        expressions.append(f"{minute} {hour} {day_of_month} {month} {','.join(weekdays) if weekdays else '*'}")
+    return expressions
 
 
 def calculate_next_run_at(
@@ -25,7 +62,7 @@ def calculate_next_run_at(
         - Month abbreviations: JAN, FEB, MAR-JUN, JAN,JUN,DEC
         - Day abbreviations: MON, TUE, MON-FRI, SUN,WED,FRI
         - Predefined expressions: @daily, @weekly, @monthly, @yearly, @hourly
-        - Special characters: ? wildcard, L (last day), Sunday as 7
+        - Special characters: ? wildcard, L (last day), 5L or FRIL (last Friday), Sunday as 7
         - Standard 5-field format only (minute hour day month dayOfWeek)
     """
     # Validate cron expression format to match frontend behavior
@@ -47,11 +84,10 @@ def calculate_next_run_at(
         base_time = datetime.now(UTC)
 
     base_time_tz = base_time.astimezone(tz)
-    cron = croniter(cron_expression, base_time_tz)
-    next_run_tz = cron.get_next(datetime)
-    next_run_utc = next_run_tz.astimezone(UTC)
-
-    return next_run_utc
+    return min(
+        croniter(expression, base_time_tz).get_next(datetime).astimezone(UTC)
+        for expression in _split_last_weekdays(cron_expression)
+    )
 
 
 def convert_12h_to_24h(time_str: str) -> tuple[int, int]:

@@ -290,5 +290,65 @@ class TestDstTransitionRegression(unittest.TestCase):
         assert (local_time.hour, local_time.minute) == (2, 0)
 
 
+@pytest.mark.parametrize(
+    ("expression", "expected_days"),
+    [
+        ("0 22 * * 5L", ["2027-01-29", "2027-02-26", "2027-03-26"]),
+        ("0 22 ? * FRIL", ["2027-01-29", "2027-02-26", "2027-03-26"]),
+        ("0 22 * * 0L", ["2026-12-27", "2027-01-31", "2027-02-28"]),
+        ("0 22 * * 7L", ["2026-12-27", "2027-01-31", "2027-02-28"]),
+        ("0 22 * * 1L,5L", ["2026-12-28", "2027-01-25", "2027-01-29"]),
+    ],
+)
+# spec: trigger-schedules/last-weekday-of-the-month-runs-once-a-month
+def test_last_weekday_of_month(expression: str, expected_days: list[str]) -> None:
+    run_at = datetime(2026, 12, 26, tzinfo=UTC)
+    runs: list[datetime] = []
+    for _ in expected_days:
+        run_at = calculate_next_run_at(expression, "UTC", run_at)
+        runs.append(run_at)
+
+    assert runs == [datetime.fromisoformat(f"{day}T22:00:00+00:00") for day in expected_days]
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected_days"),
+    [
+        ("0 22 * * 5L,5", ["2027-01-01", "2027-01-08", "2027-01-15"]),
+        ("0 22 * * 1,5L", ["2027-01-18", "2027-01-25", "2027-01-29"]),
+        ("0 22 1 * 5L", ["2027-01-29", "2027-02-01", "2027-02-26"]),
+        ("0 22 L * 5L", ["2027-01-29", "2027-01-31", "2027-02-26"]),
+        ("0 22 15 * 1,5L", ["2027-01-15", "2027-01-18", "2027-01-25", "2027-01-29"]),
+    ],
+)
+# spec: trigger-schedules/last-weekday-combines-with-other-days
+def test_last_weekday_combined_with_other_days(expression: str, expected_days: list[str]) -> None:
+    run_at = datetime.fromisoformat(f"{expected_days[0]}T00:00:00+00:00")
+    runs: list[datetime] = []
+    for _ in expected_days:
+        run_at = calculate_next_run_at(expression, "UTC", run_at)
+        runs.append(run_at)
+
+    assert runs == [datetime.fromisoformat(f"{day}T22:00:00+00:00") for day in expected_days]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "0 22 * * 8L",
+        "0 22 * * 1-5L",
+        "0 22 * * MONDAYL",
+        "0 22 * * 5L,8",
+        "0 22 * * 5L,",
+        "0 22 1 * 5L,",
+        "0 22 1 * 5L,*",
+        "0 22 32 * 5L",
+    ],
+)
+def test_malformed_last_weekday_is_rejected(expression: str) -> None:
+    with pytest.raises(CroniterBadCronError):
+        calculate_next_run_at(expression, "UTC", datetime(2026, 12, 26, tzinfo=UTC))
+
+
 def test_convert_12h_to_24h_accepts_the_smallest_hour() -> None:
     assert convert_12h_to_24h("1:30 AM") == (1, 30)
