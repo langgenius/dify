@@ -14,7 +14,7 @@ import {
   credential,
   renderCredentialComponent,
 } from '../../../__tests__/credential-test-env'
-import { modelProviderDetailsQueryOptions } from '../../../utils'
+import { modelProviderDetailsQueryOptions } from '../../../query-options'
 import DropdownContent from '../dropdown-content'
 
 const requests = vi.hoisted(() => ({ activate: vi.fn(), remove: vi.fn(), providers: vi.fn() }))

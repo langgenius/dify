@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { WebAppAddress } from '@/service/webapp-address'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useEffect } from 'react'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
@@ -94,16 +94,16 @@ const AuthenticatedApp = ({
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [searchParams] = useSearchParams()
-  const getSigninUrl = useCallback(() => {
+  const getSigninUrl = () => {
     const params = new URLSearchParams(searchParams)
     params.delete('message')
     const query = params.toString()
     const fullPath = query ? `${pathname}?${query}` : pathname
     params.set('redirect_url', fullPath)
     return `/webapp-signin?${params.toString()}`
-  }, [searchParams, pathname])
+  }
 
-  const backToHome = useCallback(async () => {
+  const backToHome = async () => {
     try {
       await webAppLogout(resolveWebAppAddress())
     } catch (error) {
@@ -112,7 +112,7 @@ const AuthenticatedApp = ({
     }
     const url = getSigninUrl()
     void navigate(url, { replace: true })
-  }, [getSigninUrl, navigate])
+  }
 
   if (appInfoError) {
     return (
@@ -175,4 +175,4 @@ const AuthenticatedLayout = ({ children }: { children: ReactNode }) => {
   )
 }
 
-export default memo(AuthenticatedLayout)
+export default AuthenticatedLayout

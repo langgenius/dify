@@ -24,7 +24,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Translation, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -194,10 +194,7 @@ function TaskTrigger() {
 }
 
 function DocumentSelectionCell({ document }: { document: LogicalDocument }) {
-  const selectionFactsAtom = useMemo(
-    () => createDocumentRowSelectionFactsAtom(document.id),
-    [document.id],
-  )
+  const [selectionFactsAtom] = useState(() => createDocumentRowSelectionFactsAtom(document.id))
   const { canSelect, readOnlyReasonId, resultsIncomplete, selected, selectionDisabled } =
     useAtomValueRawSync(selectionFactsAtom)
   const onSelectedChange = useSetAtom(toggleDocumentSelectionAtom)
@@ -250,7 +247,7 @@ function DocumentTitleCell({ document }: { document: LogicalDocument }) {
 function DocumentSourceCell({ documentId }: { documentId: string }) {
   const { t } = useTranslation(['knowledgeDocuments'])
   const { t: tCommon } = useTranslation(['common'])
-  const sourceFactsAtom = useMemo(() => createDocumentRowSourceFactsAtom(documentId), [documentId])
+  const [sourceFactsAtom] = useState(() => createDocumentRowSourceFactsAtom(documentId))
   const { pending, source } = useAtomValueRawSync(sourceFactsAtom)
 
   return (
@@ -271,7 +268,7 @@ function DocumentSourceCell({ documentId }: { documentId: string }) {
 
 function DocumentStatusCell({ documentId }: { documentId: string }) {
   const { t: tCommon } = useTranslation(['common'])
-  const statusFactsAtom = useMemo(() => createDocumentRowStatusFactsAtom(documentId), [documentId])
+  const [statusFactsAtom] = useState(() => createDocumentRowStatusFactsAtom(documentId))
   const { failureMessageKey, status, statusPending, task } = useAtomValueRawSync(statusFactsAtom)
 
   return (
@@ -307,38 +304,36 @@ function DocumentUpdatedCell({ updatedAt }: { updatedAt: string }) {
   )
 }
 
-const DocumentRow = memo(
-  ({
-    document,
-    onReindex,
-    onRemove,
-    onRename,
-  }: {
-    document: LogicalDocument
-    onReindex: () => void
-    onRemove: (row: HTMLTableRowElement | null) => void
-    onRename: () => void
-  }) => {
-    const rowRef = useRef<HTMLTableRowElement>(null)
-    return (
-      <tr ref={rowRef} className="h-12 border-t border-divider-subtle">
-        <DocumentSelectionCell document={document} />
-        <DocumentTitleCell document={document} />
-        <DocumentSourceCell documentId={document.id} />
-        <DocumentStatusCell documentId={document.id} />
-        <DocumentUpdatedCell updatedAt={document.updatedAt} />
-        <td className="w-10 align-middle">
-          <DocumentActionsMenu
-            document={document}
-            onReindex={onReindex}
-            onRemove={() => onRemove(rowRef.current)}
-            onRename={onRename}
-          />
-        </td>
-      </tr>
-    )
-  },
-)
+const DocumentRow = ({
+  document,
+  onReindex,
+  onRemove,
+  onRename,
+}: {
+  document: LogicalDocument
+  onReindex: () => void
+  onRemove: (row: HTMLTableRowElement | null) => void
+  onRename: () => void
+}) => {
+  const rowRef = useRef<HTMLTableRowElement>(null)
+  return (
+    <tr ref={rowRef} className="h-12 border-t border-divider-subtle">
+      <DocumentSelectionCell document={document} />
+      <DocumentTitleCell document={document} />
+      <DocumentSourceCell documentId={document.id} />
+      <DocumentStatusCell documentId={document.id} />
+      <DocumentUpdatedCell updatedAt={document.updatedAt} />
+      <td className="w-10 align-middle">
+        <DocumentActionsMenu
+          document={document}
+          onReindex={onReindex}
+          onRemove={() => onRemove(rowRef.current)}
+          onRename={onRename}
+        />
+      </td>
+    </tr>
+  )
+}
 
 export function DocumentsEmpty() {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeDocuments'])

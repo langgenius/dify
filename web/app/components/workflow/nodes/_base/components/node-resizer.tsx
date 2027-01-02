@@ -2,7 +2,7 @@ import type { OnResize } from 'reactflow'
 import type { CommonNodeType } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { memo, useCallback, useId, useRef } from 'react'
+import { useCallback, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NodeResizeControl, useReactFlow } from 'reactflow'
 import { getKeyboardResizeValue } from '@/app/components/base/resize-handle/keyboard'
@@ -163,4 +163,4 @@ const NodeResizer = ({
   )
 }
 
-export default memo(NodeResizer)
+export default NodeResizer

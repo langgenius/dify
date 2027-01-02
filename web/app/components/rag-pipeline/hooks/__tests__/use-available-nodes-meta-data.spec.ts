@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { useAvailableNodesMetaData } from '../use-available-nodes-meta-data'
 
 const mockIsAgentV2Enabled = vi.hoisted(() => vi.fn(() => true))

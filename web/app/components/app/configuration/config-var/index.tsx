@@ -15,12 +15,12 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { produce } from 'immer'
-import { memo, useCallback, useId, useMemo, useState } from 'react'
+import { useCallback, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
-import { toast } from '@/app/components/app/configuration/toast'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
 import { InputVarType } from '@/app/components/workflow/types'
+import { toast } from '@/app/notifications'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { getNewVar, hasDuplicateStr } from '@/utils/var'
 import Panel from '../base/feature-panel'
@@ -376,4 +376,4 @@ const ConfigVar = ({ promptVariables, readonly, onPromptVariablesChange }: IConf
     </>
   )
 }
-export default memo(ConfigVar)
+export default ConfigVar

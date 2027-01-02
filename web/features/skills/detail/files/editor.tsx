@@ -8,7 +8,16 @@ import type { SkillDraftMutationCoordinator } from '../mutations'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
@@ -124,7 +133,10 @@ export function SkillFileEditor(props: SkillFileEditorProps) {
   const editorInstanceKey = `${props.selectedVersionId ?? 'draft'}:${props.file?.path ?? props.selectedPath ?? 'empty'}:${props.readonly ? 'readonly' : 'draft'}`
   const [markdownMode, setMarkdownMode] = useState<'live' | 'source'>('live')
   const latestDetailRef = useRef(props.detail)
-  latestDetailRef.current = props.detail
+  // Updated before the previous editor's cleanup saves its pending draft.
+  useLayoutEffect(() => {
+    latestDetailRef.current = props.detail
+  }, [props.detail])
 
   return (
     <SkillFileEditorContent
@@ -574,9 +586,11 @@ function SkillFileEditorContent({
   const canEditRef = useRef(canEdit)
   const saveDraftContentRef = useRef(saveDraftContent)
 
-  detailRef.current = detail
-  fileRef.current = file
-  canEditRef.current = canEdit
+  useLayoutEffect(() => {
+    detailRef.current = detail
+    fileRef.current = file
+    canEditRef.current = canEdit
+  })
 
   useEffect(() => {
     if (!file || !isTextFile(file) || file.content == null) return
@@ -592,7 +606,7 @@ function SkillFileEditorContent({
     setSavedAt(detail?.updated_at ? detail.updated_at * 1000 : undefined)
     setSaveStatus('saved')
     setExternalContentRevision((revision) => revision + 1)
-  }, [detail?.updated_at, file, fileHash])
+  }, [detail?.updated_at, file])
 
   useEffect(() => {
     if (!shouldFetchTextFileContent || textContentQuery.data == null) return

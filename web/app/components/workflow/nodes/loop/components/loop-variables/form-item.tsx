@@ -2,7 +2,7 @@ import type { LoopVariable } from '@/app/components/workflow/nodes/loop/types'
 import type { Var } from '@/app/components/workflow/types'
 import { Input } from '@langgenius/dify-ui/input'
 import { Textarea } from '@langgenius/dify-ui/textarea'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/app/components/workflow/nodes/_base/components/editor/code-editor'
 import VarReferencePicker from '@/app/components/workflow/nodes/_base/components/variable/var-reference-picker'
@@ -27,30 +27,19 @@ const FormItem = ({ nodeId, item, onChange }: FormItemProps) => {
   const { t } = useTranslation(['common', 'workflow', 'workflowLogic'])
   const { value_type, var_type, value } = item
   const valueLabel = item.label || t(($) => $['errorMsg.fields.variableValue'], { ns: 'workflow' })
-  const normalizedVarValue = useMemo(() => {
-    return Array.isArray(value) ? value : []
-  }, [value])
+  const normalizedVarValue = Array.isArray(value) ? value : []
 
-  const handleValueChange = useCallback(
-    (value: string) => {
-      onChange(value)
-    },
-    [onChange],
-  )
+  const handleValueChange = (value: string) => {
+    onChange(value)
+  }
 
-  const handleChange = useCallback(
-    (value: unknown) => {
-      onChange(value)
-    },
-    [onChange],
-  )
+  const handleChange = (value: unknown) => {
+    onChange(value)
+  }
 
-  const filterVar = useCallback(
-    (variable: Var) => {
-      return variable.type === var_type
-    },
-    [var_type],
-  )
+  const filterVar = (variable: Var) => {
+    return variable.type === var_type
+  }
 
   const editorMinHeight = useMemo(() => {
     if (var_type === VarType.arrayObject) return '240px'

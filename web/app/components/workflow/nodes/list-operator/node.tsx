@@ -1,6 +1,5 @@
 import type { ListFilterNodeType } from './types'
 import type { Node, NodeProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNodes } from 'reactflow'
 import { isSystemVar } from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
@@ -35,4 +34,4 @@ const NodeComponent = ({ data }: NodeProps<ListFilterNodeType>) => {
   )
 }
 
-export default memo(NodeComponent)
+export default NodeComponent

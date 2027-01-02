@@ -4,7 +4,7 @@ import { Field, FieldItem, FieldLabel } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
-import { useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TransferMethod } from '@/types/app'
 import { useFieldContext } from '../../form-context'
@@ -23,16 +23,13 @@ const UploadMethodField = ({ label, labelOptions, className }: UploadMethodField
 
   const { value } = field.state
 
-  const handleUploadMethodChange = useCallback(
-    (method: TransferMethod) => {
-      field.handleChange(
-        method === TransferMethod.all
-          ? [TransferMethod.local_file, TransferMethod.remote_url]
-          : [method],
-      )
-    },
-    [field],
-  )
+  const handleUploadMethodChange = (method: TransferMethod) => {
+    field.handleChange(
+      method === TransferMethod.all
+        ? [TransferMethod.local_file, TransferMethod.remote_url]
+        : [method],
+    )
+  }
 
   const selectedMethod = value.includes(TransferMethod.local_file)
     ? value.includes(TransferMethod.remote_url)

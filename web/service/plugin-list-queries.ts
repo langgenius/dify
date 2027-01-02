@@ -76,28 +76,20 @@ const toDynamicOption = ({ value, label, icon }: PluginParameterOption): FormOpt
 export const selectDynamicOptions = ({ options }: { options: PluginParameterOption[] }) =>
   options.map(toDynamicOption)
 
-export function pluginDynamicOptionsMutationOptions(
-  plugin_id: string,
-  provider: string,
-  action: string,
-  parameter: string,
-  // The backend requires a provider type; callers without one render tool options.
-  provider_type: 'tool' | 'trigger' = 'tool',
-  extra?: Record<string, unknown>,
-) {
+type PluginDynamicOptionsInput = {
+  plugin_id: string
+  provider: string
+  action: string
+  parameter: string
+  provider_type: 'tool' | 'trigger'
+  extra?: Record<string, unknown>
+}
+
+export function pluginDynamicOptionsMutationOptions() {
   return mutationOptions({
-    mutationFn: () =>
+    mutationFn: ({ extra, ...query }: PluginDynamicOptionsInput) =>
       consoleClient.workspaces.current.plugin.parameters.dynamicOptions
-        .get({
-          query: {
-            plugin_id,
-            provider,
-            action,
-            parameter,
-            provider_type,
-            ...extra,
-          },
-        })
+        .get({ query: { ...query, ...extra } })
         .then(({ options }) => ({ options: options.map(toDynamicOption) })),
   })
 }

@@ -20,9 +20,8 @@ import {
   SelectValue,
 } from '@langgenius/dify-ui/select'
 import { Spinner } from '@langgenius/dify-ui/spinner'
-import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -801,7 +800,7 @@ function AddSourcePageContent({
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeSources'])
   const describeRequestError = useRequestErrorDescriber()
   const navigate = useNavigate()
-  const initialDraftRef = useRefWithInit<NewKnowledgeSourceDraft>(
+  const [sourceDraft, setSourceDraft] = useState<NewKnowledgeSourceDraft>(
     () =>
       initialSourceDraft ??
       createNewKnowledgeSourceDraft(
@@ -809,7 +808,6 @@ function AddSourcePageContent({
         initialSourceProvider,
       ),
   )
-  const [sourceDraft, setSourceDraft] = useState<NewKnowledgeSourceDraft>(initialDraftRef.current)
   const [sourceDraftResolved, setSourceDraftResolved] = useState(!sourceDraftKey)
   const [websiteSetupLocked, setWebsiteSetupLocked] = useState(false)
   const sourceDraftsRef = useRef<
@@ -852,14 +850,14 @@ function AddSourcePageContent({
       active = false
     }
   }, [initialSourceProvider, initialSourceType, sourceDraftKey])
-  const clearStoredSourceDraft = useCallback(() => {
+  const clearStoredSourceDraft = () => {
     if (!sourceDraftKey) return
     try {
       globalThis.sessionStorage.removeItem(newKnowledgeSourceDraftStorageKey(sourceDraftKey))
     } catch {
       // The draft remains scoped to this browser session when storage cleanup is unavailable.
     }
-  }, [sourceDraftKey])
+  }
   const providersQuery = useQuery(
     consoleQuery.knowledgeFs.spaces.byControlSpaceId.sourceProviders.get.queryOptions({
       // Failures, including a failed next page, are shown inline with a retry.
@@ -1025,7 +1023,7 @@ function AddSourcePageContent({
 
   const rememberConnection = setConnectionOverride
 
-  const reconcileConnection = useCallback(async () => {
+  const reconcileConnection = async () => {
     if (connection) setConnectionOverride(connection)
     const refreshed = await refetchConnections()
     if (refreshed.error) throw refreshed.error
@@ -1041,7 +1039,7 @@ function AddSourcePageContent({
       : findSourceProviderConnection(refreshedConnections, provider?.id, datasourceIdentity)
     if (updatedConnection) setConnectionOverride(updatedConnection)
     return updatedConnection
-  }, [connection, datasourceIdentity, provider?.id, refetchConnections, setConnectionOverride])
+  }
 
   const loadingConnections =
     connectionsQuery.isPending ||

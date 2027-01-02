@@ -7,13 +7,13 @@ import type { OnSelectBlock } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { buildIntegrationPath } from '@/app/components/integrations/routes'
 import { useMarketplacePlugins } from '@/app/components/plugins/marketplace/query'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { useMarketplace } from '@/features/marketplace/client'
 import FeaturedTools from './featured-tools'
 import PluginList from './marketplace-plugin/list'
@@ -125,10 +125,7 @@ function ToolBrowser({
   const hasSearchText = trimmedSearchText.length > 0
   const hasTags = tags.length > 0
   const hasFilter = hasSearchText || hasTags
-  const marketplaceFilters = useMemo(
-    () => ({ query: trimmedSearchText, tags }),
-    [tags, trimmedSearchText],
-  )
+  const marketplaceFilters = { query: trimmedSearchText, tags }
   const debouncedMarketplaceFilters = useDebouncedValue(marketplaceFilters, 500)
   const isMarketplaceSearchSettled = debouncedMarketplaceFilters === marketplaceFilters
   const handleLoadMoreRAGTools = () => {
@@ -209,27 +206,21 @@ function ToolBrowser({
   ])
 
   const marketplace = useMarketplace()
-  const marketplaceSearchParams = useMemo(
-    () =>
-      marketplace && hasFilter && isMarketplaceSearchSettled
-        ? {
-            query: debouncedMarketplaceFilters.query,
-            tags: debouncedMarketplaceFilters.tags,
-            category: PluginCategoryEnum.tool,
-          }
-        : undefined,
-    [debouncedMarketplaceFilters, marketplace, hasFilter, isMarketplaceSearchSettled],
-  )
+  const marketplaceSearchParams =
+    marketplace && hasFilter && isMarketplaceSearchSettled
+      ? {
+          query: debouncedMarketplaceFilters.query,
+          tags: debouncedMarketplaceFilters.tags,
+          category: PluginCategoryEnum.tool,
+        }
+      : undefined
   const { data: marketplacePluginsData, isFetching: isMarketplaceFetching } =
     useMarketplacePlugins(marketplaceSearchParams)
   const installedPluginLookup = installedPluginIds ?? providerMap
-  const notInstalledPlugins = useMemo(
-    () =>
-      marketplacePluginsData?.pages.flatMap((page) =>
-        page.plugins.filter((plugin) => !installedPluginLookup.has(plugin.plugin_id)),
-      ) ?? [],
-    [marketplacePluginsData?.pages, installedPluginLookup],
-  )
+  const notInstalledPlugins =
+    marketplacePluginsData?.pages.flatMap((page) =>
+      page.plugins.filter((plugin) => !installedPluginLookup.has(plugin.plugin_id)),
+    ) ?? []
 
   const pluginRef = useRef<ListRef>(null)
   const wrapElemRef = useRef<HTMLDivElement>(null)
@@ -247,13 +238,10 @@ function ToolBrowser({
   const shouldShowFeatured =
     showFeatured && !isInRAGPipeline && activeTab === ToolType.All && !hasFilter
 
-  const handleRAGSelect = useCallback<OnSelectBlock>(
-    (type, pluginDefaultValue) => {
-      if (!pluginDefaultValue) return
-      onSelect(type, pluginDefaultValue as ToolDefaultValue)
-    },
-    [onSelect],
-  )
+  const handleRAGSelect: OnSelectBlock = (type, pluginDefaultValue) => {
+    if (!pluginDefaultValue) return
+    onSelect(type, pluginDefaultValue as ToolDefaultValue)
+  }
   const toolsListTitle = useMemo(() => {
     if (activeTab === ToolType.BuiltIn) return t(($) => $.allToolPlugins, { ns: 'tools' })
     if (activeTab === ToolType.Custom) return t(($) => $.allSwaggerAPIAsTool, { ns: 'tools' })

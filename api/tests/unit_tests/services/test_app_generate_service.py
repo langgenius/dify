@@ -1,4 +1,5 @@
 import json
+import logging
 import threading
 import uuid
 from collections import defaultdict
@@ -20,6 +21,8 @@ from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import rate_limit as rate_limit_module
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from core.errors.error import AppInvokeQuotaExceededError
+from core.logging.context import LoggingContext, get_logging_context, set_identity_context, task_logging_context
+from core.logging.filters import TraceContextFilter
 from enums import CloudPlan, DeploymentEdition, QuotaType
 from extensions.ext_database import db
 from libs.broadcast_channel.redis.streams_channel import StreamsBroadcastChannel
@@ -349,6 +352,51 @@ class TestAppGenerateServiceCases:
             assert call_count == 1
             on_subscribe()
             assert call_count == 2
+
+        @pytest.mark.parametrize("fallback_timer", [False, True])
+        def test_delayed_enqueue_error_uses_originating_request_id(
+            self,
+            monkeypatch: pytest.MonkeyPatch,
+            config_overrides: Callable[..., None],
+            caplog: pytest.LogCaptureFixture,
+            fallback_timer: bool,
+        ) -> None:
+            config_overrides(PUBSUB_REDIS_CHANNEL_TYPE="pubsub" if fallback_timer else "streams")
+            timers: list[_FakeTimer] = []
+
+            def build_timer(interval: float, function: Callable[[], bool]) -> _FakeTimer:
+                timer = _FakeTimer(interval, function)
+                timers.append(timer)
+                return timer
+
+            def fail_enqueue() -> None:
+                raise RuntimeError("enqueue failed")
+
+            monkeypatch.setattr(ags_module.threading, "Timer", build_timer if fallback_timer else _unexpected_timer)
+            with task_logging_context("originating-request", suppress_trace_correlation=True):
+                subscribe = AppGenerateService._build_streaming_task_on_subscribe(fail_enqueue)
+
+            record_filter = TraceContextFilter()
+            caplog.handler.addFilter(record_filter)
+            try:
+                with caplog.at_level(logging.ERROR, logger=ags_module.__name__):
+                    if fallback_timer:
+                        assert timers[0].function() is False
+                    else:
+                        with task_logging_context("unrelated-request"):
+                            set_identity_context(tenant_id="unrelated-tenant")
+                            previous = get_logging_context()
+                            subscribe()
+                            assert get_logging_context() == previous
+            finally:
+                caplog.handler.removeFilter(record_filter)
+
+            (record,) = caplog.records
+            assert record.getMessage() == "Failed to enqueue streaming task"
+            assert record.exc_info
+            assert isinstance(record.exc_info[1], RuntimeError)
+            assert vars(record)["_dify_logging_context"] == LoggingContext(request_id="originating-request")
+            assert get_logging_context() == LoggingContext()
 
         def test_concurrent_subscribe_only_starts_once(
             self, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
@@ -688,6 +736,7 @@ class TestAppGenerateServiceCases:
             [InvokeFrom.OPENAPI, InvokeFrom.SERVICE_API, InvokeFrom.WEB_APP],
         )
         @pytest.mark.parametrize("node_type", ["trigger-plugin", "trigger-schedule", "trigger-webhook"])
+        # spec: workflow-execution/trigger-workflows-restrict-manual-execution-by-entry-point
         def test_trigger_workflow_rejects_manual_service_surfaces(
             self,
             invoke_from: InvokeFrom,
@@ -712,6 +761,7 @@ class TestAppGenerateServiceCases:
 
         @pytest.mark.parametrize("invoke_from", [InvokeFrom.TRIGGER, InvokeFrom.DEBUGGER])
         @pytest.mark.parametrize("node_type", ["trigger-plugin", "trigger-schedule", "trigger-webhook"])
+        # spec: workflow-execution/trigger-workflows-restrict-manual-execution-by-entry-point
         def test_trigger_workflow_allows_trigger_execution_and_draft_tests(
             self,
             invoke_from: InvokeFrom,

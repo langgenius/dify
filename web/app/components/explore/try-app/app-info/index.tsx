@@ -6,7 +6,7 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { FileTreeIcon } from '@langgenius/dify-ui/file-tree'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTypeIcon } from '@/app/components/app/type-selector'
 import AppIcon from '@/app/components/base/app-icon'
@@ -184,4 +184,4 @@ const AppInfo = ({
     </div>
   )
 }
-export default memo(AppInfo)
+export default AppInfo

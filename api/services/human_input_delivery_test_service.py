@@ -8,6 +8,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
+from core.db.session_factory import get_session_maker
 from core.workflow.human_input_adapter import (
     DeliveryChannelConfig,
     EmailDeliveryConfig,
@@ -15,7 +16,6 @@ from core.workflow.human_input_adapter import (
     ExternalRecipient,
     MemberRecipient,
 )
-from extensions.ext_database import db
 from extensions.ext_mail import mail
 from graphon.runtime import VariablePool
 from libs.email_template_renderer import render_email_template
@@ -121,7 +121,7 @@ class EmailDeliveryTestHandler:
     def __init__(self, session_factory: sessionmaker | Engine | None = None) -> None:
         match session_factory:
             case None:
-                session_factory = sessionmaker(bind=db.engine)
+                session_factory = get_session_maker()
             case Engine():
                 session_factory = sessionmaker(bind=session_factory)
         self._session_factory = session_factory

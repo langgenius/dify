@@ -1,7 +1,6 @@
 import { cn } from '@langgenius/dify-ui/cn'
 import { Kbd, KbdGroup } from '@langgenius/dify-ui/kbd'
 import { useFormatForDisplay, useHotkey } from '@tanstack/react-hotkeys'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useWorkflowRun } from '@/app/components/workflow/hooks/use-workflow-run'
@@ -29,15 +28,15 @@ export function RunMode({ text }: RunModeProps) {
   const isRunning = workflowRunningData?.result.status === WorkflowRunningStatus.Running
   const isDisabled = isPreparingDataSource || isRunning || !canRun
 
-  const handleStop = useCallback(() => {
+  const handleStop = () => {
     handleStopRun(workflowRunningData?.task_id || '')
-  }, [handleStopRun, workflowRunningData?.task_id])
+  }
 
-  const handleCancelPreparingDataSource = useCallback(() => {
+  const handleCancelPreparingDataSource = () => {
     const { setIsPreparingDataSource, setShowDebugAndPreviewPanel } = workflowStore.getState()
     setIsPreparingDataSource?.(false)
     setShowDebugAndPreviewPanel(false)
-  }, [workflowStore])
+  }
 
   useEventEmitterSubscription((event) => {
     if (typeof event !== 'string' && event.type === EVENT_WORKFLOW_STOP) handleStop()

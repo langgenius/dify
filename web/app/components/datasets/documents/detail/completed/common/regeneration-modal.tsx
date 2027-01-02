@@ -6,7 +6,7 @@ import {
   AlertDialogTitle,
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { useCountdown } from '@/hooks/use-countdown'
@@ -16,7 +16,7 @@ type IDefaultContentProps = {
   onConfirm: () => void
 }
 
-const DefaultContent = memo(({ onCancel, onConfirm }: IDefaultContentProps) => {
+const DefaultContent = ({ onCancel, onConfirm }: IDefaultContentProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
 
   return (
@@ -37,11 +37,11 @@ const DefaultContent = memo(({ onCancel, onConfirm }: IDefaultContentProps) => {
       </div>
     </>
   )
-})
+}
 
 DefaultContent.displayName = 'DefaultContent'
 
-const RegeneratingContent = memo(() => {
+const RegeneratingContent = () => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
 
   return (
@@ -65,7 +65,7 @@ const RegeneratingContent = memo(() => {
       </div>
     </>
   )
-})
+}
 
 RegeneratingContent.displayName = 'RegeneratingContent'
 
@@ -73,7 +73,7 @@ type IRegenerationCompletedContentProps = {
   onClose: () => void
 }
 
-const RegenerationCompletedContent = memo(({ onClose }: IRegenerationCompletedContentProps) => {
+const RegenerationCompletedContent = ({ onClose }: IRegenerationCompletedContentProps) => {
   const { t } = useTranslation(['common', 'datasetDocuments'])
   const countdown = useCountdown(5000, onClose)
 
@@ -94,7 +94,7 @@ const RegenerationCompletedContent = memo(({ onClose }: IRegenerationCompletedCo
       </div>
     </>
   )
-})
+}
 
 RegenerationCompletedContent.displayName = 'RegenerationCompletedContent'
 

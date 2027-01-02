@@ -1487,12 +1487,9 @@ class TestNodeRuntimeCases:
         reservation.release.assert_called_once_with()
 
     @staticmethod
-    def test_dify_retriever_attachment_loader_builds_graph_files(
-        monkeypatch: pytest.MonkeyPatch, attachment_session: Session
-    ) -> None:
+    def test_dify_retriever_attachment_loader_builds_graph_files(attachment_session: Session) -> None:
         _persist_attachment(attachment_session, segment_id="segment-id", upload_file_id="upload-file-id")
         build_from_mapping = MagicMock(return_value=sentinel.file)
-        monkeypatch.setattr(node_runtime, "db", SimpleNamespace(engine=attachment_session.get_bind()))
         loader = DifyRetrieverAttachmentLoader(
             file_reference_factory=SimpleNamespace(build_from_mapping=build_from_mapping)
         )
@@ -1511,19 +1508,11 @@ class TestNodeRuntimeCases:
 
     @staticmethod
     def test_dify_retriever_attachment_loader_grants_upload_files_for_allowed_segment(
-        monkeypatch: pytest.MonkeyPatch,
         attachment_session: Session,
     ) -> None:
-        from factories.file_factory import builders as file_builders
-
         upload_file_id = str(uuid4())
         segment_id = str(uuid4())
         _persist_attachment(attachment_session, segment_id=segment_id, upload_file_id=upload_file_id)
-        engine = attachment_session.get_bind()
-        assert engine is not None
-        monkeypatch.setattr(node_runtime, "db", SimpleNamespace(engine=engine))
-        session_maker = sessionmaker(engine, expire_on_commit=False)
-        monkeypatch.setattr(file_builders.session_factory, "create_session", session_maker)
 
         loader = DifyRetrieverAttachmentLoader(file_reference_factory=DifyFileReferenceFactory(_build_run_context()))
         scope = FileAccessScope(
@@ -1542,11 +1531,8 @@ class TestNodeRuntimeCases:
 
     @staticmethod
     def test_dify_retriever_attachment_loader_rejects_granted_upload_file_from_another_tenant(
-        monkeypatch: pytest.MonkeyPatch,
         attachment_session: Session,
     ) -> None:
-        from factories.file_factory import builders as file_builders
-
         upload_file_id = str(uuid4())
         segment_id = str(uuid4())
         _persist_attachment(
@@ -1554,12 +1540,6 @@ class TestNodeRuntimeCases:
             segment_id=segment_id,
             upload_file_id=upload_file_id,
             upload_file_tenant_id="other-tenant-id",
-        )
-        engine = attachment_session.get_bind()
-        assert engine is not None
-        monkeypatch.setattr(node_runtime, "db", SimpleNamespace(engine=engine))
-        monkeypatch.setattr(
-            file_builders.session_factory, "create_session", sessionmaker(engine, expire_on_commit=False)
         )
 
         loader = DifyRetrieverAttachmentLoader(file_reference_factory=DifyFileReferenceFactory(_build_run_context()))
@@ -1577,13 +1557,11 @@ class TestNodeRuntimeCases:
 
     @staticmethod
     def test_dify_retriever_attachment_loader_skips_ungranted_segment_for_end_user(
-        monkeypatch: pytest.MonkeyPatch,
         attachment_session: Session,
     ) -> None:
         build_from_mapping = MagicMock()
         engine = attachment_session.get_bind()
         assert engine is not None
-        monkeypatch.setattr(node_runtime, "db", SimpleNamespace(engine=engine))
         statement_count = 0
 
         def count_statements(*_args, **_kwargs) -> None:
@@ -1613,7 +1591,6 @@ class TestNodeRuntimeCases:
 
     @staticmethod
     def test_dify_retriever_attachment_loader_skips_segment_rejected_by_checker(
-        monkeypatch: pytest.MonkeyPatch,
         attachment_session: Session,
     ) -> None:
         segment_id = str(uuid4())
@@ -1621,7 +1598,6 @@ class TestNodeRuntimeCases:
         segment_access_checker = MagicMock(return_value=False)
         engine = attachment_session.get_bind()
         assert engine is not None
-        monkeypatch.setattr(node_runtime, "db", SimpleNamespace(engine=engine))
         statement_count = 0
 
         def count_statements(*_args, **_kwargs) -> None:

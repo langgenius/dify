@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { MutationKey, MutationMeta, QueryKey } from '@tanstack/react-query'
 import {
   InfiniteQueryObserver,

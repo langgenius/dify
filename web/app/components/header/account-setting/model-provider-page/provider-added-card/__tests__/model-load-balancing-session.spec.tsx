@@ -12,7 +12,8 @@ import {
   createProviderResponseFixture,
   createProviderSummaryFixture,
 } from '@/test/console/model-provider'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import {
   ConfigurationMethodEnum,

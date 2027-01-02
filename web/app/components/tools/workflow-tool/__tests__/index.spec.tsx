@@ -1,10 +1,10 @@
 import type { ComponentProps } from 'react'
 import { Sheet } from '@langgenius/dify-ui/sheet'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
+import { createIconPickerEnvironment } from '@/test/icon-picker'
 import { WorkflowToolSheetContent } from '../index'
 
 type WorkflowToolPayload = ComponentProps<typeof WorkflowToolSheetContent>['payload']
@@ -13,10 +13,13 @@ function WorkflowToolSheet({
   onOpenChange,
   ...props
 }: ComponentProps<typeof WorkflowToolSheetContent> & { onOpenChange?: (open: boolean) => void }) {
+  const [{ Wrapper }] = useState(createIconPickerEnvironment)
   return (
-    <Sheet defaultOpen onOpenChange={onOpenChange}>
-      <WorkflowToolSheetContent {...props} />
-    </Sheet>
+    <Wrapper>
+      <Sheet defaultOpen onOpenChange={onOpenChange}>
+        <WorkflowToolSheetContent {...props} />
+      </Sheet>
+    </Wrapper>
   )
 }
 
@@ -110,14 +113,8 @@ describe('WorkflowToolSheetContent', () => {
 
   it('saves the confirmed icon without submitting the tool from the picker', async () => {
     const user = userEvent.setup()
-    const client = new QueryClient()
-    client.setQueryData(emojiCatalogOptions.queryKey, [])
     const onCreate = vi.fn()
-    render(
-      <QueryClientProvider client={client}>
-        <WorkflowToolSheet isAdd payload={createPayload()} onCreate={onCreate} />
-      </QueryClientProvider>,
-    )
+    render(<WorkflowToolSheet isAdd payload={createPayload()} onCreate={onCreate} />)
 
     await user.click(screen.getByRole('button', { name: 'tools.createTool.changeIcon' }))
     await user.click(screen.getByRole('radio', { name: 'app.iconPicker.color.green' }))
@@ -132,7 +129,6 @@ describe('WorkflowToolSheetContent', () => {
     expect(onCreate).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ icon: { content: '🔧', background: '#F3FEE7' } }),
     )
-    client.clear()
   })
 
   it('should block invalid tool-call names before saving', async () => {

@@ -7,11 +7,8 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { useCloudSandboxPlanStatus } from '@/features/logs/filters/cloud-sandbox-retention'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery,
-  seedFeatures,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient, seedFeatures } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import Filter from '../filter'
 import { useLogFilterOptions } from '../log-filters'
 

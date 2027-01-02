@@ -10,10 +10,9 @@ import uuid
 
 from redis.exceptions import LockError
 from sqlalchemy import literal, or_, select
-from sqlalchemy.orm import Session
 
 from configs import dify_config
-from extensions.ext_database import db
+from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
 from models.account import Tenant
 from models.dataset import TidbAuthBinding
@@ -29,7 +28,7 @@ class TidbBindingPendingError(TidbBindingUnavailableError):
 
 
 def _load_binding(tenant_id: str) -> TidbAuthBinding | None:
-    with Session(db.engine) as session:
+    with session_factory.create_session() as session:
         return session.scalars(select(TidbAuthBinding).where(TidbAuthBinding.tenant_id == tenant_id)).one_or_none()
 
 
@@ -51,7 +50,7 @@ def _require_cloud_config() -> None:
 
 
 def _claim_or_reserve(tenant_id: str) -> tuple[TidbAuthBinding, bool]:
-    with Session(db.engine, expire_on_commit=False) as session, session.begin():
+    with session_factory.create_session() as session, session.begin():
         # Recheck after acquiring the same lock used by both vector entry points.
         binding = session.scalars(select(TidbAuthBinding).where(TidbAuthBinding.tenant_id == tenant_id)).one_or_none()
         if binding is not None:
@@ -107,7 +106,7 @@ def _start_cluster(binding: TidbAuthBinding) -> None:
             display_name=binding.cluster_name,
             password=binding.password,
         )
-        with Session(db.engine) as session, session.begin():
+        with session_factory.create_session() as session, session.begin():
             saved = session.scalar(
                 select(TidbAuthBinding)
                 .where(TidbAuthBinding.id == binding.id, TidbAuthBinding.tenant_id == binding.tenant_id)
@@ -120,7 +119,7 @@ def _start_cluster(binding: TidbAuthBinding) -> None:
     except Exception:
         # Keep the tenant and generated name/password even if the cloud response
         # or SQL acknowledgement was lost. Never reissue this create on retry.
-        with Session(db.engine) as session, session.begin():
+        with session_factory.create_session() as session, session.begin():
             saved = session.scalar(
                 select(TidbAuthBinding)
                 .where(TidbAuthBinding.id == binding.id, TidbAuthBinding.tenant_id == binding.tenant_id)
@@ -164,7 +163,7 @@ def _ready_or_refresh(binding: TidbAuthBinding) -> TidbAuthBinding:
     prefix = cluster.get("userPrefix")
     if cluster.get("state") != "ACTIVE" or not isinstance(prefix, str) or not prefix or not endpoint:
         raise TidbBindingPendingError("Dify workspace vector backend is being provisioned")
-    with Session(db.engine, expire_on_commit=False) as session, session.begin():
+    with session_factory.create_session() as session, session.begin():
         saved = session.scalar(
             select(TidbAuthBinding)
             .where(

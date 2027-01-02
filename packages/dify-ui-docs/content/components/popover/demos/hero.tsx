@@ -7,6 +7,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
+import { TextLink } from '@langgenius/dify-ui/text-link'
 
 export function PopoverHeroDemo() {
   return (
@@ -32,14 +33,9 @@ export function PopoverHeroDemo() {
           <dd className="text-text-secondary tabular-nums">60 requests / min</dd>
         </dl>
         <div className="flex items-center justify-between gap-2 pt-0.5">
-          <a
-            href="https://docs.dify.ai"
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-xs system-xs-medium text-text-accent underline decoration-text-accent/70 decoration-1 underline-offset-[0.2em] outline-offset-2 outline-state-accent-solid transition-colors hover:decoration-current hover:decoration-2 focus-visible:outline-2 focus-visible:outline-solid active:opacity-80"
-          >
+          <TextLink href="https://docs.dify.ai" target="_blank" className="system-xs-medium">
             API reference
-          </a>
+          </TextLink>
           <PopoverClose render={<Button size="sm" />}>Done</PopoverClose>
         </div>
       </PopoverContent>

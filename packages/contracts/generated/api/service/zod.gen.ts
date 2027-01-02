@@ -105,6 +105,20 @@ export const zAppInfoResponse = z.object({
 })
 
 /**
+ * AttachmentInfoDict
+ *
+ * Published attachment metadata; MIME type may be null for legacy uploads.
+ */
+export const zAttachmentInfoDict = z.object({
+  extension: z.string(),
+  id: z.string(),
+  mime_type: z.string().nullable(),
+  name: z.string(),
+  size: z.int(),
+  source_url: z.string(),
+})
+
+/**
  * AudioBinaryResponse
  */
 export const zAudioBinaryResponse = z.custom<Blob | File>(
@@ -3945,18 +3959,26 @@ export const zBlockingRetrieverResourceResponse = z.object({
   data_source_type: z.string().nullish(),
   dataset_id: z.uuid().nullish(),
   dataset_name: z.string().nullish(),
+  doc_metadata: z.record(z.string(), zJsonValue).nullish(),
+  document_asset_id: z.string().nullish(),
   document_id: z.uuid().nullish(),
   document_name: z.string().nullish(),
+  document_revision: z.int().nullish(),
+  document_version: z.int().nullish(),
+  files: z.array(zAttachmentInfoDict).nullish(),
   hit_count: z.int().nullish(),
   id: z.uuid().nullish(),
   index_node_hash: z.string().nullish(),
   knowledge_fs_citation: zKnowledgeFsCitation.nullish(),
   message_id: z.uuid().nullish(),
+  page: z.int().nullish(),
   position: z.int(),
+  retriever_from: z.string().nullish(),
   score: z.number().nullish(),
   segment_id: z.uuid().nullish(),
   segment_position: z.int().nullish(),
   summary: z.string().nullish(),
+  title: z.string().nullish(),
   word_count: z.int().nullish(),
 })
 

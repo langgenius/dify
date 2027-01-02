@@ -2,7 +2,8 @@ import { zAvailableModelListResponse } from '@dify/contracts/api/console/workspa
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import PublishWithMultipleModel from '../publish-with-multiple-model'
 
 function render(ui: React.ReactElement) {

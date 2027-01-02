@@ -1,12 +1,9 @@
 import type { HotkeyChord } from '@tanstack/react-hotkeys'
 import type { LexicalCommand } from 'lexical'
 import type { CSSProperties } from 'react'
-// oxlint-disable-next-line no-restricted-imports -- Lexical selection-range virtual anchor requires Floating UI size() middleware and nested Base UI portal dismissal interop.
-import { autoUpdate, flip, offset, shift, size, useFloating } from '@floating-ui/react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
-import { $getSelection, $isRangeSelection } from 'lexical'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -15,7 +12,6 @@ export type ShortcutPopupInsertHandler = <Payload>(
   command: LexicalCommand<Payload>,
   params: Payload,
 ) => void
-export type ShortcutPopupDisplayMode = 'selection' | 'workflow-panel-adjacent-center'
 
 type ShortcutPopupPluginProps = {
   hotkey?: HotkeyChord
@@ -24,7 +20,6 @@ type ShortcutPopupPluginProps = {
     | ((close: () => void, onInsert: ShortcutPopupInsertHandler) => React.ReactNode)
   className?: string
   container?: Element | null
-  displayMode?: ShortcutPopupDisplayMode
   onOpen?: () => void
   onClose?: () => void
 }
@@ -94,7 +89,6 @@ export default function ShortcutsPopupPlugin({
   children,
   className,
   container,
-  displayMode = 'selection',
   onOpen,
   onClose,
 }: ShortcutPopupPluginProps): React.ReactPortal | null {
@@ -105,48 +99,9 @@ export default function ShortcutsPopupPlugin({
     getWorkflowPanelAdjacentPlacementSnapshot,
   )
   const portalRef = useRef<HTMLDivElement | null>(null)
-  const lastSelectionRef = useRef<Range | null>(null)
 
   const containerEl = container ?? document.body
   const useContainer = containerEl !== document.body
-
-  const { refs, floatingStyles, isPositioned } = useFloating({
-    placement: 'bottom-start',
-    strategy: useContainer ? 'absolute' : 'fixed',
-    middleware: [
-      offset(0), // fix hide cursor
-      shift({
-        padding: 8,
-        altBoundary: true,
-      }),
-      flip(),
-      size({
-        apply({ availableWidth, availableHeight, elements }) {
-          Object.assign(elements.floating.style, {
-            '--shortcut-popup-max-width': `${Math.min(400, availableWidth)}px`,
-            '--shortcut-popup-max-height': `${Math.max(0, availableHeight)}px`,
-            overflow: 'visible',
-          })
-        },
-        padding: 8,
-      }),
-    ],
-    whileElementsMounted: autoUpdate,
-  })
-
-  useEffect(() => {
-    return editor.registerUpdateListener(({ editorState }) => {
-      editorState.read(() => {
-        const selection = $getSelection()
-        if ($isRangeSelection(selection)) {
-          const domSelection = window.getSelection()
-          /* v8 ignore next 2 -- selection availability is timing-dependent during Lexical updates; guard exists for transient null/zero-range states. @preserve */
-          if (domSelection && domSelection.rangeCount > 0)
-            lastSelectionRef.current = domSelection.getRangeAt(0).cloneRange()
-        }
-      })
-    })
-  }, [editor])
 
   const isEditorFocused = useCallback(() => {
     const root = editor.getRootElement()
@@ -156,51 +111,9 @@ export default function ShortcutsPopupPlugin({
   }, [editor])
 
   const openPortal = useCallback(() => {
-    if (displayMode !== 'selection') {
-      setOpen(true)
-      onOpen?.()
-      return
-    }
-
-    const domSelection = window.getSelection()
-    let range: Range | null = null
-    if (domSelection && domSelection.rangeCount > 0) range = domSelection.getRangeAt(0).cloneRange()
-    else range = lastSelectionRef.current
-
-    if (range) {
-      const rects = range.getClientRects()
-      let rect: DOMRect | null = null
-
-      if (rects && rects.length) rect = rects[rects.length - 1]!
-      else rect = range.getBoundingClientRect()
-
-      if (rect.width === 0 && rect.height === 0) {
-        const root = editor.getRootElement()
-        /* v8 ignore next 10 -- zero-size rect recovery depends on browser layout/selection geometry; deterministic reproduction in the test DOM runtime is unreliable. @preserve */
-        if (root) {
-          const sc = range.startContainer
-          const node =
-            sc.nodeType === Node.ELEMENT_NODE ? (sc as Element) : sc.parentElement || root
-
-          rect = node.getBoundingClientRect()
-
-          if (rect.width === 0 && rect.height === 0) rect = root.getBoundingClientRect()
-        }
-      }
-
-      if (rect && !(rect.top === 0 && rect.left === 0 && rect.width === 0 && rect.height === 0)) {
-        const virtualEl = {
-          getBoundingClientRect() {
-            return rect
-          },
-        }
-        refs.setReference(virtualEl)
-      }
-    }
-
     setOpen(true)
     onOpen?.()
-  }, [displayMode, editor, onOpen, refs])
+  }, [onOpen])
 
   const closePortal = useCallback(() => {
     setOpen(false)
@@ -252,34 +165,28 @@ export default function ShortcutsPopupPlugin({
     return () => document.removeEventListener('mousedown', onMouseDown, false)
   }, [open, closePortal])
 
-  const handleInsert = useCallback(
-    <Payload,>(command: LexicalCommand<Payload>, params: Payload) => {
-      editor.dispatchCommand(command, params)
-      closePortal()
-    },
-    [editor, closePortal],
-  )
+  const handleInsert = <Payload,>(command: LexicalCommand<Payload>, params: Payload) => {
+    editor.dispatchCommand(command, params)
+    closePortal()
+  }
 
   if (!open) return null
 
-  const isFixedPanelAdjacent = displayMode === 'workflow-panel-adjacent-center'
   const fixedPlacementState = parseWorkflowPanelAdjacentPlacement(
     workflowPanelAdjacentPlacementSnapshot,
   )
-  const fixedPanelAdjacentStyles: CSSProperties = isFixedPanelAdjacent
-    ? ({
-        position: 'fixed',
-        right: fixedPlacementState.right,
-        top: fixedPlacementState.top,
-        transform: 'translateY(-50%)',
-        // Inside an app container it must clear sibling content; at body level DOM order stacks it.
-        zIndex: useContainer ? 50 : undefined,
-        overflow: 'visible',
-        visibility: 'visible',
-        '--shortcut-popup-max-width': `${Math.min(POPUP_MAX_WIDTH, fixedPlacementState.availableWidth)}px`,
-        '--shortcut-popup-max-height': `${fixedPlacementState.availableHeight}px`,
-      } as CSSProperties)
-    : {}
+  const fixedPanelAdjacentStyles = {
+    position: 'fixed',
+    right: fixedPlacementState.right,
+    top: fixedPlacementState.top,
+    transform: 'translateY(-50%)',
+    // Inside an app container it must clear sibling content; at body level DOM order stacks it.
+    zIndex: useContainer ? 50 : undefined,
+    overflow: 'visible',
+    visibility: 'visible',
+    '--shortcut-popup-max-width': `${Math.min(POPUP_MAX_WIDTH, fixedPlacementState.availableWidth)}px`,
+    '--shortcut-popup-max-height': `${fixedPlacementState.availableHeight}px`,
+  } as CSSProperties
 
   return createPortal(
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- The popup delegates Escape dismissal after its nested widgets handle the event.
@@ -293,20 +200,9 @@ export default function ShortcutsPopupPlugin({
         closePortal()
         editor.focus()
       }}
-      ref={(node) => {
-        portalRef.current = node
-        if (!isFixedPanelAdjacent) refs.setFloating(node)
-      }}
-      className={cn('absolute rounded-xl bg-components-panel-bg-blur shadow-lg', className)}
-      style={
-        isFixedPanelAdjacent
-          ? fixedPanelAdjacentStyles
-          : {
-              ...floatingStyles,
-              overflow: 'visible',
-              visibility: isPositioned ? 'visible' : 'hidden',
-            }
-      }
+      ref={portalRef}
+      className={cn('fixed rounded-xl bg-components-panel-bg-blur shadow-lg', className)}
+      style={fixedPanelAdjacentStyles}
     >
       <div className="max-h-(--shortcut-popup-max-height) max-w-(--shortcut-popup-max-width) overflow-hidden rounded-xl">
         {typeof children === 'function'

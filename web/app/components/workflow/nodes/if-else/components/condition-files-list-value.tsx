@@ -24,7 +24,7 @@ const ConditionValue = ({ condition }: ConditionValueProps) => {
   const operatorName = isComparisonOperatorNeedTranslate(operator)
     ? t(($) => $[`nodes.ifElse.comparisonOperator.${operator}`], { ns: 'workflowLogic' })
     : operator
-  const formatValue = useCallback((c: Condition) => {
+  const formatValue = (c: Condition) => {
     const notHasValue = comparisonOperatorNotRequireValue(c.comparison_operator)
     if (notHasValue) return ''
 
@@ -35,14 +35,14 @@ const ConditionValue = ({ condition }: ConditionValueProps) => {
 
       return `{{${arr.slice(1).join('.')}}}`
     })
-  }, [])
+  }
 
-  const isSelect = useCallback((c: Condition) => {
+  const isSelect = (c: Condition) => {
     return (
       c.comparison_operator === ComparisonOperator.in ||
       c.comparison_operator === ComparisonOperator.notIn
     )
-  }, [])
+  }
 
   const selectName = useCallback(
     (c: Condition) => {

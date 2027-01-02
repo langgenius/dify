@@ -4,7 +4,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
 import { produce } from 'immer'
-import { memo, useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { v4 as uuid4 } from 'uuid'
@@ -70,32 +70,26 @@ const ConfigPrompt = ({
     minIndex: prompts[0]?.role === PromptRole.system ? 1 : 0,
     getItemLabel: getPromptLabel,
   })
-  const payloadWithIds = useMemo(
-    () => keyboardSort.items.map((item) => ({ id: item.id, p: item })),
-    [keyboardSort.items],
-  )
+  const payloadWithIds = keyboardSort.items.map((item) => ({ id: item.id, p: item }))
   const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,
     filterVar,
   })
 
-  const updateMessage = useCallback(
-    (id: string, change: Partial<PromptItem>, itemWithoutId?: PromptItem) => {
-      onChange((current) => {
-        if (!Array.isArray(current)) return current
-        const index = itemWithoutId
-          ? current.indexOf(itemWithoutId)
-          : current.findIndex((item) => item.id === id)
-        if (index === -1) return current
-        return produce(current, (draft) => {
-          Object.assign(draft[index]!, { id, ...change })
-        })
+  const updateMessage = (id: string, change: Partial<PromptItem>, itemWithoutId?: PromptItem) => {
+    onChange((current) => {
+      if (!Array.isArray(current)) return current
+      const index = itemWithoutId
+        ? current.indexOf(itemWithoutId)
+        : current.findIndex((item) => item.id === id)
+      if (index === -1) return current
+      return produce(current, (draft) => {
+        Object.assign(draft[index]!, { id, ...change })
       })
-    },
-    [onChange],
-  )
+    })
+  }
 
-  const handleAddPrompt = useCallback(() => {
+  const handleAddPrompt = () => {
     const newPrompt = produce(prompts, (draft) => {
       if (draft.length === 0) {
         draft.push({ role: PromptRole.system, text: '', id: uuid4() })
@@ -110,54 +104,39 @@ const ConfigPrompt = ({
       })
     })
     onChange(newPrompt)
-  }, [onChange, prompts])
+  }
 
-  const handleRemove = useCallback(
-    (id: string) => onChange(prompts.filter((item) => item.id !== id)),
-    [onChange, prompts],
-  )
+  const handleRemove = (id: string) => onChange(prompts.filter((item) => item.id !== id))
 
-  const handleSort = useCallback(
-    (list: typeof payloadWithIds) => {
-      if (
-        keyboardSort.isSorting ||
-        (list.length === payloadWithIds.length &&
-          list.every((item, index) => item.id === payloadWithIds[index]?.id))
-      )
-        return
-      if (prompts[0]?.role === PromptRole.system && list[0]!.p?.role !== PromptRole.system) return
-      onChange(list.map((item) => item.p))
-    },
-    [keyboardSort.isSorting, onChange, payloadWithIds, prompts],
-  )
+  const handleSort = (list: typeof payloadWithIds) => {
+    if (
+      keyboardSort.isSorting ||
+      (list.length === payloadWithIds.length &&
+        list.every((item, index) => item.id === payloadWithIds[index]?.id))
+    )
+      return
+    if (prompts[0]?.role === PromptRole.system && list[0]!.p?.role !== PromptRole.system) return
+    onChange(list.map((item) => item.p))
+  }
 
-  const handleCompletionPromptChange = useCallback(
-    (prompt: string) => {
-      const newPrompt = produce(payload as PromptItem, (draft) => {
-        draft[draft.edition_type === EditionType.jinja2 ? 'jinja2_text' : 'text'] = prompt
-      })
-      onChange(newPrompt)
-    },
-    [onChange, payload],
-  )
+  const handleCompletionPromptChange = (prompt: string) => {
+    const newPrompt = produce(payload as PromptItem, (draft) => {
+      draft[draft.edition_type === EditionType.jinja2 ? 'jinja2_text' : 'text'] = prompt
+    })
+    onChange(newPrompt)
+  }
 
-  const handleGenerated = useCallback(
-    (prompt: string) => {
-      handleCompletionPromptChange(prompt)
-      rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
-    },
-    [handleCompletionPromptChange, rerenderTimeout, setControlPromptEditorRerenderKey],
-  )
+  const handleGenerated = (prompt: string) => {
+    handleCompletionPromptChange(prompt)
+    rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
+  }
 
-  const handleCompletionEditionTypeChange = useCallback(
-    (editionType: EditionType) => {
-      const newPrompt = produce(payload as PromptItem, (draft) => {
-        draft.edition_type = editionType
-      })
-      onChange(newPrompt)
-    },
-    [onChange, payload],
-  )
+  const handleCompletionEditionTypeChange = (editionType: EditionType) => {
+    const newPrompt = produce(payload as PromptItem, (draft) => {
+      draft.edition_type = editionType
+    })
+    onChange(newPrompt)
+  }
 
   const canChooseSystemRole = !prompts.some((item) => item.role === PromptRole.system)
 
@@ -266,4 +245,4 @@ const ConfigPrompt = ({
     </div>
   )
 }
-export default memo(ConfigPrompt)
+export default ConfigPrompt

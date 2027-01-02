@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
 import { TextLink } from '@/app/components/base/text-link'
+import { startVerificationCodeCountdown } from '@/app/components/signin/storage'
 import { emailRegex } from '@/config'
 import { systemFeaturesQueryOptions } from '@/features/system-features/client'
 import { consoleQuery } from '@/service/console'
@@ -35,7 +36,10 @@ export default function SignupEmailForm({ onSuccess }: Props) {
   const handleSubmit = async (email: string) => {
     if (isPending) return
     const res = await submitMail({ body: { email, language: locale } })
-    if (res.result === 'success') onSuccess(email, res.data ?? '')
+    if (res.result === 'success') {
+      startVerificationCodeCountdown()
+      onSuccess(email, res.data ?? '')
+    }
   }
 
   return (

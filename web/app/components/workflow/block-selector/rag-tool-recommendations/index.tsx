@@ -9,9 +9,10 @@ import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { TextLink } from '@/app/components/base/text-link'
 import { toPluginCard } from '@/app/components/plugins/marketplace/plugin-card-adapter'
 import { selectRAGRecommendedPlugins } from '@/app/components/tools/utils/query-select'
-import { useRAGRecommendationsCollapsed } from '@/app/components/workflow/block-selector/storage'
+import { ragRecommendationsCollapsedStorage } from '@/app/components/workflow/block-selector/storage'
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
+import { useStorageValue } from '@/utils/storage'
 import List from './list'
 
 type RAGToolRecommendationsProps = {
@@ -26,7 +27,7 @@ export function RAGToolRecommendations({
   onLoadMore,
 }: RAGToolRecommendationsProps) {
   const { t } = useTranslation(['common', 'pipeline'])
-  const [isCollapsed, setIsCollapsed] = useRAGRecommendationsCollapsed()
+  const isCollapsed = useStorageValue(ragRecommendationsCollapsedStorage)
   const marketplace = useMarketplace()
 
   const {
@@ -57,7 +58,7 @@ export function RAGToolRecommendations({
         type="button"
         className="flex w-full items-center rounded-md px-3 pt-1 pb-0.5 text-start text-text-tertiary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-state-accent-solid focus-visible:outline-solid"
         aria-expanded={!isCollapsed}
-        onClick={() => setIsCollapsed((prev) => !prev)}
+        onClick={() => ragRecommendationsCollapsedStorage.set((prev) => !prev)}
       >
         <span className="system-xs-medium text-text-tertiary">
           {t(($) => $['ragToolSuggestions.title'], { ns: 'pipeline' })}

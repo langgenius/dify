@@ -636,7 +636,7 @@ describe('useChat – handleSend SSE callbacks', () => {
       startWorkflow()
       act(() => {
         capturedCallbacks.onExternalWorkflowSnapshot(
-          { id: 'wfr-1', status: 'paused', inputs: {}, outputs: {}, graph: {} },
+          { id: 'wfr-1', status: 'paused', outputs: {} },
           [
             {
               id: 'external-execution',
@@ -653,9 +653,7 @@ describe('useChat – handleSend SSE callbacks', () => {
           {
             id: 'wfr-1',
             status: 'succeeded',
-            inputs: {},
             outputs: { answer: 'Actual remote answer', files: [] },
-            graph: {},
           },
           [
             {
@@ -687,9 +685,7 @@ describe('useChat – handleSend SSE callbacks', () => {
           {
             id: 'wfr-1',
             status: 'succeeded',
-            inputs: {},
             outputs: { answer: 'Raw remote answer' },
-            graph: {},
           },
           [],
         )
@@ -721,16 +717,14 @@ describe('useChat – handleSend SSE callbacks', () => {
           let complete: ReturnType<SSECallbacks['onCompleted']>
           await act(async () => {
             capturedCallbacks.onExternalWorkflowSnapshot(
-              { id: 'wfr-1', status: 'paused', inputs: {}, outputs: {}, graph: {} },
+              { id: 'wfr-1', status: 'paused', outputs: {} },
               [],
             )
             capturedCallbacks.onExternalWorkflowSnapshot(
               {
                 id: 'wfr-1',
                 status: 'succeeded',
-                inputs: {},
                 outputs: { answer: 'Raw remote answer', files: [] },
-                graph: {},
               },
               [],
             )
@@ -1217,7 +1211,7 @@ describe('useChat – handleSend SSE callbacks', () => {
       const reasons = [
         { TYPE: 'external_wait', node_id: 'external', execution_id: 'external-execution' },
       ]
-      const pausedRun = { id: 'wfr-1', status: 'paused', inputs: {}, outputs: {}, graph: {} }
+      const pausedRun = { id: 'wfr-1', status: 'paused', outputs: {} }
       const externalExecution = {
         id: 'external-execution',
         node_id: 'external',

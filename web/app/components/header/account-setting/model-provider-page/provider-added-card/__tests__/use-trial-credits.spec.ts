@@ -1,7 +1,8 @@
 import type { ModelProviderCreditsResponse } from '@dify/contracts/api/console/workspaces/types.gen'
 import { act, waitFor } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
-import { createConsoleQueryClient, renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { useTrialCredits } from '../use-trial-credits'
 

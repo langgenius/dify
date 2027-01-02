@@ -3,7 +3,7 @@ import type { OnlineDriveFile } from '@/models/pipeline'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Radio } from '@langgenius/dify-ui/radio-group'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatFileSize } from '@/utils/format'
 import FileIcon from './file-icon'
@@ -33,22 +33,19 @@ const Item = ({
 
   const disabledTip = t(($) => $['onlineDrive.notSupportedFileType'], { ns: 'datasetPipeline' })
 
-  const handleCheckboxSelect = useCallback(() => {
+  const handleCheckboxSelect = () => {
     onSelect(file)
-  }, [file, onSelect])
+  }
 
-  const handleClickItem = useCallback(
-    (e: MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation()
-      if (disabled) return
-      if (isBucket || isFolder) {
-        onOpen(file)
-        return
-      }
-      onSelect(file)
-    },
-    [disabled, file, isBucket, isFolder, onOpen, onSelect],
-  )
+  const handleClickItem = (e: MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    if (disabled) return
+    if (isBucket || isFolder) {
+      onOpen(file)
+      return
+    }
+    onSelect(file)
+  }
 
   return (
     <div className="flex items-center gap-2 rounded-md px-2 py-0.75 hover:bg-state-base-hover">

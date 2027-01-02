@@ -82,7 +82,12 @@ class AgentKnowledgeGateway:
     def _authorized_bindings(self, request: KnowledgeFsPrepareRequest) -> list[KnowledgeFsBinding]:
         soul = self._authorize_context(request)
         expected = [
-            KnowledgeFsBinding.model_validate(space.model_dump(exclude={"is_missing"}))
+            KnowledgeFsBinding(
+                id=space.id,
+                control_space_id=space.control_space_id,
+                name=space.name,
+                description=space.description,
+            )
             for space in soul.knowledge.spaces
             if not space.is_missing
         ]

@@ -12,6 +12,7 @@ import {
   logExportResultDismissHandlers,
   mockLogExportDownloadHref,
   mockLogExportDownloadUrlResponse,
+  useFakeLogExportTimers,
 } from '@/features/log-export/__tests__/test-helpers'
 import { TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { hold, setupFakeApi } from '@/test/fake-api'
@@ -279,6 +280,7 @@ it.each([
 })
 
 it('selects and deselects multiple identities in the toolbar filter and returns focus on Escape', async () => {
+  const advance = useFakeLogExportTimers()
   const { screen } = await renderLogs({ mode: 'advanced-chat' })
   const { chatConversations } = fake.console.apps.byAppId
   const label = 'appLog.table.header.endUser'
@@ -295,6 +297,7 @@ it('selects and deselects multiple identities in the toolbar filter and returns 
   })
   await endUserOption.click()
   await accountOption.click()
+  await advance(500)
   await expect
     .poll(() => chatConversations.get.mock.lastCall?.[0].query)
     .toMatchObject({ account_ids: [accountId], end_user_ids: [endUserId] })
@@ -307,6 +310,7 @@ it('selects and deselects multiple identities in the toolbar filter and returns 
   await expect.element(listIdentity).toHaveAccessibleName(`${label} user-1024`)
 
   await endUserOption.click()
+  await advance(500)
   await userEvent.keyboard('{Escape}')
   await expect.element(listIdentity).toHaveFocus()
   await expect.element(listIdentity).toHaveTextContent(label)
@@ -339,12 +343,14 @@ it('reveals a long selected identity when reopening the picker by keyboard', asy
 })
 
 it('previews the message count and submits a Completion export with the list identities', async () => {
+  const advance = useFakeLogExportTimers()
   const { screen, trigger, dialog } = await renderLogs({ mode: 'completion' })
   const { completionConversations, conversationLogExports } = fake.console.apps.byAppId
   await screen.getByRole('combobox', { name: 'appLog.table.header.endUser' }).click()
   await page.getByRole('option', { name: /^user-1024 · / }).click()
   await page.getByRole('option', { name: /^Mia Chen · / }).click()
   await userEvent.keyboard('{Escape}')
+  await advance(500)
   await expect
     .poll(() => completionConversations.get.mock.lastCall?.[0].query)
     .toMatchObject({ end_user_ids: [endUserId], account_ids: [accountId] })
@@ -367,6 +373,7 @@ it('previews the message count and submits a Completion export with the list ide
 })
 
 it('can select identities beyond the visible Logs page and restores the last export after remount', async () => {
+  const advance = useFakeLogExportTimers()
   const { screen, trigger, dialog } = await renderLogs({ mode: 'agent-chat' })
   const { conversationLogExports } = fake.console.apps.byAppId
   await trigger.click()
@@ -380,9 +387,11 @@ it('can select identities beyond the visible Logs page and restores the last exp
 
   const search = picker.getByRole('searchbox', { name: 'common.operation.search' })
   await search.fill('42')
+  await advance(300)
   await picker.getByRole('option', { name: /^customer-42 · / }).click()
   await expect.element(dialog.getByRole('status')).toHaveTextContent('2 conversations · 4 CSV rows')
   await search.fill('no-such-identity')
+  await advance(300)
   await userEvent.keyboard('{Enter}')
   await expect.element(picker).toBeVisible()
   expect(conversationLogExports.post).not.toHaveBeenCalled()
@@ -405,6 +414,7 @@ it('can select identities beyond the visible Logs page and restores the last exp
 })
 
 it('copies Chatflow list filters including all time into export while keeping edits isolated', async () => {
+  const advance = useFakeLogExportTimers()
   const { screen, trigger, dialog } = await renderLogs({ mode: 'advanced-chat' })
   const { chatConversations, conversationLogExports } = fake.console.apps.byAppId
   const identityLabel = 'appLog.table.header.endUser'
@@ -413,12 +423,14 @@ it('copies Chatflow list filters including all time into export while keeping ed
   await listIdentity.click()
   await page.getByRole('option', { name: /^user-1024 · / }).click()
   await userEvent.keyboard('{Escape}')
+  await advance(500)
   await expect
     .poll(() => chatConversations.get.mock.lastCall?.[0].query)
     .toMatchObject({ end_user_ids: [endUserId] })
 
   await screen.getByRole('combobox', { name: 'appLog.filter.period.last7days' }).click()
   await page.getByRole('option', { name: 'appLog.filter.period.allTime' }).click()
+  await advance(500)
   await expect.poll(() => chatConversations.get.mock.lastCall?.[0].query?.start).toBeUndefined()
 
   await trigger.click()

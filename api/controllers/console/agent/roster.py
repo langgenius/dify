@@ -42,9 +42,6 @@ from controllers.console.app.app import (
 from controllers.console.app.app import (
     AppPartial as GenericAppPartial,
 )
-from controllers.console.app.app import (
-    UpdateAppPayload as GenericUpdateAppPayload,
-)
 from controllers.console.app.error import AppDeployUnavailableError, AppInUseError
 from controllers.console.app.response import app_detail_response
 from controllers.console.error import ApiKeyLimitExceededHTTPError
@@ -141,12 +138,12 @@ class AgentIdPath(BaseModel):
 
 
 class AgentAppCreatePayload(BaseModel):
-    name: str = Field(..., min_length=1, description="Agent name")
+    name: str = Field(..., min_length=1, max_length=255, description="Agent name")
     description: str | None = Field(default=None, description="Agent description (max 400 chars)", max_length=400)
     role: str | None = Field(default=None, description="Agent role", max_length=255)
     icon_type: IconType | None = Field(default=None, description="Icon type")
-    icon: str | None = Field(default=None, description="Icon")
-    icon_background: str | None = Field(default=None, description="Icon background color")
+    icon: str | None = Field(default=None, max_length=255, description="Icon")
+    icon_background: str | None = Field(default=None, max_length=255, description="Icon background color")
 
     @field_validator("role")
     @classmethod
@@ -159,24 +156,18 @@ class AgentAppCreatePayload(BaseModel):
 # Keep agent-app roster DTOs agent-specific instead of reusing the shared
 # /apps response/request models. The roster surface needs Agent-only fields such
 # as `role`, while the generic console/apps contracts must stay unchanged.
-class AgentAppUpdatePayload(GenericUpdateAppPayload):
-    role: str | None = Field(default=None, description="Agent role", max_length=255)
-
-    @field_validator("role")
-    @classmethod
-    def validate_role(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return value.strip()
+class AgentAppUpdatePayload(AgentAppCreatePayload):
+    use_icon_as_answer_icon: bool | None = Field(default=None, description="Use icon as answer icon")
+    max_active_requests: int | None = Field(default=None, description="Maximum active requests")
 
 
 class AgentAppCopyPayload(BaseModel):
-    name: str | None = Field(default=None, description="Name for the copied agent")
+    name: str | None = Field(default=None, max_length=255, description="Name for the copied agent")
     description: str | None = Field(default=None, description="Description for the copied agent", max_length=400)
     role: str | None = Field(default=None, description="Role for the copied agent", max_length=255)
     icon_type: IconType | None = Field(default=None, description="Icon type")
-    icon: str | None = Field(default=None, description="Icon")
-    icon_background: str | None = Field(default=None, description="Icon background color")
+    icon: str | None = Field(default=None, max_length=255, description="Icon")
+    icon_background: str | None = Field(default=None, max_length=255, description="Icon background color")
 
     @field_validator("role")
     @classmethod

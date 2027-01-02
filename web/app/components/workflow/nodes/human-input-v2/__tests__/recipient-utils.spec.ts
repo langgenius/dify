@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { HumanInputV2Recipient } from '../types'
 import {
   addRecipient,

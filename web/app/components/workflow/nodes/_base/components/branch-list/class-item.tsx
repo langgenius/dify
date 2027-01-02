@@ -1,7 +1,7 @@
 import type { Topic } from './types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
@@ -58,40 +58,34 @@ const ClassItem = ({
     }
   }, [isEditingLabel])
 
-  const handleNameChange = useCallback(
-    (value: string) => {
-      onChange({ ...payload, name: value })
-    },
-    [onChange, payload],
-  )
+  const handleNameChange = (value: string) => {
+    onChange({ ...payload, name: value })
+  }
 
-  const handleLabelSave = useCallback(
-    (nextValue: string) => {
-      const normalizedLabel = defaultLabel
-        ? nextValue.trim() || defaultLabel
-        : getCanonicalClassLabel(nextValue, index, t)
-      setIsEditingLabel(false)
-      setDraftLabel(normalizedLabel)
-      const shouldPersistLabel =
-        normalizedLabel !== displayLabel ||
-        (payload.label !== undefined && payload.label !== normalizedLabel)
-      if (shouldPersistLabel) onChange({ ...payload, label: normalizedLabel })
-    },
-    [displayLabel, index, onChange, payload, t, defaultLabel],
-  )
+  const handleLabelSave = (nextValue: string) => {
+    const normalizedLabel = defaultLabel
+      ? nextValue.trim() || defaultLabel
+      : getCanonicalClassLabel(nextValue, index, t)
+    setIsEditingLabel(false)
+    setDraftLabel(normalizedLabel)
+    const shouldPersistLabel =
+      normalizedLabel !== displayLabel ||
+      (payload.label !== undefined && payload.label !== normalizedLabel)
+    if (shouldPersistLabel) onChange({ ...payload, label: normalizedLabel })
+  }
 
-  const handleLabelCancel = useCallback(() => {
+  const handleLabelCancel = () => {
     setDraftLabel(displayLabel)
     setIsEditingLabel(false)
-  }, [displayLabel])
+  }
 
-  const handleLabelEditStart = useCallback(() => {
+  const handleLabelEditStart = () => {
     if (readonly) return
 
     setDraftLabel(displayLabel)
     setIsEditingLabel(true)
     onLabelEditStart?.()
-  }, [displayLabel, onLabelEditStart, readonly])
+  }
 
   const { availableVars, availableNodesWithParent } = useAvailableVarList(nodeId, {
     onlyLeafNodeVar: false,

@@ -3,7 +3,6 @@ import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/
 import type { Type } from '@/app/components/workflow/nodes/llm/types'
 import type { ValueSelector, Var } from '@/app/components/workflow/types'
 import { produce } from 'immer'
-import { useCallback } from 'react'
 import { useSelectOrDelete } from '../../hooks'
 import { DELETE_HITL_INPUT_BLOCK_COMMAND } from './commands'
 import ComponentUi from './component-ui'
@@ -48,38 +47,31 @@ const HITLInputComponent = ({
     .map((item) => item.output_variable_name)
     .filter((name) => name !== varName)
 
-  const handleChange = useCallback(
-    (newPayload: FormInputItem) => {
-      if (
-        newPayload.output_variable_name !== varName &&
-        unavailableVariableNames.includes(newPayload.output_variable_name)
-      )
-        return
+  const handleChange = (newPayload: FormInputItem) => {
+    if (
+      newPayload.output_variable_name !== varName &&
+      unavailableVariableNames.includes(newPayload.output_variable_name)
+    )
+      return
 
-      if (!payload) {
-        onChange([...formInputs, newPayload])
-        return
-      }
-      if (payload?.output_variable_name !== newPayload.output_variable_name) {
-        onChange(
-          produce(formInputs, (draft) => {
-            draft.splice(
-              draft.findIndex(
-                (item) => item.output_variable_name === payload?.output_variable_name,
-              ),
-              1,
-              newPayload,
-            )
-          }),
-        )
-        return
-      }
+    if (!payload) {
+      onChange([...formInputs, newPayload])
+      return
+    }
+    if (payload?.output_variable_name !== newPayload.output_variable_name) {
       onChange(
-        formInputs.map((item) => (item.output_variable_name === varName ? newPayload : item)),
+        produce(formInputs, (draft) => {
+          draft.splice(
+            draft.findIndex((item) => item.output_variable_name === payload?.output_variable_name),
+            1,
+            newPayload,
+          )
+        }),
       )
-    },
-    [formInputs, onChange, payload, unavailableVariableNames, varName],
-  )
+      return
+    }
+    onChange(formInputs.map((item) => (item.output_variable_name === varName ? newPayload : item)))
+  }
 
   return (
     <div ref={ref} className="w-full pt-3 pb-1">

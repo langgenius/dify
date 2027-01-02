@@ -21,7 +21,7 @@ import {
   useSuspenseQuery,
 } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { trackCollabCommentSent } from '@/app/components/workflow/collaboration/analytics'
 import { collaborationManager } from '@/app/components/workflow/collaboration/core/collaboration-manager'
 import {
@@ -33,7 +33,6 @@ import { userProfileQueryOptions } from '@/features/account-profile/client'
 import { consoleQuery } from '@/service/console'
 import { invalidateQueryKeys } from '@/service/query-invalidation'
 import { useStore, useWorkflowStore } from '../store/workflow'
-import { ControlMode } from '../types'
 import { CommentIcon } from './comment-icon'
 import { CommentInput } from './comment-input'
 import { prefetchCommentThread } from './comment-prefetch'
@@ -138,7 +137,7 @@ export function WorkflowCommentLayer() {
   const popupBounds = useCommentPopupBounds()
   const workflowStore = useWorkflowStore()
   const revealComment = useRevealComment()
-  const controlMode = useStore((s) => s.controlMode)
+  const isCommentMode = useStore((s) => s.isCommentMode)
   const showUserComments = useStore((s) => s.showUserComments)
   const showResolvedComments = useStore((s) => s.showResolvedComments)
   const pendingComment = useStore((s) => s.pendingComment)
@@ -255,11 +254,8 @@ export function WorkflowCommentLayer() {
     }
   }
   // Stable, so a drag in progress is not torn down by each position it reports.
-  const moveDraft = useCallback(
-    (position: NonNullable<typeof pendingComment>) =>
-      workflowStore.setState({ pendingComment: position }),
-    [workflowStore],
-  )
+  const moveDraft = (position: NonNullable<typeof pendingComment>) =>
+    workflowStore.setState({ pendingComment: position })
 
   // Moving a marker shows its new position at once; a failed move puts back the position
   // alone, keeping anything written to the thread meanwhile.
@@ -294,12 +290,9 @@ export function WorkflowCommentLayer() {
   )
   // A thread is read ahead when its marker's preview opens, and the threads beside it when it
   // becomes the open one, so opening or stepping to a thread shows its replies at once.
-  const prefetchThread = useCallback(
-    (commentId: string) => {
-      if (appId) prefetchCommentThread(queryClient, { app_id: appId, comment_id: commentId })
-    },
-    [appId, queryClient],
-  )
+  const prefetchThread = (commentId: string) => {
+    if (appId) prefetchCommentThread(queryClient, { app_id: appId, comment_id: commentId })
+  }
   useEffect(() => {
     if (!appId) return
     const listKey = listKeyOf(appId)
@@ -334,20 +327,17 @@ export function WorkflowCommentLayer() {
 
   // Stable across list changes, so moving one marker does not re-render the others: the
   // comment's text is read from the cache when it moves.
-  const moveCommentTo = useCallback(
-    (commentId: string, position: { x: number; y: number }) => {
-      if (!appId) return
-      const comment = queryClient
-        .getQueryData(listKeyOf(appId))
-        ?.data.find((item) => item.id === commentId)
-      if (!comment) return
-      moveComment({
-        params: { app_id: appId, comment_id: commentId },
-        body: { content: comment.content, position_x: position.x, position_y: position.y },
-      })
-    },
-    [appId, moveComment, queryClient],
-  )
+  const moveCommentTo = (commentId: string, position: { x: number; y: number }) => {
+    if (!appId) return
+    const comment = queryClient
+      .getQueryData(listKeyOf(appId))
+      ?.data.find((item) => item.id === commentId)
+    if (!comment) return
+    moveComment({
+      params: { app_id: appId, comment_id: commentId },
+      body: { content: comment.content, position_x: position.x, position_y: position.y },
+    })
+  }
 
   // The comment the thread shows: the selected one, kept after deselection (or deletion)
   // until the thread finishes closing.
@@ -389,9 +379,7 @@ export function WorkflowCommentLayer() {
         />
       )}
       {visibleComments.map((comment) =>
-        comment.id === activeCommentId ||
-        showUserComments ||
-        controlMode === ControlMode.Comment ? (
+        comment.id === activeCommentId || showUserComments || isCommentMode ? (
           <CommentIcon
             key={comment.id}
             comment={comment}

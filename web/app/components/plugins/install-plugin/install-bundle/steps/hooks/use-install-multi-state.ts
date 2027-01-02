@@ -5,7 +5,7 @@ import type {
   Plugin,
 } from '@/app/components/plugins/types'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import useCheckInstalled from '@/app/components/plugins/install-plugin/hooks/use-check-installed'
 import { pluginInstallLimit } from '@/app/components/plugins/install-plugin/hooks/use-install-plugin-limit'
 import {
@@ -94,18 +94,14 @@ export function useInstallMultiState({
   const { github: canInstallGitHub } = usePluginInstallAccess()
 
   // Marketplace plugins filtering and index mapping
-  const marketplacePlugins = useMemo(
-    () =>
-      allPlugins.filter((d): d is GitHubItemAndMarketPlaceDependency => d.type === 'marketplace'),
-    [allPlugins],
+  const marketplacePlugins = allPlugins.filter(
+    (d): d is GitHubItemAndMarketPlaceDependency => d.type === 'marketplace',
   )
 
-  const marketPlaceInDSLIndex = useMemo(() => {
-    return allPlugins.reduce<number[]>((acc, d, index) => {
-      if (d.type === 'marketplace') acc.push(index)
-      return acc
-    }, [])
-  }, [allPlugins])
+  const marketPlaceInDSLIndex = allPlugins.reduce<number[]>((acc, d, index) => {
+    if (d.type === 'marketplace') acc.push(index)
+    return acc
+  }, [])
 
   const { marketplaceRequests, invalidMarketplaceIndexes } = useMemo(() => {
     return marketplacePlugins.reduce<{
@@ -239,38 +235,31 @@ export function useInstallMultiState({
   })
 
   // Callback: handle GitHub plugin fetch success
-  const handleGitHubPluginFetched = useCallback((index: number) => {
+  const handleGitHubPluginFetched = (index: number) => {
     return (p: Plugin) => {
       setGithubPluginMap((prev) => new Map(prev).set(index, p))
     }
-  }, [])
+  }
 
   // Callback: handle GitHub plugin fetch error
-  const handleGitHubPluginFetchError = useCallback((index: number) => {
+  const handleGitHubPluginFetchError = (index: number) => {
     return () => {
       setGithubErrorIndexes((prev) => [...prev, index])
     }
-  }, [])
+  }
 
   // Callback: get version info for a plugin by its key
-  const getVersionInfo = useCallback(
-    (pluginId: string) => {
-      const pluginDetail = installedInfo?.[pluginId]
-      return {
-        hasInstalled: !!pluginDetail,
-        installedVersion: pluginDetail?.installedVersion,
-        toInstallVersion: '',
-      }
-    },
-    [installedInfo],
-  )
+  const getVersionInfo = (pluginId: string) => {
+    const pluginDetail = installedInfo?.[pluginId]
+    return {
+      hasInstalled: !!pluginDetail,
+      installedVersion: pluginDetail?.installedVersion,
+      toInstallVersion: '',
+    }
+  }
 
-  const installableIndexes = useMemo(
-    () =>
-      plugins.flatMap((plugin, index) =>
-        plugin && pluginInstallLimit(plugin, systemFeatures).canInstall ? [index] : [],
-      ),
-    [plugins, systemFeatures],
+  const installableIndexes = plugins.flatMap((plugin, index) =>
+    plugin && pluginInstallLimit(plugin, systemFeatures).canInstall ? [index] : [],
   )
 
   return {

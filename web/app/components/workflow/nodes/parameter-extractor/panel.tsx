@@ -1,7 +1,7 @@
 import type { ParameterExtractorNodeType } from './types'
 import type { NodePanelProps } from '@/app/components/workflow/types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
-import { memo, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { FieldCollapse } from '@/app/components/workflow/nodes/_base/components/collapse'
@@ -207,4 +207,4 @@ const Panel = ({ id, data }: NodePanelProps<ParameterExtractorNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

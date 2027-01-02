@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { BodyPayloadValueType } from '../types'
 import { transformToBodyPayload } from '../utils'
 

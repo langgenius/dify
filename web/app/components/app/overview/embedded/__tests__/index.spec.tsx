@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import copy from 'copy-to-clipboard'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { InputVarType } from '@/app/components/workflow/types'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { EmbeddedDialogContent } from '../index'
 
 vi.mock('copy-to-clipboard', () => ({

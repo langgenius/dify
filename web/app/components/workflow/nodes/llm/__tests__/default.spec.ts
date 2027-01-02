@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { LLMNodeType } from '../types'
 import { withSelectorKey } from '@/test/i18n-mock'
 import { EditionType, PromptRole } from '../../../types'

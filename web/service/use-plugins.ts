@@ -28,7 +28,7 @@ import {
 } from '@dify/contracts/api/console/workspaces/zod.gen'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { cloneDeep } from 'es-toolkit/object'
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { getMarketplaceReleaseIcons } from '@/app/components/plugins/install-plugin/utils'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { PluginCategoryEnum, PluginSource, TaskStatus } from '@/app/components/plugins/types'
@@ -674,35 +674,29 @@ export const usePluginTaskList = (category?: string) => {
       )
   }, [category, data, isRefetching, queryClient])
 
-  const invalidatePluginTasks = useCallback(
-    () =>
-      invalidateQueryKeys(queryClient, [
-        consoleQuery.workspaces.current.plugin.tasks.get.queryKey({
-          input: pluginTaskListInput,
-        }),
-      ]).then(() => undefined),
-    [queryClient],
-  )
+  const invalidatePluginTasks = () =>
+    invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.plugin.tasks.get.queryKey({
+        input: pluginTaskListInput,
+      }),
+    ]).then(() => undefined)
 
-  const handleInstallTaskStart = useCallback(
-    (
-      response: PluginInstallTaskStartResponse,
-      presentation?: { identifier: string; declaration: PluginTaskIcon },
-    ) => {
-      if (response.all_installed) return
-      if (presentation)
-        rememberStartedTaskIcon(
-          queryClient,
-          response.task_id,
-          presentation.identifier,
-          presentation.declaration,
-        )
+  const handleInstallTaskStart = (
+    response: PluginInstallTaskStartResponse,
+    presentation?: { identifier: string; declaration: PluginTaskIcon },
+  ) => {
+    if (response.all_installed) return
+    if (presentation)
+      rememberStartedTaskIcon(
+        queryClient,
+        response.task_id,
+        presentation.identifier,
+        presentation.declaration,
+      )
 
-      upsertStartedPluginTask(consoleQuery, queryClient, response)
-      void invalidatePluginTasks()
-    },
-    [invalidatePluginTasks, queryClient],
-  )
+    upsertStartedPluginTask(consoleQuery, queryClient, response)
+    void invalidatePluginTasks()
+  }
 
   return {
     data,

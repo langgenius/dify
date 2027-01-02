@@ -3,10 +3,8 @@ import { act, screen, waitFor } from '@testing-library/react'
 import { consoleQuery } from '@/service/console'
 import { createHttpError } from '@/service/http-error'
 import { seedAccountProfileQuery } from '@/test/console/account-profile'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlStateWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutUrlStateWithoutRouter } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'

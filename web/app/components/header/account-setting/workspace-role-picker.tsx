@@ -122,7 +122,7 @@ const WorkspaceRolePicker = ({
   const roleById = useMemo(() => {
     return new Map(roles.map((role) => [role.id, role]))
   }, [roles])
-  const disabledRoleIdSet = useMemo(() => new Set(disabledRoleIds), [disabledRoleIds])
+  const disabledRoleIdSet = new Set(disabledRoleIds)
   const selectedRoleObjects = useMemo(() => {
     if (selectedRoles) return selectedRoles
 

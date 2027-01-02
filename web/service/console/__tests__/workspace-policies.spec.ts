@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import { ORPCError } from '@orpc/client'
 import { consoleQuery } from '@/service/console'

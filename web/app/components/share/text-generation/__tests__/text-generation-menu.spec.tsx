@@ -8,6 +8,7 @@ import { act, render as renderWithoutRouter, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { AppToaster } from '@/app/notifications/app-toaster'
+import { ThemeProvider } from '@/features/theme/provider'
 import { AccessMode } from '@/models/access-control'
 import { startWebAppAccountSession } from '@/service/webapp-auth'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
@@ -16,9 +17,6 @@ import TextGenerationMenu from '../text-generation-menu'
 
 const navigation = createTestNavigation({ url: '/test-path' })
 const render = createRouterTestRenderer(renderWithoutRouter, navigation)
-
-const mockSetTheme = vi.fn()
-vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme: mockSetTheme }) }))
 
 const mockPathname = '/test-path'
 
@@ -80,8 +78,10 @@ function renderMenu(props: ComponentProps<typeof TextGenerationMenu> = {}, showT
   queryClients.push(queryClient)
   return render(
     <QueryClientProvider client={queryClient}>
-      <TextGenerationMenu {...props} />
-      {showToasts && <AppToaster />}
+      <ThemeProvider defaultPreference="system">
+        <TextGenerationMenu {...props} />
+        {showToasts && <AppToaster />}
+      </ThemeProvider>
     </QueryClientProvider>,
   )
 }
@@ -89,12 +89,14 @@ function renderMenu(props: ComponentProps<typeof TextGenerationMenu> = {}, showT
 describe('TextGenerationMenu', () => {
   const siteInfo: SiteInfo = { title: 'Test App', icon: '🚀', icon_type: 'emoji' }
   beforeEach(() => {
+    window.localStorage.removeItem('theme')
     mockWebAppLogout.mockResolvedValue(undefined)
     mockAccessMode = AccessMode.SPECIFIC_GROUPS_MEMBERS
     mockEntry = null
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(profile))
   })
   afterEach(() => {
+    window.localStorage.removeItem('theme')
     for (const queryClient of queryClients.splice(0)) queryClient.clear()
     vi.restoreAllMocks()
   })
@@ -108,7 +110,11 @@ describe('TextGenerationMenu', () => {
       'true',
     )
     await user.click(screen.getByRole('menuitemradio', { name: 'common.theme.light' }))
-    expect(mockSetTheme).toHaveBeenCalledWith('light')
+    expect(window.localStorage.getItem('theme')).toBe('light')
+    expect(screen.getByRole('menuitemradio', { name: 'common.theme.light' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
     expect(screen.getByRole('menu')).toBeInTheDocument()
   })
 

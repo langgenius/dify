@@ -137,20 +137,20 @@ export default function PersonalAccessTokens() {
               {query.isPending && (
                 <tr className="h-16 border-t border-divider-regular">
                   <td className="px-3">
-                    <SkeletonText className="w-24 system-xs-regular" />
-                    <SkeletonText className="w-14 system-xs-regular" />
+                    <SkeletonText className="w-24" />
+                    <SkeletonText className="w-14" />
                   </td>
                   <td className="px-3">
-                    <SkeletonText className="w-36 system-xs-regular" />
+                    <SkeletonText className="w-36" />
                   </td>
                   <td className="px-3">
                     <Skeleton className="h-6 w-14 rounded-full" />
                   </td>
                   <td className="px-3">
-                    <SkeletonText className="w-16 system-xs-regular" />
+                    <SkeletonText className="w-16" />
                   </td>
                   <td className="px-3">
-                    <SkeletonText className="w-16 system-xs-regular" />
+                    <SkeletonText className="w-16" />
                   </td>
                   <td className="px-2">
                     <div className="flex items-center justify-end gap-1">

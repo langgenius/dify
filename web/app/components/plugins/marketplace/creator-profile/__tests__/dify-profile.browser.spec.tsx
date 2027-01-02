@@ -142,8 +142,16 @@ async function chooseSearchResult(
   query: string,
   name: RegExp,
 ) {
+  if (!vi.isFakeTimers()) {
+    onTestFinished(() => void vi.useRealTimers())
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ['setTimeout', 'clearTimeout'],
+    })
+  }
   const search = screen.getByPlaceholder('plugin.marketplace.creatorProfile.searchPlaceholder')
   await search.fill(query)
+  await vi.advanceTimersByTimeAsync(300)
   await expect.element(screen.getByRole('option', { name })).toBeVisible()
   await userEvent.keyboard('{ArrowDown}')
   await expect.element(search).toHaveAttribute('aria-activedescendant')

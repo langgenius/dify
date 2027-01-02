@@ -36,6 +36,22 @@ describe('structured search data', () => {
     ])
   })
 
+  it('drops template headings on utility pages but keeps their full example text', () => {
+    const content = 'Forward the request nonce to every inline element. '.repeat(4).trim()
+    expect(
+      shapeStructuredData('/utilities/csp-provider', {
+        headings: [
+          { id: 'anatomy', content: 'Anatomy' },
+          { id: 'supplying-a-nonce', content: 'Supplying a nonce' },
+        ],
+        contents: [{ heading: 'supplying-a-nonce', content }],
+      }),
+    ).toEqual({
+      headings: [{ id: 'supplying-a-nonce', content: 'Supplying a nonce' }],
+      contents: [{ heading: 'supplying-a-nonce', content }],
+    })
+  })
+
   it('preserves guide passages and their navigation anchors', () => {
     expect(
       shapeStructuredData('/guides/styling', {

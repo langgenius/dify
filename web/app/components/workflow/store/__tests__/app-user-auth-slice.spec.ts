@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { AppUserAuthDraft } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
 import { createAppUserAuthDraft } from '@/app/components/plugins/plugin-auth/app-user-auth/draft'
 import { createNode } from '@/app/components/workflow/__tests__/fixtures'

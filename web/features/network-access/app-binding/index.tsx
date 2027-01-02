@@ -129,8 +129,8 @@ function AccessControlSession({
   const queryClient = useQueryClient()
   const canRead = useAtomValue(canReadNetworkAccessAtom)
   const canManagePolicies = useAtomValue(canManageNetworkAccessPoliciesAtom)
-  const [_pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
-  const [_settingsDestination, setSettingsDestination] = useQueryState(
+  const [pricing, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
+  const [settingsDestination, setSettingsDestination] = useQueryState(
     settingsQueryParamName,
     settingsQueryParser,
   )
@@ -262,7 +262,7 @@ function AccessControlSession({
       ...analyticsContext,
       plan_state: showDowngrade ? 'lapsed' : 'sandbox',
     })
-    void setPricing('open')
+    if (pricing !== 'open') void setPricing('open')
     const gtag = (window as Window & { gtag?: GtagHandler }).gtag
     if (gtag) gtag('event', 'click_upgrade_btn', { loc: 'access-control-paywall' })
   }
@@ -324,7 +324,7 @@ function AccessControlSession({
     })
     editingRef.current = false
     setOpen(false)
-    void setSettingsDestination('ip-policies')
+    if (settingsDestination !== 'ip-policies') void setSettingsDestination('ip-policies')
   }
 
   const handlePolicyDialogOpenChange = (nextOpen: boolean, details: DialogChangeEventDetails) => {

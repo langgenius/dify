@@ -1,5 +1,5 @@
 import type { PanelProps } from '@/app/components/workflow/panel'
-import { lazy, memo, Suspense, useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import Panel from '@/app/components/workflow/panel'
 import { useStore } from '@/app/components/workflow/store/workflow'
 
@@ -64,4 +64,4 @@ const RagPipelinePanel = () => {
   return <Panel {...panelProps} />
 }
 
-export default memo(RagPipelinePanel)
+export default RagPipelinePanel

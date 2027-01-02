@@ -22,7 +22,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useCallback, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { reportRequestError } from '@/app/query-error-toast'
 import { useDocLink } from '@/context/i18n'
@@ -215,11 +215,11 @@ function AgentFilePreviewSession({
     : apiContext.workflow
       ? workflowDownloadQuery
       : agentDownloadQuery
-  const handleDownload = useCallback(() => {
+  const handleDownload = () => {
     void downloadAgentFile(apiContext, selectedPreviewFile).catch((error: unknown) =>
       reportRequestError(error),
     )
-  }, [apiContext, selectedPreviewFile])
+  }
 
   return (
     <AgentSkillDetailBody
@@ -296,18 +296,15 @@ function AgentFileItem({
   const { t: tCommon } = useTranslation(['common'])
   const readOnly = useAgentOrchestrateReadOnly()
   const isBuildNoteFile = file.id === BUILD_NOTE_FILE_ID
-  const handleRemove = useCallback(() => {
+  const handleRemove = () => {
     onRemove(file.id)
-  }, [file.id, onRemove])
-  const handleDownload = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      if (file.isMissing) return
+  }
+  const handleDownload = (event: MouseEvent<HTMLButtonElement>) => {
+    if (file.isMissing) return
 
-      event.stopPropagation()
-      void downloadAgentFile(apiContext, file).catch((error: unknown) => reportRequestError(error))
-    },
-    [apiContext, file],
-  )
+    event.stopPropagation()
+    void downloadAgentFile(apiContext, file).catch((error: unknown) => reportRequestError(error))
+  }
   const canRemoveFile = !readOnly && (!file.virtualContent || isBuildNoteFile)
 
   return (
@@ -459,85 +456,69 @@ export function AgentFiles() {
   const { mutate: deleteWorkflowAgentFile } = useMutation(
     consoleQuery.apps.byAppId.agent.config.files.byName.delete.mutationOptions(),
   )
-  const removeFile = useCallback(
-    (fileId: string) => {
-      if (fileId === BUILD_NOTE_FILE_ID) {
-        clearAgentConfigNote()
-        return
-      }
+  const removeFile = (fileId: string) => {
+    if (fileId === BUILD_NOTE_FILE_ID) {
+      clearAgentConfigNote()
+      return
+    }
 
-      const file = findAgentFileNode(files, fileId)
-      const configName = file?.configName ?? file?.name
+    const file = findAgentFileNode(files, fileId)
+    const configName = file?.configName ?? file?.name
 
-      if (!configName) return
+    if (!configName) return
 
-      const onSuccess = () => {
-        removeAgentFile(fileId)
-      }
-      if (apiContext.workflow) {
-        deleteWorkflowAgentFile(
-          {
-            params: {
-              app_id: apiContext.workflow.appId,
-              name: configName,
-            },
-            query: {
-              node_id: apiContext.workflow.nodeId,
-              draft_type: apiContext.draftType,
-              version_id: apiContext.versionId,
-            },
-          },
-          { onSuccess },
-        )
-        return
-      }
-
-      deleteAgentFile(
+    const onSuccess = () => {
+      removeAgentFile(fileId)
+    }
+    if (apiContext.workflow) {
+      deleteWorkflowAgentFile(
         {
           params: {
-            agent_id: apiContext.agentId,
+            app_id: apiContext.workflow.appId,
             name: configName,
           },
           query: {
+            node_id: apiContext.workflow.nodeId,
             draft_type: apiContext.draftType,
             version_id: apiContext.versionId,
           },
         },
         { onSuccess },
       )
-    },
-    [
-      apiContext,
-      clearAgentConfigNote,
-      deleteAgentFile,
-      deleteWorkflowAgentFile,
-      files,
-      removeAgentFile,
-    ],
-  )
-  const handleOpenUpload = useCallback(
-    (options?: AgentOrchestrateAddActionOptions) => {
-      promptAddCallbackRef.current = options?.onAdded
-      uploadDialog.open(null)
-    },
-    [uploadDialog],
-  )
+      return
+    }
+
+    deleteAgentFile(
+      {
+        params: {
+          agent_id: apiContext.agentId,
+          name: configName,
+        },
+        query: {
+          draft_type: apiContext.draftType,
+          version_id: apiContext.versionId,
+        },
+      },
+      { onSuccess },
+    )
+  }
+  const handleOpenUpload = (options?: AgentOrchestrateAddActionOptions) => {
+    promptAddCallbackRef.current = options?.onAdded
+    uploadDialog.open(null)
+  }
   useRegisterAgentOrchestrateAddAction('files', handleOpenUpload)
-  const handleUploaded = useCallback(
-    (uploadedFiles: AgentFileNode[]) => {
-      upsertAgentFiles(uploadedFiles)
-      uploadedFilesRef.current.push(...uploadedFiles)
-    },
-    [upsertAgentFiles],
-  )
-  const handleUploadOpenChange = useCallback((open: boolean) => {
+  const handleUploaded = (uploadedFiles: AgentFileNode[]) => {
+    upsertAgentFiles(uploadedFiles)
+    uploadedFilesRef.current.push(...uploadedFiles)
+  }
+  const handleUploadOpenChange = (open: boolean) => {
     if (!open) {
       if (uploadedFilesRef.current.length > 0)
         promptAddCallbackRef.current?.(uploadedFilesRef.current)
       promptAddCallbackRef.current = undefined
       uploadedFilesRef.current = []
     }
-  }, [])
+  }
 
   return (
     <>

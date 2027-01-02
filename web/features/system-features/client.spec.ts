@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { datasetPermissionFieldVisible, resourceAccessConfigAvailable } from './client'
 
 describe('system-features resource access selectors', () => {

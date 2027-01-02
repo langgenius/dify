@@ -1,7 +1,6 @@
 import type { ReactElement } from 'react'
 import type { WorkflowCanvasShortcutId } from '../shortcuts/definitions'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
-import { memo } from 'react'
 import { ShortcutKbd } from '../shortcuts/shortcut-kbd'
 
 type TipPopupProps = {
@@ -21,4 +20,4 @@ const TipPopup = ({ title, children, shortcut }: TipPopupProps) => {
   )
 }
 
-export default memo(TipPopup)
+export default TipPopup

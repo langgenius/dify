@@ -1,7 +1,6 @@
 import type { GlobalVariable } from '../../types'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValue } from 'jotai'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore } from '@/app/components/workflow/store/workflow'
@@ -97,4 +96,4 @@ const Panel = () => {
   )
 }
 
-export default memo(Panel)
+export default Panel

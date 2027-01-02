@@ -14,7 +14,10 @@ import { SpinnerIcon } from '@langgenius/dify-ui/spinner'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useTranslation } from 'react-i18next'
-import { CallAgentAvatar, ExternalCallAgentBadge } from './agent-presentation'
+import {
+  CallAgentAvatar,
+  ExternalCallAgentBadge,
+} from '@/app/components/base/chat/call-agent-identity'
 import { useCallAgentPresentation } from './use-agent-presentation'
 
 export function CallAgentRow({
@@ -60,7 +63,7 @@ export function CallAgentRow({
   const content = (
     <>
       <span className="flex min-w-0 flex-1 items-center gap-2 py-0.5 pe-1">
-        <CallAgentAvatar kind={target.kind} icon={icon} compact />
+        <CallAgentAvatar kind={target.kind} icon={icon} className="size-5 text-sm" />
         <span className="flex min-w-0 items-center gap-1">
           <span className="truncate system-sm-medium text-text-primary" title={name}>
             {name}

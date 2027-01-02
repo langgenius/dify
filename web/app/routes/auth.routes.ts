@@ -12,7 +12,6 @@ export const authRoutes: RouteObject = {
   },
   handle: {
     routeGroup: 'auth',
-    i18nPreload: 'namespaces',
     startup: { shell: 'auth' },
   } satisfies RouteHandle,
   children: [

@@ -1,5 +1,5 @@
 import { act, waitFor } from '@testing-library/react'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { useKnowledgeBatchUpload } from '../use-batch-upload'
 
 const getFeatures = vi.hoisted(() => vi.fn())

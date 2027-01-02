@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { buildChartOptions as buildOverviewOptions } from '@/app/components/app/overview/app-chart-utils'
 import { buildChartOptions as buildMonitoringOptions } from '@/features/agent-v2/agent-detail/monitoring/chart-utils'
 import { echarts } from '../echarts'

@@ -25,11 +25,6 @@ from tests.helpers.unit.knowledge_fs_core_fakes import RecordingCallable
 
 
 @dataclass(frozen=True)
-class _Db:
-    engine: Engine
-
-
-@dataclass(frozen=True)
 class _Redis:
     lock: RecordingCallable
 
@@ -75,7 +70,6 @@ class _UnusedEmbeddings(Embeddings):
 def environment(
     sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
 ) -> Generator[_Environment]:
-    monkeypatch.setattr(service, "db", _Db(engine=sqlite_engine))
     lock = threading.Lock()
 
     @contextmanager

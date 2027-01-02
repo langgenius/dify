@@ -1,6 +1,6 @@
 import type { CrawlOptions, CrawlResultItem } from '@/models/datasets'
 import { useQueryState } from 'nuqs'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   settingsQueryParamName,
@@ -239,4 +239,4 @@ const WaterCrawl = ({
     </div>
   )
 }
-export default memo(WaterCrawl)
+export default WaterCrawl

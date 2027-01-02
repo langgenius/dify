@@ -6,7 +6,7 @@ import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { act, screen } from '@testing-library/react'
 import { vi } from 'vite-plus/test'
 import { createStore, useStore } from 'zustand'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { useEmbeddedChatbot } from '../hooks'
 import EmbeddedChatbot from '../index'
 

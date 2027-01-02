@@ -96,6 +96,12 @@ export async function setup(
   },
 ) {
   await page.viewport(1100, 750)
+  onTestFinished(() => void vi.useRealTimers())
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: ['setTimeout', 'clearTimeout'],
+  })
+  const advanceDebounce = () => vi.advanceTimersByTimeAsync(300)
   const i18n = createInstance()
   await i18n.init({
     lng: 'en-US',
@@ -130,7 +136,15 @@ export async function setup(
   await trigger.click()
   const picker = page.getByRole('dialog', { name: 'Select an agent', exact: true })
   await expect.element(picker).toBeVisible()
-  return { picker, trigger, onSelect, onSelectExternal, onStartFromScratch, queryClient }
+  return {
+    picker,
+    trigger,
+    onSelect,
+    onSelectExternal,
+    onStartFromScratch,
+    queryClient,
+    advanceDebounce,
+  }
 }
 
 beforeEach(() => {

@@ -3,10 +3,8 @@ import { act, waitFor } from '@testing-library/react'
 import { toast } from '@/app/notifications'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
-import {
-  createConsoleQueryClient,
-  renderHookWithConsoleQuery as renderHook,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import {
   ConfigurationMethodEnum,

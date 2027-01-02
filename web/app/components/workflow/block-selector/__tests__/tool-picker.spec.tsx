@@ -16,10 +16,8 @@ import { CollectionType } from '@/app/components/tools/types'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithQueryWithoutRouter } from '@/test/console/render'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createRouterTestRenderer } from '@/test/navigation'
 import ToolPicker, { ToolPickerContent } from '../tool-picker'

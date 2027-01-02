@@ -30,7 +30,7 @@ import { Separator } from '@langgenius/dify-ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import { userProfileQueryOptions } from '@/features/account-profile/client'
@@ -301,13 +301,10 @@ function CommentThreadSession({
   const lastScrollTopRef = useRef(0)
   // This session's own reply box; the shared ref also lets the popup focus it on open.
   const ownReplyInputRef = useRef<HTMLTextAreaElement | null>(null)
-  const attachReplyInput = useCallback(
-    (textarea: HTMLTextAreaElement | null) => {
-      ownReplyInputRef.current = textarea
-      replyInputRef.current = textarea
-    },
-    [replyInputRef],
-  )
+  const attachReplyInput = (textarea: HTMLTextAreaElement | null) => {
+    ownReplyInputRef.current = textarea
+    replyInputRef.current = textarea
+  }
   const focusReply = () => ownReplyInputRef.current?.focus()
 
   const appId = useAtomValue(editorAppIdAtom)
@@ -317,10 +314,7 @@ function CommentThreadSession({
       select: (response) => response.users,
     }),
   )
-  const mentionNames = useMemo(
-    () => (mentionUsers ?? []).map((user) => user.name ?? ''),
-    [mentionUsers],
-  )
+  const mentionNames = (mentionUsers ?? []).map((user) => user.name ?? '')
 
   const replies = comment.replies || []
   // A send from here, new or sent again, is one this list has not seen sending before; a

@@ -18,7 +18,7 @@ import {
 } from '@dify/contracts/api/console/apps/zod.gen'
 import { clone } from 'es-toolkit/object'
 import { produce } from 'immer'
-import { toast } from '@/app/components/app/configuration/toast'
+import { toast } from '@/app/notifications'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
 import { PromptMode } from '@/models/debug'
 import { AgentStrategy, ModelModeType } from '@/types/app'

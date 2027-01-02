@@ -1,4 +1,3 @@
-import type { BackgroundTask } from '../models'
 import { atom } from 'jotai'
 import { selectAtom } from 'jotai/utils'
 import { taskCanCancel, taskCanRetry } from '../model'
@@ -109,16 +108,14 @@ export const taskDrawerActionFactsAtom = atom((get) => {
   }
 })
 
-export const createTaskDrawerRowLabelsAtom = (task: BackgroundTask) => {
+export const createTaskDrawerRowLabelsAtom = (
+  documentId: string | undefined,
+  sourceId: string | undefined,
+) => {
   const labelsAtom = atom((get) => ({
-    documentTitle:
-      task.documentTitle ??
-      (task.documentId ? get(documentsByIdAtom).get(task.documentId)?.title : undefined),
-    documentTitlePending: Boolean(
-      task.documentId && !task.documentTitle && get(taskDrawerDocumentsPendingAtom),
-    ),
-    sourceTitle:
-      task.sourceTitle ?? (task.sourceId ? get(sourceNamesAtom).get(task.sourceId) : undefined),
+    documentTitle: documentId ? get(documentsByIdAtom).get(documentId)?.title : undefined,
+    documentTitlePending: Boolean(documentId && get(taskDrawerDocumentsPendingAtom)),
+    sourceTitle: sourceId ? get(sourceNamesAtom).get(sourceId) : undefined,
   }))
   return selectAtom(
     labelsAtom,

@@ -307,9 +307,10 @@ it('hides Cloud plan entitlements outside Cloud', async () => {
 })
 
 it('shows a dismissible limit dialog when the workspace receives a zero event quota', async () => {
-  const key = 'trigger-events-limit-dismissed-workspace-zero-quota-professional-0-none'
+  const key = 'trigger-events-limit-dismissed'
   const previous = localStorage.getItem(key)
   localStorage.removeItem(key)
+  window.dispatchEvent(new StorageEvent('storage', { key: null, storageArea: localStorage }))
   try {
     const user = userEvent.setup()
     const { queryClient, wrapper } = createConsoleQueryWrapper({
@@ -340,8 +341,12 @@ it('shows a dismissible limit dialog when the workspace receives a zero event qu
       within(dialog).getByRole('button', { name: 'billing.triggerLimitModal.dismiss' }),
     )
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({
+      'workspace-zero-quota': 'professional-0-none',
+    })
   } finally {
     if (previous === null) localStorage.removeItem(key)
     else localStorage.setItem(key, previous)
+    window.dispatchEvent(new StorageEvent('storage', { key: null, storageArea: localStorage }))
   }
 })

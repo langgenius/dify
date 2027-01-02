@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { KnowledgeFsUploadProgress } from '../knowledge-fs-upload'
 import { ORPCError } from '@orpc/client'
 import {

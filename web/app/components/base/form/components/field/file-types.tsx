@@ -1,6 +1,5 @@
 import type { LabelProps } from '../label'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback } from 'react'
 import FileTypeItem from '@/app/components/workflow/nodes/_base/components/file-type-item'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { useFieldContext } from '../../form-context'
@@ -20,36 +19,30 @@ type FileTypesFieldProps = {
 const FileTypesField = ({ label, labelOptions, className }: FileTypesFieldProps) => {
   const field = useFieldContext<FieldValue>()
 
-  const handleSupportFileTypeChange = useCallback(
-    (type: SupportUploadFileTypes) => {
-      let newAllowFileTypes = [...field.state.value.allowedFileTypes]
-      if (type === SupportUploadFileTypes.custom) {
-        if (!newAllowFileTypes.includes(SupportUploadFileTypes.custom))
-          newAllowFileTypes = [SupportUploadFileTypes.custom]
-        else newAllowFileTypes = newAllowFileTypes.filter((v) => v !== type)
-      } else {
-        newAllowFileTypes = newAllowFileTypes.filter((v) => v !== SupportUploadFileTypes.custom)
-        if (newAllowFileTypes.includes(type))
-          newAllowFileTypes = newAllowFileTypes.filter((v) => v !== type)
-        else newAllowFileTypes.push(type)
-      }
-      field.handleChange({
-        ...field.state.value,
-        allowedFileTypes: newAllowFileTypes,
-      })
-    },
-    [field],
-  )
+  const handleSupportFileTypeChange = (type: SupportUploadFileTypes) => {
+    let newAllowFileTypes = [...field.state.value.allowedFileTypes]
+    if (type === SupportUploadFileTypes.custom) {
+      if (!newAllowFileTypes.includes(SupportUploadFileTypes.custom))
+        newAllowFileTypes = [SupportUploadFileTypes.custom]
+      else newAllowFileTypes = newAllowFileTypes.filter((v) => v !== type)
+    } else {
+      newAllowFileTypes = newAllowFileTypes.filter((v) => v !== SupportUploadFileTypes.custom)
+      if (newAllowFileTypes.includes(type))
+        newAllowFileTypes = newAllowFileTypes.filter((v) => v !== type)
+      else newAllowFileTypes.push(type)
+    }
+    field.handleChange({
+      ...field.state.value,
+      allowedFileTypes: newAllowFileTypes,
+    })
+  }
 
-  const handleCustomFileTypesChange = useCallback(
-    (customFileTypes: string[]) => {
-      field.handleChange({
-        ...field.state.value,
-        allowedFileExtensions: customFileTypes,
-      })
-    },
-    [field],
-  )
+  const handleCustomFileTypesChange = (customFileTypes: string[]) => {
+    field.handleChange({
+      ...field.state.value,
+      allowedFileExtensions: customFileTypes,
+    })
+  }
 
   return (
     <div className={cn('flex flex-col gap-y-0.5', className)}>

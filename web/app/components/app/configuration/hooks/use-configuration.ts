@@ -45,10 +45,13 @@ import useAdvancedPromptConfig from './use-advanced-prompt-config'
 
 export const useConfiguration = (): ConfigurationViewModel => {
   const { t } = useTranslation(['appDebug', 'common', 'modelProvider'])
-  const [_settingsDestination, setSettingsDestination] = useQueryState(
+  const [settingsDestination, setSettingsDestination] = useQueryState(
     settingsQueryParamName,
     settingsQueryParser,
   )
+  const openAccountSettings = () => {
+    if (settingsDestination !== 'provider') void setSettingsDestination('provider')
+  }
   const {
     appACLCapabilities,
     appId,
@@ -114,12 +117,12 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const hasSetContextVar = !!contextVar
   const [isShowSelectDataSet, setIsShowSelectDataSet] = useState(false)
   const showSelectDataSet = useCallback(() => setIsShowSelectDataSet(true), [])
-  const hideSelectDataSet = useCallback(() => setIsShowSelectDataSet(false), [])
+  const hideSelectDataSet = () => setIsShowSelectDataSet(false)
   const selectedIds = dataSets.map((item) => item.id)
   const [rerankSettingModalOpen, setRerankSettingModalOpen] = useState(false)
   const [isShowHistoryModal, setIsShowHistoryModal] = useState(false)
   const showHistoryModal = useCallback(() => setIsShowHistoryModal(true), [])
-  const hideHistoryModal = useCallback(() => setIsShowHistoryModal(false), [])
+  const hideHistoryModal = () => setIsShowHistoryModal(false)
   const [showUseGPT4Confirm, setShowUseGPT4Confirm] = useState(false)
 
   const { currentModel: currentRerankModel, currentProvider: currentRerankProvider } =
@@ -146,9 +149,9 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const isAdvancedMode = promptMode === PromptMode.advanced
   const [canReturnToSimpleMode, setCanReturnToSimpleMode] = useState(true)
 
-  const handleUserChangedPrompt = useCallback(() => {
+  const handleUserChangedPrompt = () => {
     setCanReturnToSimpleMode(false)
-  }, [])
+  }
   const handleOpenFeatures = useCallback(() => {
     setShowAppConfigureFeaturesModal(true)
   }, [])
@@ -246,28 +249,19 @@ export const useConfiguration = (): ConfigurationViewModel => {
   const isShowAudioConfig = !!currModel?.features?.includes(ModelFeatureEnum.audio)
   const isAllowVideoUpload = !!currModel?.features?.includes(ModelFeatureEnum.video)
 
-  const featuresData = useMemo(
-    () => buildConfigurationFeaturesData(modelConfig, fileUploadConfigResponse),
-    [fileUploadConfigResponse, modelConfig],
-  )
+  const featuresData = buildConfigurationFeaturesData(modelConfig, fileUploadConfigResponse)
 
-  const handleFeaturesChange = useCallback<OnFeaturesChange>(
-    (features) => {
-      setShowAppConfigureFeaturesModal(true)
-      if (features) formattingChangedDispatcher()
-    },
-    [formattingChangedDispatcher, setShowAppConfigureFeaturesModal],
-  )
-  const handleAddPromptVariable = useCallback(
-    (variables: PromptVariable[]) => {
-      setModelConfig(
-        produce(modelConfig, (draft: ModelConfig) => {
-          draft.configs.prompt_variables = [...draft.configs.prompt_variables, ...variables]
-        }),
-      )
-    },
-    [modelConfig, setModelConfig],
-  )
+  const handleFeaturesChange: OnFeaturesChange = (features) => {
+    setShowAppConfigureFeaturesModal(true)
+    if (features) formattingChangedDispatcher()
+  }
+  const handleAddPromptVariable = (variables: PromptVariable[]) => {
+    setModelConfig(
+      produce(modelConfig, (draft: ModelConfig) => {
+        draft.configs.prompt_variables = [...draft.configs.prompt_variables, ...variables]
+      }),
+    )
+  }
 
   useConfigurationLoader({
     appId,
@@ -344,16 +338,13 @@ export const useConfiguration = (): ConfigurationViewModel => {
     modelConfig,
   })
 
-  const onAgentSettingChange = useCallback(
-    (config: ModelConfig['agentConfig']) => {
-      setModelConfig(
-        produce(modelConfig, (draft: ModelConfig) => {
-          draft.agentConfig = config
-        }),
-      )
-    },
-    [modelConfig, setModelConfig],
-  )
+  const onAgentSettingChange = (config: ModelConfig['agentConfig']) => {
+    setModelConfig(
+      produce(modelConfig, (draft: ModelConfig) => {
+        draft.agentConfig = config
+      }),
+    )
+  }
 
   const isOpenAI = modelConfig.provider === 'langgenius/openai/openai'
   const contextValue = useMemo(
@@ -470,14 +461,14 @@ export const useConfiguration = (): ConfigurationViewModel => {
     onCloseSelectDataSet: hideSelectDataSet,
     onCompletionParamsChange: setCompletionParams,
     onConfirmUseGPT4: () => {
-      setSettingsDestination('provider')
+      openAccountSettings()
       setShowUseGPT4Confirm(false)
     },
     onEnableMultipleModelDebug: enableMultipleModelDebug,
     onFeaturesChange: handleFeaturesChange,
     onModelChange: setModel,
     onMultipleModelConfigsChange: handleMultipleModelConfigsChange,
-    onOpenAccountSettings: () => setSettingsDestination('provider'),
+    onOpenAccountSettings: openAccountSettings,
     onSaveHistory: (data) => {
       setConversationHistoriesRole(data)
       hideHistoryModal()

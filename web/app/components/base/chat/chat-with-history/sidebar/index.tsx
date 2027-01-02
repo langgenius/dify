@@ -14,7 +14,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { DifyLogo } from '@/app/components/base/logo/dify-logo'
@@ -65,34 +65,28 @@ const Sidebar = ({ isPanel, toggleButtonRef }: Props) => {
   const [showConfirm, setShowConfirm] = useState<ConversationItem | null>(null)
   const [showRename, setShowRename] = useState<ConversationItem | null>(null)
 
-  const handleOperate = useCallback(
-    (type: string, item: ConversationItem) => {
-      if (type === 'pin') handlePinConversation(item.id)
+  const handleOperate = (type: string, item: ConversationItem) => {
+    if (type === 'pin') handlePinConversation(item.id)
 
-      if (type === 'unpin') handleUnpinConversation(item.id)
+    if (type === 'unpin') handleUnpinConversation(item.id)
 
-      if (type === 'delete') setShowConfirm(item)
+    if (type === 'delete') setShowConfirm(item)
 
-      if (type === 'rename') setShowRename(item)
-    },
-    [handlePinConversation, handleUnpinConversation],
-  )
-  const handleCancelConfirm = useCallback(() => {
+    if (type === 'rename') setShowRename(item)
+  }
+  const handleCancelConfirm = () => {
     setShowConfirm(null)
-  }, [])
-  const handleDelete = useCallback(() => {
+  }
+  const handleDelete = () => {
     if (showConfirm) handleDeleteConversation(showConfirm.id, { onSuccess: handleCancelConfirm })
-  }, [showConfirm, handleDeleteConversation, handleCancelConfirm])
-  const handleCancelRename = useCallback(() => {
+  }
+  const handleCancelRename = () => {
     setShowRename(null)
-  }, [])
-  const handleRename = useCallback(
-    (newName: string) => {
-      if (showRename)
-        handleRenameConversation(showRename.id, newName, { onSuccess: handleCancelRename })
-    },
-    [showRename, handleRenameConversation, handleCancelRename],
-  )
+  }
+  const handleRename = (newName: string) => {
+    if (showRename)
+      handleRenameConversation(showRename.id, newName, { onSuccess: handleCancelRename })
+  }
   const pinnedTitle = t(($) => $['chat.pinnedTitle'], { ns: 'share' })
   const deleteConversationContent = t(($) => $['chat.deleteConversation.content'], { ns: 'share' })
 

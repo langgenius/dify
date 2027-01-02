@@ -16,20 +16,52 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useBlocker } from 'react-router'
 
+export function AgentDraftDiscardDialog({
+  hasDraftConflict,
+  discardAndClose,
+  onStay,
+}: {
+  hasDraftConflict: boolean
+  discardAndClose?: () => void
+  onStay?: () => void
+}) {
+  const { t } = useTranslation(['permission'])
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      (hasDraftConflict || !!discardAndClose) && currentLocation.pathname !== nextLocation.pathname,
+  )
+  const onLeave = blocker.proceed ?? discardAndClose
+
+  return (
+    <AlertDialog
+      open={!!onLeave}
+      onOpenChange={(open) => {
+        if (open) return
+        blocker.reset?.()
+        onStay?.()
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t(($) => $['discard.title'])}</AlertDialogTitle>
+          <AlertDialogDescription>{t(($) => $['discard.description'])}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancelButton>{t(($) => $['discard.keepEditing'])}</AlertDialogCancelButton>
+          <AlertDialogConfirmButton onClick={onLeave}>
+            {t(($) => $['discard.confirm'])}
+          </AlertDialogConfirmButton>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
 export function AgentDraftConflict({ onReload }: { onReload: () => Promise<boolean> }) {
   const { t } = useTranslation(['workflow', 'permission', 'requestErrors'])
-  const [reloadOpen, setReloadOpen] = useState(false)
   const [reloadStatus, setReloadStatus] = useState<'idle' | 'pending' | 'failed'>('idle')
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) => currentLocation.pathname !== nextLocation.pathname,
-  )
-  const leaving = blocker.state === 'blocked'
   const pending = reloadStatus === 'pending'
   const confirm = async () => {
-    if (leaving) {
-      blocker.proceed()
-      return
-    }
     setReloadStatus('pending')
     // Success starts a fresh editor session. Keep the local draft visible on failure.
     if (!(await onReload())) setReloadStatus('failed')
@@ -37,12 +69,9 @@ export function AgentDraftConflict({ onReload }: { onReload: () => Promise<boole
 
   return (
     <AlertDialog
-      open={leaving || reloadOpen}
       onOpenChange={(open, details) => {
         if (pending) return details.cancel()
-        if (!open && leaving) blocker.reset()
-        setReloadOpen(open)
-        setReloadStatus('idle')
+        if (open) setReloadStatus('idle')
       }}
     >
       <Alert type="error">
@@ -58,15 +87,9 @@ export function AgentDraftConflict({ onReload }: { onReload: () => Promise<boole
       </Alert>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>
-            {leaving
-              ? t(($) => $['discard.title'], { ns: 'permission' })
-              : t(($) => $['draftConflict.title'])}
-          </AlertDialogTitle>
+          <AlertDialogTitle>{t(($) => $['draftConflict.title'])}</AlertDialogTitle>
           <AlertDialogDescription>
-            {leaving
-              ? t(($) => $['discard.description'], { ns: 'permission' })
-              : t(($) => $['draftConflict.description'])}
+            {t(($) => $['draftConflict.description'])}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {reloadStatus === 'failed' && (
@@ -81,9 +104,7 @@ export function AgentDraftConflict({ onReload }: { onReload: () => Promise<boole
             {t(($) => $['discard.keepEditing'], { ns: 'permission' })}
           </AlertDialogCancelButton>
           <AlertDialogConfirmButton loading={pending} onClick={() => void confirm()}>
-            {leaving
-              ? t(($) => $['discard.confirm'], { ns: 'permission' })
-              : t(($) => $['draftConflict.confirmReload'])}
+            {t(($) => $['draftConflict.confirmReload'])}
           </AlertDialogConfirmButton>
         </AlertDialogFooter>
       </AlertDialogContent>

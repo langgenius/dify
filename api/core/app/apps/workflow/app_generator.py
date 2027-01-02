@@ -43,7 +43,7 @@ from core.app.file_access import (
     grant_upload_file_access,
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.db.session_factory import session_factory
+from core.db.session_factory import session_factory, sessionmaker_for
 from core.helper.trace_id_helper import (
     extract_external_trace_id_from_args,
     extract_parent_trace_context_from_args,
@@ -630,7 +630,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         # Create repositories
         #
         # Create session factory
-        session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_factory = sessionmaker_for(session)
         # Create workflow execution(aka workflow run) repository
         workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
             session_factory=session_factory,
@@ -736,7 +736,7 @@ class WorkflowAppGenerator(BaseAppGenerator):
         # Create repositories
         #
         # Create session factory
-        session_factory = sessionmaker(bind=db.engine, expire_on_commit=False)
+        session_factory = sessionmaker_for(session)
         # Create workflow execution(aka workflow run) repository
         workflow_execution_repository = WorkflowRepositoryFactory.create_workflow_execution_repository(
             session_factory=session_factory,

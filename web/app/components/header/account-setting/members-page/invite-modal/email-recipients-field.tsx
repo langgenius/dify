@@ -31,7 +31,7 @@ export function EmailRecipientsField({
   const { t } = useTranslation(['common', 'workspaceMembers'])
   const internalInputRef = useRef<HTMLInputElement>(null)
   const chipButtonRef = useRef<Array<HTMLButtonElement | null>>([])
-  const selectDraftOnRenderRef = useRef(false)
+  const draftToSelectRef = useRef<string | null>(null)
   const [draftTouched, setDraftTouched] = useState(false)
   const hasInvalidRecipient = recipients.some(({ isValid }) => !isValid)
   const draftRecipients = mergeEmailRecipients([], draft)
@@ -66,19 +66,16 @@ export function EmailRecipientsField({
     onChange?.()
   }
 
-  const focusInput = (select = false) => {
+  const focusInput = () => {
     internalInputRef.current?.focus()
-    if (select) {
-      selectDraftOnRenderRef.current = true
-      internalInputRef.current?.select()
-    }
   }
 
   useEffect(() => {
-    if (!selectDraftOnRenderRef.current) return
+    const draftToSelect = draftToSelectRef.current
+    draftToSelectRef.current = null
+    if (draftToSelect !== draft) return
 
     internalInputRef.current?.select()
-    selectDraftOnRenderRef.current = false
   }, [draft])
 
   const removeRecipient = (index: number, focus: 'input' | 'neighbor') => {
@@ -104,7 +101,9 @@ export function EmailRecipientsField({
     updateRecipients(recipients.filter((_, recipientIndex) => recipientIndex !== index))
     updateDraft(recipient.value)
     setDraftTouched(false)
-    focusInput(true)
+    draftToSelectRef.current = recipient.value
+    focusInput()
+    internalInputRef.current?.select()
   }
 
   const commitDraft = () => {

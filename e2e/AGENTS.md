@@ -36,7 +36,7 @@ When validation is CI-only, do not start local browsers, services, seed, builds,
 
 The runner reuses `web/dist/server/index.mjs` when present. Set `E2E_FORCE_WEB_BUILD=1` to force a frontend rebuild. Use `E2E_BROWSER=webkit` for focused cross-browser runs and `E2E_SLOW_MO=500` with a headed command for local action debugging.
 
-Core CI runs add `--download-web-build` before the Cucumber `--` separator. The runner downloads the current workflow's shared Web artifact while starting middleware and backend services, then joins before starting the frontend. This mode requires GitHub Actions run metadata, `GH_TOKEN` with Actions read access, and the `gh` CLI; ordinary local runs do not use it.
+Core CI builds the shared Web artifact in `core-build` and downloads/extracts it into `web/` via `actions/download-artifact` before running `e2e:full`.
 
 ## Runtime Ownership
 

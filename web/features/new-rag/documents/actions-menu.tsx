@@ -12,7 +12,7 @@ import {
 import { Input } from '@langgenius/dify-ui/input'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useAtomValueRawSync } from 'jotai'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   documentCanDownload,
@@ -34,12 +34,12 @@ import { createDocumentRowActionFactsAtom, createDocumentRowCanEditAtom } from '
 import { documentCanDownloadAtom } from './state/runtime'
 
 function useDocumentActionFacts(documentId: string) {
-  const factsAtom = useMemo(() => createDocumentRowActionFactsAtom(documentId), [documentId])
+  const [factsAtom] = useState(() => createDocumentRowActionFactsAtom(documentId))
   return useAtomValueRawSync(factsAtom)
 }
 
 function useDocumentCanEdit(documentId: string) {
-  const canEditAtom = useMemo(() => createDocumentRowCanEditAtom(documentId), [documentId])
+  const [canEditAtom] = useState(() => createDocumentRowCanEditAtom(documentId))
   return useAtomValueRawSync(canEditAtom)
 }
 

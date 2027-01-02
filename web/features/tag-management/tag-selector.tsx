@@ -16,7 +16,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { workspacePermissionKeysAtom } from '@/context/permission-state'
@@ -127,7 +127,7 @@ export const TagSelector = ({
     subscribed: open || type !== 'agent',
   })
 
-  const selectedTagIds = useMemo(() => value.map((tag) => tag.id), [value])
+  const selectedTagIds = value.map((tag) => tag.id)
   const tagNames = useMemo(() => {
     if (type === 'agent') return value.map((tag) => tag.name)
     if (!value.length) return []
@@ -194,13 +194,10 @@ export const TagSelector = ({
     value,
   ])
   const isTagCatalogEmpty = closingPopup?.isTagCatalogEmpty ?? (hasLoadedTags && items.length === 0)
-  const tagItemById = useMemo(() => new Map(items.map((tag) => [tag.id, tag])), [items])
-  const selectItems = useMemo(
-    () => items.map((tag) => ({ value: tag.id, label: tag.name })),
-    [items],
-  )
+  const tagItemById = new Map(items.map((tag) => [tag.id, tag]))
+  const selectItems = items.map((tag) => ({ value: tag.id, label: tag.name }))
 
-  const applyTagBindings = useCallback(async () => {
+  const applyTagBindings = async () => {
     const creation = agentTagCreationRef.current
     const createdId = creation && (await creation.result)
     // The POST can resolve before React commits the updated draft. A committed draft may
@@ -243,18 +240,7 @@ export const TagSelector = ({
         { id: toastId },
       )
     }
-  }, [
-    createdAgentTags,
-    draftTagIds,
-    onApplyTags,
-    onTagsChange,
-    queryClient,
-    saveBindings,
-    selectedTagIds,
-    t,
-    targetId,
-    type,
-  ])
+  }
 
   const closeAndApply = () => {
     if (!open) return
@@ -265,57 +251,51 @@ export const TagSelector = ({
   }
   const isSavingAgentTags = type === 'agent' && !open && (isCreatingTag || isApplyingBindings)
 
-  const createNewTag = useCallback(
-    (name: string) => {
-      if (!canManageTags || !name || isCreatingTag || agentTagCreationRef.current?.pending) return
+  const createNewTag = (name: string) => {
+    if (!canManageTags || !name || isCreatingTag || agentTagCreationRef.current?.pending) return
 
-      const creation = createTag({ body: { name, type } }).then(
-        (tag) => {
-          if (type === 'agent') {
-            setCreatedAgentTags((tags) => [...tags, tag])
-            setDraftTagIds((ids) => [...ids, tag.id])
-          }
-          toast.success(t(($) => $['tag.created'], { ns: 'common' }))
-          setInputValue('')
-          return tag.id
-        },
-        (error: unknown) => {
-          toast.error(
-            getTagNameValidationMessage(error, t, 'create') ??
-              getErrorMessage(error) ??
-              t(($) => $['tag.failed']),
-          )
-          return undefined
-        },
-      )
-      if (type === 'agent') {
-        const operation = { result: creation, pending: true }
-        agentTagCreationRef.current = operation
-        void creation.then(() => {
-          operation.pending = false
-        })
-      }
-    },
-    [canManageTags, createTag, isCreatingTag, t, type],
-  )
-
-  const handleValueChange = useCallback(
-    (nextTagIds: string[], eventDetails: SelectChangeEventDetails) => {
-      const createOptionId = nextTagIds.find((tagId) => {
-        const tag = tagItemById.get(tagId)
-        return tag ? isCreateTagOption(tag) : false
+    const creation = createTag({ body: { name, type } }).then(
+      (tag) => {
+        if (type === 'agent') {
+          setCreatedAgentTags((tags) => [...tags, tag])
+          setDraftTagIds((ids) => [...ids, tag.id])
+        }
+        toast.success(t(($) => $['tag.created'], { ns: 'common' }))
+        setInputValue('')
+        return tag.id
+      },
+      (error: unknown) => {
+        toast.error(
+          getTagNameValidationMessage(error, t, 'create') ??
+            getErrorMessage(error) ??
+            t(($) => $['tag.failed']),
+        )
+        return undefined
+      },
+    )
+    if (type === 'agent') {
+      const operation = { result: creation, pending: true }
+      agentTagCreationRef.current = operation
+      void creation.then(() => {
+        operation.pending = false
       })
-      const createOption = createOptionId ? tagItemById.get(createOptionId) : undefined
-      if (createOption && isCreateTagOption(createOption)) {
-        eventDetails.cancel()
-        createNewTag(createOption.name)
-        return
-      }
+    }
+  }
 
-      setDraftTagIds(nextTagIds)
-    },
-    [createNewTag, tagItemById],
-  )
+  const handleValueChange = (nextTagIds: string[], eventDetails: SelectChangeEventDetails) => {
+    const createOptionId = nextTagIds.find((tagId) => {
+      const tag = tagItemById.get(tagId)
+      return tag ? isCreateTagOption(tag) : false
+    })
+    const createOption = createOptionId ? tagItemById.get(createOptionId) : undefined
+    if (createOption && isCreateTagOption(createOption)) {
+      eventDetails.cancel()
+      createNewTag(createOption.name)
+      return
+    }
+
+    setDraftTagIds(nextTagIds)
+  }
 
   return (
     <SelectFilterProvider

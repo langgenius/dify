@@ -3,7 +3,6 @@ import type { ModelAndParameter } from '../types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { useQuery } from '@tanstack/react-query'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ModelStatusEnum,
@@ -134,4 +133,4 @@ const DebugItem = ({ modelAndParameter, className, style }: DebugItemProps) => {
   )
 }
 
-export default memo(DebugItem)
+export default DebugItem

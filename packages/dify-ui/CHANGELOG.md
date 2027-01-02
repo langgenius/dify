@@ -1,5 +1,12 @@
 # @langgenius/dify-ui
 
+## 0.5.1
+
+- Added `TextLink` (`@langgenius/dify-ui/text-link`), a styled navigation link with `underline` modes (`always` for prose and `hover` for standalone links), `render` router composition, `rel` hardening, new-tab screen-reader hints and an external arrow.
+- Added `CSPProvider` (`@langgenius/dify-ui/csp-provider`) to pass a CSP `nonce` to Base UI inline `<style>` and `<script>` tags, or disable inline `<style>` elements.
+- Kept `MenuContent` at least as wide as its trigger so menus no longer shrink narrower than the button that opened them.
+- Updated the packaged docs under `docs/` with `TextLink` and `CSPProvider` pages, updated `Infotip`, `Popover` and `PreviewCard` link examples, revised `Skeleton` guidance and removed the `SpinnerIcon` inside `IconButton` example.
+
 ## 0.5.0
 
 - **Breaking**: `DialogContent` and `AlertDialogContent` no longer take `backdropProps`. Compose `DialogPortal`, `DialogBackdrop` and `DialogPopup` for a custom backdrop.

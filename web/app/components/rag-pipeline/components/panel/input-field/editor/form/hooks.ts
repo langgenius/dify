@@ -242,185 +242,183 @@ export const useHiddenConfigurations = (props: { options: string[] | undefined }
     return []
   }, [options, t])
 
-  const hiddenConfigurations = useMemo((): InputFieldConfiguration[] => {
-    return [
-      {
-        type: InputFieldType.textInput,
-        label: t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' }),
-        variable: 'default',
-        placeholder: t(($) => $['variableConfig.defaultValuePlaceholder'], { ns: 'appDebug' }),
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.textInput,
-          },
-        ],
-        showOptional: true,
-      },
-      {
-        type: InputFieldType.textInput,
-        label: t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' }),
-        variable: 'default',
-        placeholder: t(($) => $['variableConfig.defaultValuePlaceholder'], { ns: 'appDebug' }),
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.paragraph,
-          },
-        ],
-        showOptional: true,
-      },
-      {
-        type: InputFieldType.numberInput,
-        label: t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' }),
-        variable: 'default',
-        placeholder: t(($) => $['variableConfig.defaultValuePlaceholder'], { ns: 'appDebug' }),
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.number,
-          },
-        ],
-        showOptional: true,
-      },
-      {
-        type: InputFieldType.select,
-        label: t(($) => $['variableConfig.startSelectedOption'], { ns: 'appDebug' }),
-        variable: 'default',
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.select,
-          },
-        ],
-        showOptional: true,
-        options: defaultSelectOptions,
-      },
-      {
-        type: InputFieldType.checkbox,
-        label: t(($) => $['variableConfig.startChecked'], { ns: 'appDebug' }),
-        variable: 'default',
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.checkbox,
-          },
-        ],
-      },
-      {
-        type: InputFieldType.textInput,
-        label: t(($) => $['variableConfig.placeholder'], { ns: 'appDebug' }),
-        variable: 'placeholder',
-        placeholder: t(($) => $['variableConfig.placeholderPlaceholder'], { ns: 'appDebug' }),
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.textInput,
-          },
-        ],
-        showOptional: true,
-      },
-      {
-        type: InputFieldType.textInput,
-        label: t(($) => $['variableConfig.placeholder'], { ns: 'appDebug' }),
-        variable: 'placeholder',
-        placeholder: t(($) => $['variableConfig.placeholderPlaceholder'], { ns: 'appDebug' }),
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.paragraph,
-          },
-        ],
-        showOptional: true,
-      },
-      {
-        type: InputFieldType.textInput,
-        label: t(($) => $['variableConfig.unit'], { ns: 'appDebug' }),
-        variable: 'unit',
-        placeholder: t(($) => $['variableConfig.unitPlaceholder'], { ns: 'appDebug' }),
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.number,
-          },
-        ],
-        showOptional: true,
-      },
-      {
-        type: InputFieldType.textInput,
-        label: t(($) => $['variableConfig.placeholder'], { ns: 'appDebug' }),
-        variable: 'placeholder',
-        placeholder: t(($) => $['variableConfig.placeholderPlaceholder'], { ns: 'appDebug' }),
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.number,
-          },
-        ],
-        showOptional: true,
-      },
-      {
-        type: InputFieldType.uploadMethod,
-        label: t(($) => $['variableConfig.uploadFileTypes'], { ns: 'appDebug' }),
-        variable: 'allowedFileUploadMethods',
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.singleFile,
-          },
-        ],
-      },
-      {
-        type: InputFieldType.uploadMethod,
-        label: t(($) => $['variableConfig.uploadFileTypes'], { ns: 'appDebug' }),
-        variable: 'allowedFileUploadMethods',
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.multiFiles,
-          },
-        ],
-      },
-      {
-        type: InputFieldType.numberSlider,
-        label: t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' }),
-        variable: 'maxLength',
-        required: false,
-        showConditions: [
-          {
-            variable: 'type',
-            value: PipelineInputVarType.multiFiles,
-          },
-        ],
-        description: t(($) => $['variableConfig.maxNumberTip'], {
-          ns: 'appDebug',
-          imgLimit: formatFileSize(imgSizeLimit),
-          docLimit: formatFileSize(docSizeLimit),
-          audioLimit: formatFileSize(audioSizeLimit),
-          videoLimit: formatFileSize(videoSizeLimit),
-        }),
-      },
-      {
-        type: InputFieldType.textInput,
-        label: t(($) => $['variableConfig.tooltips'], { ns: 'appDebug' }),
-        variable: 'tooltips',
-        required: false,
-        showConditions: [],
-        showOptional: true,
-      },
-    ]
-  }, [defaultSelectOptions, imgSizeLimit, docSizeLimit, audioSizeLimit, videoSizeLimit, t])
+  const hiddenConfigurations: InputFieldConfiguration[] = [
+    {
+      type: InputFieldType.textInput,
+      label: t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' }),
+      variable: 'default',
+      placeholder: t(($) => $['variableConfig.defaultValuePlaceholder'], { ns: 'appDebug' }),
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.textInput,
+        },
+      ],
+      showOptional: true,
+    },
+    {
+      type: InputFieldType.textInput,
+      label: t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' }),
+      variable: 'default',
+      placeholder: t(($) => $['variableConfig.defaultValuePlaceholder'], { ns: 'appDebug' }),
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.paragraph,
+        },
+      ],
+      showOptional: true,
+    },
+    {
+      type: InputFieldType.numberInput,
+      label: t(($) => $['variableConfig.defaultValue'], { ns: 'appDebug' }),
+      variable: 'default',
+      placeholder: t(($) => $['variableConfig.defaultValuePlaceholder'], { ns: 'appDebug' }),
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.number,
+        },
+      ],
+      showOptional: true,
+    },
+    {
+      type: InputFieldType.select,
+      label: t(($) => $['variableConfig.startSelectedOption'], { ns: 'appDebug' }),
+      variable: 'default',
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.select,
+        },
+      ],
+      showOptional: true,
+      options: defaultSelectOptions,
+    },
+    {
+      type: InputFieldType.checkbox,
+      label: t(($) => $['variableConfig.startChecked'], { ns: 'appDebug' }),
+      variable: 'default',
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.checkbox,
+        },
+      ],
+    },
+    {
+      type: InputFieldType.textInput,
+      label: t(($) => $['variableConfig.placeholder'], { ns: 'appDebug' }),
+      variable: 'placeholder',
+      placeholder: t(($) => $['variableConfig.placeholderPlaceholder'], { ns: 'appDebug' }),
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.textInput,
+        },
+      ],
+      showOptional: true,
+    },
+    {
+      type: InputFieldType.textInput,
+      label: t(($) => $['variableConfig.placeholder'], { ns: 'appDebug' }),
+      variable: 'placeholder',
+      placeholder: t(($) => $['variableConfig.placeholderPlaceholder'], { ns: 'appDebug' }),
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.paragraph,
+        },
+      ],
+      showOptional: true,
+    },
+    {
+      type: InputFieldType.textInput,
+      label: t(($) => $['variableConfig.unit'], { ns: 'appDebug' }),
+      variable: 'unit',
+      placeholder: t(($) => $['variableConfig.unitPlaceholder'], { ns: 'appDebug' }),
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.number,
+        },
+      ],
+      showOptional: true,
+    },
+    {
+      type: InputFieldType.textInput,
+      label: t(($) => $['variableConfig.placeholder'], { ns: 'appDebug' }),
+      variable: 'placeholder',
+      placeholder: t(($) => $['variableConfig.placeholderPlaceholder'], { ns: 'appDebug' }),
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.number,
+        },
+      ],
+      showOptional: true,
+    },
+    {
+      type: InputFieldType.uploadMethod,
+      label: t(($) => $['variableConfig.uploadFileTypes'], { ns: 'appDebug' }),
+      variable: 'allowedFileUploadMethods',
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.singleFile,
+        },
+      ],
+    },
+    {
+      type: InputFieldType.uploadMethod,
+      label: t(($) => $['variableConfig.uploadFileTypes'], { ns: 'appDebug' }),
+      variable: 'allowedFileUploadMethods',
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.multiFiles,
+        },
+      ],
+    },
+    {
+      type: InputFieldType.numberSlider,
+      label: t(($) => $['variableConfig.maxNumberOfUploads'], { ns: 'appDebug' }),
+      variable: 'maxLength',
+      required: false,
+      showConditions: [
+        {
+          variable: 'type',
+          value: PipelineInputVarType.multiFiles,
+        },
+      ],
+      description: t(($) => $['variableConfig.maxNumberTip'], {
+        ns: 'appDebug',
+        imgLimit: formatFileSize(imgSizeLimit),
+        docLimit: formatFileSize(docSizeLimit),
+        audioLimit: formatFileSize(audioSizeLimit),
+        videoLimit: formatFileSize(videoSizeLimit),
+      }),
+    },
+    {
+      type: InputFieldType.textInput,
+      label: t(($) => $['variableConfig.tooltips'], { ns: 'appDebug' }),
+      variable: 'tooltips',
+      required: false,
+      showConditions: [],
+      showOptional: true,
+    },
+  ]
 
   return hiddenConfigurations
 }

@@ -11,10 +11,20 @@ import common from '@/i18n/locales/en-US/common.json'
 import contacts from '@/i18n/locales/en-US/contacts.json'
 import navigation from '@/i18n/locales/en-US/navigation.json'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
+import { setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/navigation'
 import { MainNavMobileBar } from '../mobile-nav'
 
 vi.unmock('react-i18next')
+
+const emptyPage = { data: [], has_more: false, limit: 30, page: 1, total: 0 }
+
+setupFakeApi(() => ({
+  console: {
+    datasets: { get: () => emptyPage },
+    workspaces: { get: () => ({ workspaces: [] }) },
+  },
+}))
 
 // boundary: Next Link needs an app-router runtime; the anchor preserves native click semantics here.
 const menuName = common['navigation.primary']

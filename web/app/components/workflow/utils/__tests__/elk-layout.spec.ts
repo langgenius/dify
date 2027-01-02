@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { CommonNodeType, Edge, Node } from '../../types'
 import type { LayoutResult } from '../elk-layout'
 import { createEdge, createNode, resetFixtureCounters } from '../../__tests__/fixtures'

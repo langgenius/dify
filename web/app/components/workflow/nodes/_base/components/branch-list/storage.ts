@@ -1,9 +1,7 @@
-import { createLocalStorageState } from 'foxact/create-local-storage-state'
+import { isBoolean } from 'es-toolkit/predicate'
+import { createLocalStorageItem } from '@/utils/storage'
 
-const [
-  useInlineLabelHintDismissed,
-  _useInlineLabelHintDismissedValue,
-  _useSetInlineLabelHintDismissed,
-] = createLocalStorageState<boolean>('question-classifier-inline-label-hint-dismissed')
-
-export { useInlineLabelHintDismissed }
+export const inlineLabelHintDismissedStorage = createLocalStorageItem(
+  'question-classifier-inline-label-hint-dismissed',
+  { is: isBoolean, defaultValue: false },
+)

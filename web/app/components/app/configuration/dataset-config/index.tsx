@@ -7,10 +7,10 @@ import type {
   MetadataFilteringModeEnum,
 } from '@/app/components/workflow/nodes/knowledge-retrieval/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { intersectionBy } from 'es-toolkit/compat'
+import intersectionBy from 'es-toolkit/compat/intersectionBy'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { v4 as uuid4 } from 'uuid'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
@@ -149,15 +149,13 @@ const DatasetConfig = ({ readonly, hideMetadataFilter }: Props) => {
     setModelConfig(newModelConfig)
   }
 
-  const formattedDataset = useMemo(() => {
-    return dataSet.map((item) => {
-      const datasetACLCapabilities = getDatasetACLCapabilities(item, permissionContext)
-      return {
-        ...item,
-        editable: datasetACLCapabilities.canEdit,
-      }
-    })
-  }, [dataSet, permissionContext])
+  const formattedDataset = dataSet.map((item) => {
+    const datasetACLCapabilities = getDatasetACLCapabilities(item, permissionContext)
+    return {
+      ...item,
+      editable: datasetACLCapabilities.canEdit,
+    }
+  })
 
   const metadataList = useMemo(() => {
     return intersectionBy(
@@ -172,108 +170,93 @@ const DatasetConfig = ({ readonly, hideMetadataFilter }: Props) => {
     )
   }, [formattedDataset])
 
-  const handleMetadataFilterModeChange = useCallback(
-    (newMode: MetadataFilteringModeEnum) => {
-      setDatasetConfigs(
-        produce(datasetConfigsRef.current, (draft) => {
-          draft.metadata_filtering_mode = newMode
-        }),
-      )
-    },
-    [setDatasetConfigs, datasetConfigsRef],
-  )
+  const handleMetadataFilterModeChange = (newMode: MetadataFilteringModeEnum) => {
+    setDatasetConfigs(
+      produce(datasetConfigsRef.current, (draft) => {
+        draft.metadata_filtering_mode = newMode
+      }),
+    )
+  }
 
-  const handleAddCondition = useCallback<HandleAddCondition>(
-    ({ id, name, type }) => {
-      let operator: ComparisonOperator = ComparisonOperator.is
+  const handleAddCondition: HandleAddCondition = ({ id, name, type }) => {
+    let operator: ComparisonOperator = ComparisonOperator.is
 
-      if (type === MetadataFilteringVariableType.number) operator = ComparisonOperator.equal
+    if (type === MetadataFilteringVariableType.number) operator = ComparisonOperator.equal
 
-      const newCondition = {
-        id: uuid4(),
-        metadata_id: id, // Save metadata.id for reliable reference
-        name,
-        comparison_operator: operator,
+    const newCondition = {
+      id: uuid4(),
+      metadata_id: id, // Save metadata.id for reliable reference
+      name,
+      comparison_operator: operator,
+    }
+
+    const newInputs = produce(datasetConfigsRef.current, (draft) => {
+      if (draft.metadata_filtering_conditions) {
+        draft.metadata_filtering_conditions.conditions.push(newCondition)
+      } else {
+        draft.metadata_filtering_conditions = {
+          logical_operator: LogicalOperator.and,
+          conditions: [newCondition],
+        }
       }
+    })
+    setDatasetConfigs(newInputs)
+  }
 
-      const newInputs = produce(datasetConfigsRef.current, (draft) => {
-        if (draft.metadata_filtering_conditions) {
-          draft.metadata_filtering_conditions.conditions.push(newCondition)
-        } else {
-          draft.metadata_filtering_conditions = {
-            logical_operator: LogicalOperator.and,
-            conditions: [newCondition],
-          }
-        }
-      })
-      setDatasetConfigs(newInputs)
-    },
-    [setDatasetConfigs, datasetConfigsRef],
-  )
+  const handleRemoveCondition: HandleRemoveCondition = (id) => {
+    const conditions = datasetConfigsRef.current.metadata_filtering_conditions?.conditions || []
+    const index = conditions.findIndex((c) => c.id === id)
+    const newInputs = produce(datasetConfigsRef.current, (draft) => {
+      if (index > -1) draft.metadata_filtering_conditions?.conditions.splice(index, 1)
+    })
+    setDatasetConfigs(newInputs)
+  }
 
-  const handleRemoveCondition = useCallback<HandleRemoveCondition>(
-    (id) => {
-      const conditions = datasetConfigsRef.current.metadata_filtering_conditions?.conditions || []
-      const index = conditions.findIndex((c) => c.id === id)
-      const newInputs = produce(datasetConfigsRef.current, (draft) => {
-        if (index > -1) draft.metadata_filtering_conditions?.conditions.splice(index, 1)
-      })
-      setDatasetConfigs(newInputs)
-    },
-    [setDatasetConfigs, datasetConfigsRef],
-  )
+  const handleUpdateCondition: HandleUpdateCondition = (id, newCondition) => {
+    const conditions = datasetConfigsRef.current.metadata_filtering_conditions?.conditions || []
+    const index = conditions.findIndex((c) => c.id === id)
+    const newInputs = produce(datasetConfigsRef.current, (draft) => {
+      if (index > -1) draft.metadata_filtering_conditions!.conditions[index] = newCondition
+    })
+    setDatasetConfigs(newInputs)
+  }
 
-  const handleUpdateCondition = useCallback<HandleUpdateCondition>(
-    (id, newCondition) => {
-      const conditions = datasetConfigsRef.current.metadata_filtering_conditions?.conditions || []
-      const index = conditions.findIndex((c) => c.id === id)
-      const newInputs = produce(datasetConfigsRef.current, (draft) => {
-        if (index > -1) draft.metadata_filtering_conditions!.conditions[index] = newCondition
-      })
-      setDatasetConfigs(newInputs)
-    },
-    [setDatasetConfigs, datasetConfigsRef],
-  )
+  const handleToggleConditionLogicalOperator: HandleToggleConditionLogicalOperator = () => {
+    const oldLogicalOperator =
+      datasetConfigsRef.current.metadata_filtering_conditions?.logical_operator
+    const newLogicalOperator =
+      oldLogicalOperator === LogicalOperator.and ? LogicalOperator.or : LogicalOperator.and
+    const newInputs = produce(datasetConfigsRef.current, (draft) => {
+      draft.metadata_filtering_conditions!.logical_operator = newLogicalOperator
+    })
+    setDatasetConfigs(newInputs)
+  }
 
-  const handleToggleConditionLogicalOperator =
-    useCallback<HandleToggleConditionLogicalOperator>(() => {
-      const oldLogicalOperator =
-        datasetConfigsRef.current.metadata_filtering_conditions?.logical_operator
-      const newLogicalOperator =
-        oldLogicalOperator === LogicalOperator.and ? LogicalOperator.or : LogicalOperator.and
-      const newInputs = produce(datasetConfigsRef.current, (draft) => {
-        draft.metadata_filtering_conditions!.logical_operator = newLogicalOperator
-      })
-      setDatasetConfigs(newInputs)
-    }, [setDatasetConfigs, datasetConfigsRef])
+  const handleMetadataModelChange = (model: {
+    provider: string
+    modelId: string
+    mode?: string
+  }) => {
+    const newInputs = produce(datasetConfigsRef.current, (draft) => {
+      draft.metadata_model_config = {
+        provider: model.provider,
+        name: model.modelId,
+        mode: model.mode || 'chat',
+        completion_params: draft.metadata_model_config?.completion_params || { temperature: 0.7 },
+      }
+    })
+    setDatasetConfigs(newInputs)
+  }
 
-  const handleMetadataModelChange = useCallback(
-    (model: { provider: string; modelId: string; mode?: string }) => {
-      const newInputs = produce(datasetConfigsRef.current, (draft) => {
-        draft.metadata_model_config = {
-          provider: model.provider,
-          name: model.modelId,
-          mode: model.mode || 'chat',
-          completion_params: draft.metadata_model_config?.completion_params || { temperature: 0.7 },
-        }
-      })
-      setDatasetConfigs(newInputs)
-    },
-    [setDatasetConfigs, datasetConfigsRef],
-  )
-
-  const handleMetadataCompletionParamsChange = useCallback(
-    (newParams: Record<string, unknown>) => {
-      const newInputs = produce(datasetConfigsRef.current, (draft) => {
-        draft.metadata_model_config = {
-          ...draft.metadata_model_config!,
-          completion_params: newParams,
-        }
-      })
-      setDatasetConfigs(newInputs)
-    },
-    [setDatasetConfigs, datasetConfigsRef],
-  )
+  const handleMetadataCompletionParamsChange = (newParams: Record<string, unknown>) => {
+    const newInputs = produce(datasetConfigsRef.current, (draft) => {
+      draft.metadata_model_config = {
+        ...draft.metadata_model_config!,
+        completion_params: newParams,
+      }
+    })
+    setDatasetConfigs(newInputs)
+  }
 
   return (
     <FeaturePanel
@@ -349,4 +332,4 @@ const DatasetConfig = ({ readonly, hideMetadataFilter }: Props) => {
     </FeaturePanel>
   )
 }
-export default memo(DatasetConfig)
+export default DatasetConfig

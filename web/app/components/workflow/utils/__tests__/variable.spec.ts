@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { BlockEnum } from '../../types'
 import { isExceptionVariable, variableTransformer } from '../variable'
 

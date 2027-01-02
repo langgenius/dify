@@ -5,6 +5,7 @@ from typing import override
 from opentelemetry.trace import SpanKind, Status, StatusCode, Tracer
 from opentelemetry.util.types import AttributeValue
 
+from core.logging.context import get_request_id
 from extensions.otel.decorators.handler import SpanHandler
 from extensions.otel.semconv import DifySpanAttributes, GenAIAttributes
 from models.model import Account
@@ -23,6 +24,7 @@ class AppGenerateHandler(SpanHandler):
         *args: P.args,
         **kwargs: P.kwargs,
     ) -> R:
+        """Trace resolved application and user identifiers, omitting absent request and workflow IDs."""
         try:
             arguments = self._extract_arguments(wrapped, *args, **kwargs)
             if not arguments:
@@ -35,19 +37,19 @@ class AppGenerateHandler(SpanHandler):
 
             if not app_model or not user or not isinstance(args_dict, dict):
                 return wrapped(*args, **kwargs)
-            app_id = getattr(app_model, "id", None) or "unknown"
-            tenant_id = getattr(app_model, "tenant_id", None) or "unknown"
-            user_id = getattr(user, "id", None) or "unknown"
-            workflow_id = args_dict.get("workflow_id") or "unknown"
-
-            attributes: dict[str, AttributeValue] = {
-                DifySpanAttributes.APP_ID: app_id,
-                DifySpanAttributes.TENANT_ID: tenant_id,
-                GenAIAttributes.USER_ID: user_id,
-                DifySpanAttributes.USER_TYPE: "Account" if isinstance(user, Account) else "EndUser",
-                DifySpanAttributes.STREAMING: streaming,
-                DifySpanAttributes.WORKFLOW_ID: workflow_id,
+            identifiers = {
+                DifySpanAttributes.APP_ID: app_model.id,
+                DifySpanAttributes.TENANT_ID: app_model.tenant_id,
+                DifySpanAttributes.REQUEST_ID: get_request_id(),
+                DifySpanAttributes.USER_ID: user.id,
+                GenAIAttributes.USER_ID: user.id,
+                DifySpanAttributes.WORKFLOW_ID: args_dict.get("workflow_id"),
             }
+            attributes: dict[str, AttributeValue] = {
+                key: value for key, value in identifiers.items() if isinstance(value, str) and value
+            }
+            attributes[DifySpanAttributes.USER_TYPE] = "account" if isinstance(user, Account) else "enduser"
+            attributes[DifySpanAttributes.STREAMING] = streaming
 
             span_name = self._build_span_name(wrapped)
         except Exception as exc:

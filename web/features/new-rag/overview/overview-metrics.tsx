@@ -4,7 +4,6 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 import ReactECharts from 'echarts-for-react/lib/core'
 import { useAtomValueRawSync } from 'jotai'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { echarts } from './echarts'
 import { compactNumber, formatDuration, formatMetricChange } from './overview-format'
@@ -155,19 +154,15 @@ export function QueryOutcomesChart() {
   const loading = useAtomValueRawSync(overviewOutcomesPendingAtom)
   const buckets = outcomes?.buckets
   const { t, i18n } = useTranslation(['knowledgeSpace', 'knowledgeOverview'])
-  const chartOptions = useMemo(
-    () =>
-      buildQueryOutcomesChartOptions({
-        buckets: buckets ?? [],
-        labels: {
-          answered: t(($) => $['overview.answered'], { ns: 'knowledgeOverview' }),
-          lowConfidence: t(($) => $['overview.lowConfidence'], { ns: 'knowledgeOverview' }),
-          noEvidence: t(($) => $['overview.noEvidence'], { ns: 'knowledgeOverview' }),
-        },
-        locale: i18n.language,
-      }),
-    [buckets, i18n.language, t],
-  )
+  const chartOptions = buildQueryOutcomesChartOptions({
+    buckets: buckets ?? [],
+    labels: {
+      answered: t(($) => $['overview.answered'], { ns: 'knowledgeOverview' }),
+      lowConfidence: t(($) => $['overview.lowConfidence'], { ns: 'knowledgeOverview' }),
+      noEvidence: t(($) => $['overview.noEvidence'], { ns: 'knowledgeOverview' }),
+    },
+    locale: i18n.language,
+  })
 
   if (error)
     return (

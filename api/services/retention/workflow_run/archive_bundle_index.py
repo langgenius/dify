@@ -18,7 +18,7 @@ from typing import TypedDict, cast
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from extensions.ext_database import db
+from core.db.session_factory import get_session_maker
 from libs.archive_storage import ArchiveStorage, get_archive_storage
 from models.workflow import WorkflowRunArchiveBundle
 from services.retention.workflow_run.constants import (
@@ -173,7 +173,7 @@ class WorkflowRunArchiveBundleIndexBackfill:
         session_factory: sessionmaker[Session] | None = None,
     ) -> None:
         self.storage = storage
-        self.session_factory = session_factory or sessionmaker(bind=db.engine, expire_on_commit=False)
+        self.session_factory = session_factory or get_session_maker()
 
     def run(
         self,

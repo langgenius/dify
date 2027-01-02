@@ -1,5 +1,5 @@
 import type { BlockDefaultValue } from '@/app/components/workflow/block-selector/types'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockSelector from '@/app/components/workflow/block-selector'
 import { TabType } from '@/app/components/workflow/block-selector/types'
@@ -18,13 +18,10 @@ const StartNodeSelectionPanel = ({
   const { t } = useTranslation(['workflow'])
   const [showTriggerSelector, setShowTriggerSelector] = useState(false)
 
-  const handleTriggerSelect = useCallback(
-    (nodeType: BlockEnum, toolConfig?: BlockDefaultValue) => {
-      setShowTriggerSelector(false)
-      onSelectTrigger(nodeType, toolConfig)
-    },
-    [onSelectTrigger],
-  )
+  const handleTriggerSelect = (nodeType: BlockEnum, toolConfig?: BlockDefaultValue) => {
+    setShowTriggerSelector(false)
+    onSelectTrigger(nodeType, toolConfig)
+  }
 
   return (
     <div className="grid grid-cols-2 gap-4">

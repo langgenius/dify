@@ -4,7 +4,7 @@ import type {
 } from 'fumadocs-core/mdx-plugins/remark-structure'
 import type { AdvancedIndex } from 'fumadocs-core/search/server'
 
-const componentTemplateHeadings = new Set([
+const templateHeadings = new Set([
   'usage-guidelines',
   'anatomy',
   'examples',
@@ -59,10 +59,10 @@ function conciseSentences(text: string, maxChars: number) {
 
 function shapeStructuredData(pageUrl: string, data: StructuredData): StructuredData {
   const isComponentPage = pageUrl.startsWith('/components/')
+  const isApiPage = isComponentPage || pageUrl.startsWith('/utilities/')
   const isGuide = pageUrl.startsWith('/guides/')
   const headings = data.headings.filter(
-    (heading) =>
-      heading.id !== 'keyboard' && !(isComponentPage && componentTemplateHeadings.has(heading.id)),
+    (heading) => heading.id !== 'keyboard' && !(isApiPage && templateHeadings.has(heading.id)),
   )
 
   const contents: StructuredDataContent[] = []
@@ -72,7 +72,7 @@ function shapeStructuredData(pageUrl: string, data: StructuredData): StructuredD
     const isExampleSubsection =
       isComponentPage &&
       item.heading !== undefined &&
-      !componentTemplateHeadings.has(item.heading) &&
+      !templateHeadings.has(item.heading) &&
       item.table === undefined
 
     let content = item.table ? cleanTableRow(item.content) : cleanSearchText(item.content)

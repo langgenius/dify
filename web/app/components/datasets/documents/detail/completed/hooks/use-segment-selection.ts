@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 
 type UseSegmentSelectionReturn = {
   selectedSegmentIds: string[]
@@ -29,17 +29,17 @@ export const mergeCurrentPageSelectedSegmentIds = ({
 export const useSegmentSelection = (): UseSegmentSelectionReturn => {
   const [selectedSegmentIds, setSelectedSegmentIds] = useState<string[]>([])
 
-  const onSelectedSegmentIdsChange = useCallback((segmentIds: string[]) => {
+  const onSelectedSegmentIdsChange = (segmentIds: string[]) => {
     setSelectedSegmentIds(segmentIds)
-  }, [])
+  }
 
-  const onCancelBatchOperation = useCallback(() => {
+  const onCancelBatchOperation = () => {
     setSelectedSegmentIds([])
-  }, [])
+  }
 
-  const clearSelection = useCallback(() => {
+  const clearSelection = () => {
     setSelectedSegmentIds([])
-  }, [])
+  }
 
   return {
     selectedSegmentIds,

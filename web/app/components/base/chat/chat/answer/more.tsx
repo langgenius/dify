@@ -1,5 +1,4 @@
 import type { ChatItem } from '../../types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatNumber } from '@/utils/format'
 
@@ -57,4 +56,4 @@ const More = ({ more }: MoreProps) => {
   )
 }
 
-export default memo(More)
+export default More

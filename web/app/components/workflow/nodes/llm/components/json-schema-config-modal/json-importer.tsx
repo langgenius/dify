@@ -1,6 +1,6 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { JSON_SCHEMA_MAX_DEPTH } from '@/config'
 import { checkJsonDepth } from '../../utils'
@@ -31,19 +31,16 @@ const JsonImporter = ({ onSubmit, updateBtnWidth }: JsonImporterProps) => {
     }
   }, [updateBtnWidth])
 
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (nextOpen && (advancedEditing || isAddingNewField)) emit('quitEditing', {})
-      setOpen(nextOpen)
-    },
-    [advancedEditing, emit, isAddingNewField],
-  )
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen && (advancedEditing || isAddingNewField)) emit('quitEditing', {})
+    setOpen(nextOpen)
+  }
 
-  const onClose = useCallback(() => {
+  const onClose = () => {
     setOpen(false)
-  }, [])
+  }
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = () => {
     try {
       const parsedJSON = JSON.parse(json)
       if (typeof parsedJSON !== 'object' || Array.isArray(parsedJSON)) {
@@ -65,7 +62,7 @@ const JsonImporter = ({ onSubmit, updateBtnWidth }: JsonImporterProps) => {
       if (e instanceof Error) setParseError(e)
       else setParseError(new Error('Invalid JSON'))
     }
-  }, [onSubmit, json])
+  }
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>

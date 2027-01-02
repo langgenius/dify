@@ -1,5 +1,4 @@
 import type { AppDetailSiteResponse } from '@dify/contracts/api/console/apps/types.gen'
-import type { RefObject } from 'react'
 import type {
   EmbeddedWebAppRoute,
   WorkflowHiddenStartVariable,
@@ -27,7 +26,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import copy from 'copy-to-clipboard'
-import { Suspense, use, useId, useMemo, useRef, useState } from 'react'
+import { Suspense, use, useDeferredValue, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createTheme } from '@/app/components/base/chat/embedded-chatbot/theme/theme'
 import { InputVarType } from '@/app/components/workflow/types'
@@ -106,14 +105,11 @@ const buildEmbeddedIframeUrl = async ({
 const AsyncEmbeddedOptionContent = ({
   option,
   iframeUrlPromise,
-  latestResolvedIframeUrlRef,
 }: {
   option: Option
   iframeUrlPromise: Promise<string>
-  latestResolvedIframeUrlRef: RefObject<string>
 }) => {
   const iframeUrl = use(iframeUrlPromise)
-  latestResolvedIframeUrlRef.current = iframeUrl
 
   if (option === 'chromePlugin') return getChromePluginContent(iframeUrl)
 
@@ -129,9 +125,8 @@ const EmbeddedContent = ({
 }: Required<Pick<EmbeddedDialogContentProps, 'accessToken' | 'appBaseUrl'>> &
   Pick<EmbeddedDialogContentProps, 'siteInfo' | 'webAppRoute' | 'hiddenInputs'>) => {
   const { t } = useTranslation(['appOverview'])
-  const supportedHiddenInputs = useMemo<WorkflowHiddenStartVariable[]>(
-    () => (hiddenInputs ?? []).filter(isWorkflowLaunchInputSupported),
-    [hiddenInputs],
+  const supportedHiddenInputs: WorkflowHiddenStartVariable[] = (hiddenInputs ?? []).filter(
+    isWorkflowLaunchInputSupported,
   )
   const initialHiddenInputValues = useMemo(
     () => createWorkflowLaunchInitialValues(supportedHiddenInputs),
@@ -152,7 +147,8 @@ const EmbeddedContent = ({
       values: initialHiddenInputValues,
     }),
   )
-  const latestResolvedIframeUrlRef = useRef('')
+  // Keep showing the last resolved snippet while the next URL is being encoded.
+  const deferredIframeUrlPromise = useDeferredValue(previewIframeUrlPromise)
 
   const { data: currentEnv } = useSuspenseQuery({
     ...userProfileQueryOptions(),
@@ -279,12 +275,6 @@ const EmbeddedContent = ({
           ))}
         </TabsList>
         {OPTION_KEYS.map((v) => {
-          const previewFallback = latestResolvedIframeUrlRef.current
-            ? v === 'chromePlugin'
-              ? getChromePluginContent(latestResolvedIframeUrlRef.current)
-              : getEmbeddedIframeSnippet(latestResolvedIframeUrlRef.current)
-            : ''
-
           return (
             <TabsPanel key={v} value={v} tabIndex={-1}>
               {v === 'chromePlugin' && (
@@ -356,11 +346,10 @@ const EmbeddedContent = ({
                         {v === 'scripts' ? (
                           scriptsContent
                         ) : (
-                          <Suspense fallback={previewFallback}>
+                          <Suspense fallback="">
                             <AsyncEmbeddedOptionContent
                               option={v}
-                              iframeUrlPromise={previewIframeUrlPromise}
-                              latestResolvedIframeUrlRef={latestResolvedIframeUrlRef}
+                              iframeUrlPromise={deferredIframeUrlPromise}
                             />
                           </Suspense>
                         )}

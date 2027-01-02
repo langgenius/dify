@@ -4,7 +4,7 @@ import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SkeletonText } from '@langgenius/dify-ui/skeleton'
 import dayjs from 'dayjs'
-import { memo, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getWorkflowVersionName } from '@/app/components/workflow/utils/version'
 import { WorkflowVersion } from '../../types'
@@ -191,4 +191,4 @@ export function VersionHistoryItemSkeleton({ isDraft, isLast }: VersionHistoryIt
   )
 }
 
-export default memo(VersionHistoryItem)
+export default VersionHistoryItem

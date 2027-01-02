@@ -12,7 +12,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ModelParameterModal from '@/app/components/header/account-setting/model-provider-page/model-parameter-modal'
 import { editorResourceKindAtom } from '@/app/components/workflow/editor-resource/state'
@@ -147,79 +147,66 @@ const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
     modelSelectionKeyRef.current = modelSelectionKey
   }, [modelSelectionKey])
 
-  const handleModelChange = useCallback(
-    async (
-      nextModel: { provider: string; modelId: string; mode?: string },
-      environmentVariableName?: string,
-    ) => {
-      const baselineSelectionKey = modelSelectionKeyRef.current
-      const requestGeneration = ++modelSelectionRequestGenerationRef.current
-      const environmentSelector = environmentVariableName ? ['env', environmentVariableName] : null
-      const targetEnvironmentModel = environmentSelector
-        ? getLLMEnvironmentModel(environmentSelector, environmentVariables)
-        : undefined
-      const isCurrentRequest = () =>
-        modelSelectionRequestGenerationRef.current === requestGeneration &&
-        modelSelectionKeyRef.current === baselineSelectionKey &&
-        (!environmentSelector ||
-          getLLMEnvironmentModel(
-            environmentSelector,
-            workflowStore.getState().environmentVariables,
-          ) === targetEnvironmentModel)
-      try {
-        const { params, removedDetails } = await fetchAndMergeValidCompletionParams(
-          nextModel.provider,
-          nextModel.modelId,
-          inputs.model.completion_params,
-          true,
+  const handleModelChange = async (
+    nextModel: { provider: string; modelId: string; mode?: string },
+    environmentVariableName?: string,
+  ) => {
+    const baselineSelectionKey = modelSelectionKeyRef.current
+    const requestGeneration = ++modelSelectionRequestGenerationRef.current
+    const environmentSelector = environmentVariableName ? ['env', environmentVariableName] : null
+    const targetEnvironmentModel = environmentSelector
+      ? getLLMEnvironmentModel(environmentSelector, environmentVariables)
+      : undefined
+    const isCurrentRequest = () =>
+      modelSelectionRequestGenerationRef.current === requestGeneration &&
+      modelSelectionKeyRef.current === baselineSelectionKey &&
+      (!environmentSelector ||
+        getLLMEnvironmentModel(
+          environmentSelector,
+          workflowStore.getState().environmentVariables,
+        ) === targetEnvironmentModel)
+    try {
+      const { params, removedDetails } = await fetchAndMergeValidCompletionParams(
+        nextModel.provider,
+        nextModel.modelId,
+        inputs.model.completion_params,
+        true,
+      )
+      if (!isCurrentRequest()) return
+      const removed = await getRemovedParametersForWarning(inputs.model, removedDetails)
+      if (!isCurrentRequest()) return
+      if (environmentSelector) handleModelSelectorChange(environmentSelector, params)
+      else handleModelChanged(nextModel, params)
+      if (removed.length)
+        toast.warning(
+          t(($) => $['modelProvider.parametersInvalidRemoved'], {
+            ns: 'modelProvider',
+            parameters: formatRemovedCompletionParams(removed),
+          }),
         )
-        if (!isCurrentRequest()) return
-        const removed = await getRemovedParametersForWarning(inputs.model, removedDetails)
-        if (!isCurrentRequest()) return
-        if (environmentSelector) handleModelSelectorChange(environmentSelector, params)
-        else handleModelChanged(nextModel, params)
-        if (removed.length)
-          toast.warning(
-            t(($) => $['modelProvider.parametersInvalidRemoved'], {
-              ns: 'modelProvider',
-              parameters: formatRemovedCompletionParams(removed),
-            }),
-          )
-      } catch (error) {
-        if (isCurrentRequest())
-          toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
-      }
-    },
-    [
-      environmentVariables,
-      handleModelChanged,
-      handleModelSelectorChange,
-      inputs.model,
-      t,
-      workflowStore,
-    ],
-  )
+    } catch (error) {
+      if (isCurrentRequest())
+        toast.error(getErrorMessage(error) ?? t(($) => $.error, { ns: 'common' }))
+    }
+  }
 
   const llmEnvironmentVariables = environmentVariables.filter(
     (variable) => variable.value_type === 'llm',
   )
 
-  const handleEnvironmentModelChange = useCallback(
-    (environmentVariableName: string) => {
-      const modelSelector = ['env', environmentVariableName]
-      const selectedModel = getLLMEnvironmentModel(modelSelector, environmentVariables)
-      if (!selectedModel || selectedModel.completion_params !== undefined) {
-        modelSelectionRequestGenerationRef.current++
-        handleModelSelectorChange(modelSelector, selectedModel?.completion_params)
-        return
-      }
-      void handleModelChange(
-        { provider: selectedModel.provider, modelId: selectedModel.name },
-        environmentVariableName,
-      )
-    },
-    [environmentVariables, handleModelChange, handleModelSelectorChange],
-  )
+  const handleEnvironmentModelChange = (environmentVariableName: string) => {
+    const modelSelector = ['env', environmentVariableName]
+    const selectedModel = getLLMEnvironmentModel(modelSelector, environmentVariables)
+    if (!selectedModel || selectedModel.completion_params !== undefined) {
+      modelSelectionRequestGenerationRef.current++
+      handleModelSelectorChange(modelSelector, selectedModel?.completion_params)
+      return
+    }
+    void handleModelChange(
+      { provider: selectedModel.provider, modelId: selectedModel.name },
+      environmentVariableName,
+    )
+  }
 
   return (
     <div className="mt-2">
@@ -409,4 +396,4 @@ const Panel = ({ id, data }: NodePanelProps<LLMNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

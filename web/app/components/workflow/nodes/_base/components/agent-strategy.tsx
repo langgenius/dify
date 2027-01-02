@@ -25,7 +25,6 @@ import {
   SliderThumb,
   SliderTrack,
 } from '@langgenius/dify-ui/slider'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ListEmpty from '@/app/components/base/list-empty'
 import { TextLink } from '@/app/components/base/text-link'
@@ -77,7 +76,7 @@ const fieldTypes: Record<AgentStrategyParameterType, FormTypeEnum> = {
   any: FormTypeEnum.any,
 }
 
-export const AgentStrategy = memo((props: AgentStrategyProps) => {
+export const AgentStrategy = (props: AgentStrategyProps) => {
   const {
     strategy,
     onStrategyChange,
@@ -290,6 +289,6 @@ export const AgentStrategy = memo((props: AgentStrategyProps) => {
       )}
     </div>
   )
-})
+}
 
 AgentStrategy.displayName = 'AgentStrategy'

@@ -6,7 +6,8 @@ import { SupportedCreationMethods } from '@/app/components/plugins/types'
 import { consoleQuery } from '@/service/console'
 import { createMutationInvalidation } from '@/service/console/mutation-invalidation'
 import { createHttpError } from '@/service/http-error'
-import { createConsoleQueryClient, renderWithConsoleQuery } from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import {
   createTriggerOAuthConfigResponseFixture,
   createTriggerProviderResponseFixture,

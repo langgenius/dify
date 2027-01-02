@@ -576,7 +576,6 @@ _WORKFLOW_TASK_ID = "22222222-2222-4222-8222-222222222222"
 def running_workflow(
     harness: _Harness,
     sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> WorkflowRun:
     run = WorkflowRun(
         id=str(uuid4()),
@@ -593,7 +592,6 @@ def running_workflow(
     )
     with sqlite_session_factory.begin() as session:
         session.add(run)
-    monkeypatch.setattr(type(app_task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
     return run
 
 

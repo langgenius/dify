@@ -3,7 +3,6 @@ import type { NotionPageRow as NotionPageRowData, NotionPageSelectionMode } from
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Radio } from '@langgenius/dify-ui/radio-group'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import NotionIcon from '@/app/components/base/notion-icon'
 
@@ -117,4 +116,4 @@ const NotionPageRow = ({
   )
 }
 
-export default memo(NotionPageRow)
+export default NotionPageRow

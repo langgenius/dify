@@ -254,74 +254,60 @@ function ApiKeyEditModalContent({ onClose, subscription, pluginDetail }: Omit<Pr
     else handleUpdate()
   }
 
-  const basicFormSchemas: FormSchema[] = useMemo(
-    () => [
-      {
-        name: 'subscription_name',
-        label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
-          ns: 'pluginTrigger',
-        }),
-        type: FormTypeEnum.textInput,
-        required: true,
-        default: subscription.name,
-      },
-      {
-        name: 'callback_url',
-        label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
-        type: FormTypeEnum.textInput,
-        required: false,
-        default: subscription.endpoint || '',
-        disabled: true,
-        tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
-        showCopy: true,
-      },
-    ],
-    [t, subscription.name, subscription.endpoint],
-  )
+  const basicFormSchemas: FormSchema[] = [
+    {
+      name: 'subscription_name',
+      label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
+      placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
+        ns: 'pluginTrigger',
+      }),
+      type: FormTypeEnum.textInput,
+      required: true,
+      default: subscription.name,
+    },
+    {
+      name: 'callback_url',
+      label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
+      placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
+      type: FormTypeEnum.textInput,
+      required: false,
+      default: subscription.endpoint || '',
+      disabled: true,
+      tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
+      showCopy: true,
+    },
+  ]
 
-  const credentialsFormSchemas: FormSchema[] = useMemo(() => {
-    return apiKeyCredentialsSchema.map((schema) => ({
+  const credentialsFormSchemas: FormSchema[] = apiKeyCredentialsSchema.map((schema) => ({
+    ...schema,
+    type: normalizeFormType(schema.type),
+    tooltip: schema.help,
+    default: subscription.credentials?.[schema.name] || schema.default,
+  }))
+
+  const parametersFormSchemas: FormSchema[] = parametersSchema.map((schema: ParametersSchema) => {
+    const normalizedType = normalizeFormType(schema.type)
+    return {
       ...schema,
-      type: normalizeFormType(schema.type),
-      tooltip: schema.help,
-      default: subscription.credentials?.[schema.name] || schema.default,
-    }))
-  }, [apiKeyCredentialsSchema, subscription.credentials])
-
-  const parametersFormSchemas: FormSchema[] = useMemo(() => {
-    return parametersSchema.map((schema: ParametersSchema) => {
-      const normalizedType = normalizeFormType(schema.type)
-      return {
-        ...schema,
-        type: normalizedType,
-        tooltip: schema.description,
-        default: subscription.parameters?.[schema.name] || schema.default,
-        dynamicSelectParams:
-          normalizedType === FormTypeEnum.dynamicSelect
-            ? {
-                plugin_id: pluginDetail.plugin_id,
-                provider: subscription.provider,
-                action: 'provider',
-                parameter: schema.name,
-                credential_id: subscription.id,
-                credentials: verifiedCredentials || undefined,
-              }
-            : undefined,
-        fieldClassName:
-          schema.type === FormTypeEnum.boolean ? 'flex items-center justify-between' : undefined,
-        labelClassName: schema.type === FormTypeEnum.boolean ? 'mb-0' : undefined,
-      }
-    })
-  }, [
-    parametersSchema,
-    subscription.parameters,
-    subscription.id,
-    pluginDetail.plugin_id,
-    subscription.provider,
-    verifiedCredentials,
-  ])
+      type: normalizedType,
+      tooltip: schema.description,
+      default: subscription.parameters?.[schema.name] || schema.default,
+      dynamicSelectParams:
+        normalizedType === FormTypeEnum.dynamicSelect
+          ? {
+              plugin_id: pluginDetail.plugin_id,
+              provider: subscription.provider,
+              action: 'provider',
+              parameter: schema.name,
+              credential_id: subscription.id,
+              credentials: verifiedCredentials || undefined,
+            }
+          : undefined,
+      fieldClassName:
+        schema.type === FormTypeEnum.boolean ? 'flex items-center justify-between' : undefined,
+      labelClassName: schema.type === FormTypeEnum.boolean ? 'mb-0' : undefined,
+    }
+  })
 
   const confirmButtonText = (() => {
     if (currentStep === EditStep.EditCredentials)

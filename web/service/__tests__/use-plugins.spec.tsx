@@ -8,7 +8,7 @@ import type {
 import type { ReactNode } from 'react'
 import type { Permissions } from '@/app/components/plugins/types'
 import { QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query'
-import { act, waitFor } from '@testing-library/react'
+import { act, waitFor as rtlWaitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { FormTypeEnum } from '@/app/components/base/form/types'
 import {
@@ -65,6 +65,9 @@ vi.mock('@/context/permission-state', async () => {
     workspacePermissionKeys: ['plugin.install'],
   }))
 })
+
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, { interval: 1, ...options })
 
 beforeEach(() => {
   mockGet.mockReset()

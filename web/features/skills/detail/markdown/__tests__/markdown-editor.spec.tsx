@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { describe, expect, it, vi } from 'vite-plus/test'
@@ -45,6 +45,33 @@ describe('Skill markdown editor', () => {
       expect(editor).toHaveFocus()
       expect(document.getSelection()?.anchorOffset).toBe(markdownBody.indexOf('Usage'))
     })
+  })
+
+  it('keeps the content of a blank editor when the window loses focus', () => {
+    const editorRef = createRef<HTMLDivElement>()
+    const renderEditor = (body: string) => (
+      <MarkdownLiveBodyEditor
+        body={body}
+        contentRevision={0}
+        editorRef={editorRef}
+        onInput={vi.fn()}
+        onKeyDown={vi.fn()}
+        onOpenReference={vi.fn()}
+        placeholder="Write Markdown"
+      />
+    )
+    const { rerender } = render(renderEditor('\n'))
+    const editor = screen.getByRole('textbox', { name: 'Write Markdown' })
+    editor.focus()
+    rerender(renderEditor('\n\n'))
+    const content = editor.firstChild
+    expect(content).not.toBeNull()
+
+    // Leaving the window blurs the editor, but it stays the active element.
+    fireEvent.blur(editor)
+
+    expect(editor).toHaveFocus()
+    expect(editor.firstChild).toBe(content)
   })
 
   it('renders read-only Markdown and opens a referenced file', async () => {

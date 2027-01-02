@@ -205,45 +205,33 @@ const StreamdownWrapper = (props: StreamdownWrapperProps) => {
   // gains a synthetic trailing `*` after the closing form tag.
   const shouldParseIncompleteMarkdown = !MARKDOWN_FORM_TAG_RE.test(latexContent)
 
-  const remarkPlugins = useMemo(
-    () => [
-      [
-        Array.isArray(defaultRemarkPlugins.gfm)
-          ? defaultRemarkPlugins.gfm[0]
-          : defaultRemarkPlugins.gfm,
-        { singleTilde: false },
-      ] as Pluggable,
-      ...(renderSoftBreaks ? [RemarkBreaks] : []),
-      ...(props.remarkPlugins ?? []),
-    ],
-    [props.remarkPlugins, renderSoftBreaks],
-  )
+  const remarkPlugins = [
+    [
+      Array.isArray(defaultRemarkPlugins.gfm)
+        ? defaultRemarkPlugins.gfm[0]
+        : defaultRemarkPlugins.gfm,
+      { singleTilde: false },
+    ] as Pluggable,
+    ...(renderSoftBreaks ? [RemarkBreaks] : []),
+    ...(props.remarkPlugins ?? []),
+  ]
 
-  const rehypePlugins = useMemo(
-    () => buildRehypePlugins(props.rehypePlugins ?? undefined, !!pluginInfo),
-    [props.rehypePlugins, pluginInfo],
-  )
+  const rehypePlugins = buildRehypePlugins(props.rehypePlugins ?? undefined, !!pluginInfo)
 
-  const plugins = useMemo(
-    () => ({
-      math: mathPlugin,
-    }),
-    [],
-  )
+  const plugins = {
+    math: mathPlugin,
+  }
 
-  const disallowedElements = useMemo(
-    () => [
-      'iframe',
-      'head',
-      'html',
-      'meta',
-      'link',
-      'style',
-      'body',
-      ...(props.customDisallowedElements || []),
-    ],
-    [props.customDisallowedElements],
-  )
+  const disallowedElements = [
+    'iframe',
+    'head',
+    'html',
+    'meta',
+    'link',
+    'style',
+    'body',
+    ...(props.customDisallowedElements || []),
+  ]
 
   const components: Components = useMemo(
     () => ({

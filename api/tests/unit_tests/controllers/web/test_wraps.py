@@ -10,6 +10,8 @@ from uuid import uuid4
 import pytest
 from flask import Blueprint, Flask
 from flask.testing import FlaskClient
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.trace import SpanKind
 from pytest_mock import MockerFixture
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
@@ -19,8 +21,9 @@ from werkzeug.exceptions import NotFound, Unauthorized
 from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN
 from controllers.web import app as app_controller
 from controllers.web import bp, login, passport, site, wraps
-from core.logging.context import clear_request_context, get_identity_context
+from core.logging.context import clear_request_context, get_identity_context, get_logging_context
 from enums import DeploymentEdition
+from extensions import ext_request_logging
 from extensions.ext_application_services import ApplicationServices
 from libs.passport import PassportService
 from models import App as _wraps_App
@@ -400,7 +403,7 @@ class TestWrapsCases:
         clear_request_context()
 
     @staticmethod
-    def test_validate_jwt_token_sets_logging_identity_before_view(app: Flask) -> None:
+    def test_validate_jwt_token_sets_logging_identity_before_view(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         from controllers.web import wraps
         from libs.external_api import ExternalApi
 
@@ -411,14 +414,30 @@ class TestWrapsCases:
 
         class ProtectedApi(wraps.WebApiResource):
             def get(self, received_app: _wraps_App, received_user: _wraps_EndUser) -> None:
-                assert get_identity_context() == ("tenant-id", "end-user-id", "browser")
+                assert get_identity_context() == ("tenant-id", "end-user-id", "enduser")
+                assert get_logging_context().attributes() == {"request_id": "web-id", "app_id": "app-id"}
                 received.append((received_app, received_user))
 
         api = ExternalApi(app)
         api.add_resource(ProtectedApi, "/protected")
-        with mock.patch.object(wraps, "decode_jwt_token", return_value=(app_model, end_user)):
-            response = app.test_client().get("/protected")
+        apply_config_overrides(monkeypatch, ENABLE_OTEL=True, REQUEST_ID_TRUSTED_PROXY_CIDRS="192.0.2.1/32")
+        ext_request_logging.init_app(app)
+        tracer = TracerProvider().get_tracer(__name__)
+        with (
+            mock.patch.object(wraps, "decode_jwt_token", return_value=(app_model, end_user)),
+            tracer.start_as_current_span("web", kind=SpanKind.SERVER) as span,
+        ):
+            response = app.test_client().get(
+                "/protected", headers={"X-Request-ID": "web-id"}, environ_overrides={"REMOTE_ADDR": "192.0.2.1"}
+            )
 
+        assert isinstance(span, ReadableSpan)
+        assert span.attributes is not None
+        assert span.attributes["dify.tenant_id"] == "tenant-id"
+        assert span.attributes["dify.app_id"] == "app-id"
+        assert span.attributes["dify.user_id"] == "end-user-id"
+        assert span.attributes["dify.user_type"] == "enduser"
+        assert span.attributes["dify.request_id"] == "web-id"
         assert response.status_code == 200
         assert received == [(app_model, end_user)]
 

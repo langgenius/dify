@@ -21,6 +21,7 @@ describe('client locale inputs', () => {
     ['zh-Hant', 'zh-Hant'],
     ['en--US', 'en-US'],
     ['unsupported', 'en-US'],
+    ['fa-IR', 'en-US'],
   ])('changes and persists %s as %s', async (input, expected) => {
     await setLocaleOnClient(input)
 

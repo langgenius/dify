@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { isDefaultSocketUrl, WebSocketClient } from '../websocket-manager'
 import { createSocket } from './test-socket'
 

@@ -1,12 +1,12 @@
 import type { CallLogSummary } from '@dify/contracts/api/console/apps/types.gen'
 import type { CallLogSource } from '@/app/components/workflow/run/subagent-calls/use-call-logs'
-import { zAgentAppPartial } from '@dify/contracts/api/console/agent/zod.gen'
 import { Button } from '@langgenius/dify-ui/button'
 import { useTranslation } from 'react-i18next'
 import {
   AgentCallActivity,
   AgentCallExchange,
 } from '@/app/components/base/chat/chat/answer/agent-call-activity'
+import { callIcon } from '@/app/components/base/chat/chat/answer/agent-call-presentation'
 import { TextLink } from '@/app/components/base/text-link'
 import {
   CallLogLoadError,
@@ -17,16 +17,6 @@ import {
   useCallDetail,
 } from '@/app/components/workflow/run/subagent-calls/use-call-logs'
 import { getAgentLogHref } from './agent-log-location'
-
-// The baseline contract predates target_icon. Accept only Agent display fields.
-const displayIcon = zAgentAppPartial
-  .pick({
-    icon_type: true,
-    icon: true,
-    icon_background: true,
-    icon_url: true,
-  })
-  .partial()
 
 function matchesCall(call: CallLogSummary, detail: CallLogSummary) {
   return (
@@ -100,20 +90,10 @@ export function RecordedCall({
     matchesCall(call, detail)
       ? detail
       : undefined
-  const name =
-    display && 'target_name' in display && typeof display.target_name === 'string'
-      ? display.target_name.trim()
-      : undefined
-  const icon =
-    display && 'target_icon' in display
-      ? displayIcon.safeParse(display.target_icon).data
-      : undefined
+  const name = display?.target_name?.trim()
+  const icon = display && callIcon(display)
   return (
-    <AgentCallActivity
-      calls={calls}
-      name={name || agent?.name}
-      icon={icon?.icon_type ? icon : agent}
-    >
+    <AgentCallActivity calls={calls} name={name || agent?.name} icon={icon ?? agent}>
       {calls.map((exchange) => (
         <RecordedExchange
           key={exchange.call_id}

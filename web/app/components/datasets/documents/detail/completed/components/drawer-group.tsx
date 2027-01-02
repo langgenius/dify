@@ -5,7 +5,7 @@ import type {
 import type { FileEntity } from '@/app/components/datasets/common/image-uploader/types'
 import type { ChunkingMode } from '@/models/datasets'
 import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import NewSegment from '@/app/components/datasets/documents/detail/new-segment'
 import ChildSegmentDetail from '../child-segment-detail'
 import NewChildSegment from '../new-child-segment'
@@ -68,37 +68,28 @@ export function DrawerGroup({
   docForm,
 }: DrawerGroupProps) {
   const [fullScreen, setFullScreen] = useState(false)
-  const toggleFullScreen = useCallback(() => {
+  const toggleFullScreen = () => {
     setFullScreen((prev) => !prev)
-  }, [])
+  }
   const isAnyDrawerOpen =
     currSegment.showModal ||
     currChildChunk.showModal ||
     showNewSegmentModal ||
     showNewChildSegmentModal
 
-  const handleSegmentDetailOpenChangeComplete = useCallback(
-    (open: boolean) => {
-      onSegmentDetailOpenChangeComplete(open)
-      if (!open && !isAnyDrawerOpen) setFullScreen(false)
-    },
-    [isAnyDrawerOpen, onSegmentDetailOpenChangeComplete],
-  )
+  const handleSegmentDetailOpenChangeComplete = (open: boolean) => {
+    onSegmentDetailOpenChangeComplete(open)
+    if (!open && !isAnyDrawerOpen) setFullScreen(false)
+  }
 
-  const handleChildSegmentDetailOpenChangeComplete = useCallback(
-    (open: boolean) => {
-      onChildSegmentDetailOpenChangeComplete(open)
-      if (!open && !isAnyDrawerOpen) setFullScreen(false)
-    },
-    [isAnyDrawerOpen, onChildSegmentDetailOpenChangeComplete],
-  )
+  const handleChildSegmentDetailOpenChangeComplete = (open: boolean) => {
+    onChildSegmentDetailOpenChangeComplete(open)
+    if (!open && !isAnyDrawerOpen) setFullScreen(false)
+  }
 
-  const handleNewChunkOpenChangeComplete = useCallback(
-    (open: boolean) => {
-      if (!open && !isAnyDrawerOpen) setFullScreen(false)
-    },
-    [isAnyDrawerOpen],
-  )
+  const handleNewChunkOpenChangeComplete = (open: boolean) => {
+    if (!open && !isAnyDrawerOpen) setFullScreen(false)
+  }
 
   return (
     <>

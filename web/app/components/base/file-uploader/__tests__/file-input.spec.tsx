@@ -2,11 +2,11 @@ import type { FileEntity } from '../types'
 import type { FileUpload } from '@/app/components/base/features/types'
 import { fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import FileInput from '../file-input'
+import { fileUpload } from '../file-upload'
 import { createFileStore, FileContext } from '../store'
-import { fileUpload } from '../utils'
 
 const navigation = createTestNavigation({ url: '/chat' })
 const renderWithConsoleQuery = createRouterTestRenderer(
@@ -14,8 +14,7 @@ const renderWithConsoleQuery = createRouterTestRenderer(
   navigation,
 )
 
-vi.mock('../utils', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../utils')>()),
+vi.mock('../file-upload', () => ({
   fileUpload: vi.fn(),
 }))
 

@@ -1,5 +1,6 @@
 import type { KnowledgeFsSpaceListItemResponse } from '@dify/contracts/api/console/knowledge-fs/types.gen'
 import { userEvent } from 'vite-plus/test/browser'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
 import { TEST_DATASET_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -142,6 +143,10 @@ it('keeps the shared card height and tag row and hides actions from the pointer 
 })
 
 it('prefetches active knowledge spaces on sustained hover and skips fast sweeps and provisioning spaces', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   const activeSpace: KnowledgeFsSpaceListItemResponse = {
     ...knowledgeSpace,
     control_space_id: TEST_DATASET_ID,
@@ -212,11 +217,12 @@ it('prefetches active knowledge spaces on sustained hover and skips fast sweeps 
   // Fast sweep triggers 0 prefetch calls.
   activeLink.element().dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }))
   activeLink.element().dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }))
-  await new Promise((resolve) => setTimeout(resolve, 180))
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
   expect(fake.console.knowledgeFs.spaces.byControlSpaceId.get).not.toHaveBeenCalled()
 
   // Sustained hover populates exact destination query key.
   await userEvent.hover(activeLink)
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
   await expect
     .poll(() => fake.console.knowledgeFs.spaces.byControlSpaceId.get.mock.calls.length)
     .toBe(1)
@@ -227,12 +233,12 @@ it('prefetches active knowledge spaces on sustained hover and skips fast sweeps 
   // Repeat hover within staleTime triggers 0 extra network requests.
   await userEvent.hover(provisioningLink)
   await userEvent.hover(activeLink)
-  await new Promise((resolve) => setTimeout(resolve, 180))
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
   expect(fake.console.knowledgeFs.spaces.byControlSpaceId.get).toHaveBeenCalledTimes(1)
 
   // Provisioning card hover/focus never triggers prefetch.
   provisioningLink.element().focus()
   await userEvent.hover(provisioningLink)
-  await new Promise((resolve) => setTimeout(resolve, 180))
+  await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS + 30)
   expect(fake.console.knowledgeFs.spaces.byControlSpaceId.get).toHaveBeenCalledTimes(1)
 })

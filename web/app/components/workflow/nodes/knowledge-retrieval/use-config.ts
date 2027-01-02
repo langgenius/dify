@@ -2,7 +2,7 @@ import type { ValueSelector } from '../../types'
 import type { KnowledgeRetrievalNodeType } from './types'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { ModelTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
   useCurrentProviderAndModel,
@@ -52,13 +52,10 @@ const useConfig = (id: string, payload: KnowledgeRetrievalNodeType) => {
         : undefined,
     )
 
-  const fallbackRerankModel = useMemo(
-    () => ({
-      provider: currentRerankProvider?.provider,
-      model: currentRerankModel?.model,
-    }),
-    [currentRerankModel?.model, currentRerankProvider?.provider],
-  )
+  const fallbackRerankModel = {
+    provider: currentRerankProvider?.provider,
+    model: currentRerankModel?.model,
+  }
 
   const {
     selectedDatasets,

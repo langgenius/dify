@@ -130,13 +130,9 @@ export const useEmbeddedChatbotContextValue = (
     initUserVariables,
   } = state
 
-  const theme = useMemo(
-    () =>
-      createTheme(
-        appData?.site?.chat_color_theme ?? null,
-        appData?.site?.chat_color_theme_inverted ?? false,
-      ),
-    [appData?.site?.chat_color_theme, appData?.site?.chat_color_theme_inverted],
+  const theme = createTheme(
+    appData?.site?.chat_color_theme ?? null,
+    appData?.site?.chat_color_theme_inverted ?? false,
   )
 
   return useMemo<EmbeddedChatbotContextValue>(

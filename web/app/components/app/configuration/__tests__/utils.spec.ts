@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ModelConfig } from '@/models/debug'
 import { ModelModeType, Resolution, TransferMethod } from '@/types/app'
 import {

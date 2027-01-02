@@ -1,9 +1,9 @@
 import type { Viewport } from 'reactflow'
 import type { CursorPosition, OnlineUser } from './collaboration/types/collaboration'
 import type { Shape as HooksStoreShape } from './hooks-store/store'
+import type { WorkflowDataUpdatePayload } from './hooks/use-workflow-data-update-subscription'
 import type { WorkflowHistoryState } from './store/workflow/history-slice'
-import type { ConversationVariable, Edge, EnvironmentVariable, Node } from './types'
-import type { EventEmitterValue } from '@/context/event-emitter'
+import type { Edge, Node } from './types'
 import type { VarInInspect } from '@/types/workflow'
 import {
   AlertDialog,
@@ -22,12 +22,10 @@ import { setAutoFreeze } from 'immer'
 import { useAtomValue } from 'jotai'
 import {
   memo,
-  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -49,7 +47,6 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { IS_DEV } from '@/config'
-import { useEventEmitterContextContext } from '@/context/event-emitter'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { fetchAllInspectVars } from '@/service/workflow'
@@ -59,7 +56,7 @@ import { collaborationManager } from './collaboration/core/collaboration-manager
 import CommentManager from './comment-manager'
 import { CommentCursor } from './comment/cursor'
 import { WorkflowCommentLayer } from './comment/workflow-comment-layer'
-import { CUSTOM_EDGE, CUSTOM_NODE, WORKFLOW_DATA_UPDATE } from './constants'
+import { CUSTOM_EDGE, CUSTOM_NODE } from './constants'
 import CustomConnectionLine from './custom-connection-line'
 import CustomEdge from './custom-edge'
 import DatasetsDetailProvider from './datasets-detail-store/provider'
@@ -68,6 +65,7 @@ import { editorResourceAtom } from './editor-resource/state'
 import HelpLine from './help-line'
 import { HooksStoreContextProvider } from './hooks-store/provider'
 import { useCollaborativeWorkflow } from './hooks/use-collaborative-workflow'
+import { useControlMode } from './hooks/use-control-mode'
 import { useEdgesInteractions } from './hooks/use-edges-interactions'
 import { useLocateNode } from './hooks/use-locate-node'
 import { useNodeKeyboardInteractions } from './hooks/use-node-keyboard-interactions'
@@ -78,6 +76,7 @@ import { useSelectionInteractions } from './hooks/use-selection-interactions'
 import { useSetWorkflowVarsWithValue } from './hooks/use-set-workflow-vars-with-value'
 import { useNodesReadOnly, useWorkflow, useWorkflowReadOnly } from './hooks/use-workflow'
 import { useWorkflowControlScale } from './hooks/use-workflow-control-scale'
+import { useWorkflowDataUpdateSubscription } from './hooks/use-workflow-data-update-subscription'
 import { useWorkflowRefreshDraft } from './hooks/use-workflow-refresh-draft'
 import { useWorkflowSearch } from './hooks/use-workflow-search'
 import CustomNode from './nodes'
@@ -92,7 +91,6 @@ import CustomNoteNode from './note-node'
 import { CUSTOM_NOTE_NODE } from './note-node/constants'
 import Operator from './operator'
 import Control from './operator/control'
-import { WorkflowLocalStorageBridge } from './persistence/local-storage-bridge'
 import PointAndTalk from './point-and-talk'
 import { PointAndTalkToolbarContext } from './point-and-talk/toolbar'
 import { WorkflowCanvas } from './shortcuts/workflow-canvas'
@@ -116,16 +114,6 @@ const nodeTypes = {
 }
 const edgeTypes = {
   [CUSTOM_EDGE]: CustomEdge,
-}
-
-type WorkflowDataUpdatePayload = {
-  nodes: Node[]
-  edges: Edge[]
-  viewport?: Viewport
-  hash?: string
-  features?: unknown
-  conversation_variables?: ConversationVariable[]
-  environment_variables?: EnvironmentVariable[]
 }
 
 export type WorkflowProps = {
@@ -169,7 +157,7 @@ export const Workflow = memo(
     const [isMouseOverCanvas, setIsMouseOverCanvas] = useState(false)
     const [nodes, setNodes] = useNodesState(originalNodes)
     const [edges, setEdges] = useEdgesState(originalEdges)
-    const controlMode = useStore((s) => s.controlMode)
+    const controlMode = useControlMode()
     const nodeAnimation = useStore((s) => s.nodeAnimation)
     const showConfirm = useStore((s) => s.showConfirm)
     const setWorkflowCanvasWidth = useStore((s) => s.setWorkflowCanvasWidth)
@@ -214,12 +202,7 @@ export const Workflow = memo(
       }
     }, [setWorkflowCanvasHeight, setWorkflowCanvasWidth])
 
-    const {
-      setShowConfirm,
-      setControlPromptEditorRerenderKey,
-      setSyncWorkflowDraftHash,
-      setNodes: setNodesInStore,
-    } = workflowStore.getState()
+    const { setShowConfirm, setNodes: setNodesInStore } = workflowStore.getState()
     const currentNodes = useNodes()
     const setNodesOnlyChangeWithData = useCallback(
       (nodes: Node[]) => {
@@ -274,29 +257,16 @@ export const Workflow = memo(
     const { handleSyncWorkflowDraft, syncWorkflowDraftWhenPageClose } = useNodesSyncDraft()
     const { workflowReadOnly } = useWorkflowReadOnly()
     const { nodesReadOnly } = useNodesReadOnly()
-    const { eventEmitter } = useEventEmitterContextContext()
     const pendingComment = useStore((s) => s.pendingComment)
     const showUserCursors = useStore((s) => s.showUserCursors)
     const isCommentPreviewHovering = useStore((s) => s.isCommentPreviewHovering)
     const isCommentPlacing = useStore((s) => s.isCommentPlacing)
     const isCommentInputActive = Boolean(pendingComment) || isCommentPlacing
 
-    eventEmitter?.useSubscription((v: EventEmitterValue) => {
-      if (typeof v === 'object' && v.type === WORKFLOW_DATA_UPDATE) {
-        const payload = v.payload as WorkflowDataUpdatePayload
-        setNodes(payload.nodes)
-        collaborativeWorkflow.setNodes(payload.nodes, false)
-        setEdges(payload.edges)
-        workflowStore.setState({ contextMenuTarget: undefined })
-
-        if (payload.viewport) reactflow.setViewport(payload.viewport)
-
-        if (payload.hash) setSyncWorkflowDraftHash(payload.hash, payload)
-
-        onWorkflowDataUpdate?.(payload)
-
-        setTimeout(() => setControlPromptEditorRerenderKey(Date.now()))
-      }
+    useWorkflowDataUpdateSubscription({
+      setNodes,
+      setEdges,
+      onWorkflowDataUpdate,
     })
 
     useEffect(() => {
@@ -531,27 +501,20 @@ export const Workflow = memo(
     const pointAndTalkActive = canUsePointAndTalk && pointAndTalkApp === resource.appId
     const triggerRef = useRef<HTMLButtonElement>(null)
     const closePointAndTalk = useCallback(() => setPointAndTalkApp(undefined), [])
-    const pointAndTalkToolbar = useMemo(
-      () =>
-        showPointAndTalk
-          ? {
-              triggerRef,
-              active: pointAndTalkActive,
-              disabled: !canUsePointAndTalk,
-              open: () => setPointAndTalkApp(resource.appId),
-            }
-          : null,
-      [showPointAndTalk, resource, pointAndTalkActive, canUsePointAndTalk],
-    )
-    const pointAndTalkTools = useMemo(
-      () => [
-        ...(buildInTools ?? []),
-        ...(customTools ?? []),
-        ...(workflowTools ?? []),
-        ...(mcpTools ?? []),
-      ],
-      [buildInTools, customTools, workflowTools, mcpTools],
-    )
+    const pointAndTalkToolbar = showPointAndTalk
+      ? {
+          triggerRef,
+          active: pointAndTalkActive,
+          disabled: !canUsePointAndTalk,
+          open: () => setPointAndTalkApp(resource.appId),
+        }
+      : null
+    const pointAndTalkTools = [
+      ...(buildInTools ?? []),
+      ...(customTools ?? []),
+      ...(workflowTools ?? []),
+      ...(mcpTools ?? []),
+    ]
     const wasActiveRef = useRef(false)
     useLayoutEffect(() => {
       if (wasActiveRef.current && !pointAndTalkActive) {
@@ -750,15 +713,19 @@ type WorkflowWithInnerContextProps = WorkflowProps & {
   myUserId?: string | null
   onlineUsers?: OnlineUser[]
 }
-export const WorkflowWithInnerContext = memo(
-  ({ hooksStore, cursors, myUserId, onlineUsers, ...restProps }: WorkflowWithInnerContextProps) => {
-    return (
-      <HooksStoreContextProvider {...hooksStore}>
-        <Workflow {...restProps} cursors={cursors} myUserId={myUserId} onlineUsers={onlineUsers} />
-      </HooksStoreContextProvider>
-    )
-  },
-)
+export const WorkflowWithInnerContext = ({
+  hooksStore,
+  cursors,
+  myUserId,
+  onlineUsers,
+  ...restProps
+}: WorkflowWithInnerContextProps) => {
+  return (
+    <HooksStoreContextProvider {...hooksStore}>
+      <Workflow {...restProps} cursors={cursors} myUserId={myUserId} onlineUsers={onlineUsers} />
+    </HooksStoreContextProvider>
+  )
+}
 
 type WorkflowWithDefaultContextProps = Pick<WorkflowProps, 'edges' | 'nodes'> & {
   children: React.ReactNode
@@ -799,13 +766,10 @@ const WorkflowWithDefaultContext = ({
   return (
     <ReactFlowProvider>
       <WorkflowHistoryStoreInitializer nodes={nodes} edges={edges}>
-        <Suspense fallback={null}>
-          <WorkflowLocalStorageBridge />
-        </Suspense>
         <DatasetsDetailProvider nodes={nodes}>{children}</DatasetsDetailProvider>
       </WorkflowHistoryStoreInitializer>
     </ReactFlowProvider>
   )
 }
 
-export default memo(WorkflowWithDefaultContext)
+export default WorkflowWithDefaultContext

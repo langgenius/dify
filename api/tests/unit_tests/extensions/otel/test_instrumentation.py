@@ -1,10 +1,34 @@
 """Exercise collaboration metric startup through the existing OTel composition root."""
 
+import logging
 import os
 import subprocess
 import sys
 from pathlib import Path
 from textwrap import dedent
+
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
+
+from core.logging.context import workflow_logging_context
+from extensions.otel.instrumentation import ExceptionLoggingHandler
+
+
+def test_workflow_exception_logs_cannot_add_messages_to_spans(
+    tracer_provider_with_memory_exporter: TracerProvider, memory_span_exporter: InMemorySpanExporter
+) -> None:
+    tracer = tracer_provider_with_memory_exporter.get_tracer(__name__)
+    with workflow_logging_context(workflow_run_id="run"), tracer.start_as_current_span("run"):
+        try:
+            raise ValueError("secret-credential")
+        except ValueError:
+            record = logging.LogRecord(__name__, logging.ERROR, __file__, 1, "secret-prompt", (), sys.exc_info())
+            ExceptionLoggingHandler().emit(record)
+    (span,) = memory_span_exporter.get_finished_spans()
+    assert span.status.status_code == StatusCode.ERROR
+    assert (span.attributes or {})["dify.error_class"] == "ValueError"
+    assert "secret-" not in span.to_json()
 
 
 def test_init_instruments_registers_app_owned_collaboration_metrics_before_events() -> None:

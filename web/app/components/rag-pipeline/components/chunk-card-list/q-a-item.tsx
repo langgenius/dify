@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import { QAItemType } from './types'
 
 type QAItemProps = {
@@ -18,4 +17,4 @@ const QAItem = (props: QAItemProps) => {
   )
 }
 
-export default memo(QAItem)
+export default QAItem

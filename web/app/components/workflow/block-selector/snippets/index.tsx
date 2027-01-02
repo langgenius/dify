@@ -16,7 +16,7 @@ import {
 } from '@langgenius/dify-ui/scroll-area'
 import { Spinner } from '@langgenius/dify-ui/spinner'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
 import { snippetListInfiniteOptions } from '@/service/snippet-queries'
@@ -82,13 +82,10 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
     return (data?.pages ?? []).flatMap(({ data }) => data)
   }, [data?.pages])
 
-  const handleSnippetClick = useCallback(
-    async (snippetId: string) => {
-      const inserted = await handleInsertSnippet(snippetId, insertPayload)
-      if (inserted) onInserted?.()
-    },
-    [handleInsertSnippet, insertPayload, onInserted],
-  )
+  const handleSnippetClick = async (snippetId: string) => {
+    const inserted = await handleInsertSnippet(snippetId, insertPayload)
+    if (inserted) onInserted?.()
+  }
 
   const filter = (
     <div className="p-2">
@@ -200,4 +197,4 @@ const Snippets = ({ searchText, onSearchTextChange, insertPayload, onInserted }:
   )
 }
 
-export default memo(Snippets)
+export default Snippets

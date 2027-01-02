@@ -49,13 +49,14 @@ function resolveBaseUiPart(declarationPath: string): BaseUiPart | null {
   if (!declarationFile) return null
   const name = declarationFile.replace(/\.d\.m?ts$/, '')
   const component = path.relative(baseUiRoot, directory).split(path.sep)[0] ?? componentSegment
-  if (!name.startsWith(pascalCase(component))) return null
+  if (!name.toLowerCase().startsWith(pascalCase(component).toLowerCase())) return null
   return { component, name, directory }
 }
 
 function baseUiPartLabel(part: BaseUiPart) {
-  const componentName = pascalCase(part.component)
-  const partName = part.name.slice(componentName.length)
+  const componentLength = pascalCase(part.component).length
+  const componentName = part.name.slice(0, componentLength)
+  const partName = part.name.slice(componentLength)
   return partName ? `${componentName}.${partName}` : componentName
 }
 

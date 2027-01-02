@@ -10,7 +10,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
-import { cloneElement, memo } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIconView from '@/app/components/workflow/block-icon-view'
 import { hasAgentV2OutputRoutes } from '@/app/components/workflow/nodes/agent-v2/types'
@@ -20,10 +20,8 @@ import { hasErrorHandleNode } from '@/app/components/workflow/utils/workflow'
 import ErrorHandleOnNode from '../error-handle-on-node'
 import { NodeSourceHandle, NodeTargetHandle } from '../node-handle'
 
-type NodeChildElement = ReactElement<Partial<NodeProps>>
-
 type NodeCardProps = NodeProps & {
-  children?: NodeChildElement
+  children?: ReactElement
 }
 
 const BaseCard = ({ id, data, children }: NodeCardProps) => {
@@ -109,14 +107,10 @@ const BaseCard = ({ id, data, children }: NodeCardProps) => {
             )}
           </div>
         </div>
-        {data.type !== BlockEnum.Iteration &&
-          data.type !== BlockEnum.Loop &&
-          children &&
-          cloneElement(children, { id, data })}
-        {(data.type === BlockEnum.Iteration || data.type === BlockEnum.Loop) && children && (
-          <div className="h-[calc(100%-42px)] w-full grow ps-1 pe-1 pb-1">
-            {cloneElement(children, { id, data })}
-          </div>
+        {children && (data.type === BlockEnum.Iteration || data.type === BlockEnum.Loop) ? (
+          <div className="h-[calc(100%-42px)] w-full grow ps-1 pe-1 pb-1">{children}</div>
+        ) : (
+          children
         )}
         {hasErrorHandleNode(data.type) && <ErrorHandleOnNode id={id} data={data} />}
         {data.desc && data.type !== BlockEnum.Iteration && data.type !== BlockEnum.Loop && (

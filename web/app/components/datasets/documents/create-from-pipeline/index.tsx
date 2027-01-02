@@ -6,7 +6,7 @@ import type { Node } from '@/app/components/workflow/types'
 import { Dialog } from '@langgenius/dify-ui/dialog'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -72,17 +72,14 @@ const CreateFormPipeline = () => {
   )
   const { data: fileUploadConfigResponse } = useQuery(consoleQuery.files.upload.get.queryOptions())
 
-  const fileUploadConfig = useMemo(
-    () => ({
-      ...fileUploadConfigResponse,
-      file_size_limit:
-        fileUploadConfigResponse?.knowledge_file_size_limit ??
-        fileUploadConfigResponse?.file_size_limit ??
-        15,
-      batch_count_limit: fileUploadConfigResponse?.batch_count_limit ?? 5,
-    }),
-    [fileUploadConfigResponse],
-  )
+  const fileUploadConfig = {
+    ...fileUploadConfigResponse,
+    file_size_limit:
+      fileUploadConfigResponse?.knowledge_file_size_limit ??
+      fileUploadConfigResponse?.file_size_limit ??
+      15,
+    batch_count_limit: fileUploadConfigResponse?.batch_count_limit ?? 5,
+  }
 
   // Steps management
   const {
@@ -168,7 +165,7 @@ const CreateFormPipeline = () => {
   const [isShowPlanUpgradeModal, setIsShowPlanUpgradeModal] = useState(false)
 
   // Next step with batch upload check
-  const handleNextStep = useCallback(() => {
+  const handleNextStep = () => {
     if (isPlanUnavailable) return
     if (!supportBatchUpload) {
       const multipleCheckMap: Record<string, number> = {
@@ -184,16 +181,7 @@ const CreateFormPipeline = () => {
       }
     }
     doHandleNextStep()
-  }, [
-    datasourceType,
-    doHandleNextStep,
-    localFileList.length,
-    onlineDocuments.length,
-    selectedFileIds.length,
-    isPlanUnavailable,
-    supportBatchUpload,
-    websitePages.length,
-  ])
+  }
 
   // Datasource actions
   const {

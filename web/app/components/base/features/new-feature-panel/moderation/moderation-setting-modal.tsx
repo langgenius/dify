@@ -21,7 +21,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import { ApiBasedExtensionSelector } from '@/app/components/header/account-setting/api-based-extension-page/selector'
 import { CustomConfigurationStatusEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
-import { modelProviderDetailsQueryOptions } from '@/app/components/header/account-setting/model-provider-page/utils'
+import { modelProviderDetailsQueryOptions } from '@/app/components/header/account-setting/model-provider-page/query-options'
 import {
   settingsQueryParamName,
   settingsQueryParser,

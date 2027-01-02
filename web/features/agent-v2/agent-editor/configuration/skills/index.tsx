@@ -29,7 +29,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from '@tans
 import { noop } from 'es-toolkit/function'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { useAtomValue, useSetAtom } from 'jotai'
-import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { SearchInputClear } from '@/app/components/base/search-input'
@@ -260,7 +260,7 @@ function WorkspaceSkillSelector({
       placeholderData: keepPreviousData,
     }),
   })
-  const boundSkillIdSet = useMemo(() => new Set(boundSkillIds), [boundSkillIds])
+  const boundSkillIdSet = new Set(boundSkillIds)
   const skills =
     skillsQuery.data?.pages
       .flatMap((page) => page.data ?? [])
@@ -270,14 +270,11 @@ function WorkspaceSkillSelector({
   const isFetchingNextPage = skillsQuery.isFetchingNextPage
   const fetchNextPage = skillsQuery.fetchNextPage
 
-  const handleListScroll = useCallback(
-    (event: UIEvent<HTMLDivElement>) => {
-      const target = event.currentTarget
-      const scrollBottom = target.scrollHeight - target.scrollTop - target.clientHeight
-      if (scrollBottom < 80 && hasNextPage && !isFetchingNextPage) void fetchNextPage()
-    },
-    [fetchNextPage, hasNextPage, isFetchingNextPage],
-  )
+  const handleListScroll = (event: UIEvent<HTMLDivElement>) => {
+    const target = event.currentTarget
+    const scrollBottom = target.scrollHeight - target.scrollTop - target.clientHeight
+    if (scrollBottom < 80 && hasNextPage && !isFetchingNextPage) void fetchNextPage()
+  }
 
   return (
     <div ref={selectorRef} className="relative h-130 w-[320px]">
@@ -568,186 +565,151 @@ export function AgentSkills() {
   const boundSkillIds =
     agentSkillBindingsQuery.data?.skill_ids ?? workspaceSkills.map((skill) => skill.id)
   const hasSkills = skills.length > 0 || workspaceSkills.length > 0
-  const replaceWorkspaceSkillBindings = useCallback(
-    (skillIds: string[], onSuccess?: () => void) => {
-      if (readOnly || !hasLoadedAgentSkillBindings) return
+  const replaceWorkspaceSkillBindings = (skillIds: string[], onSuccess?: () => void) => {
+    if (readOnly || !hasLoadedAgentSkillBindings) return
 
-      replaceAgentSkillBindings(
-        {
-          params: {
-            agent_id: apiContext.agentId,
-          },
-          body: {
-            skill_ids: skillIds,
-          },
+    replaceAgentSkillBindings(
+      {
+        params: {
+          agent_id: apiContext.agentId,
         },
-        {
-          onError: (error) => {
-            const errorCode = getSkillErrorCode(error)
-            if (errorCode === 'too_many_agent_skills') {
-              toast.error(
-                t(($) => $['agentDetail.configure.skills.workspaceSelector.limitReached']),
-              )
-              return
-            }
-            if (errorCode === 'skill_name_conflict') {
-              toast.error(
-                tSkill(($) => $['skillManagement.errors.nameConflict'], {
-                  name: getSkillErrorDetailString(error, 'name') ?? '',
-                }),
-              )
-              return
-            }
+        body: {
+          skill_ids: skillIds,
+        },
+      },
+      {
+        onError: (error) => {
+          const errorCode = getSkillErrorCode(error)
+          if (errorCode === 'too_many_agent_skills') {
+            toast.error(t(($) => $['agentDetail.configure.skills.workspaceSelector.limitReached']))
+            return
+          }
+          if (errorCode === 'skill_name_conflict') {
             toast.error(
-              describeRequestError(
-                error,
-                t(($) => $['agentDetail.configure.skills.workspaceSelector.saveFailed']),
-              ),
+              tSkill(($) => $['skillManagement.errors.nameConflict'], {
+                name: getSkillErrorDetailString(error, 'name') ?? '',
+              }),
             )
-          },
-          onSuccess: () => {
-            onSuccess?.()
-          },
+            return
+          }
+          toast.error(
+            describeRequestError(
+              error,
+              t(($) => $['agentDetail.configure.skills.workspaceSelector.saveFailed']),
+            ),
+          )
         },
-      )
-    },
-    [
-      apiContext.agentId,
-      describeRequestError,
-      hasLoadedAgentSkillBindings,
-      readOnly,
-      replaceAgentSkillBindings,
-      t,
-      tSkill,
-    ],
-  )
+        onSuccess: () => {
+          onSuccess?.()
+        },
+      },
+    )
+  }
 
-  const handlePromptAdd = useCallback(
-    (options?: AgentOrchestrateAddActionOptions) => {
-      promptAddCallbackRef.current = options?.onAdded
-      if (options?.skillSource === 'library' && enableSkill) {
-        pendingAddMenuViewRef.current = 'workspace-selector'
-        addMenuPopover.open(addTriggerId)
-        return
-      }
-
-      if (options?.skillSource === 'upload') {
-        uploadDialog.open(null)
-        return
-      }
-
-      pendingAddMenuViewRef.current = 'menu'
+  const handlePromptAdd = (options?: AgentOrchestrateAddActionOptions) => {
+    promptAddCallbackRef.current = options?.onAdded
+    if (options?.skillSource === 'library' && enableSkill) {
+      pendingAddMenuViewRef.current = 'workspace-selector'
       addMenuPopover.open(addTriggerId)
-    },
-    [addMenuPopover, addTriggerId, enableSkill, uploadDialog],
-  )
+      return
+    }
+
+    if (options?.skillSource === 'upload') {
+      uploadDialog.open(null)
+      return
+    }
+
+    pendingAddMenuViewRef.current = 'menu'
+    addMenuPopover.open(addTriggerId)
+  }
   useRegisterAgentOrchestrateAddAction('skills', handlePromptAdd)
 
-  const getInitialAddMenuView = useCallback(() => pendingAddMenuViewRef.current, [])
+  const getInitialAddMenuView = () => pendingAddMenuViewRef.current
 
-  const handleOpenUploadFromMenu = useCallback(() => {
+  const handleOpenUploadFromMenu = () => {
     addMenuPopover.close()
     uploadDialog.open(null)
-  }, [addMenuPopover, uploadDialog])
+  }
 
-  const handleUploaded = useCallback(
-    (skill: AgentSkill) => {
-      upsertAgentSkill(skill)
-      promptAddCallbackRef.current?.([skill])
+  const handleUploaded = (skill: AgentSkill) => {
+    upsertAgentSkill(skill)
+    promptAddCallbackRef.current?.([skill])
+    promptAddCallbackRef.current = undefined
+  }
+
+  const handleSelectWorkspaceSkill = (skill: SkillResponse) => {
+    if (
+      !enableSkill ||
+      !hasLoadedAgentSkillBindings ||
+      !skill.latest_published_version_id ||
+      boundSkillIds.includes(skill.id)
+    )
+      return
+    if (boundSkillIds.length >= MAX_AGENT_LIBRARY_SKILLS) {
+      toast.error(t(($) => $['agentDetail.configure.skills.workspaceSelector.limitReached']))
+      return
+    }
+
+    replaceWorkspaceSkillBindings([...boundSkillIds, skill.id], () => {
+      promptAddCallbackRef.current?.([
+        {
+          description: skill.description,
+          id: skill.name,
+          name: skill.display_name,
+        },
+      ])
       promptAddCallbackRef.current = undefined
-    },
-    [upsertAgentSkill],
-  )
+      addMenuPopover.close()
+    })
+  }
 
-  const handleSelectWorkspaceSkill = useCallback(
-    (skill: SkillResponse) => {
-      if (
-        !enableSkill ||
-        !hasLoadedAgentSkillBindings ||
-        !skill.latest_published_version_id ||
-        boundSkillIds.includes(skill.id)
-      )
-        return
-      if (boundSkillIds.length >= MAX_AGENT_LIBRARY_SKILLS) {
-        toast.error(t(($) => $['agentDetail.configure.skills.workspaceSelector.limitReached']))
-        return
-      }
-
-      replaceWorkspaceSkillBindings([...boundSkillIds, skill.id], () => {
-        promptAddCallbackRef.current?.([
-          {
-            description: skill.description,
-            id: skill.name,
-            name: skill.display_name,
-          },
-        ])
-        promptAddCallbackRef.current = undefined
-        addMenuPopover.close()
-      })
-    },
-    [
-      addMenuPopover,
-      boundSkillIds,
-      enableSkill,
-      hasLoadedAgentSkillBindings,
-      replaceWorkspaceSkillBindings,
-      t,
-    ],
-  )
-
-  const handleUploadOpenChange = useCallback((open: boolean) => {
+  const handleUploadOpenChange = (open: boolean) => {
     if (!open) promptAddCallbackRef.current = undefined
-  }, [])
+  }
 
-  const handleRemoveWorkspaceSkill = useCallback(
-    (skillId: string) => {
-      replaceWorkspaceSkillBindings(boundSkillIds.filter((item) => item !== skillId))
-    },
-    [boundSkillIds, replaceWorkspaceSkillBindings],
-  )
+  const handleRemoveWorkspaceSkill = (skillId: string) => {
+    replaceWorkspaceSkillBindings(boundSkillIds.filter((item) => item !== skillId))
+  }
 
-  const handleRemoveSkill = useCallback(
-    (skillId: string) => {
-      const skill = skills.find((item) => item.id === skillId)
-      if (!skill) return
+  const handleRemoveSkill = (skillId: string) => {
+    const skill = skills.find((item) => item.id === skillId)
+    if (!skill) return
 
-      const onSuccess = () => {
-        removeAgentSkill(skillId)
-      }
-      if (apiContext.workflow) {
-        deleteAppSkill(
-          {
-            params: {
-              app_id: apiContext.workflow.appId,
-              name: skill.name,
-            },
-            query: {
-              node_id: apiContext.workflow.nodeId,
-              draft_type: apiContext.draftType,
-              version_id: apiContext.versionId,
-            },
-          },
-          { onSuccess },
-        )
-        return
-      }
-
-      deleteAgentSkill(
+    const onSuccess = () => {
+      removeAgentSkill(skillId)
+    }
+    if (apiContext.workflow) {
+      deleteAppSkill(
         {
           params: {
-            agent_id: apiContext.agentId,
+            app_id: apiContext.workflow.appId,
             name: skill.name,
           },
           query: {
+            node_id: apiContext.workflow.nodeId,
             draft_type: apiContext.draftType,
             version_id: apiContext.versionId,
           },
         },
         { onSuccess },
       )
-    },
-    [apiContext, deleteAgentSkill, deleteAppSkill, removeAgentSkill, skills],
-  )
+      return
+    }
+
+    deleteAgentSkill(
+      {
+        params: {
+          agent_id: apiContext.agentId,
+          name: skill.name,
+        },
+        query: {
+          draft_type: apiContext.draftType,
+          version_id: apiContext.versionId,
+        },
+      },
+      { onSuccess },
+    )
+  }
 
   return (
     <>

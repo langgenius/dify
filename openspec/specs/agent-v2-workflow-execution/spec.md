@@ -84,6 +84,32 @@ The node SHALL apply the session policy frozen for the run and SHALL retain the 
 - **WHEN** a new Chatflow run reaches the same Agent node with session continuation disabled
 - **THEN** the node does not reuse the previous message's Agent session or its configuration pin
 
+### Requirement: Keep Workflow Agent Sessions Within an Iteration Item
+
+In a Workflow run outside a Workflow Tool invocation, each Agent node SHALL keep its own session and working files across Loop steps. Every enclosing Iteration item SHALL isolate that session, whether items execute sequentially or in parallel. Resuming an existing execution SHALL retain its original session scope. The run SHALL release all its Agent workspaces when it ends.
+
+#### Scenario: Reenter a Workflow Agent after human input
+
+- **GIVEN** a Loop ran an Agent node and the Workflow paused for human input
+- **WHEN** a new Agent version is published and the next Loop step reaches the node
+- **THEN** it keeps its original configuration, Home, working files and last saved session state
+
+#### Scenario: Reenter a Workflow Agent without saved history
+
+- **WHEN** a Loop returns to an Agent that acquired a workspace but failed before saving session state
+- **THEN** the Agent starts with fresh history in the same workspace
+
+#### Scenario: Isolate Workflow Iteration items
+
+- **WHEN** an Agent executes in different sequential or parallel Iteration items, including nested items
+- **THEN** each item gets independent working files and history even if another item failed
+- **AND** repeating the same item path across Loop steps preserves its own session
+
+#### Scenario: Release all Workflow Iteration workspaces
+
+- **WHEN** a Workflow with multiple Agent workspaces pauses and later reaches a terminal outcome
+- **THEN** all its workspaces remain available during the pause and are retired for collection at termination
+
 ### Requirement: Isolate Parallel Iteration Sessions
 
 When Workflow Agent sessions are scoped within a continuing Chatflow conversation, parallel iteration items SHALL have separate Agent sessions. Nested parallel scopes SHALL preserve isolation across the full parallel ancestry. Sequential containers alone SHALL NOT split a session.

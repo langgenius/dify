@@ -5,10 +5,6 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { useState } from 'react'
-import {
-  appConfigurationToastManager,
-  toast as configurationToast,
-} from '@/app/components/app/configuration/toast'
 import { FeaturesProvider } from '@/app/components/base/features/context'
 import { createFeaturesStore } from '@/app/components/base/features/store'
 import { toast } from '@/app/notifications'
@@ -21,10 +17,8 @@ import {
   createModelCatalogFixture,
   seedModelProviderQueries,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import {
@@ -204,7 +198,6 @@ function setup({
                 }}
               />
               <AppToaster />
-              <AppToaster toastManager={appConfigurationToastManager} />
             </EventEmitterContextProvider>
           </FeaturesProvider>
         </ConfigContext>
@@ -279,7 +272,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   toast.dismiss()
-  configurationToast.dismiss()
 })
 
 it('offers provider management when no provider is configured', async () => {
@@ -537,11 +529,10 @@ it('retains a remote image URL when retrying after a completion error', async ()
       },
     ],
   })
+  expect(api.stream.mock.lastCall![2]?.onNotifyError).toBeUndefined()
   await act(async () => {
-    api.stream.mock.lastCall![2]?.onNotifyError?.('Model unavailable')
     api.stream.mock.lastCall![2]?.onError?.('Model unavailable')
   })
-  expect(await screen.findByText('Model unavailable')).toBeVisible()
   expect(screen.getByText('appDebug.noResult')).toBeVisible()
   await run(user)
   expect(api.stream).toHaveBeenCalledTimes(2)

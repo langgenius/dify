@@ -29,10 +29,10 @@ from pydantic import BaseModel, TypeAdapter
 from redis import RedisError
 from redis.exceptions import LockError
 from sqlalchemy import delete, select, update
-from sqlalchemy.orm import Session
 from yarl import URL
 
 from configs import dify_config
+from core.db.session_factory import session_factory
 from core.helper import marketplace
 from core.helper.download import download_with_size_limit
 from core.helper.marketplace import download_plugin_pkg
@@ -64,7 +64,6 @@ from core.plugin.impl.exc import PluginDaemonClientSideError
 from core.plugin.impl.model import PluginModelClient, PluginModelProviderListing
 from core.plugin.impl.plugin import PluginInstaller
 from enums import DeploymentEdition
-from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from models.provider import Provider, ProviderCredential, TenantPreferredModelProvider
 from models.provider_ids import GenericProviderID, ModelProviderID
@@ -1400,7 +1399,7 @@ class PluginService:
             logger.info("Deleting credentials after uninstalling plugin: %s", plugin_id)
             provider_ids: Sequence[str] = []
 
-            with Session(db.engine) as session, session.begin():
+            with session_factory.create_session() as session, session.begin():
                 session.execute(
                     delete(TenantPreferredModelProvider).where(
                         TenantPreferredModelProvider.tenant_id == tenant_id,

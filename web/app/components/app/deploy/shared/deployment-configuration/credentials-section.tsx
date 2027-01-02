@@ -33,75 +33,73 @@ const CredentialConfigurationField = memo(
 )
 CredentialConfigurationField.displayName = 'CredentialConfigurationField'
 
-export const CredentialsSection = memo(
-  ({
-    credentialSlots,
-    getCredential,
-    horizontalPaddingClassName,
-    onChange,
-  }: {
-    credentialSlots: CredentialSlot[]
-    getCredential: DeploymentConfigurationValuesController['getCredential']
-    horizontalPaddingClassName: string
-    onChange: DeploymentConfigurationValuesController['setCredential']
-  }) => {
-    const { t } = useTranslation(['deployments'])
-    const { t: tWorkflow } = useTranslation(['navigation'])
-    const appCredentialSlots = credentialSlots.filter((slot) => !slot.workflow_as_tool_dependency)
-    const subworkflowCredentialSlots = credentialSlots.filter(
-      (slot) => slot.workflow_as_tool_dependency,
-    )
+export const CredentialsSection = ({
+  credentialSlots,
+  getCredential,
+  horizontalPaddingClassName,
+  onChange,
+}: {
+  credentialSlots: CredentialSlot[]
+  getCredential: DeploymentConfigurationValuesController['getCredential']
+  horizontalPaddingClassName: string
+  onChange: DeploymentConfigurationValuesController['setCredential']
+}) => {
+  const { t } = useTranslation(['deployments'])
+  const { t: tWorkflow } = useTranslation(['navigation'])
+  const appCredentialSlots = credentialSlots.filter((slot) => !slot.workflow_as_tool_dependency)
+  const subworkflowCredentialSlots = credentialSlots.filter(
+    (slot) => slot.workflow_as_tool_dependency,
+  )
 
-    if (credentialSlots.length === 0) return null
+  if (credentialSlots.length === 0) return null
 
-    return (
-      <section className={cn('flex flex-col gap-4 py-4', horizontalPaddingClassName)}>
-        <SectionHeading
-          title={t(($) => $['deployDrawer.runtimeCredentials'])}
-          description={t(($) => $['deployDrawer.bindingSelectionHint'])}
-        />
-        {appCredentialSlots.map((slot) => {
-          const slotKey = credentialSlotKey(slot)
+  return (
+    <section className={cn('flex flex-col gap-4 py-4', horizontalPaddingClassName)}>
+      <SectionHeading
+        title={t(($) => $['deployDrawer.runtimeCredentials'])}
+        description={t(($) => $['deployDrawer.bindingSelectionHint'])}
+      />
+      {appCredentialSlots.map((slot) => {
+        const slotKey = credentialSlotKey(slot)
 
-          return (
-            <CredentialConfigurationField
-              key={slotKey}
-              slot={slot}
-              slotKey={slotKey}
-              defaultValue={getCredential(slotKey) ?? defaultCredentialId(slot)}
-              onChange={onChange}
+        return (
+          <CredentialConfigurationField
+            key={slotKey}
+            slot={slot}
+            slotKey={slotKey}
+            defaultValue={getCredential(slotKey) ?? defaultCredentialId(slot)}
+            onChange={onChange}
+          />
+        )
+      })}
+      {subworkflowCredentialSlots.length > 0 && (
+        <>
+          <div className="flex min-w-0 items-center gap-2 pt-2">
+            <span className="shrink-0 system-xs-medium-uppercase text-text-tertiary">
+              {t(($) => $['studio.precheck.from'])}{' '}
+              {tWorkflow(($) => $['common.workflowAsTool'], { ns: 'navigation' })}
+            </span>
+            <span
+              aria-hidden
+              className="h-px min-w-0 flex-1 bg-linear-to-r from-divider-regular to-background-gradient-mask-transparent"
             />
-          )
-        })}
-        {subworkflowCredentialSlots.length > 0 && (
-          <>
-            <div className="flex min-w-0 items-center gap-2 pt-2">
-              <span className="shrink-0 system-xs-medium-uppercase text-text-tertiary">
-                {t(($) => $['studio.precheck.from'])}{' '}
-                {tWorkflow(($) => $['common.workflowAsTool'], { ns: 'navigation' })}
-              </span>
-              <span
-                aria-hidden
-                className="h-px min-w-0 flex-1 bg-linear-to-r from-divider-regular to-background-gradient-mask-transparent"
-              />
-            </div>
-            {subworkflowCredentialSlots.map((slot) => {
-              const slotKey = credentialSlotKey(slot)
+          </div>
+          {subworkflowCredentialSlots.map((slot) => {
+            const slotKey = credentialSlotKey(slot)
 
-              return (
-                <CredentialConfigurationField
-                  key={slotKey}
-                  paths={slot.workflow_as_tool_dependency?.paths}
-                  slot={slot}
-                  slotKey={slotKey}
-                  defaultValue={getCredential(slotKey) ?? defaultCredentialId(slot)}
-                  onChange={onChange}
-                />
-              )
-            })}
-          </>
-        )}
-      </section>
-    )
-  },
-)
+            return (
+              <CredentialConfigurationField
+                key={slotKey}
+                paths={slot.workflow_as_tool_dependency?.paths}
+                slot={slot}
+                slotKey={slotKey}
+                defaultValue={getCredential(slotKey) ?? defaultCredentialId(slot)}
+                onChange={onChange}
+              />
+            )
+          })}
+        </>
+      )}
+    </section>
+  )
+}

@@ -1,11 +1,7 @@
-import { createLocalStorageState } from 'foxact/create-local-storage-state'
+import { isBoolean } from 'es-toolkit/predicate'
+import { createLocalStorageItem } from '@/utils/storage'
 
-const NEW_KNOWLEDGE_GUIDE_DISMISSED_STORAGE_KEY = 'dify-new-knowledge-guide-dismissed'
-
-const [
-  _useNewKnowledgeGuideDismissed,
-  useNewKnowledgeGuideDismissedValue,
-  useSetNewKnowledgeGuideDismissed,
-] = createLocalStorageState<boolean>(NEW_KNOWLEDGE_GUIDE_DISMISSED_STORAGE_KEY, false)
-
-export { useNewKnowledgeGuideDismissedValue, useSetNewKnowledgeGuideDismissed }
+export const newKnowledgeGuideDismissedStorage = createLocalStorageItem(
+  'dify-new-knowledge-guide-dismissed',
+  { is: isBoolean, defaultValue: false },
+)

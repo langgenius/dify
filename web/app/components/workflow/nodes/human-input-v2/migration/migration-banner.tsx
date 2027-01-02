@@ -1,5 +1,4 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -59,4 +58,4 @@ const HumanInputMigrationBanner = ({
   )
 }
 
-export default memo(HumanInputMigrationBanner)
+export default HumanInputMigrationBanner

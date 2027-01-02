@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn<() => Response | Promise<Response>>(),
 }))
 // boundary: fixes the language used to build provider help links.
-vi.mock('@/context/i18n', () => ({ useGetLanguage: () => 'en_US' }))
+vi.mock('@/context/language', () => ({ useGetLanguage: () => 'en_US' }))
 // boundary: records operation feedback independently of the global toast portal.
 vi.mock('@/app/notifications', () => ({
   toast: { info: mocks.info, success: mocks.success, error: vi.fn() },

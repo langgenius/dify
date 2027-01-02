@@ -1,7 +1,7 @@
 import type { CommonNodeType } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { useNodesInteractions } from '../../../../hooks/use-nodes-interactions'
@@ -21,9 +21,9 @@ const Item = ({ nodeId, sourceHandle, data }: ItemProps) => {
   const { handleNodeSelect } = useNodesInteractions()
   const toolIcons = useToolIconSources(data)
 
-  const handleOpenChange = useCallback((v: boolean) => {
+  const handleOpenChange = (v: boolean) => {
     setOpen(v)
-  }, [])
+  }
 
   return (
     <div className="group relative flex h-9 cursor-pointer items-center rounded-lg border-[0.5px] border-divider-regular bg-background-default px-2 text-xs text-text-secondary shadow-xs last-of-type:mb-0 hover:bg-background-default-hover">

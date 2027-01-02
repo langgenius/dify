@@ -327,6 +327,11 @@ vi.mock('../client', () => ({
   uploadSkillFile: mocks.uploadSkillFile,
 }))
 
+// boundary: decorative 4,608-cell dot grid rendered twice per panel has no interactive contract and dominates happy-dom render cost.
+vi.mock('../detail/builder/grid-texture', () => ({
+  SkillBuilderGridTexture: () => null,
+}))
+
 export function createSkillDetail(
   overrides: Partial<SkillDetailResponse> = {},
 ): SkillDetailResponse {
@@ -708,8 +713,13 @@ export function resetDetailPageFixture() {
   mocks.request.mockImplementation(async (_url, _init, options) => {
     const req = options.request
     const pathname = new URL(req.url).pathname
-    // Model parameter rules go through the console client and land on the fetch mock.
-    if (pathname.endsWith('/models/parameter-rules')) return mocks.modelParameterRulesFetch(req)
+    // Console requests that read from the shared fetch mock land here once `@/service/base` is mocked.
+    if (
+      pathname.endsWith('/models/parameter-rules') ||
+      pathname.endsWith('/system-features') ||
+      pathname.endsWith('/features')
+    )
+      return mocks.modelParameterRulesFetch(req)
     if (req.method === 'POST' && /\/skills\/[^/]+\/restore$/.test(pathname))
       return Response.json(mocks.skillDetail)
     if (req.method === 'DELETE' && /\/skills\/[^/]+\/versions\/[^/]+$/.test(pathname))

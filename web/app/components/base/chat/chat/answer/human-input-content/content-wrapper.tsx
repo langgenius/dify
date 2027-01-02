@@ -1,5 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { BlockEnum } from '@/app/components/workflow/types'
@@ -22,9 +22,9 @@ const ContentWrapper = ({
   const { t } = useTranslation(['share'])
   const [isExpanded, setIsExpanded] = useState(expanded)
 
-  const handleToggleExpand = useCallback(() => {
+  const handleToggleExpand = () => {
     setIsExpanded(!isExpanded)
-  }, [isExpanded])
+  }
 
   return (
     <div

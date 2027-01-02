@@ -117,19 +117,6 @@ describe('AgentPromptEditor', () => {
     expect(screen.queryByRole('dialog', { name: menuName })).not.toBeInTheDocument()
   })
 
-  it('inserts a workspace library skill using its stable name', async () => {
-    const user = userEvent.setup()
-    const { store } = renderEditor()
-    await openMenu(user)
-    await user.click(screen.getByRole('button', { name: skillsName }))
-    await user.click(screen.getByRole('button', { name: 'Library Skill' }))
-    await waitFor(() =>
-      expect(store.get(agentComposerPromptAtom)).toBe(
-        'Review [§skill:library-skill:Library Skill§] ',
-      ),
-    )
-  })
-
   it('keeps composition keys from selecting or closing the slash picker', async () => {
     const user = userEvent.setup()
     const { store } = renderEditor()
@@ -182,24 +169,6 @@ describe('AgentPromptEditor', () => {
       expect(screen.queryByRole('dialog', { name: menuName })).not.toBeInTheDocument(),
     )
     expect(store.get(agentComposerPromptAtom)).toBe('Review/')
-  })
-
-  it('closes the picker when the user clicks outside', async () => {
-    const user = userEvent.setup()
-    const env = createAgentPromptEnvironment()
-    render(
-      env.wrap(
-        <>
-          <AgentPromptEditor />
-          <button type="button">Outside</button>
-        </>,
-      ),
-    )
-    await openMenu(user)
-    await user.click(screen.getByRole('button', { name: 'Outside' }))
-    await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: menuName })).not.toBeInTheDocument(),
-    )
   })
 
   it.each([

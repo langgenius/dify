@@ -2,8 +2,8 @@ import type { ComponentType } from 'react'
 import type { ReactFlowInstance } from 'reactflow'
 import type { CommonNodeType, NodePanelProps } from '../../types'
 import { useNodes, useReactFlow } from 'reactflow'
-import { consoleQuery } from '@/service/console'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
+import { consoleQueryKey } from '@/test/console/operation-hooks'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createNode } from '../../__tests__/fixtures'
@@ -25,7 +25,7 @@ export function renderNodePanel<T extends CommonNodeType>(
       workflowTools: [],
       mcpTools: [],
     })
-    queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+    queryClient.setQueryData(consoleQueryKey('spec.schemaDefinitions.get'), [])
   }
   seedModelProviderQueries(queryClient)
   let flow: ReactFlowInstance<T>
@@ -40,7 +40,6 @@ export function renderNodePanel<T extends CommonNodeType>(
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: vi.fn(),
           runResult: null,
         }}

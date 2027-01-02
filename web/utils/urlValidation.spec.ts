@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { validateRedirectUrl } from './urlValidation'
 
 describe('validateRedirectUrl', () => {

@@ -1,6 +1,6 @@
 import type { CustomRunFormProps } from './types'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import LocalFile from '@/app/components/datasets/documents/create-from-pipeline/data-source/local-file'
 import OnlineDocuments from '@/app/components/datasets/documents/create-from-pipeline/data-source/online-documents'
@@ -34,20 +34,17 @@ const BeforeRunForm = (props: CustomRunFormProps) => {
   const { clearWebsiteCrawlData } = useWebsiteCrawl()
   const { clearOnlineDriveData } = useOnlineDrive()
 
-  const clearDataSourceData = useCallback(() => {
+  const clearDataSourceData = () => {
     if (datasourceType === DatasourceType.onlineDocument) clearOnlineDocumentData()
     else if (datasourceType === DatasourceType.websiteCrawl) clearWebsiteCrawlData()
     else if (datasourceType === DatasourceType.onlineDrive) clearOnlineDriveData()
-  }, [clearOnlineDocumentData, clearOnlineDriveData, clearWebsiteCrawlData, datasourceType])
+  }
 
-  const handleCredentialChange = useCallback(
-    (credentialId: string) => {
-      const { setCurrentCredentialId } = dataSourceStore.getState()
-      clearDataSourceData()
-      setCurrentCredentialId(credentialId)
-    },
-    [clearDataSourceData, dataSourceStore],
-  )
+  const handleCredentialChange = (credentialId: string) => {
+    const { setCurrentCredentialId } = dataSourceStore.getState()
+    clearDataSourceData()
+    setCurrentCredentialId(credentialId)
+  }
 
   return (
     <PanelWrap nodeName={payload.title} onHide={onCancel}>

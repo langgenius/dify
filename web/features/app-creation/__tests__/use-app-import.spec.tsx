@@ -14,7 +14,7 @@ import { httpErrorFromResponse } from '@/service/http-error'
 import {
   renderHookWithConsoleQuery,
   renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter,
-} from '@/test/console/query-data'
+} from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture } from '@/test/fixtures/app'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'

@@ -2,7 +2,7 @@ import type { JSX, MouseEvent as ReactMouseEvent } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { memo, useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getKeyboardResizeValue } from '@/app/components/base/resize-handle/keyboard'
 
@@ -36,17 +36,14 @@ const PromptEditorHeightResizeWrap = ({
   )
   const [oldHeight, setOldHeight] = useState(height)
 
-  const handleStartResize = useCallback(
-    (e: ReactMouseEvent<HTMLElement>) => {
-      didDragRef.current = false
-      setClientY(e.clientY)
-      setIsResizing(true)
-      setOldHeight(height)
-      setPrevUserSelectStyle(getComputedStyle(document.body).userSelect)
-      document.body.style.userSelect = 'none'
-    },
-    [height],
-  )
+  const handleStartResize = (e: ReactMouseEvent<HTMLElement>) => {
+    didDragRef.current = false
+    setClientY(e.clientY)
+    setIsResizing(true)
+    setOldHeight(height)
+    setPrevUserSelectStyle(getComputedStyle(document.body).userSelect)
+    document.body.style.userSelect = 'none'
+  }
 
   const resizeTimeout = useTimeout()
 
@@ -136,4 +133,4 @@ const PromptEditorHeightResizeWrap = ({
     </div>
   )
 }
-export default memo(PromptEditorHeightResizeWrap)
+export default PromptEditorHeightResizeWrap

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { MutationFunctionContext, QueryKey } from '@tanstack/react-query'
 import { MutationCache, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'

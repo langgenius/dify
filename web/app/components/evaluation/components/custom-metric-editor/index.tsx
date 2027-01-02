@@ -13,7 +13,7 @@ import { skipToken, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isWorkflowAppMode } from '@/app/components/apps/app-type'
-import { inputVarTypeToVarType } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { inputVarTypeToVarType } from '@/app/components/workflow/nodes/_base/components/variable/var-type'
 import { BlockEnum, InputVarType } from '@/app/components/workflow/types'
 import { consoleQuery } from '@/service/console'
 import { snippetPublishedWorkflowQueryOptions } from '@/service/snippet-queries'
@@ -111,16 +111,11 @@ const CustomMetricEditorCard = ({
   const { data: currentSnippetWorkflow } = useQuery(
     snippetPublishedWorkflowQueryOptions(resourceType === 'snippets' ? resourceId : ''),
   )
-  const selectedWorkflowNodes = useMemo(
-    () => getGraphNodes(selectedWorkflow?.graph),
-    [selectedWorkflow?.graph],
-  )
+  const selectedWorkflowNodes = getGraphNodes(selectedWorkflow?.graph)
   const inputVariables = useMemo(() => {
     return getWorkflowInputVariables(selectedWorkflowNodes)
   }, [selectedWorkflowNodes])
-  const workflowOutputs = useMemo(() => {
-    return getWorkflowOutputs(selectedWorkflowNodes)
-  }, [selectedWorkflowNodes])
+  const workflowOutputs = getWorkflowOutputs(selectedWorkflowNodes)
   const publishedGraph = useMemo(() => {
     if (resourceType === 'apps') {
       return {
@@ -146,10 +141,7 @@ const CustomMetricEditorCard = ({
     currentSnippetWorkflow?.graph,
     resourceType,
   ])
-  const inputVariableIds = useMemo(
-    () => inputVariables.map((variable) => variable.id),
-    [inputVariables],
-  )
+  const inputVariableIds = inputVariables.map((variable) => variable.id)
   const isConfigured = isCustomMetricConfigured(metric)
   const isSelectedWorkflowLoaded = !!selectedWorkflow
   const pickerResource: EditorResource | null =

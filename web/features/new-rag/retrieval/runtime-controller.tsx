@@ -266,7 +266,6 @@ export function RetrievalRuntimeController() {
   }, [
     knowledgeSpaceId,
     refetchResearchPartials,
-    refetchResearchTasks,
     selectedResearchTaskId,
     setAdmittedResearchTasks,
     setResearchEvents,

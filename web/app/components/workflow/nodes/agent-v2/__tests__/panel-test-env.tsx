@@ -1,18 +1,18 @@
 import type { ReactFlowInstance } from 'reactflow'
 import type { AgentV2NodeType } from '../types'
 import type { EditorResource } from '@/app/components/workflow/editor-resource/resource'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { useNodes, useReactFlow } from 'reactflow'
 import { createEdge, createNode } from '@/app/components/workflow/__tests__/fixtures'
 import { renderWorkflowFlowComponent } from '@/app/components/workflow/__tests__/workflow-test-env'
 import { BlockEnum } from '@/app/components/workflow/types'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
-import { consoleQuery } from '@/service/console'
 import { TEST_AGENT_ID } from '@/test/console/ids'
 import { seedModelProviderQueries } from '@/test/console/model-provider'
+import { consoleQueryKey } from '@/test/console/operation-hooks'
 import { createConsoleQueryWrapper, seedFeatures } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createAgentFixture } from '@/test/fixtures/agent'
-import { createTestNavigation } from '@/test/navigation'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { AgentV2Panel } from '../panel'
 
@@ -43,9 +43,9 @@ export function createPanelEnvironment({
     workflowTools: [],
     mcpTools: [],
   })
-  queryClient.setQueryData(consoleQuery.spec.schemaDefinitions.get.queryKey(), [])
+  queryClient.setQueryData(consoleQueryKey('spec.schemaDefinitions.get'), [])
   queryClient.setQueryData(
-    consoleQuery.agent.byAgentId.get.queryKey({ input: { params: { agent_id: TEST_AGENT_ID } } }),
+    consoleQueryKey('agent.byAgentId.get', { params: { agent_id: TEST_AGENT_ID } }),
     createAgentFixture({ name: 'Nadia', role: 'Researcher', description: 'Clarification Drafter' }),
   )
   let flow: ReactFlowInstance<AgentV2NodeType>
@@ -61,42 +61,41 @@ export function createPanelEnvironment({
           getInputVars: () => [],
           toVarInputs: () => [],
           runInputData: {},
-          runInputDataRef: { current: {} },
           setRunInputData: () => {},
           runResult: null,
         }}
       />
     ) : null
   }
-  const { NavigationProvider } = createTestNavigation({
-    url: '/app/app-1/workflow',
-    params: { appId: 'app-1' },
-  })
+  const router = createMemoryRouter(
+    [
+      { path: '/apps', element: <h1>Apps</h1> },
+      { path: '/app/:appId/workflow', Component: NodePanel },
+    ],
+    { initialEntries: ['/apps', '/app/app-1/workflow'] },
+  )
+  onTestFinished(() => router.dispose())
   const render = createNuqsTestRenderer((ui) =>
-    renderWorkflowFlowComponent(
-      <NavigationProvider>
-        <EventEmitterContextProvider>{ui}</EventEmitterContextProvider>
-      </NavigationProvider>,
-      {
-        queryClient,
-        resource,
-        nodes: [
-          createNode({
-            id: 'source',
-            data: { title: 'Source', outputs: { question: { type: 'string' } } },
-          }),
-          createNode({ id: 'agent-node', data }),
-        ],
-        edges: [createEdge({ source: 'source', target: 'agent-node' })],
-        hooksStoreProps: { doSyncWorkflowDraft: syncDraft },
-        initialStoreState: { canvasReadOnly: readonly },
-      },
-    ),
+    renderWorkflowFlowComponent(<EventEmitterContextProvider>{ui}</EventEmitterContextProvider>, {
+      queryClient,
+      resource,
+      nodes: [
+        createNode({
+          id: 'source',
+          data: { title: 'Source', outputs: { question: { type: 'string' } } },
+        }),
+        createNode({ id: 'agent-node', data }),
+      ],
+      edges: [createEdge({ source: 'source', target: 'agent-node' })],
+      hooksStoreProps: { doSyncWorkflowDraft: syncDraft },
+      initialStoreState: { canvasReadOnly: readonly },
+    }),
   )
   return {
     queryClient,
     syncDraft,
-    render: () => render(<NodePanel />),
+    router,
+    render: () => render(<RouterProvider router={router} />),
     getNodeData: () => flow.getNode('agent-node')!.data,
   }
 }

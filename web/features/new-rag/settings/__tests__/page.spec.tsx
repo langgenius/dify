@@ -6,7 +6,7 @@ import { zKnowledgeFsSettingsResponse } from '@dify/contracts/api/console/knowle
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { consoleQuery } from '@/service/console'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createKnowledgeSpaceFixture } from '@/test/knowledge-space'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { KnowledgeSettingsPage } from '../page'

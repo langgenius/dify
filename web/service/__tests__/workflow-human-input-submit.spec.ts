@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { HumanInputFormSubmitData } from '@/app/components/base/chat/chat/answer/human-input-content/type'
 import { submitHumanInputForm } from '@/service/workflow'
 

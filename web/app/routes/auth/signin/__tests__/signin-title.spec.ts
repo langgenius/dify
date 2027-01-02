@@ -1,5 +1,7 @@
 import { resolveSignInTitle } from '../signin-title'
 
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
+
 describe('resolveSignInTitle', () => {
   it.each([
     { search: '', expected: 'Sign in' },

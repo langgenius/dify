@@ -3,7 +3,7 @@ import type {
   ExternalAgentVerificationResponse,
 } from '@dify/contracts/api/console/external-agents/types.gen'
 import type { ExternalConnectionSettings } from '../../roster/components/external-connection-verification'
-import { isEqual } from 'es-toolkit'
+import { isEqual } from 'es-toolkit/predicate'
 import { asRecord } from '../model'
 
 export type ExternalConnectionComparisonSnapshot = Pick<

@@ -12,7 +12,6 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
 import { Switch } from '@langgenius/dify-ui/switch'
@@ -212,37 +211,25 @@ function MCPForm({ data, isSaving, onSave }: MCPDialogContentProps) {
             <div className="pt-2">
               <IconPicker value={state.appIcon} onValueChange={handleIconSelect}>
                 <IconPickerTrigger
-                  render={
-                    <IconButton
-                      aria-label={t(($) => $['mcp.modal.changeIcon'], { ns: 'tools' })}
-                      className="group/edit-icon relative size-14 rounded-2xl p-0"
-                    >
-                      <>
-                        {state.appIcon.type === 'emoji' &&
-                        shouldUseMcpIconForAppIcon('emoji', state.appIcon.icon) ? (
-                          <PluginIdentityIcon
-                            size={56}
-                            category="mcp"
-                            src={{
-                              content: state.appIcon.icon,
-                              background: state.appIcon.background,
-                            }}
-                          />
-                        ) : state.appIcon.type === 'image' ? (
-                          <PluginIdentityIcon size={56} src={state.appIcon.url} category="mcp" />
-                        ) : (
-                          <IconPickerIcon size="xxl" />
-                        )}
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 hidden items-center justify-center rounded-[inherit] bg-background-overlay-alt group-hover/edit-icon:flex group-focus-visible/edit-icon:flex"
-                        >
-                          <span className="i-ri-edit-line size-8 text-text-primary-on-surface" />
-                        </span>
-                      </>
-                    </IconButton>
-                  }
-                />
+                  size="2xl"
+                  aria-label={t(($) => $['mcp.modal.changeIcon'], { ns: 'tools' })}
+                >
+                  {state.appIcon.type === 'emoji' &&
+                  shouldUseMcpIconForAppIcon('emoji', state.appIcon.icon) ? (
+                    <PluginIdentityIcon
+                      size={56}
+                      category="mcp"
+                      src={{
+                        content: state.appIcon.icon,
+                        background: state.appIcon.background,
+                      }}
+                    />
+                  ) : state.appIcon.type === 'image' ? (
+                    <PluginIdentityIcon size={56} src={state.appIcon.url} category="mcp" />
+                  ) : (
+                    <IconPickerIcon size="xxl" />
+                  )}
+                </IconPickerTrigger>
                 <IconPickerContent />
               </IconPicker>
             </div>

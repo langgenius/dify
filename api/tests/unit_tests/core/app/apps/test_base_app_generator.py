@@ -3,11 +3,10 @@ from collections.abc import Generator
 from contextlib import AbstractContextManager
 from copy import deepcopy
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from sqlalchemy import Engine, inspect
+from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
 from core.app.apps.base_app_generator import BaseAppGenerator
@@ -603,13 +602,9 @@ class TestBaseAppGeneratorExtras:
         assert converted[0] == 'data: {"delta":"你好\\n","id":1267650600228229401496703205376}\n\n'
         assert converted[1] == "event: ping\n\n"
 
-    def test_get_draft_var_saver_factory_debugger(self, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> None:
+    def test_get_draft_var_saver_factory_debugger(self) -> None:
         from models import Account
 
-        monkeypatch.setattr(
-            "core.app.apps.base_app_generator.db",
-            SimpleNamespace(engine=sqlite_engine),
-        )
         base_app_generator = BaseAppGenerator()
         account = Account(name="Tester", email="tester@example.com")
         account.id = "account-id"

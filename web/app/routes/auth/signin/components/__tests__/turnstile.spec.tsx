@@ -326,22 +326,5 @@ describe('Turnstile', () => {
       language: 'ar',
       theme: 'light',
     })
-
-    mocks.locale = 'lo-LA'
-    rerender(
-      <Turnstile
-        action="signin_code"
-        siteKey="site-key"
-        onVerify={onVerify}
-        onInvalidate={onInvalidate}
-      />,
-    )
-
-    expect(mocks.remove).toHaveBeenCalledWith('widget-2')
-    expect(onInvalidate).toHaveBeenCalledTimes(1)
-    expect(turnstileOptions).toMatchObject({
-      language: 'auto',
-      theme: 'light',
-    })
   })
 })

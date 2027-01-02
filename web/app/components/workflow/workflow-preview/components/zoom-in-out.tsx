@@ -8,7 +8,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
-import { Fragment, memo } from 'react'
+import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow, useViewport } from 'reactflow'
 import TipPopup from '@/app/components/workflow/operator/tip-popup'
@@ -173,4 +173,4 @@ const ZoomInOut = () => {
   )
 }
 
-export default memo(ZoomInOut)
+export default ZoomInOut

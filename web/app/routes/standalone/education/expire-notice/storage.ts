@@ -1,4 +1,5 @@
-import { createLocalStorageState } from 'foxact/create-local-storage-state'
+import { isPlainObject } from 'es-toolkit/predicate'
+import { createLocalStorageItem } from '@/utils/storage'
 
 export type EducationExpireNoticePhase = 'expiring' | 'expired'
 
@@ -8,10 +9,15 @@ export type DismissedEducationExpireNotice = {
   phase: EducationExpireNoticePhase
 }
 
-const [useDismissedEducationExpireNotice] =
-  createLocalStorageState<DismissedEducationExpireNotice | null>(
-    'dismissed-education-expire-notice',
-    null,
-  )
+const isDismissedEducationExpireNotice = (
+  stored: unknown,
+): stored is DismissedEducationExpireNotice =>
+  isPlainObject(stored) &&
+  typeof stored.accountId === 'string' &&
+  typeof stored.expireAt === 'number' &&
+  (stored.phase === 'expiring' || stored.phase === 'expired')
 
-export { useDismissedEducationExpireNotice }
+export const dismissedEducationExpireNoticeStorage = createLocalStorageItem(
+  'dismissed-education-expire-notice',
+  { is: isDismissedEducationExpireNotice },
+)

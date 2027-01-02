@@ -2,7 +2,7 @@ import type { AppDetailWithSite } from '@dify/contracts/api/console/apps/types.g
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createAppDetailFixture, createAppModelConfigFixture } from '@/test/fixtures/app'
 import AppInputsPanel from '../app-inputs-panel'

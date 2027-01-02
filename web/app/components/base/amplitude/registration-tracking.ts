@@ -44,7 +44,6 @@ type PendingRegistrationSuccessEvent = RegistrationIntent & {
   eventName: RegistrationEventName
 }
 
-let registrationSnapshot = 0
 let activeFlush: { generation: number; promise: Promise<void> } | null = null
 const registrationListeners = new Set<() => void>()
 
@@ -58,7 +57,6 @@ const isRegistrationEventName = (value: unknown): value is RegistrationEventName
   typeof value === 'string' && REGISTRATION_EVENT_NAMES.includes(value as RegistrationEventName)
 
 const notifyRegistrationMarkerStored = () => {
-  registrationSnapshot += 1
   registrationListeners.forEach((listener) => listener())
 }
 
@@ -144,8 +142,6 @@ export const subscribeRegistrationSuccess = (listener: () => void) => {
   registrationListeners.add(listener)
   return () => registrationListeners.delete(listener)
 }
-
-export const getRegistrationSuccessSnapshot = () => registrationSnapshot
 
 const isRegistrationAttribution = (value: unknown): value is RegistrationAttribution => {
   if (!isRecord(value)) return false

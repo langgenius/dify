@@ -255,6 +255,27 @@ class TestEmailDeliveryTestHandler:
         assert handler._resolve_recipients(tenant_id=tenant_id, method=method) == ["member@example.com"]
 
     @pytest.mark.parametrize("sqlite_session", [(Account, TenantAccountJoin)], indirect=True)
+    def test_resolve_recipients_member_with_default_session_factory(self, sqlite_session: Session) -> None:
+        tenant_id = str(uuid4())
+        account = Account(name="Test User", email="member@example.com")
+        sqlite_session.add(account)
+        sqlite_session.commit()
+
+        join = TenantAccountJoin(tenant_id=tenant_id, account_id=account.id)
+        sqlite_session.add(join)
+        sqlite_session.commit()
+
+        handler = EmailDeliveryTestHandler()
+        method = EmailDeliveryMethod(
+            config=EmailDeliveryConfig(
+                recipients=EmailRecipients(items=[MemberRecipient(reference_id=account.id)], include_bound_group=False),
+                subject="",
+                body="",
+            )
+        )
+        assert handler._resolve_recipients(tenant_id=tenant_id, method=method) == ["member@example.com"]
+
+    @pytest.mark.parametrize("sqlite_session", [(Account, TenantAccountJoin)], indirect=True)
     def test_resolve_recipients_whole_workspace(self, sqlite_engine: Engine, sqlite_session: Session) -> None:
         tenant_id = str(uuid4())
         account1 = Account(name="User 1", email=f"u1-{uuid4()}@example.com")

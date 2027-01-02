@@ -3,8 +3,8 @@ import {
   act,
   fireEvent,
   render as renderWithoutRouter,
+  waitFor as rtlWaitFor,
   screen,
-  waitFor,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
@@ -14,6 +14,8 @@ import CreateFromDSLModal from '../index'
 
 const navigation = createTestNavigation()
 const render = createRouterTestRenderer(renderWithoutRouter, navigation)
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, vi.isFakeTimers() ? options : { interval: 1, ...options })
 
 const mockImportDSL = vi.fn()
 const mockImportDSLConfirm = vi.fn()
@@ -120,7 +122,7 @@ describe('CreateFromDSLModal', () => {
 
   describe('Props', () => {
     it('should call onClose when cancel button is clicked', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const onClose = vi.fn()
       render(<CreateFromDSLModal show={true} onClose={onClose} />, { wrapper: createWrapper() })
 
@@ -131,7 +133,7 @@ describe('CreateFromDSLModal', () => {
 
   describe('State Management', () => {
     it('should move focus from the URL tab directly into its field', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       render(<CreateFromDSLModal show={true} onClose={vi.fn()} />, { wrapper: createWrapper() })
 
       const urlTab = screen.getByRole('tab', { name: 'app.importFromDSLUrl' })
@@ -175,6 +177,7 @@ describe('CreateFromDSLModal', () => {
   // API Call Tests
   describe('API Calls', () => {
     it('should handle successful import with COMPLETED status', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
       const onSuccess = vi.fn()
       const onClose = vi.fn()
       mockImportDSL.mockResolvedValue(createImportDSLResponse({ status: 'completed' }))
@@ -190,12 +193,13 @@ describe('CreateFromDSLModal', () => {
         { wrapper: createWrapper() },
       )
 
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const input = screen.getByPlaceholderText('app.importFromDSLUrlPlaceholder')
       await user.type(input, 'https://example.com/test.pipeline')
 
       const importButton = screen.getByText('app.newApp.import').closest('button')!
       await user.click(importButton)
+      await act(async () => vi.advanceTimersByTimeAsync(300))
 
       await waitFor(() => {
         expect(mockImportDSL).toHaveBeenCalledExactlyOnceWith({
@@ -217,7 +221,8 @@ describe('CreateFromDSLModal', () => {
     })
 
     it('should handle API error', async () => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+      const user = userEvent.setup({ delay: null })
       mockImportDSL.mockResolvedValue(null)
 
       render(
@@ -234,6 +239,7 @@ describe('CreateFromDSLModal', () => {
 
       const importButton = screen.getByText('app.newApp.import').closest('button')!
       await user.click(importButton)
+      await act(async () => vi.advanceTimersByTimeAsync(300))
 
       await waitFor(() => {
         expect(toastMocks.record).toHaveBeenCalledWith(
@@ -245,7 +251,8 @@ describe('CreateFromDSLModal', () => {
     })
 
     it('should handle FAILED status', async () => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+      const user = userEvent.setup({ delay: null })
       mockImportDSL.mockResolvedValue(createImportDSLResponse({ status: 'failed' }))
 
       render(
@@ -262,6 +269,7 @@ describe('CreateFromDSLModal', () => {
 
       const importButton = screen.getByText('app.newApp.import').closest('button')!
       await user.click(importButton)
+      await act(async () => vi.advanceTimersByTimeAsync(300))
 
       await waitFor(() => {
         expect(toastMocks.record).toHaveBeenCalledWith(
@@ -276,7 +284,7 @@ describe('CreateFromDSLModal', () => {
   // Event Handler Tests
   describe('Event Handlers', () => {
     it('should call onClose when header close button is clicked', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const onClose = vi.fn()
       render(<CreateFromDSLModal show={true} onClose={onClose} />, { wrapper: createWrapper() })
 
@@ -286,7 +294,8 @@ describe('CreateFromDSLModal', () => {
     })
 
     it('should submit a URL import when Enter is pressed in the URL field', async () => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+      const user = userEvent.setup({ delay: null })
       mockImportDSL.mockResolvedValue(createImportDSLResponse())
       render(
         <CreateFromDSLModal
@@ -299,6 +308,7 @@ describe('CreateFromDSLModal', () => {
 
       const input = screen.getByRole('textbox', { name: 'DSL URL' })
       await user.type(input, 'https://example.com/test.pipeline{Enter}')
+      await act(async () => vi.advanceTimersByTimeAsync(300))
 
       await waitFor(() => {
         expect(mockImportDSL).toHaveBeenCalledWith({
@@ -311,7 +321,7 @@ describe('CreateFromDSLModal', () => {
     })
 
     it('should close modal on ESC key press', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const onClose = vi.fn()
       render(<CreateFromDSLModal show={true} onClose={onClose} />, { wrapper: createWrapper() })
 
@@ -321,8 +331,8 @@ describe('CreateFromDSLModal', () => {
     })
 
     it('should not close on ESC when error modal is shown', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-      const user = userEvent.setup()
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+      const user = userEvent.setup({ delay: null })
       const onClose = vi.fn()
       mockImportDSL.mockResolvedValue(createImportDSLResponse({ status: 'pending' }))
 
@@ -340,6 +350,7 @@ describe('CreateFromDSLModal', () => {
 
       const importButton = screen.getByText('app.newApp.import').closest('button')!
       await user.click(importButton)
+      await act(async () => vi.advanceTimersByTimeAsync(300))
 
       await waitFor(() => {
         expect(onClose).toHaveBeenCalled()
@@ -363,7 +374,8 @@ describe('CreateFromDSLModal', () => {
     })
 
     it('should prevent duplicate submissions', async () => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+      const user = userEvent.setup({ delay: null })
       let resolve!: (value: ReturnType<typeof createImportDSLResponse>) => void
       mockImportDSL.mockImplementationOnce(
         () =>
@@ -389,6 +401,7 @@ describe('CreateFromDSLModal', () => {
       await user.click(importButton)
       await user.click(importButton)
       await user.click(importButton)
+      await act(async () => vi.advanceTimersByTimeAsync(300))
 
       // Should only be called once due to isCreatingRef
       await waitFor(() => {
@@ -401,7 +414,8 @@ describe('CreateFromDSLModal', () => {
   // File Import Tests (covers readFile, handleFile, file mode import)
   describe('File Import', () => {
     it('should read file content when file is selected', async () => {
-      const user = userEvent.setup()
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+      const user = userEvent.setup({ delay: null })
       mockImportDSL.mockResolvedValue(createImportDSLResponse())
       mockHandleCheckPluginDependencies.mockResolvedValue(undefined)
 
@@ -432,6 +446,7 @@ describe('CreateFromDSLModal', () => {
 
       const importButton = screen.getByText('app.newApp.import').closest('button')!
       await user.click(importButton)
+      await act(async () => vi.advanceTimersByTimeAsync(300))
 
       // Verify API was called with file content
       await waitFor(() => {
@@ -445,7 +460,7 @@ describe('CreateFromDSLModal', () => {
     })
 
     it('should clear file content when file is removed', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       render(
         <CreateFromDSLModal
           show={true}
@@ -475,8 +490,8 @@ describe('CreateFromDSLModal', () => {
   // DSL Confirm Flow Tests (covers onDSLConfirm)
   describe('DSL Confirm Flow', () => {
     it('should handle DSL confirm success', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-      const user = userEvent.setup()
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+      const user = userEvent.setup({ delay: null })
       const onSuccess = vi.fn()
       const onClose = vi.fn()
 
@@ -513,6 +528,7 @@ describe('CreateFromDSLModal', () => {
 
       const importButton = screen.getByText('app.newApp.import').closest('button')!
       await user.click(importButton)
+      await act(async () => vi.advanceTimersByTimeAsync(300))
 
       // Wait for pending status handling
       await waitFor(() => {
@@ -549,8 +565,8 @@ describe('CreateFromDSLModal', () => {
     })
 
     it('should handle DSL confirm with FAILED status', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-      const user = userEvent.setup()
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+      const user = userEvent.setup({ delay: null })
 
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({
@@ -578,6 +594,7 @@ describe('CreateFromDSLModal', () => {
       fireEvent.change(input, { target: { value: 'https://example.com/test.pipeline' } })
 
       await user.click(screen.getByText('app.newApp.import').closest('button')!)
+      await act(async () => vi.advanceTimersByTimeAsync(300))
 
       await act(async () => {
         vi.advanceTimersByTime(400)
@@ -601,8 +618,8 @@ describe('CreateFromDSLModal', () => {
     })
 
     it('should close error modal when cancel is clicked', async () => {
-      vi.useFakeTimers({ shouldAdvanceTime: true })
-      const user = userEvent.setup()
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+      const user = userEvent.setup({ delay: null })
 
       mockImportDSL.mockResolvedValue(
         createImportDSLResponse({
@@ -623,6 +640,7 @@ describe('CreateFromDSLModal', () => {
       fireEvent.change(input, { target: { value: 'https://example.com/test.pipeline' } })
 
       await user.click(screen.getByText('app.newApp.import').closest('button')!)
+      await act(async () => vi.advanceTimersByTimeAsync(300))
 
       await act(async () => {
         vi.advanceTimersByTime(400)

@@ -101,10 +101,7 @@ export function LogIdentityField<TParams extends Record<string, string>, TError 
   )
 
   const remoteMatches = searchQuery.data?.data
-  const allItems = useMemo(
-    () => deduplicateIdentities([...options, ...value, ...(remoteMatches ?? [])]),
-    [options, value, remoteMatches],
-  )
+  const allItems = deduplicateIdentities([...options, ...value, ...(remoteMatches ?? [])])
   const selectItems = useMemo(
     () => allItems.map((item) => ({ value: item, label: item.label })),
     [allItems],

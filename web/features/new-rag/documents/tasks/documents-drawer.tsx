@@ -13,7 +13,7 @@ import {
 } from '@langgenius/dify-ui/sheet'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -59,7 +59,7 @@ import {
 } from './drawer-state'
 import { DocumentGraphStatus } from './graph-status'
 import { queryKeyMatchesKnowledgeSpace } from './recovery'
-import { dismissBackgroundTaskAtom, restoreBackgroundTaskAtom } from './storage'
+import { dismissBackgroundTask, restoreBackgroundTask } from './storage'
 
 const TASK_DRAWER_CLOSE_SELECTOR = '[data-documents-task-drawer-close]'
 
@@ -174,14 +174,25 @@ function DocumentsTaskQueryRecovery() {
 
 function useDocumentsTaskRowTitle(task: BackgroundTask) {
   const { t } = useTranslation(['knowledgeSpace', 'knowledgeTasks'])
-  const rowLabelsAtom = useMemo(() => createTaskDrawerRowLabelsAtom(task), [task])
-  const {
-    documentTitle: resolvedDocumentTitle,
-    documentTitlePending,
-    sourceTitle,
-  } = useAtomValueRawSync(rowLabelsAtom)
+  const { documentId, sourceId } = task
+  const [rowLabels, setRowLabels] = useState(() => ({
+    documentId,
+    sourceId,
+    labelsAtom: createTaskDrawerRowLabelsAtom(documentId, sourceId),
+  }))
+  if (rowLabels.documentId !== documentId || rowLabels.sourceId !== sourceId) {
+    setRowLabels({
+      documentId,
+      sourceId,
+      labelsAtom: createTaskDrawerRowLabelsAtom(documentId, sourceId),
+    })
+  }
+  const labels = useAtomValueRawSync(rowLabels.labelsAtom)
+  const { documentTitlePending } = labels
+  const sourceTitle = task.sourceTitle ?? labels.sourceTitle
   const documentTitle =
-    resolvedDocumentTitle ??
+    task.documentTitle ??
+    labels.documentTitle ??
     (task.documentId
       ? documentTitlePending
         ? t(($) => $.documentColumn)
@@ -287,8 +298,6 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
     useAtomValueRawSync(taskDrawerActionFactsAtom)
   const onTaskUpdated = useSetAtom(acceptDocumentTaskSnapshotAtom)
   const denyWrite = useSetAtom(denyDocumentWriteAtom)
-  const dismissTask = useSetAtom(dismissBackgroundTaskAtom)
-  const restoreTask = useSetAtom(restoreBackgroundTaskAtom)
   const [pending, setPending] = useState(false)
   const [actionFailure, setActionFailure] = useState<{
     lifecycle: string
@@ -472,7 +481,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
             size="md"
             onClick={() => {
               const toastId = `knowledge-task-dismissed:${knowledgeSpaceId}:${task.id}`
-              dismissTask(task.id)
+              dismissBackgroundTask({ knowledgeSpaceId, taskId: task.id })
               toast.success(
                 t(($) => $.taskDismissed, { ns: 'knowledgeTasks' }),
                 {
@@ -484,7 +493,7 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
                     variant: 'secondary-accent',
                     onClick: () => {
                       toast.dismiss(toastId)
-                      restoreTask({ knowledgeSpaceId, taskId: task.id })
+                      restoreBackgroundTask({ knowledgeSpaceId, taskId: task.id })
                     },
                   },
                 },
@@ -501,19 +510,11 @@ function DocumentsTaskAction({ task }: { task: BackgroundTask }) {
 
 function DocumentsTaskRow({ task: baseTask }: { task: BackgroundTask }) {
   const progressStore = useAtomValueRawSync(taskProgressStoreAtom)
-  const subscribeToProgress = useCallback(
-    (listener: () => void) => progressStore.subscribeTask(baseTask.id, listener),
-    [baseTask.id, progressStore],
-  )
-  const getProgress = useCallback(
-    () => progressStore.get(baseTask.id),
-    [baseTask.id, progressStore],
-  )
+  const subscribeToProgress = (listener: () => void) =>
+    progressStore.subscribeTask(baseTask.id, listener)
+  const getProgress = () => progressStore.get(baseTask.id)
   const streamedProgress = useSyncExternalStore(subscribeToProgress, getProgress)
-  const task = useMemo(
-    () => taskWithStreamProgress(baseTask, streamedProgress),
-    [baseTask, streamedProgress],
-  )
+  const task = taskWithStreamProgress(baseTask, streamedProgress)
 
   return (
     <li className="flex min-h-15.5 items-center gap-2.5 py-3.5">

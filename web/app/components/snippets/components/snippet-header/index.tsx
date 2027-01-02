@@ -1,6 +1,6 @@
 import type { HeaderProps } from '@/app/components/workflow/header'
 import { Button } from '@langgenius/dify-ui/button'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Header from '@/app/components/workflow/header'
 import RunMode from './run-mode'
@@ -54,4 +54,4 @@ const SnippetHeader = ({ canSave, canEdit, isPublishing, onPublish }: SnippetHea
   return <Header {...headerProps} />
 }
 
-export default memo(SnippetHeader)
+export default SnippetHeader

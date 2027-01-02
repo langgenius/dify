@@ -7,7 +7,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useGetIcon from '@/app/components/plugins/install-plugin/base/use-get-icon'
 import { InstallStep } from '../../types'
@@ -88,7 +88,7 @@ function InstallFromLocalPackageContent({
 
   useEffect(() => () => setIsInstalling(false), [setIsInstalling])
 
-  const getTitle = useCallback(() => {
+  const getTitle = () => {
     if (step === InstallStep.uploadFailed)
       return t(($) => $[`${i18nPrefix}.uploadFailed`], { ns: 'plugin' })
     if (isBundle && step === InstallStep.installed)
@@ -99,35 +99,35 @@ function InstallFromLocalPackageContent({
       return t(($) => $[`${i18nPrefix}.installFailed`], { ns: 'plugin' })
 
     return t(($) => $[`${i18nPrefix}.installPlugin`], { ns: 'plugin' })
-  }, [isBundle, step, t])
+  }
 
   const { getIconUrl } = useGetIcon()
 
-  const handlePackageUploaded = useCallback(
-    (result: { uniqueIdentifier: string; manifest: PluginDeclaration }) => {
-      const { manifest, uniqueIdentifier } = result
-      const icon = getIconUrl(manifest.icon)
-      const iconDark = manifest.icon_dark ? getIconUrl(manifest.icon_dark) : undefined
-      setUniqueIdentifier(uniqueIdentifier)
-      setManifest({
-        ...manifest,
-        icon,
-        icon_dark: iconDark,
-      })
-      setStep(InstallStep.readyToInstall)
-    },
-    [getIconUrl],
-  )
+  const handlePackageUploaded = (result: {
+    uniqueIdentifier: string
+    manifest: PluginDeclaration
+  }) => {
+    const { manifest, uniqueIdentifier } = result
+    const icon = getIconUrl(manifest.icon)
+    const iconDark = manifest.icon_dark ? getIconUrl(manifest.icon_dark) : undefined
+    setUniqueIdentifier(uniqueIdentifier)
+    setManifest({
+      ...manifest,
+      icon,
+      icon_dark: iconDark,
+    })
+    setStep(InstallStep.readyToInstall)
+  }
 
-  const handleBundleUploaded = useCallback((result: Dependency[]) => {
+  const handleBundleUploaded = (result: Dependency[]) => {
     setDependencies(result)
     setStep(InstallStep.readyToInstall)
-  }, [])
+  }
 
-  const handleUploadFail = useCallback((errorMsg: string) => {
+  const handleUploadFail = (errorMsg: string) => {
     setErrorMsg(errorMsg)
     setStep(InstallStep.uploadFailed)
-  }, [])
+  }
 
   return (
     <>

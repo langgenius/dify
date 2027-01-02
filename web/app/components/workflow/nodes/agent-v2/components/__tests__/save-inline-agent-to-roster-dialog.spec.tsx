@@ -1,7 +1,7 @@
 import type { AgentComposerAgentResponse } from '@dify/contracts/api/console/apps/types.gen'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { mockEmojiData } from '@/test/emoji-picker'
 import { SaveInlineAgentToRosterDialog } from '../save-inline-agent-to-roster-dialog'
 

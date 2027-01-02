@@ -56,22 +56,18 @@ type Category = {
 export const useCategories = () => {
   const { t } = useTranslation(['plugin'])
 
-  const categoriesMap = useMemo(
-    () =>
-      categoryKeys.reduce(
-        (acc, category) => {
-          acc[category] = {
-            name: category,
-            label:
-              category === PluginCategoryEnum.agent
-                ? t(($) => $['categorySingle.agent'], { ns: 'plugin' })
-                : t(($) => $[`categorySingle.${category}`], { ns: 'plugin' }),
-          }
-          return acc
-        },
-        {} as Record<string, Category>,
-      ),
-    [t],
+  const categoriesMap = categoryKeys.reduce(
+    (acc, category) => {
+      acc[category] = {
+        name: category,
+        label:
+          category === PluginCategoryEnum.agent
+            ? t(($) => $['categorySingle.agent'], { ns: 'plugin' })
+            : t(($) => $[`categorySingle.${category}`], { ns: 'plugin' }),
+      }
+      return acc
+    },
+    {} as Record<string, Category>,
   )
 
   return { categoriesMap }

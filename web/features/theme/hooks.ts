@@ -1,7 +1,5 @@
 import type { ResolvedTheme, ThemePreference } from './theme'
-import { useTheme } from 'next-themes'
-import { useCallback } from 'react'
-import { isThemePreference } from './theme'
+import { useThemeContext } from './context'
 
 type ThemePreferenceState = {
   preference: ThemePreference
@@ -9,19 +7,10 @@ type ThemePreferenceState = {
 }
 
 export function useThemePreference(): ThemePreferenceState {
-  const { theme, setTheme } = useTheme()
-  const setPreference = useCallback(
-    (preference: ThemePreference) => setTheme(preference),
-    [setTheme],
-  )
-
-  return {
-    preference: isThemePreference(theme) ? theme : 'system',
-    setPreference,
-  }
+  const { preference, setPreference } = useThemeContext()
+  return { preference, setPreference }
 }
 
 export function useResolvedTheme(): ResolvedTheme {
-  const { resolvedTheme } = useTheme()
-  return resolvedTheme === 'dark' ? 'dark' : 'light'
+  return useThemeContext().resolvedTheme
 }

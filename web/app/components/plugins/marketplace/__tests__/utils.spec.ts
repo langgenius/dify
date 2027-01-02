@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { Plugin } from '@/app/components/plugins/types'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'

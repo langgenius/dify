@@ -323,7 +323,7 @@ class TestGenerateTaskPipelineCoreCases:
 
             assert isinstance(responses[0], ValueError)
 
-        def test_handle_workflow_started_event_sets_run_id(self, monkeypatch: pytest.MonkeyPatch, sqlite_engine):
+        def test_handle_workflow_started_event_sets_run_id(self, monkeypatch: pytest.MonkeyPatch):
             pipeline = _make_pipeline()
             pipeline._graph_runtime_state = RuntimeState(
                 workflow_id="test-workflow",
@@ -334,10 +334,6 @@ class TestGenerateTaskPipelineCoreCases:
             )
             pipeline._workflow_response_converter.workflow_start_to_stream_response = lambda **kwargs: "started"
 
-            monkeypatch.setattr(
-                "core.app.apps.workflow.generate_task_pipeline.db",
-                SimpleNamespace(engine=sqlite_engine),
-            )
             monkeypatch.setattr(pipeline, "_save_workflow_app_log", lambda **kwargs: None)
 
             responses = list(pipeline._handle_workflow_started_event(QueueWorkflowStartedEvent()))
@@ -783,16 +779,10 @@ class TestGenerateTaskPipelineCoreCases:
                 list(pipeline._wrapper_process_stream_response())
 
         @pytest.mark.parametrize("sqlite_session", [(WorkflowAppLog,)], indirect=True)
-        def test_database_session_rolls_back_on_error(
-            self, monkeypatch: pytest.MonkeyPatch, sqlite_engine, sqlite_session: Session
-        ):
+        def test_database_session_rolls_back_on_error(self, sqlite_session: Session):
             pipeline = _make_pipeline()
             pipeline._application_generate_entity.invoke_from = InvokeFrom.SERVICE_API
             pipeline._user_id = "user"
-            monkeypatch.setattr(
-                "core.app.apps.workflow.generate_task_pipeline.db",
-                SimpleNamespace(engine=sqlite_engine),
-            )
 
             def persist_then_fail() -> None:
                 with pipeline._database_session() as session:

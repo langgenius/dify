@@ -5,7 +5,6 @@ import hmac
 import json
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -33,11 +32,6 @@ TENANT = "018f0d60-7a49-7cc2-9c1b-5b36f18f0001"
 PATH = "/inner/api/knowledge-fs/tidb-binding"
 KEY = bytes(range(32))
 ADMISSION = {"batch_id": "a" * 64, "point_count": 12, "dimension": 3072}
-
-
-@dataclass(frozen=True)
-class _Db:
-    engine: Engine
 
 
 @pytest.fixture(autouse=True)
@@ -74,7 +68,6 @@ def client(
         TIDB_PUBLIC_KEY="test-only",
         TIDB_PRIVATE_KEY="test-only",
     )
-    monkeypatch.setattr(tidb_binding_service, "db", _Db(sqlite_engine))
     monkeypatch.setattr(
         TidbService,
         "get_tidb_serverless_cluster",

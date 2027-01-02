@@ -11,7 +11,7 @@ import { Switch } from '@langgenius/dify-ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
-import { memo, useCallback, useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Panel from '@/app/components/app/configuration/base/feature-panel'
 import { OperationButton } from '@/app/components/app/configuration/base/operation-button'
@@ -140,25 +140,22 @@ const AgentTools = () => {
     return item.provider_name
   }
 
-  const handleAuthorizationItemClick = useCallback(
-    (credentialId: string) => {
-      const newModelConfig = produce(modelConfig, (draft) => {
-        const tool = draft.agentConfig.tools.find(
-          (item) =>
-            item.provider_id === currentTool?.provider_id &&
-            item.tool_name === currentTool?.tool_name,
-        )
-        if (tool) (tool as AgentTool).credential_id = credentialId
-      })
-      setCurrentTool({
-        ...currentTool,
-        credential_id: credentialId,
-      } as any)
-      setModelConfig(newModelConfig)
-      formattingChangedDispatcher()
-    },
-    [currentTool, modelConfig, setModelConfig, formattingChangedDispatcher],
-  )
+  const handleAuthorizationItemClick = (credentialId: string) => {
+    const newModelConfig = produce(modelConfig, (draft) => {
+      const tool = draft.agentConfig.tools.find(
+        (item) =>
+          item.provider_id === currentTool?.provider_id &&
+          item.tool_name === currentTool?.tool_name,
+      )
+      if (tool) (tool as AgentTool).credential_id = credentialId
+    })
+    setCurrentTool({
+      ...currentTool,
+      credential_id: credentialId,
+    } as any)
+    setModelConfig(newModelConfig)
+    formattingChangedDispatcher()
+  }
 
   return (
     <>
@@ -419,4 +416,4 @@ const AgentTools = () => {
     </>
   )
 }
-export default memo(AgentTools)
+export default AgentTools

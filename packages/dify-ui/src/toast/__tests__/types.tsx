@@ -88,16 +88,12 @@ export function toastTypeContracts() {
     close: 'Close notification',
   }
   const toaster = (
-    <Toaster
-      toastManager={manager}
-      timeout={3000}
-      limit={5}
-      offset={{ top: 16 }}
-      labels={fullLabels}
-    />
+    <Toaster toastManager={manager} timeout={3000} limit={5} side="bottom" labels={fullLabels} />
   )
+  const topToaster = <Toaster toastManager={manager} side="top" />
   const partialLabelsToaster = <Toaster toastManager={manager} labels={{ close: 'Dismiss' }} />
   expectTypeOf<ToasterProps['toastManager']>().toEqualTypeOf<ToastManager>()
+  expectTypeOf<ToasterProps['side']>().toEqualTypeOf<'top' | 'bottom' | undefined>()
   expectTypeOf<ToasterProps['labels']>().toEqualTypeOf<Partial<ToastLabels> | undefined>()
 
   // @ts-expect-error Main toast call requires an options object with type.
@@ -120,20 +116,21 @@ export function toastTypeContracts() {
   })
   // @ts-expect-error Toaster requires a toastManager instance.
   const missingManagerToaster = <Toaster timeout={3000} />
-  // @ts-expect-error Toaster offset only supports the top viewport inset.
-  const invalidRightOffsetToaster = <Toaster toastManager={manager} offset={{ right: 24 }} />
-  // @ts-expect-error Toaster offset only supports the top viewport inset.
-  const invalidLeftOffsetToaster = <Toaster toastManager={manager} offset={{ left: 16 }} />
+  // @ts-expect-error Toaster no longer accepts a viewport offset prop.
+  const removedOffsetToaster = <Toaster toastManager={manager} offset={{ top: 16 }} />
+  // @ts-expect-error Toaster side only accepts top or bottom.
+  const invalidSideToaster = <Toaster toastManager={manager} side="left" />
   // @ts-expect-error Toaster labels only accepts known ToastLabels keys.
   const invalidLabelsToaster = <Toaster toastManager={manager} labels={{ dismiss: 'Dismiss' }} />
 
   return {
     shortcutIds,
     toaster,
+    topToaster,
     partialLabelsToaster,
     missingManagerToaster,
-    invalidRightOffsetToaster,
-    invalidLeftOffsetToaster,
+    removedOffsetToaster,
+    invalidSideToaster,
     invalidLabelsToaster,
   }
 }

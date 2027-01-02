@@ -1,7 +1,7 @@
 import type { ChangeEvent } from 'react'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { produce } from 'immer'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChatVarType } from '@/app/components/workflow/panel/chat-variable-panel/type'
 import { toast } from '@/app/notifications'
@@ -20,80 +20,68 @@ const ObjectValueItem = ({ index, list, onChange }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const [isFocus, setIsFocus] = useState(false)
 
-  const handleKeyChange = useCallback(
-    (index: number) => {
-      return (e: ChangeEvent<HTMLInputElement>) => {
-        if (!/^\w+$/.test(e.target.value)) {
-          toast.error(t(($) => $['chatVariable.modal.objectKeyPatternError'], { ns: 'workflow' }))
-          return
-        }
-
-        const newList = produce(list, (draft: any[]) => {
-          draft[index].key = e.target.value
-        })
-        onChange(newList)
+  const handleKeyChange = (index: number) => {
+    return (e: ChangeEvent<HTMLInputElement>) => {
+      if (!/^\w+$/.test(e.target.value)) {
+        toast.error(t(($) => $['chatVariable.modal.objectKeyPatternError'], { ns: 'workflow' }))
+        return
       }
-    },
-    [list, onChange, t],
-  )
 
-  const handleTypeChange = useCallback(
-    (index: number) => {
-      return (type: ChatVarType) => {
-        const newList = produce(list, (draft) => {
-          draft[index].type = type
-          if (type === ChatVarType.Number)
-            draft[index].value = Number.isNaN(Number(draft[index].value))
+      const newList = produce(list, (draft: any[]) => {
+        draft[index].key = e.target.value
+      })
+      onChange(newList)
+    }
+  }
+
+  const handleTypeChange = (index: number) => {
+    return (type: ChatVarType) => {
+      const newList = produce(list, (draft) => {
+        draft[index].type = type
+        if (type === ChatVarType.Number)
+          draft[index].value = Number.isNaN(Number(draft[index].value))
+            ? undefined
+            : Number(draft[index].value)
+        else draft[index].value = draft[index].value ? String(draft[index].value) : undefined
+      })
+      onChange(newList)
+    }
+  }
+
+  const handleValueChange = (index: number) => {
+    return (e: ChangeEvent<HTMLInputElement>) => {
+      const newList = produce(list, (draft: any[]) => {
+        draft[index].value =
+          draft[index].type === ChatVarType.String
+            ? e.target.value
+            : Number.isNaN(Number(e.target.value))
               ? undefined
-              : Number(draft[index].value)
-          else draft[index].value = draft[index].value ? String(draft[index].value) : undefined
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+              : Number(e.target.value)
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleValueChange = useCallback(
-    (index: number) => {
-      return (e: ChangeEvent<HTMLInputElement>) => {
-        const newList = produce(list, (draft: any[]) => {
-          draft[index].value =
-            draft[index].type === ChatVarType.String
-              ? e.target.value
-              : Number.isNaN(Number(e.target.value))
-                ? undefined
-                : Number(e.target.value)
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleItemRemove = (index: number) => {
+    return () => {
+      const newList = produce(list, (draft) => {
+        draft.splice(index, 1)
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleItemRemove = useCallback(
-    (index: number) => {
-      return () => {
-        const newList = produce(list, (draft) => {
-          draft.splice(index, 1)
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
-
-  const handleItemAdd = useCallback(() => {
+  const handleItemAdd = () => {
     const newList = produce(list, (draft: any[]) => {
       draft.push(DEFAULT_OBJECT_VALUE)
     })
     onChange(newList)
-  }, [list, onChange])
+  }
 
-  const handleFocusChange = useCallback(() => {
+  const handleFocusChange = () => {
     setIsFocus(true)
     if (index === list.length - 1) handleItemAdd()
-  }, [handleItemAdd, index, list.length])
+  }
 
   return (
     <div className="group flex border-t border-gray-200">

@@ -18,14 +18,8 @@ function getVersionFromMarketplaceIdentifier(identifier: string): string | undef
 export const ChecklistPluginGroup = memo(({ items }: { items: ChecklistItem[] }) => {
   const { t } = useTranslation(['workflow', 'workflowAgent'])
 
-  const identifiers = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          items.map((i) => i.pluginUniqueIdentifier).filter((id): id is string => Boolean(id)),
-        ),
-      ),
-    [items],
+  const identifiers = Array.from(
+    new Set(items.map((i) => i.pluginUniqueIdentifier).filter((id): id is string => Boolean(id))),
   )
 
   const dependencies = useMemo<Dependency[]>(() => {

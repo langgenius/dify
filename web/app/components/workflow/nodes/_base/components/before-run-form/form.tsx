@@ -62,14 +62,14 @@ const Form = ({ className, label, inputs, values, onChange }: Props) => {
   const isIteratorItemFile = inputs[0]?.type === InputVarType.iterator && inputs[0]?.isFileItem
 
   const isContext = inputs[0]?.type === InputVarType.contexts
-  const handleAddContext = useCallback(() => {
+  const handleAddContext = () => {
     const newValues = produce(values, (draft: any) => {
       const key = inputs[0]!.variable
       if (!draft[key]) draft[key] = []
       draft[key].push(isContext ? RETRIEVAL_OUTPUT_STRUCT : '')
     })
     onChange(newValues)
-  }, [values, onChange, inputs, isContext])
+  }
 
   return (
     <div className={cn(className, 'space-y-2')}>

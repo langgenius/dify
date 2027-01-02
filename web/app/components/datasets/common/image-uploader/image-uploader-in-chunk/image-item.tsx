@@ -1,7 +1,7 @@
 import type { FileEntity } from '../types'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { ProgressCircle } from '@langgenius/dify-ui/progress'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import FileImageRender from '@/app/components/base/file-uploader/file-image-render'
 import { LightboxTrigger } from '@/app/components/base/lightbox'
@@ -20,23 +20,17 @@ const ImageItem = ({ file, showDeleteAction, onRemove, onReUpload }: ImageItemPr
     ? `${t(($) => $['operation.view'], { ns: 'common' })} ${name}`
     : t(($) => $['operation.view'], { ns: 'common' })
 
-  const handleRemove = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation()
-      e.preventDefault()
-      onRemove?.(id)
-    },
-    [onRemove, id],
-  )
+  const handleRemove = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    e.preventDefault()
+    onRemove?.(id)
+  }
 
-  const handleReUpload = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation()
-      e.preventDefault()
-      onReUpload?.(id)
-    },
-    [onReUpload, id],
-  )
+  const handleReUpload = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    e.preventDefault()
+    onReUpload?.(id)
+  }
 
   return (
     <div className="group/file-image relative">

@@ -21,6 +21,7 @@ const navigation = createTestNavigation({ url: '/chat/app' })
 const render = createRouterTestRenderer(renderWithoutRouter, navigation)
 
 vi.unmock('react-i18next')
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 
 beforeEach(() => {
   document.documentElement.lang = 'zh-Hans'

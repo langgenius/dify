@@ -9,13 +9,11 @@ import logging
 from collections.abc import Callable
 from typing import Any, override
 
-from sqlalchemy.orm import Session
-
+from core.db.session_factory import session_factory
 from core.entities.mcp_provider import MCPProviderEntity
 from core.mcp.error import MCPAuthError
 from core.mcp.mcp_client import MCPClient
 from core.mcp.types import CallToolResult, Tool
-from extensions.ext_database import db
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +87,7 @@ class MCPClientWithAuthRetry(MCPClient):
 
             from services.tools.mcp_tools_manage_service import MCPToolManageService
 
-            with Session(db.engine) as session, session.begin():
+            with session_factory.create_session() as session, session.begin():
                 mcp_service = MCPToolManageService(session=session)
 
                 # Perform authentication using the service's auth method

@@ -1,6 +1,6 @@
 import { act, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vite-plus/test'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { consumeManageMetadataOpen, requestManageMetadataOpen } from '../../manage-metadata-intent'
 import { DataType } from '../../types'
 import useEditDatasetMetadata from '../use-edit-dataset-metadata'

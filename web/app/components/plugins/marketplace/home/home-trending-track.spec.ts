@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { PluginBanner } from '@dify/contracts/marketplace'
 import { describe, expect, it } from 'vite-plus/test'
 import { buildMarketplaceBannerClickProperties } from './home-trending-track'

@@ -24,7 +24,7 @@ import { selectToolsWithProvider } from '@/app/components/tools/utils/query-sele
 import BlockIcon from '@/app/components/workflow/block-icon'
 import { ToolType } from '@/app/components/workflow/block-selector/types'
 import { BlockEnum } from '@/app/components/workflow/types'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { ENABLE_AGENT_CLI_TOOLS } from '@/features/agent-v2/agent-editor/feature-flags'
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
@@ -401,10 +401,7 @@ function AgentPromptToolRows({
   const configuredCliTools = ENABLE_AGENT_CLI_TOOLS
     ? configuredTools.filter((tool) => tool.kind === 'cli')
     : []
-  const selectedTools = useMemo(
-    () => configuredTools.flatMap(toSelectedToolValue),
-    [configuredTools],
-  )
+  const selectedTools = configuredTools.flatMap(toSelectedToolValue)
   const availableProviders = useMemo(() => {
     let providers: ToolWithProvider[] = []
     if (activeTab === 'all')

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import ts from 'typescript'
 import { describe, expect, it } from 'vite-plus/test'
 import { transformSource } from '../migrate-i18n-selectors'

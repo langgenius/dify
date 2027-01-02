@@ -1,6 +1,6 @@
 import type { DialogProps } from '@langgenius/dify-ui/dialog'
 import type { EmailConfig, FormInputItem } from '../../types'
-import type { Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
+import type { BlockEnum, Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import {
@@ -15,15 +15,16 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { Separator } from '@langgenius/dify-ui/separator'
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { noop, unionBy } from 'es-toolkit/compat'
+import unionBy from 'es-toolkit/compat/unionBy'
+import { noop } from 'es-toolkit/function'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { getInputVars as doGetInputVars } from '@/app/components/base/prompt-editor/constants'
 import { editorAppIdAtom } from '@/app/components/workflow/editor-resource/state'
 import FormItem from '@/app/components/workflow/nodes/_base/components/before-run-form/form-item'
 import { formatValue } from '@/app/components/workflow/nodes/_base/components/before-run-form/helpers'
-import { getNodeInfoById } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { getNodeInfoById } from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
 import {
   isConversationVar,
   isENV,
@@ -172,7 +173,7 @@ const EmailSenderContent = ({
 
       return {
         label: {
-          nodeType: varInfo?.type,
+          nodeType: varInfo?.type as BlockEnum,
           nodeName: varInfo?.title || availableNodes[0]?.data.title || '',
           variable: isSystemVar(item) ? item.join('.') : item[item.length - 1]!,
           isChatVar: isConversationVar(item),
@@ -459,7 +460,10 @@ const EmailSenderContent = ({
                 {!collapsed && (
                   <div className="mt-3 space-y-4">
                     {generatedInputs.map((variable, index) => (
-                      <div key={variable.variable} className="mb-4 last-of-type:mb-0">
+                      <div
+                        key={`${variable.variable}:${variable.type}`}
+                        className="mb-4 last-of-type:mb-0"
+                      >
                         <FormItem
                           focusOnMount={index === 0}
                           payload={variable}
@@ -504,4 +508,4 @@ const EmailSenderModal = ({ open, onOpenChange, ...props }: EmailSenderModalProp
   )
 }
 
-export default memo(EmailSenderModal)
+export default EmailSenderModal

@@ -369,6 +369,36 @@ def test_classic_bindings_do_not_block_knowledge_fs_authorization(
     assert len(runtime.app_capabilities.issue_calls) == 1
 
 
+def test_missing_space_is_excluded_and_binding_description_is_preserved(
+    authorized_gateway: tuple[gateway.AgentKnowledgeGateway, FakeRuntime],
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    bound = KnowledgeFsBinding(id="docs", control_space_id=SPACE, name="产品说明", description="API reference")
+    soul = AgentSoulConfig.model_validate(
+        {
+            "knowledge": {
+                "spaces": [
+                    bound.model_dump(),
+                    {"id": "missing", "control_space_id": DOC, "name": "Imported", "is_missing": True},
+                ]
+            }
+        }
+    )
+    with sqlite_session_factory.begin() as session:
+        session.get_one(AgentConfigSnapshot, "snapshot").config_snapshot = soul
+    service, runtime = authorized_gateway
+
+    prepared_request = request("search", query="hello")
+    prepared_request.bindings = [bound]
+    result = service.prepare(prepared_request)
+    assert result.binding == bound
+    assert len(runtime.app_capabilities.issue_calls) == 1
+
+    prepared_request.bindings = [bound.model_copy(update={"description": "other"})]
+    with pytest.raises(KnowledgeFsError, match="bindings changed"):
+        service.prepare(prepared_request)
+
+
 def test_preview_never_issues_app_grants_and_revocation_is_rechecked(
     authorized_gateway: tuple[gateway.AgentKnowledgeGateway, FakeRuntime],
 ) -> None:

@@ -233,8 +233,8 @@ jobs:
       - name: Setup web environment
         uses: ./.github/actions/setup-web
 
-      - name: Check generated i18n types
-        run: vp run i18n:check-types
+      - name: Check translations and generated i18n types
+        run: vp run i18n:check
 
       - name: Check documentation paths for release version bumps
         env:
@@ -340,10 +340,12 @@ jobs:
         run: vp run -w check
 
       - name: Type check with tsrs
-        run: vp run -r type-check
+        run: |
+          vp run -r type-check
+          vp exec tsrs --noEmit --project connectors/tsconfig.json
 
-      - name: Tooling rule tests
-        run: vp run @dify/tooling#test run
+      - name: Workspace package tests
+        run: vp run -w test:packages
 
       - name: Audit newly added inline suppressions
         if: github.event_name == 'pull_request' && inputs.base-rev != ''

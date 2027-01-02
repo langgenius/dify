@@ -1,7 +1,10 @@
 import type { TestNavigation } from '@/test/navigation'
 import { userEvent } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
-import { COUNT_DOWN_KEY, COUNT_DOWN_TIME_MS } from '@/app/components/signin/storage'
+import {
+  startVerificationCodeCountdown,
+  verificationCodeResendAtStorage,
+} from '@/app/components/signin/storage'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { setupFakeApi } from '@/test/fake-api'
 import { createTestNavigation } from '@/test/navigation'
@@ -35,11 +38,11 @@ const fake = setupFakeApi(() => ({
 }))
 
 beforeEach(() => {
-  localStorage.setItem(COUNT_DOWN_KEY, String(COUNT_DOWN_TIME_MS))
+  startVerificationCodeCountdown()
 })
 
 afterEach(() => {
-  localStorage.removeItem(COUNT_DOWN_KEY)
+  verificationCodeResendAtStorage.reset()
 })
 
 it('focuses the one-time code field and submits the native form with Enter', async () => {

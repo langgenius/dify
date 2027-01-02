@@ -17,7 +17,6 @@ from typing import (
 )
 from uuid import UUID
 
-from configs import dify_config
 from core.credit_usage import (
     CreditUsageAppType,
     CreditUsageAppTypeInput,
@@ -28,12 +27,18 @@ from core.credit_usage import (
 )
 from core.entities import PluginCredentialType
 from core.entities.embedding_type import EmbeddingInputType
-from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle, bind_model_route
+from core.entities.provider_configuration import (
+    CredentialSource,
+    ProviderConfiguration,
+    ProviderModelBundle,
+    bind_model_route,
+)
 from core.entities.provider_entities import (
     ModelLoadBalancingConfiguration,
     current_quota_configuration,
 )
 from core.errors.error import InsufficientHostedCreditsError, ModelCurrentlyNotSupportError, ProviderTokenNotInitError
+from core.logging import security_audit
 from core.model_context import get_credit_usage_metadata
 from core.plugin.impl.model_runtime_factory import bind_model_moderation_policy, create_plugin_provider_manager
 from core.provider_manager import ProviderManager
@@ -58,7 +63,13 @@ from models.provider import ProviderType
 if TYPE_CHECKING:
     from core.app.llm.quota import ModelQuotaReservation
 
-logger = logging.getLogger(__name__)
+# Graphon attaches a stdout callback with prompts and responses when this logger enables DEBUG.
+# Set a floor on that single module, leaving application DEBUG and stricter overrides intact.
+_llm_logger = logging.getLogger(LargeLanguageModel.__module__)
+if _llm_logger.level < logging.INFO:
+    _llm_logger.setLevel(logging.INFO)
+_llm_logger.addFilter(security_audit.redact_dependency_error)
+
 P = ParamSpec("P")
 R = TypeVar("R")
 
@@ -98,6 +109,7 @@ class ModelInstance:
         request_metadata: Mapping[str, object] | None = None,
         *,
         moderation: LLMModerationPolicy | None = None,
+        credential_source: CredentialSource | None = None,
     ) -> None:
         """Assemble a model with an optional tenant-matched LLM policy.
 
@@ -116,8 +128,12 @@ class ModelInstance:
         self.provider_model_bundle = provider_model_bundle
         self.model_name = model
         self.provider = provider_model_bundle.configuration.provider.provider
+        # Explicit credentials have no provable origin unless their selection snapshot accompanies them.
+        self._credential_source = (
+            credential_source if credentials is not None and credential_source else CredentialSource()
+        )
         if credentials is None:
-            credentials = self._fetch_credentials_from_bundle(provider_model_bundle, model)
+            credentials = self._fetch_credentials_from_bundle(provider_model_bundle, model, self._credential_source)
         self.credentials = credentials
         self._request_metadata = dict(request_metadata) if request_metadata else None
         # Runtime LLM invocation fields.
@@ -154,16 +170,18 @@ class ModelInstance:
         return model_schema
 
     @staticmethod
-    def _fetch_credentials_from_bundle(provider_model_bundle: ProviderModelBundle, model: str):
+    def _fetch_credentials_from_bundle(
+        provider_model_bundle: ProviderModelBundle, model: str, source: CredentialSource
+    ):
         """
-        Fetch credentials from provider model bundle
+        Capture the selected source with the credentials, raising if credentials are unavailable.
         :param provider_model_bundle: provider model bundle
         :param model: model name
         :return:
         """
         configuration = provider_model_bundle.configuration
         model_type = provider_model_bundle.model_type_instance.model_type
-        credentials = configuration.get_current_credentials(model_type=model_type, model=model)
+        credentials = configuration.get_current_credentials(model_type=model_type, model=model, source=source)
 
         if credentials is None:
             raise ProviderTokenNotInitError(f"Model {model} credentials is not initialized.")
@@ -225,7 +243,8 @@ class ModelInstance:
         model_parameters: dict[str, Any] | None = None,
         tools: Sequence[PromptMessageTool] | None = None,
         stop: list[str] | None = None,
-        stream: Literal[False] = False,
+        *,
+        stream: Literal[False],
         callbacks: list[Callback] | None = None,
         request_metadata: Mapping[str, object] | None = None,
     ) -> LLMResult: ...
@@ -524,15 +543,35 @@ class ModelInstance:
         return (chunk.data for chunk in chunks)
 
     def _round_robin_invoke(self, function: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
+        """Select each attempt before calling the provider. Only synchronous eligible failures retry.
+
+        The request metadata remains the billing caller's original mapping. A lazy result owns its
+        terminal event until the provider finishes, raises or the consumer closes it.
         """
-        Round-robin invoke
-        :param function: function to invoke
-        :param args: function args
-        :param kwargs: function kwargs
-        :return:
-        """
+        invocation_id = security_audit.invocation_id()
+
+        def invoke_selected(config: ModelLoadBalancingConfiguration | None) -> R:
+            """Use only selection metadata, never credential values, for the attempted route."""
+            source = self._credential_source
+            if config is not None and config.name != "__inherit__":
+                source = CredentialSource(ProviderType.CUSTOM, config.credential_id)
+            with security_audit.model_attempt(
+                invocation_id,
+                kwargs.get("request_metadata"),
+                tenant_id=self.provider_model_bundle.configuration.tenant_id,
+                provider=self.provider,
+                model=self.model_name,
+                model_type=self.model_type_instance.model_type,
+                input_type=kwargs.get("input_type"),
+                operation_type="invoke" if "request_metadata" in kwargs else "count_tokens",
+                provider_type=source.provider_type or "unknown",
+                credential_id=source.credential_id,
+                load_balancing_config_id=config.id if config else None,
+            ) as attempt:
+                return attempt.observe(function(*args, **kwargs))
+
         if not self.load_balancing_manager:
-            return function(*args, **kwargs)
+            return invoke_selected(None)
 
         last_exception: InvokeRateLimitError | InvokeAuthorizationError | InvokeConnectionError | None = None
         while True:
@@ -554,15 +593,15 @@ class ModelInstance:
                         credential_type=PluginCredentialType.MODEL,
                     )
             except Exception as e:
-                logger.warning(
-                    "Load balancing config %s failed policy compliance check in round-robin: %s", lb_config.id, str(e)
+                security_audit.emit(
+                    "model.policy_rejected", load_balancing_config_id=lb_config.id, error_class=type(e).__name__
                 )
                 self.load_balancing_manager.cooldown(lb_config, expire=60)
                 continue
 
             try:
                 kwargs["credentials"] = lb_config.credentials
-                return function(*args, **kwargs)
+                return invoke_selected(lb_config)
             except InvokeRateLimitError as e:
                 # expire in 60 seconds
                 self.load_balancing_manager.cooldown(lb_config, expire=60)
@@ -694,8 +733,8 @@ class QuotaManagedModelInstance(ModelInstance):
     def release_quota_safely(reservation) -> None:
         try:
             reservation.release()
-        except Exception:
-            logger.exception("Failed to release model quota reservation")
+        except Exception as exc:
+            security_audit.emit("model.quota_release_failed", error_class=type(exc).__name__)
 
     def _invoke_with_quota(
         self,
@@ -986,20 +1025,20 @@ class HostedCreditFallbackModelInstance(QuotaManagedModelInstance):
         model_type = self.model_type_instance.model_type
         if custom_provider_configuration.get_provider_model(model_type, self.model_name, only_active=True) is None:
             return None
-        credentials = custom_provider_configuration.get_current_credentials(model_type, self.model_name)
+        source = CredentialSource()
+        credentials = custom_provider_configuration.get_current_credentials(model_type, self.model_name, source=source)
         if not credentials:
             return None
 
         bundle = ProviderModelBundle(
             configuration=custom_provider_configuration, model_type_instance=self.model_type_instance
         )
-        logger.info(
-            "Using custom credentials after hosted credit reservation denial: tenant_id=%s provider=%s model=%s",
-            configuration.tenant_id,
-            self.provider,
-            self.model_name,
+        security_audit.emit(
+            "model.hosted_fallback", tenant_id=configuration.tenant_id, provider=self.provider, model=self.model_name
         )
-        return ModelInstance(bundle, self.model_name, credentials, request_metadata, moderation=self.moderation)
+        return ModelInstance(
+            bundle, self.model_name, credentials, request_metadata, moderation=self.moderation, credential_source=source
+        )
 
 
 class ModelManager:
@@ -1034,7 +1073,9 @@ class ModelManager:
         """
         self._provider_manager = provider_manager
         self._moderation = moderation
-        self._credentials_cache: dict[tuple[str, str, str, str, ProviderType], Any] = {}
+        self._credentials_cache: dict[
+            tuple[str, str, str, str, ProviderType], tuple[dict[str, Any], CredentialSource]
+        ] = {}
         self._enable_credentials_cache = enable_credentials_cache
         self._request_metadata = dict(request_metadata) if request_metadata else None
 
@@ -1142,19 +1183,21 @@ class ModelManager:
         cred_cache_key = (tenant_id, provider, model_type.value, model, configuration.using_provider_type)
 
         if cred_cache_key in self._credentials_cache:
+            credentials, source = deepcopy(self._credentials_cache[cred_cache_key])
             return model_instance_class(
                 provider_model_bundle,
                 model,
-                deepcopy(self._credentials_cache[cred_cache_key]),
+                credentials,
                 effective_request_metadata,
                 moderation=moderation,
+                credential_source=source,
             )
 
         ret = model_instance_class(
             provider_model_bundle, model, request_metadata=effective_request_metadata, moderation=moderation
         )
         if self._enable_credentials_cache:
-            self._credentials_cache[cred_cache_key] = deepcopy(ret.credentials)
+            self._credentials_cache[cred_cache_key] = deepcopy((ret.credentials, ret._credential_source))
         return ret
 
     def get_default_provider_model_name(self, tenant_id: str, model_type: ModelType) -> tuple[str | None, str | None]:
@@ -1233,15 +1276,12 @@ class LBModelManager:
         self._provider = provider
         self._model_type = model_type
         self._model = model
-        self._load_balancing_configs = load_balancing_configs
-
-        for load_balancing_config in self._load_balancing_configs[:]:  # Iterate over a shallow copy of the list
-            if load_balancing_config.name == "__inherit__":
-                if not managed_credentials:
-                    # remove __inherit__ if managed credentials is not provided
-                    self._load_balancing_configs.remove(load_balancing_config)
-                else:
-                    load_balancing_config.credentials = managed_credentials
+        # The configuration snapshot can be shared. Never overwrite another instance's inherited credentials.
+        self._load_balancing_configs = [
+            config.model_copy(update={"credentials": managed_credentials}) if config.name == "__inherit__" else config
+            for config in load_balancing_configs
+            if config.name != "__inherit__" or managed_credentials
+        ]
 
     def fetch_next(self) -> ModelLoadBalancingConfiguration | None:
         """
@@ -1254,6 +1294,8 @@ class LBModelManager:
         cooldown_load_balancing_configs = []
         max_index = len(self._load_balancing_configs)
 
+        if not max_index:
+            return None
         while True:
             current_index = redis_client.incr(cache_key)
             current_index = cast(int, current_index)
@@ -1289,30 +1331,15 @@ class LBModelManager:
                         provider=self._provider,
                         credential_type=PluginCredentialType.MODEL,
                     )
-            except Exception:
-                logger.warning("Load balancing config %s failed policy compliance check", config.id, exc_info=True)
+            except Exception as exc:
+                security_audit.emit(
+                    "model.policy_rejected", load_balancing_config_id=config.id, error_class=type(exc).__name__
+                )
                 cooldown_load_balancing_configs.append(config)
                 if len(cooldown_load_balancing_configs) >= len(self._load_balancing_configs):
                     # all configs are in cooldown or failed policy compliance
                     return None
                 continue
-
-            if dify_config.DEBUG:
-                logger.info(
-                    """Model LB
-id: %s
-name:%s
-tenant_id: %s
-provider: %s
-model_type: %s
-model: %s""",
-                    config.id,
-                    config.name,
-                    self._tenant_id,
-                    self._provider,
-                    self._model_type.value,
-                    self._model,
-                )
 
             return config
 

@@ -20,6 +20,8 @@ export default defineConfig([
       '**/*',
       '!cli/',
       '!cli/**/*',
+      '!connectors/',
+      '!connectors/**/*',
       '!e2e/',
       '!e2e/**/*',
       '!packages/',
@@ -52,6 +54,8 @@ export default defineConfig([
       '**/node_modules/**',
       ...generatedBuildIgnores,
       ...generatedLintIgnores,
+      // Packaged Claude/Codex plugin docs use inline links consumed directly by plugin hosts.
+      'connectors/agent-plugin/**/*.md',
       'packages/contracts/**/*',
       '!packages/contracts/package.json',
     ],

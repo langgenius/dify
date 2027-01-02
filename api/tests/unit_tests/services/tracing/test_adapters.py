@@ -171,6 +171,7 @@ def test_workflow_runs_wait_for_node_executions_to_land(broker: Celery) -> None:
     immediate, delayed = published(broker)
     assert immediate.headers["eta"] is None
     eta = datetime.fromisoformat(delayed.headers["eta"])
+    assert eta.tzinfo is not None
     assert (eta - before).total_seconds() >= WORKFLOW_SETTLE_SECONDS
 
 

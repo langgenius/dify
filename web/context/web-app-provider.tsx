@@ -43,7 +43,8 @@ const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
     let cancelled = false
     const syncEmbeddedUserId = async () => {
       try {
-        const { user_id, conversation_id } = await getProcessedSystemVariablesFromUrlParams()
+        const { user_id, conversation_id } =
+          await getProcessedSystemVariablesFromUrlParams(searchParamsString)
         if (!cancelled) {
           updateEmbeddedUserId(user_id || null)
           updateEmbeddedConversationId(conversation_id || null)
@@ -65,7 +66,7 @@ const WebAppStoreProvider = ({ children }: PropsWithChildren) => {
 
   useEffect(() => {
     if (accessModeResult?.accessMode) updateWebAppAccessMode(accessModeResult.accessMode)
-  }, [accessModeResult, updateWebAppAccessMode, shareCode])
+  }, [accessModeResult, updateWebAppAccessMode])
 
   if (isLoading) return <LoadingPlaceholder />
   return <>{children}</>

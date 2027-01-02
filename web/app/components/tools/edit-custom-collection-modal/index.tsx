@@ -2,7 +2,6 @@ import type { Credential, CustomCollectionBackend, CustomParamSchema, Emoji } fr
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog, DialogTrigger } from '@langgenius/dify-ui/dialog'
-import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Input } from '@langgenius/dify-ui/input'
 import {
   createSheetHandle,
@@ -18,12 +17,7 @@ import { useDebouncedValue } from 'foxact/use-debounced-value'
 import { produce } from 'immer'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import { TextLink } from '@/app/components/base/text-link'
 import LabelSelector from '@/app/components/tools/labels/selector'
 import { toast } from '@/app/notifications'
@@ -218,14 +212,8 @@ export function CustomCollectionForm({
                 }}
               >
                 <IconPickerTrigger
-                  render={
-                    <IconButton
-                      aria-label={t(($) => $['createTool.changeIcon'], { ns: 'tools' })}
-                      className="size-10 rounded-[10px] p-0"
-                    >
-                      <IconPickerIcon size="large" />
-                    </IconButton>
-                  }
+                  size="xl"
+                  aria-label={t(($) => $['createTool.changeIcon'], { ns: 'tools' })}
                 />
                 <IconPickerContent enableImageUpload={false} />
               </IconPicker>

@@ -15,16 +15,21 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { useId, useRef, useState } from 'react'
+import { lazy, Suspense, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConnectExternalAgentDialog } from '@/features/agent-v2/roster/components/connect-external-agent'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { ConfigureSectionEmpty } from '../common/empty'
 import { ConfigureSection } from '../common/section'
-import { CallAgentDetailsDialogContent } from './details-dialog'
 import { CallAgentPicker } from './picker'
 import { useCallAgentReferences } from './queries'
 import { CallAgentRow } from './row'
+
+const CallAgentDetailsDialogContent = lazy(() =>
+  import('./details-dialog').then(({ CallAgentDetailsDialogContent }) => ({
+    default: CallAgentDetailsDialogContent,
+  })),
+)
 
 type PendingChange =
   | { type: 'select'; targetId: string }
@@ -116,7 +121,11 @@ export function AgentCallAgents({
     <>
       <Dialog handle={detailsDialog}>
         {({ payload }) =>
-          payload && <CallAgentDetailsDialogContent parentAgentId={agentId} target={payload} />
+          payload && (
+            <Suspense fallback={null}>
+              <CallAgentDetailsDialogContent parentAgentId={agentId} target={payload} />
+            </Suspense>
+          )
         }
       </Dialog>
       <Popover

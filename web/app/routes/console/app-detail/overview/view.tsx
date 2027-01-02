@@ -1,6 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useMemo } from 'react'
 import { TracingConfiguration } from '@/app/components/app/tracing/configuration'
 import { permissionContextAtom } from '@/context/permission-state'
 import { consoleQuery } from '@/service/console'
@@ -18,10 +17,7 @@ const OverviewView = ({ appId }: OverviewViewProps) => {
     }),
   )
   const permissionContext = useAtomValue(permissionContextAtom)
-  const appACLCapabilities = useMemo(
-    () => getAppACLCapabilities(appDetail, permissionContext),
-    [appDetail, permissionContext],
-  )
+  const appACLCapabilities = getAppACLCapabilities(appDetail, permissionContext)
 
   if (!appACLCapabilities.canMonitor) return null
 

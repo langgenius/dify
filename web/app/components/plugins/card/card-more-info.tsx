@@ -1,5 +1,4 @@
 import { Badge } from '@langgenius/dify-ui/badge'
-import { memo } from 'react'
 import DownloadCount from './base/download-count'
 
 type Props = {
@@ -8,7 +7,7 @@ type Props = {
   variant?: 'default' | 'marketplace'
 }
 
-const CardMoreInfoComponent = ({ downloadCount, tags, variant = 'default' }: Props) => {
+const CardMoreInfo = ({ downloadCount, tags, variant = 'default' }: Props) => {
   if (variant === 'marketplace') {
     return (
       <div className="flex min-h-7 items-center py-1">
@@ -50,6 +49,5 @@ const CardMoreInfoComponent = ({ downloadCount, tags, variant = 'default' }: Pro
 }
 
 // Memoize to prevent unnecessary re-renders when tags array hasn't changed
-const CardMoreInfo = memo(CardMoreInfoComponent)
 
 export default CardMoreInfo

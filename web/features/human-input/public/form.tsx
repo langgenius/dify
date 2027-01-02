@@ -1,6 +1,6 @@
 import type { HumanInputV2ErrorCategory, HumanInputV2FormTransport } from './types'
 import { Button } from '@langgenius/dify-ui/button'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocale } from '#i18n'
 import {
@@ -40,13 +40,10 @@ const HumanInputV2Form = ({ token, transport: injectedTransport, now }: HumanInp
   const language = useLocale()
   const transport = injectedTransport ?? realHumanInputV2FormTransport
   const inheritedUploadContext = useFileUploadContext()
-  const uploadContext = useMemo(
-    () => ({
-      ...inheritedUploadContext,
-      uploadStrategy: createHumanInputV2UploadStrategy(token, transport),
-    }),
-    [inheritedUploadContext, token, transport],
-  )
+  const uploadContext = {
+    ...inheritedUploadContext,
+    uploadStrategy: createHumanInputV2UploadStrategy(token, transport),
+  }
   const session = useHumanInputV2FormSession({
     token,
     transport,

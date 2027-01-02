@@ -23,7 +23,6 @@
     "lint:browser-spec-policy": "node ./scripts/check-browser-spec-policy.ts",
     "lint:tss": "tsslint --project tsconfig.json",
     "precompress": "node ./scripts/precompress.ts",
-    "preinstall": "npx only-allow pnpm",
     "preview:cloudflare": "vp preview --config vite.cloudflare.config.ts",
     "start": "node ./dist/server/index.mjs",
     "test": "vp test --project unit",
@@ -36,7 +35,6 @@
     "@amplitude/plugin-session-replay-browser": "catalog:",
     "@base-ui/react": "catalog:",
     "@daypicker/react": "catalog:",
-    "@floating-ui/react": "catalog:",
     "@formatjs/intl-localematcher": "catalog:",
     "@hono/node-server": "catalog:",
     "@langgenius/dify-ui": "workspace:*",
@@ -101,7 +99,6 @@
     "mitt": "catalog:",
     "motion": "catalog:",
     "negotiator": "catalog:",
-    "next-themes": "catalog:",
     "nuqs": "catalog:",
     "nuqs-jotai": "workspace:*",
     "pele": "catalog:",
@@ -175,8 +172,7 @@
     "vite-plugin-inspect": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:",
-    "vitest-browser-react": "catalog:",
-    "vitest-canvas-mock": "catalog:"
+    "vitest-browser-react": "catalog:"
   },
   "browserslist": [
     "chrome 111",

@@ -9,18 +9,7 @@ import { collectRoutePreloads } from '../document'
 
 const root = fs.mkdtempSync(path.join(tmpdir(), 'dify-web-document-'))
 
-/** Vite marks generated modules with a leading null byte; they have no file. */
-function localeBundleChunk(fileName: string, locale: string) {
-  const id = `\0virtual:i18n-locale-bundle/${locale}`
-  return {
-    type: 'chunk',
-    fileName,
-    facadeModuleId: id,
-    moduleIds: [id],
-    imports: [] as string[],
-    isEntry: false,
-  } as unknown as Rolldown.OutputChunk
-}
+const asset = (fileName: string) => ({ type: 'asset', fileName }) as Rolldown.OutputAsset
 
 /** Writes a module and returns the chunk it is built into. */
 function chunk(fileName: string, module: string, { imports = [] as string[] } = {}) {
@@ -51,14 +40,13 @@ it('lists the layouts, detail sidebars, shared files and translations of each ma
     chunk('integrations.js', 'app/routes/console/integrations/integrations.route.tsx'),
     chunk('auth-layout.js', 'app/routes/auth/auth-layout.tsx'),
     chunk('signin.js', 'app/routes/auth/signin/signin.route.tsx'),
-    chunk('de.js', 'i18n/locale-resources/de-DE.ts'),
-    localeBundleChunk('de-bundle.js', 'de-DE'),
+    asset('assets/i18n/de-DE.1a2b.json'),
+    asset('assets/i18n/de-DE.1a2b/common.json'),
   ]
 
   const manifest: RouteManifestNode[] = [
     {
       preloadModules: ['app/routes/auth/auth-layout.tsx'],
-      i18nPreload: 'namespaces',
       children: [
         { path: 'forgot-password' },
         {
@@ -122,10 +110,7 @@ it('lists the layouts, detail sidebars, shared files and translations of each ma
     '/integrations/*': new Set([...entry, '/base/console.js', '/base/integrations.js']),
     '/signin': new Set([...entry, '/base/auth-layout.js', '/base/signin.js']),
   })
-  expect(
-    translations.map((group) => ({ routes: group.routes, file: files[group.files['de-DE']!] })),
-  ).toEqual([
-    { routes: ['/signin'], file: '/base/de.js' },
-    { routes: ['/app/:appId/logs', '/integrations/*'], file: '/base/de-bundle.js' },
-  ])
+  expect(translations.routes).toEqual(['/app/:appId/logs', '/integrations/*'])
+  expect(Object.keys(translations.files)).toEqual(['de-DE'])
+  expect(files[translations.files['de-DE']!]).toBe('/base/assets/i18n/de-DE.1a2b.json')
 })

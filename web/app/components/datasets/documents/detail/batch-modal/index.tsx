@@ -9,7 +9,7 @@ import {
   DialogHeaderCloseButton,
   DialogTitle,
 } from '@langgenius/dify-ui/dialog'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CSVDownloader from './csv-downloader'
 import CSVUploader from './csv-uploader'
@@ -74,4 +74,4 @@ const BatchModal = ({ isShow, docForm, onCancel, onConfirm }: IBatchModalProps) 
   )
 }
 
-export default memo(BatchModal)
+export default BatchModal

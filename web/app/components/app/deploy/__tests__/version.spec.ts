@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { toDeploymentVersion } from '../utils/version'
 
 describe('toDeploymentVersion', () => {

@@ -13,7 +13,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { StatusDot } from '@langgenius/dify-ui/status-dot'
-import { memo, useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { useCredentialPermissions } from '@/hooks/use-credential-permissions'
@@ -73,13 +73,10 @@ const Authorized = ({
   const [isLocalOpen, setIsLocalOpen] = useState(false)
   const popoverActionsRef = useRef<PopoverActions>(null)
   const mergedIsOpen = isOpen ?? isLocalOpen
-  const handlePopoverOpenChange = useCallback(
-    (open: boolean, details: PopoverChangeEventDetails) => {
-      onOpenChange?.(open, details)
-      setIsLocalOpen(open)
-    },
-    [onOpenChange],
-  )
+  const handlePopoverOpenChange = (open: boolean, details: PopoverChangeEventDetails) => {
+    onOpenChange?.(open, details)
+    setIsLocalOpen(open)
+  }
   const oAuthCredentials = credentials.filter(
     (credential) => credential.credential_type === CredentialTypeEnum.OAUTH2,
   )
@@ -298,4 +295,4 @@ const Authorized = ({
   )
 }
 
-export default memo(Authorized)
+export default Authorized

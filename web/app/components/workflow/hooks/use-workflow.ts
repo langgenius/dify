@@ -7,7 +7,7 @@ import { CUSTOM_ITERATION_START_NODE } from '@/app/components/workflow/nodes/ite
 import { CUSTOM_LOOP_START_NODE } from '@/app/components/workflow/nodes/loop-start/constants'
 import { SUPPORT_OUTPUT_VARS_NODE } from '../constants'
 import { useHooksStore } from '../hooks-store/store'
-import { findUsedVarNodes, updateNodeVars } from '../nodes/_base/components/variable/utils'
+import { findUsedVarNodes, updateNodeVars } from '../nodes/_base/components/variable/node-used-vars'
 import { CUSTOM_NOTE_NODE } from '../note-node/constants'
 import { useStore, useWorkflowStore } from '../store/workflow'
 import { BlockEnum, WorkflowRunningStatus } from '../types'
@@ -335,118 +335,102 @@ export const useWorkflow = () => {
   const collaborativeWorkflow = useCollaborativeWorkflow()
   const { getAvailableBlocks } = useAvailableBlocks()
   const { nodesMap } = useNodesMetaData()
-  const queries = useMemo(
-    () => createWorkflowGraphQueries(collaborativeWorkflow.getState, nodesMap),
-    [collaborativeWorkflow, nodesMap],
-  )
+  const queries = createWorkflowGraphQueries(collaborativeWorkflow.getState, nodesMap)
   const { getAfterNodesInSameBranch } = queries
 
-  const handleOutVarRenameChange = useCallback(
-    (nodeId: string, oldValeSelector: ValueSelector, newVarSelector: ValueSelector) => {
-      const { nodes: allNodes, setNodes } = collaborativeWorkflow.getState()
-      const affectedNodes = findUsedVarNodes(oldValeSelector, allNodes)
-      if (affectedNodes.length > 0) {
-        const affectedIds = new Set(affectedNodes.map((n) => n.id))
-        const newNodes = allNodes.map((node) => {
-          if (affectedIds.has(node.id)) return updateNodeVars(node, oldValeSelector, newVarSelector)
+  const handleOutVarRenameChange = (
+    nodeId: string,
+    oldValeSelector: ValueSelector,
+    newVarSelector: ValueSelector,
+  ) => {
+    const { nodes: allNodes, setNodes } = collaborativeWorkflow.getState()
+    const affectedNodes = findUsedVarNodes(oldValeSelector, allNodes)
+    if (affectedNodes.length > 0) {
+      const affectedIds = new Set(affectedNodes.map((n) => n.id))
+      const newNodes = allNodes.map((node) => {
+        if (affectedIds.has(node.id)) return updateNodeVars(node, oldValeSelector, newVarSelector)
 
-          return node
-        })
-        setNodes(newNodes)
+        return node
+      })
+      setNodes(newNodes)
+    }
+  }
+
+  const isVarUsedInNodes = (varSelector: ValueSelector) => {
+    const nodeId = varSelector[0]
+    const afterNodes = getAfterNodesInSameBranch(nodeId!)
+    const effectNodes = findUsedVarNodes(varSelector, afterNodes)
+    return effectNodes.length > 0
+  }
+
+  const removeUsedVarInNodes = (varSelector: ValueSelector) => {
+    const nodeId = varSelector[0]
+    const { nodes, setNodes } = collaborativeWorkflow.getState()
+    const afterNodes = getAfterNodesInSameBranch(nodeId!)
+    const effectNodes = findUsedVarNodes(varSelector, afterNodes)
+    if (effectNodes.length > 0) {
+      const effectIds = new Set(effectNodes.map((n) => n.id))
+      const newNodes = nodes.map((node) => {
+        if (effectIds.has(node.id)) return updateNodeVars(node, varSelector, [])
+
+        return node
+      })
+      setNodes(newNodes)
+    }
+  }
+
+  const validateGraphConnection = (
+    { source, target }: Connection,
+    { nodes, edges }: { nodes: Node[]; edges: Edge[] },
+  ) => {
+    const { nodeMap, outgoersMap } = buildWorkflowGraphIndex(nodes, edges)
+    const sourceNode = source ? nodeMap.get(source) : undefined
+    const targetNode = target ? nodeMap.get(target) : undefined
+    if (!sourceNode || !targetNode) return false
+
+    if (sourceNode.type === CUSTOM_NOTE_NODE || targetNode.type === CUSTOM_NOTE_NODE) return false
+
+    if (sourceNode.parentId !== targetNode.parentId) return false
+
+    const sourceNodeCatalogType = getNodeCatalogType(sourceNode.data)
+    const targetNodeCatalogType = getNodeCatalogType(targetNode.data)
+    const sourceNodeAvailableNextNodes = getAvailableBlocks(
+      sourceNodeCatalogType,
+      !!sourceNode.parentId,
+    ).availableNextBlocks
+    const targetNodeAvailablePrevNodes = getAvailableBlocks(
+      targetNodeCatalogType,
+      !!targetNode.parentId,
+    ).availablePrevBlocks
+
+    if (!includesConnectionBlock(sourceNodeAvailableNextNodes, targetNodeCatalogType)) return false
+
+    if (!includesConnectionBlock(targetNodeAvailablePrevNodes, sourceNodeCatalogType)) return false
+
+    const visited = new Set<string>()
+    const hasCycle = (node: Node): boolean => {
+      if (visited.has(node.id)) return false
+      visited.add(node.id)
+
+      const outgoers = outgoersMap.get(node.id)
+      if (!outgoers?.length) return false
+      for (const outgoer of outgoers) {
+        if (outgoer.id === source) return true
+        if (hasCycle(outgoer)) return true
       }
-    },
-    [collaborativeWorkflow],
-  )
+      return false
+    }
 
-  const isVarUsedInNodes = useCallback(
-    (varSelector: ValueSelector) => {
-      const nodeId = varSelector[0]
-      const afterNodes = getAfterNodesInSameBranch(nodeId!)
-      const effectNodes = findUsedVarNodes(varSelector, afterNodes)
-      return effectNodes.length > 0
-    },
-    [getAfterNodesInSameBranch],
-  )
+    return !hasCycle(targetNode)
+  }
+  const isValidConnection = (connection: Connection) =>
+    validateGraphConnection(connection, collaborativeWorkflow.getState())
 
-  const removeUsedVarInNodes = useCallback(
-    (varSelector: ValueSelector) => {
-      const nodeId = varSelector[0]
-      const { nodes, setNodes } = collaborativeWorkflow.getState()
-      const afterNodes = getAfterNodesInSameBranch(nodeId!)
-      const effectNodes = findUsedVarNodes(varSelector, afterNodes)
-      if (effectNodes.length > 0) {
-        const effectIds = new Set(effectNodes.map((n) => n.id))
-        const newNodes = nodes.map((node) => {
-          if (effectIds.has(node.id)) return updateNodeVars(node, varSelector, [])
+  const getNode = (nodeId?: string) => {
+    const { nodes } = collaborativeWorkflow.getState()
 
-          return node
-        })
-        setNodes(newNodes)
-      }
-    },
-    [getAfterNodesInSameBranch, collaborativeWorkflow],
-  )
-
-  const validateGraphConnection = useCallback(
-    ({ source, target }: Connection, { nodes, edges }: { nodes: Node[]; edges: Edge[] }) => {
-      const { nodeMap, outgoersMap } = buildWorkflowGraphIndex(nodes, edges)
-      const sourceNode = source ? nodeMap.get(source) : undefined
-      const targetNode = target ? nodeMap.get(target) : undefined
-      if (!sourceNode || !targetNode) return false
-
-      if (sourceNode.type === CUSTOM_NOTE_NODE || targetNode.type === CUSTOM_NOTE_NODE) return false
-
-      if (sourceNode.parentId !== targetNode.parentId) return false
-
-      const sourceNodeCatalogType = getNodeCatalogType(sourceNode.data)
-      const targetNodeCatalogType = getNodeCatalogType(targetNode.data)
-      const sourceNodeAvailableNextNodes = getAvailableBlocks(
-        sourceNodeCatalogType,
-        !!sourceNode.parentId,
-      ).availableNextBlocks
-      const targetNodeAvailablePrevNodes = getAvailableBlocks(
-        targetNodeCatalogType,
-        !!targetNode.parentId,
-      ).availablePrevBlocks
-
-      if (!includesConnectionBlock(sourceNodeAvailableNextNodes, targetNodeCatalogType))
-        return false
-
-      if (!includesConnectionBlock(targetNodeAvailablePrevNodes, sourceNodeCatalogType))
-        return false
-
-      const visited = new Set<string>()
-      const hasCycle = (node: Node): boolean => {
-        if (visited.has(node.id)) return false
-        visited.add(node.id)
-
-        const outgoers = outgoersMap.get(node.id)
-        if (!outgoers?.length) return false
-        for (const outgoer of outgoers) {
-          if (outgoer.id === source) return true
-          if (hasCycle(outgoer)) return true
-        }
-        return false
-      }
-
-      return !hasCycle(targetNode)
-    },
-    [getAvailableBlocks],
-  )
-  const isValidConnection = useCallback(
-    (connection: Connection) =>
-      validateGraphConnection(connection, collaborativeWorkflow.getState()),
-    [collaborativeWorkflow, validateGraphConnection],
-  )
-
-  const getNode = useCallback(
-    (nodeId?: string) => {
-      const { nodes } = collaborativeWorkflow.getState()
-
-      return nodes.find((node) => node.id === nodeId) || getWorkflowEntryNode(nodes)
-    },
-    [collaborativeWorkflow],
-  )
+    return nodes.find((node) => node.id === nodeId) || getWorkflowEntryNode(nodes)
+  }
 
   return {
     ...queries,
@@ -466,11 +450,11 @@ export const useWorkflowReadOnly = () => {
   )
   const canvasReadOnly = useStore((s) => s.canvasReadOnly)
 
-  const getWorkflowReadOnly = useCallback(() => {
+  const getWorkflowReadOnly = () => {
     const { canvasReadOnly, workflowRunningData } = workflowStore.getState()
 
     return canvasReadOnly || workflowRunningData?.result.status === WorkflowRunningStatus.Running
-  }, [workflowStore])
+  }
 
   return {
     workflowReadOnly: canvasReadOnly || isWorkflowRunning,
@@ -493,14 +477,8 @@ const areNodesReadOnly = (state: WorkflowState, canEdit: boolean) => {
 const useNodesReadOnlyBase = (canEdit: boolean) => {
   const workflowStore = useWorkflowStore()
   const nodesReadOnly = useStore((state) => areNodesReadOnly(state, canEdit))
-  const getNodesReadOnly = useCallback(
-    () => areNodesReadOnly(workflowStore.getState(), canEdit),
-    [workflowStore, canEdit],
-  )
-  const getDraftReadOnly = useCallback(
-    () => isDraftReadOnly(workflowStore.getState(), canEdit),
-    [workflowStore, canEdit],
-  )
+  const getNodesReadOnly = () => areNodesReadOnly(workflowStore.getState(), canEdit)
+  const getDraftReadOnly = () => isDraftReadOnly(workflowStore.getState(), canEdit)
 
   return { nodesReadOnly, getNodesReadOnly, getDraftReadOnly }
 }

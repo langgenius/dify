@@ -3,7 +3,7 @@ import type {
   CollectionsAndPluginsSearchParams,
 } from '@dify/contracts/marketplace'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { marketplaceQuery } from '@/service/marketplace'
 import { MARKETPLACE_CONTAINER_ID, SCROLL_BOTTOM_THRESHOLD } from './constants'
 import { toListPlugin, toPluginCard } from './plugin-card-adapter'
@@ -38,9 +38,8 @@ export const useMarketplaceContainerScroll = (
 ) => {
   // The callback closes over isFetching, so its identity flips on every fetch
   // boundary. Re-subscribing on each flip dropped the scroll events in that
-  // window; a ref keeps one listener for the container's lifetime.
-  const callbackRef = useRef(callback)
-  callbackRef.current = callback
+  // window; an effect event keeps one listener for the container's lifetime.
+  const handleReachBottom = useEffectEvent(callback)
 
   useEffect(() => {
     const container = document.getElementById(scrollContainerId)
@@ -59,7 +58,7 @@ export const useMarketplaceContainerScroll = (
         frame = 0
         const { scrollTop, scrollHeight, clientHeight } = container
         if (scrollTop > 0 && scrollTop + clientHeight >= scrollHeight - SCROLL_BOTTOM_THRESHOLD)
-          callbackRef.current()
+          handleReachBottom()
       })
     }
 

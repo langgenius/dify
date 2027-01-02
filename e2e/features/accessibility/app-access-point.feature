@@ -2,6 +2,7 @@
 Feature: App access point automated WCAG checks
   Axe checks only automatically detectable issues and does not establish WCAG conformance.
 
+  # spec: console-accessibility/unpublished-app-access-points
   Scenario Outline: Unpublished <mode> access points have no automatically detectable WCAG Level <level> violations
     Given I am signed in as the default E2E admin
     And a "<mode>" app has been created via API
@@ -25,6 +26,7 @@ Feature: App access point automated WCAG checks
       | chat          | AA    |
       | completion    | AA    |
 
+  # spec: console-accessibility/published-workflow-access-point
   Scenario Outline: Published workflow access points have no automatically detectable WCAG Level <level> violations
     Given I am signed in as the default E2E admin
     And a new runnable workflow app has been published
@@ -42,6 +44,7 @@ Feature: App access point automated WCAG checks
       | level |
       | AA    |
 
+  # spec: console-accessibility/open-access-point-dialogs
   Scenario Outline: App access point <surface> has no automatically detectable WCAG Level <level> violations
     Given I am signed in as the default E2E admin
     And a new runnable workflow app has been published
@@ -62,6 +65,7 @@ Feature: App access point automated WCAG checks
       | API Key           | AA    |
       | MCP configuration | AA    |
 
+  # spec: console-accessibility/keep-key-management-focus-in-the-active-dialog
   Scenario Outline: API Key creation and deletion dialogs have no automatically detectable WCAG Level <level> violations
     Given I am signed in as the default E2E admin
     And a new runnable workflow app has been published

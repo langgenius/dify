@@ -4,7 +4,7 @@ import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { ORPCError } from '@orpc/client'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { ApiKeyForm } from '../api-key-form'
 
 vi.mock('@/hooks/use-i18n', () => ({

@@ -36,15 +36,12 @@ export function useDeploymentConfigurationValues() {
     credentials: {},
     environmentVariables: {},
   })
-  const getCredential = useCallback((key: string) => valuesRef.current.credentials[key], [])
+  const getCredential = (key: string) => valuesRef.current.credentials[key]
 
-  const getEnvironmentVariableSelection = useCallback(
-    (workflowId: string, key: string) =>
-      valuesRef.current.environmentVariables[environmentVariableSelectionKey(workflowId, key)],
-    [],
-  )
-  const getValues = useCallback(() => valuesRef.current, [])
-  const setCredential = useCallback((key: string, value: string) => {
+  const getEnvironmentVariableSelection = (workflowId: string, key: string) =>
+    valuesRef.current.environmentVariables[environmentVariableSelectionKey(workflowId, key)]
+  const getValues = () => valuesRef.current
+  const setCredential = (key: string, value: string) => {
     const current = valuesRef.current
     if (current.credentials[key] === value) return
 
@@ -55,7 +52,7 @@ export function useDeploymentConfigurationValues() {
         [key]: value,
       },
     }
-  }, [])
+  }
   const setEnvironmentVariableSelection = useCallback(
     (workflowId: string, key: string, value: EnvironmentVariableSelection) => {
       const current = valuesRef.current

@@ -22,7 +22,7 @@ import {
 vi.mock('react-i18next', async (importOriginal) => importOriginal())
 
 it('filters the active source while sharing the search and avoiding Dify requests on External', async () => {
-  const { picker } = await setup()
+  const { picker, advanceDebounce } = await setup()
   const search = picker.getByRole('searchbox', { name: 'Search agents', exact: true })
   const manage = picker.getByRole('link', { name: 'Manage in Agents', exact: true })
   await expect
@@ -43,19 +43,14 @@ it('filters the active source while sharing the search and avoiding Dify request
     .element(picker.getByRole('button', { name: 'Start from Scratch', exact: true }))
     .not.toBeInTheDocument()
   const requests = mocks.fetchAgents.mock.calls.length
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-  onTestFinished(() => {
-    vi.useRealTimers()
-  })
   await search.fill('document')
   await expect.element(search).toHaveValue('document')
-  await vi.advanceTimersByTimeAsync(300)
+  await advanceDebounce()
   await expect.element(picker.getByRole('button', { name: /Document Review Agent/ })).toBeVisible()
   await expect
     .element(picker.getByRole('button', { name: /Contract Review Agent/ }))
     .not.toBeInTheDocument()
   expect(mocks.fetchAgents).toHaveBeenCalledTimes(requests)
-  vi.useRealTimers()
 
   await picker.getByRole('tab', { name: 'Dify', exact: true }).click()
   await expect.element(manage).toHaveAttribute('href', '/agents')
@@ -74,7 +69,7 @@ it('loads each source independently on first open and keeps both previous result
   const initialExternal = createDeferred<ExternalAgentListResponse>()
   mocks.fetchAgents.mockImplementationOnce(() => initialDify.promise)
   mocks.fetchExternal.mockImplementationOnce(() => initialExternal.promise)
-  const { picker } = await setup()
+  const { picker, advanceDebounce } = await setup()
   const loading = picker.getByRole('status', { name: 'Loading', exact: true })
   await expect.element(loading.nth(0)).toBeVisible()
   await expect.element(loading.nth(1)).toBeVisible()
@@ -100,6 +95,7 @@ it('loads each source independently on first open and keeps both previous result
   mocks.fetchAgents.mockImplementationOnce(() => difyResponse.promise)
   mocks.fetchExternal.mockImplementationOnce(() => response.promise)
   await picker.getByRole('searchbox', { name: 'Search agents', exact: true }).fill('document')
+  await advanceDebounce()
   await expect
     .poll(() => mocks.fetchAgents.mock.lastCall?.[0])
     .toEqual({ query: { app_id: 'workflow-app', limit: 8, page: 1, keyword: 'document' } })
@@ -149,12 +145,13 @@ it('suppresses initial skeletons after searching across tab remounts and clearin
   mocks.fetchExternal.mockImplementation((input) =>
     input?.query?.keyword ? searchedExternal.promise : initialExternal.promise,
   )
-  const { picker, trigger } = await setup()
+  const { picker, trigger, advanceDebounce } = await setup()
   const search = picker.getByRole('searchbox', { name: 'Search agents', exact: true })
   const loading = picker.getByRole('status', { name: 'Loading', exact: true })
   await expect.element(loading.nth(1)).toBeVisible()
   await search.fill('unloaded')
   await expect.element(loading).not.toBeInTheDocument()
+  await advanceDebounce()
   await expect.poll(() => mocks.fetchAgents.mock.lastCall?.[0]?.query?.keyword).toBe('unloaded')
   await expect.poll(() => mocks.fetchExternal.mock.lastCall?.[0]?.query?.keyword).toBe('unloaded')
   for (const source of ['Dify', 'External', 'All']) {
@@ -196,7 +193,7 @@ it('suppresses initial skeletons after searching across tab remounts and clearin
 })
 
 it('shows the All search empty state only after both sources return no matches', async () => {
-  const { picker } = await setup()
+  const { picker, advanceDebounce } = await setup()
   const search = picker.getByRole('searchbox', { name: 'Search agents', exact: true })
   const difyAgent = picker.getByRole('button', { name: /Research Agent/ })
   const externalAgent = picker.getByRole('button', { name: /Contract Review Agent/ })
@@ -206,6 +203,7 @@ it('shows the All search empty state only after both sources return no matches',
   await expect.element(externalAgent).toBeVisible()
 
   await search.fill('research')
+  await advanceDebounce()
   await expect.element(externalAgent).not.toBeInTheDocument()
   await expect.element(difyAgent).toBeVisible()
   await expect.element(emptyState).not.toBeInTheDocument()
@@ -213,6 +211,7 @@ it('shows the All search empty state only after both sources return no matches',
   const response = createDeferred<ExternalAgentListResponse>()
   mocks.fetchExternal.mockImplementationOnce(() => response.promise)
   await search.fill('unmatched')
+  await advanceDebounce()
   await expect.element(difyAgent).not.toBeInTheDocument()
   await expect.element(emptyState).not.toBeInTheDocument()
 
@@ -282,9 +281,10 @@ it('keeps Dify selection and starting from scratch as distinct actions', async (
 })
 
 it('resets the source and search when closing and reopening the picker', async () => {
-  const { picker, trigger } = await setup()
+  const { picker, trigger, advanceDebounce } = await setup()
   await picker.getByRole('tab', { name: 'External', exact: true }).click()
   await picker.getByRole('searchbox', { name: 'Search agents', exact: true }).fill('contract')
+  await advanceDebounce()
   await expect
     .element(picker.getByRole('button', { name: /Document Review Agent/ }))
     .not.toBeInTheDocument()
@@ -435,10 +435,11 @@ it('keeps the tag popup above Dify results and pages through tagged agents in Al
 })
 
 it('retains the search when clearing a tag filter', async () => {
-  const { picker } = await setup()
+  const { picker, advanceDebounce } = await setup()
   await picker.getByRole('tab', { name: 'External', exact: true }).click()
   const search = picker.getByRole('searchbox', { name: 'Search agents', exact: true })
   await search.fill('review')
+  await advanceDebounce()
   const contractAgent = picker.getByRole('button', { name: /Contract Review Agent/ })
   await expect.element(contractAgent).toBeVisible()
 

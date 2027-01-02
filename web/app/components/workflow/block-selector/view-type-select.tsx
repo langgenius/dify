@@ -1,5 +1,4 @@
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ViewType } from './types'
 
@@ -35,4 +34,4 @@ function ViewTypeSelect({ viewType, onChange }: Props) {
     </SegmentedControl>
   )
 }
-export default memo(ViewTypeSelect)
+export default ViewTypeSelect

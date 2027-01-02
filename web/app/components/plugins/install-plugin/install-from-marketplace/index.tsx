@@ -2,7 +2,7 @@ import type { RefObject } from 'react'
 import type { Dependency, Plugin, PluginCategoryEnum, PluginManifestInMarket } from '../../types'
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InstallStep } from '../../types'
 import Installed from '../base/installed'
@@ -99,7 +99,7 @@ function InstallFromMarketplaceContent({
 
   useEffect(() => () => setIsInstalling(false), [setIsInstalling])
 
-  const getTitle = useCallback(() => {
+  const getTitle = () => {
     if (isBundle && step === InstallStep.installed)
       return t(($) => $[`${i18nPrefix}.installedSuccessfully`], { ns: 'plugin' })
     if (step === InstallStep.installed)
@@ -107,25 +107,19 @@ function InstallFromMarketplaceContent({
     if (step === InstallStep.installFailed)
       return t(($) => $[`${i18nPrefix}.installFailed`], { ns: 'plugin' })
     return t(($) => $[`${i18nPrefix}.installPlugin`], { ns: 'plugin' })
-  }, [isBundle, step, t])
+  }
 
-  const handleInstalled = useCallback(
-    (notRefresh?: boolean) => {
-      setStep(InstallStep.installed)
-      if (!notRefresh) refreshPluginList(manifest)
-      setIsInstalling(false)
-    },
-    [manifest, refreshPluginList, setIsInstalling],
-  )
+  const handleInstalled = (notRefresh?: boolean) => {
+    setStep(InstallStep.installed)
+    if (!notRefresh) refreshPluginList(manifest)
+    setIsInstalling(false)
+  }
 
-  const handleFailed = useCallback(
-    (errorMsg?: string) => {
-      setStep(InstallStep.installFailed)
-      setIsInstalling(false)
-      if (errorMsg) setErrorMsg(errorMsg)
-    },
-    [setIsInstalling],
-  )
+  const handleFailed = (errorMsg?: string) => {
+    setStep(InstallStep.installFailed)
+    setIsInstalling(false)
+    if (errorMsg) setErrorMsg(errorMsg)
+  }
 
   const completedSteps: InstallStep[] = [InstallStep.installed, InstallStep.installFailed]
 

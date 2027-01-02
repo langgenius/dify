@@ -38,7 +38,6 @@ const config: KnipConfig = {
         '!vitest.setup.ts!',
       ],
       ignore: ['public/**'],
-      ignoreFiles: ['i18n/locale-resources/*.ts'],
       ignoreDependencies: ['@iconify-json/*'],
     },
     'packages/dev-proxy': {
@@ -67,10 +66,6 @@ const config: KnipConfig = {
       ignoreDependencies: ['@iconify-json/ri', 'tsrs'],
     },
     'packages/image-resources': {
-      // Paired with `vite-plus` (`vp test`) via catalog override.
-      ignoreDependencies: ['vite'],
-    },
-    'packages/jotai-tanstack-form': {
       // Paired with `vite-plus` (`vp test`) via catalog override.
       ignoreDependencies: ['vite'],
     },

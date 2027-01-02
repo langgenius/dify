@@ -4,6 +4,8 @@ import { getMatchedRouteTitle } from '../routes/handle'
 import { appRoutes } from '../routes/router'
 import { resolveRouteTitle } from '../routes/title'
 
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
+
 async function resolveTitleAt(url: string) {
   const parsed = new URL(url, 'http://localhost')
   const matches = matchRoutes(appRoutes, parsed.pathname) ?? []

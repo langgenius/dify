@@ -12,7 +12,7 @@ import type {
 import type { ConditionWrapProps } from '../condition-wrap'
 import type { Node, NodeOutPutVar, Var } from '@/app/components/workflow/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { LogicalOperator } from '../../types'
 import ConditionItem from './condition-item'
 
@@ -60,16 +60,10 @@ const ConditionList = ({
 }: ConditionListProps) => {
   const { conditions, logical_operator } = caseItem
 
-  const doToggleConditionLogicalOperator = useCallback(() => {
+  const doToggleConditionLogicalOperator = () => {
     if (isSubVariable) onToggleSubVariableConditionLogicalOperator?.(caseId, conditionId!)
     else onToggleConditionLogicalOperator?.(caseId)
-  }, [
-    caseId,
-    conditionId,
-    isSubVariable,
-    onToggleConditionLogicalOperator,
-    onToggleSubVariableConditionLogicalOperator,
-  ])
+  }
 
   const isValueFieldShort = useMemo(() => {
     if (isSubVariable && conditions.length > 1) return true

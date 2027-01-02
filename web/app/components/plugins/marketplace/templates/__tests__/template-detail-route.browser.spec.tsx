@@ -222,6 +222,8 @@ it('keeps showing the template until its closing animation has finished', async 
   const dialog = screen.getByRole('dialog', { name: /Campaign planner/ })
   await expect.element(dialog).toBeVisible()
   const popup = dialog.element()
+  // getAnimations() is also empty before the opening transition starts.
+  await expect.element(dialog).not.toHaveAttribute('data-starting-style')
   await expect.poll(() => popup.getAnimations().length).toBe(0)
   const titlesWhileClosing: (string | undefined)[] = []
   popup.addEventListener('transitionstart', (event) => {

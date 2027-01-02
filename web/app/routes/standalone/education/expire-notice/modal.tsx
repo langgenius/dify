@@ -10,7 +10,6 @@ import {
 } from '@langgenius/dify-ui/dialog'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { TextLink } from '@/app/components/base/text-link'
@@ -146,4 +145,4 @@ const ExpireNoticeModal = ({ open = true, expireAt, expired, onClose }: Props) =
   )
 }
 
-export default memo(ExpireNoticeModal)
+export default ExpireNoticeModal

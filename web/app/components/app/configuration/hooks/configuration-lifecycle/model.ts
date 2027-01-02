@@ -5,7 +5,7 @@ import type { ModelConfig } from '@/models/debug'
 import type { VisionSettings } from '@/types/app'
 import { produce } from 'immer'
 import { useMemo } from 'react'
-import { toast } from '@/app/components/app/configuration/toast'
+import { toast } from '@/app/notifications'
 import { reportRequestError } from '@/app/query-error-toast'
 import { ModelModeType } from '@/types/app'
 import {

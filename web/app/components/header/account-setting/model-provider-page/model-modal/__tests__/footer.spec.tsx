@@ -1,7 +1,7 @@
 import type { ModelProvider } from '../../declarations'
 import { Dialog, DialogContent } from '@langgenius/dify-ui/dialog'
 import { createEvent, fireEvent, screen } from '@testing-library/react'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createCredentialProvider } from '../../__tests__/credential-test-env'
 import { CredentialFooter } from '../footer'
 

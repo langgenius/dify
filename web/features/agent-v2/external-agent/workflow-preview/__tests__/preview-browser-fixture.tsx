@@ -7,6 +7,7 @@ import type { consoleClient } from '@/service/console'
 import { createInstance } from 'i18next'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { I18nextProvider } from 'react-i18next'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { ReactFlowProvider } from 'reactflow'
 import { page } from 'vite-plus/test/browser'
 import { render } from 'vitest-browser-react'
@@ -29,7 +30,6 @@ import { seedExternalAgentWorkflowQueries } from '@/test/console/external-agent-
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { apiError } from '@/test/fake-api'
 import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response'
-import { createTestNavigation } from '@/test/navigation'
 import { createExternalAgentWorkflowPreviewData } from '../defaults'
 import { isExternalAgentWorkflowPreviewData } from '../types'
 import { ExternalAgentWorkflowCanvas } from './preview-browser-canvas'
@@ -161,40 +161,40 @@ export async function renderExternalAgentWorkflow({
   const store = createWorkflowStore({})
   store.setState({ isWorkflowDataLoaded: true, ...initialStoreState })
   const workflowGraph = graph ?? createExternalAgentWorkflowGraph()
-  const { NavigationProvider } = createTestNavigation({
-    url: `/app/${workflowPreviewAppId}/workflow`,
-    params: { appId: workflowPreviewAppId },
-  })
-  const rendered = await render(
-    <NavigationProvider>
-      <NuqsTestingAdapter>
-        <QueryProvider>
-          <EditorResourceScope
-            resource={{
-              kind: 'app',
-              appId: workflowPreviewAppId,
-              mode: 'workflow',
-              collaborationEnabled: false,
-            }}
-          >
-            <WorkflowContext value={store}>
-              <DatasetsDetailProvider nodes={workflowGraph.nodes}>
-                <FeaturesProvider>
-                  <EventEmitterContextProvider>
-                    <I18nextProvider i18n={i18n}>
-                      <ReactFlowProvider>
-                        <ExternalAgentWorkflowCanvas graph={workflowGraph} />
-                      </ReactFlowProvider>
-                    </I18nextProvider>
-                  </EventEmitterContextProvider>
-                </FeaturesProvider>
-              </DatasetsDetailProvider>
-            </WorkflowContext>
-          </EditorResourceScope>
-        </QueryProvider>
-      </NuqsTestingAdapter>
-    </NavigationProvider>,
+  const editor = (
+    <NuqsTestingAdapter>
+      <QueryProvider>
+        <EditorResourceScope
+          resource={{
+            kind: 'app',
+            appId: workflowPreviewAppId,
+            mode: 'workflow',
+            collaborationEnabled: false,
+          }}
+        >
+          <WorkflowContext value={store}>
+            <DatasetsDetailProvider nodes={workflowGraph.nodes}>
+              <FeaturesProvider>
+                <EventEmitterContextProvider>
+                  <I18nextProvider i18n={i18n}>
+                    <ReactFlowProvider>
+                      <ExternalAgentWorkflowCanvas graph={workflowGraph} />
+                    </ReactFlowProvider>
+                  </I18nextProvider>
+                </EventEmitterContextProvider>
+              </FeaturesProvider>
+            </DatasetsDetailProvider>
+          </WorkflowContext>
+        </EditorResourceScope>
+      </QueryProvider>
+    </NuqsTestingAdapter>
   )
+  // The inline editor uses a navigation blocker to protect unsaved drafts.
+  const router = createMemoryRouter([{ path: '/app/:appId/workflow', element: editor }], {
+    initialEntries: [`/app/${workflowPreviewAppId}/workflow`],
+  })
+  onTestFinished(() => router.dispose())
+  const rendered = await render(<RouterProvider router={router} />)
   const nodeTitle = workflowGraph.nodes.find((node) => node.data.selected)?.data.title ?? name
   const panel = page.getByRole('region', {
     name: `${nodeTitle} Node configuration panel`,

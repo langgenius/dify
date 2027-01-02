@@ -1,7 +1,6 @@
 import type { ValueSelector, Var } from '../../types'
 import type { AssignerNodeOperation, AssignerNodeType } from './types'
 import { useAtomValue } from 'jotai'
-import { useCallback, useMemo } from 'react'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { useNodesReadOnly, useWorkflowGraph } from '../../hooks/use-workflow'
@@ -19,7 +18,7 @@ import {
 import { convertV1ToV2 } from './utils'
 
 const useConfig = (id: string, rawPayload: AssignerNodeType) => {
-  const payload = useMemo(() => convertV1ToV2(rawPayload), [rawPayload])
+  const payload = convertV1ToV2(rawPayload)
   const { nodesReadOnly: readOnly } = useNodesReadOnly()
   const isChatflow = useAtomValue(isChatflowAtom)
   const getAvailableVars = useGetAvailableVars()
@@ -29,37 +28,26 @@ const useConfig = (id: string, rawPayload: AssignerNodeType) => {
   const parentNode = currentNode?.parentId ? getNodeById(currentNode.parentId) : undefined
   const isInIteration = payload.isInIteration
   const iterationNode = isInIteration ? parentNode : null
-  const availableNodes = useMemo(() => {
-    return getBeforeNodesInSameBranchIncludeParent(id)
-  }, [getBeforeNodesInSameBranchIncludeParent, id])
+  const availableNodes = getBeforeNodesInSameBranchIncludeParent(id)
   const { inputs, setInputs } = useNodeCrud<AssignerNodeType>(id, payload)
-  const newSetInputs = useCallback(
-    (newInputs: AssignerNodeType) => {
-      setInputs(ensureAssignerVersion(newInputs))
-    },
-    [setInputs],
-  )
+  const newSetInputs = (newInputs: AssignerNodeType) => {
+    setInputs(ensureAssignerVersion(newInputs))
+  }
 
   const { getCurrentVariableType } = useWorkflowVariables()
-  const getAssignedVarType = useCallback(
-    (valueSelector: ValueSelector) => {
-      return getCurrentVariableType({
-        parentNode: isInIteration ? iterationNode : null,
-        valueSelector: valueSelector || [],
-        availableNodes,
-        isChatflow,
-        isConstant: false,
-      })
-    },
-    [getCurrentVariableType, isInIteration, iterationNode, availableNodes, isChatflow],
-  )
+  const getAssignedVarType = (valueSelector: ValueSelector) => {
+    return getCurrentVariableType({
+      parentNode: isInIteration ? iterationNode : null,
+      valueSelector: valueSelector || [],
+      availableNodes,
+      isChatflow,
+      isConstant: false,
+    })
+  }
 
-  const handleOperationListChanges = useCallback(
-    (items: AssignerNodeOperation[]) => {
-      newSetInputs(updateOperationItems(inputs, items))
-    },
-    [inputs, newSetInputs],
-  )
+  const handleOperationListChanges = (items: AssignerNodeOperation[]) => {
+    newSetInputs(updateOperationItems(inputs, items))
+  }
 
   const writeModeTypesArr = [
     WriteMode.overwrite,
@@ -73,10 +61,10 @@ const useConfig = (id: string, rawPayload: AssignerNodeType) => {
 
   const getToAssignedVarType = normalizeAssignedVarType
 
-  const filterAssignedVar = useCallback((varPayload: Var, selector: ValueSelector) => {
+  const filterAssignedVar = (varPayload: Var, selector: ValueSelector) => {
     if (varPayload.isLoopVariable) return true
     return canAssignVar(varPayload, selector)
-  }, [])
+  }
 
   const filterToAssignedVar = canAssignToVar
 

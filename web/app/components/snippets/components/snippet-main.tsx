@@ -85,7 +85,7 @@ const SnippetMainContent = ({
     snippetId,
   })
 
-  const handlePublishSnippet = useCallback(async () => {
+  const handlePublishSnippet = async () => {
     const syncedDraftPayload = await onBeforePublish()
     if (!syncedDraftPayload) return false
 
@@ -98,7 +98,7 @@ const SnippetMainContent = ({
     if (didSave) onSaved(syncedDraftPayload)
 
     return didSave
-  }, [handlePublish, onBeforePublish, onSaved, t])
+  }
 
   return (
     <SnippetChildren
@@ -199,11 +199,12 @@ const SnippetMain = ({ draftPayload, draftNodes, draftEdges, draftViewport }: Sn
   const { handleStartWorkflowRun, handleWorkflowStartRunInWorkflow } = useSnippetStartRun({
     handleRun,
   })
+  // The route keys this page by snippet, so a snippet change remounts it.
   useEffect(() => {
     reset()
 
     return () => reset()
-  }, [reset, snippetId])
+  }, [reset])
 
   useLayoutEffect(() => {
     hydrateDraft({

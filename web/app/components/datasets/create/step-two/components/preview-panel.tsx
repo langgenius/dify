@@ -153,7 +153,6 @@ export const PreviewPanel = ({
                         key={`C-${childIndexForLabel}-${child}`}
                         label={`C-${childIndexForLabel}`}
                         text={child}
-                        tooltip={`Child-chunk-${childIndexForLabel} · ${child.length} Characters`}
                         labelInnerClassName="text-2xs font-semibold align-bottom leading-7"
                         dividerClassName="leading-7"
                       />

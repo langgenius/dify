@@ -1,7 +1,7 @@
 import type { CrawlResultItem } from '@/models/datasets'
 import { cn } from '@langgenius/dify-ui/cn'
 import { RadioGroup } from '@langgenius/dify-ui/radio-group'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import CheckboxWithLabel from './checkbox-with-label'
 import CrawledResultItem from './crawled-result-item'
@@ -35,43 +35,34 @@ const CrawledResult = ({
 
   const isCheckAll = checkedList.length === list.length
 
-  const handleCheckedAll = useCallback(() => {
+  const handleCheckedAll = () => {
     if (!isCheckAll) onSelectedChange(list)
     else onSelectedChange([])
-  }, [isCheckAll, list, onSelectedChange])
+  }
 
-  const handleItemCheckChange = useCallback(
-    (item: CrawlResultItem) => {
-      return (checked: boolean) => {
-        if (checked) {
-          if (isMultipleChoice) onSelectedChange([...checkedList, item])
-          else onSelectedChange([item])
-        } else {
-          onSelectedChange(
-            checkedList.filter((checkedItem) => checkedItem.source_url !== item.source_url),
-          )
-        }
+  const handleItemCheckChange = (item: CrawlResultItem) => {
+    return (checked: boolean) => {
+      if (checked) {
+        if (isMultipleChoice) onSelectedChange([...checkedList, item])
+        else onSelectedChange([item])
+      } else {
+        onSelectedChange(
+          checkedList.filter((checkedItem) => checkedItem.source_url !== item.source_url),
+        )
       }
-    },
-    [checkedList, onSelectedChange, isMultipleChoice],
-  )
+    }
+  }
 
-  const handlePreview = useCallback(
-    (index: number) => {
-      if (!onPreview) return
-      onPreview(list[index]!, index)
-    },
-    [list, onPreview],
-  )
+  const handlePreview = (index: number) => {
+    if (!onPreview) return
+    onPreview(list[index]!, index)
+  }
 
   const selectedSourceUrl = checkedList[0]?.source_url
-  const handleRadioChange = useCallback(
-    (sourceUrl: string) => {
-      const selectedItem = list.find((item) => item.source_url === sourceUrl)
-      if (selectedItem) onSelectedChange([selectedItem])
-    },
-    [list, onSelectedChange],
-  )
+  const handleRadioChange = (sourceUrl: string) => {
+    const selectedItem = list.find((item) => item.source_url === sourceUrl)
+    if (selectedItem) onSelectedChange([selectedItem])
+  }
 
   const resultItems = list.map((item, index) => (
     <CrawledResultItem

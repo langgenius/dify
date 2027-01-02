@@ -18,7 +18,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useTags } from '@/app/components/plugins/hooks'
 
@@ -32,10 +31,7 @@ function LabelSelector({ label, value, onChange }: LabelSelectorProps) {
   const { t } = useTranslation(['common', 'tools'])
   const { tags: labelList, getTagLabel } = useTags()
 
-  const labelItems = useMemo(
-    () => labelList.map((item) => ({ label: item.label, value: item.name })),
-    [labelList],
-  )
+  const labelItems = labelList.map((item) => ({ label: item.label, value: item.name }))
 
   const placeholder = t(($) => $['createTool.toolInput.labelPlaceholder'], { ns: 'tools' })
   const searchLabel = t(($) => $['operation.search'], { ns: 'common' })

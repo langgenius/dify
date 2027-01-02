@@ -10,7 +10,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { isEqual } from 'es-toolkit/predicate'
 import { $insertNodes } from 'lexical'
-import { useCallback, useId, useMemo, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptEditor from '@/app/components/base/prompt-editor'
 import { AgentOutputEditPopoverContext } from '@/app/components/base/prompt-editor/plugins/agent-output-block/edit-popover-context'
@@ -19,7 +19,7 @@ import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
 import { useWorkflowVariableType } from '../../../hooks/use-workflow-variables'
 import { BlockEnum } from '../../../types'
-import { matchNotSystemVars } from '../../_base/components/variable/utils'
+import { matchNotSystemVars } from '../../_base/components/variable/node-used-vars'
 import useAvailableVarList from '../../_base/hooks/use-available-var-list'
 import { getAgentTaskVariableError, isAgentTaskOutput } from '../task-variables'
 
@@ -49,13 +49,13 @@ function AgentTaskToolbar({
   const { t } = useTranslation(['workflowAgent', 'agentRoster'])
   const [editor] = useLexicalComposerContext()
 
-  const handleInsert = useCallback(() => {
+  const handleInsert = () => {
     onInsert?.()
     editor.focus()
     editor.update(() => {
       $insertNodes([$createCustomTextNode('/')])
     })
-  }, [editor, onInsert])
+  }
 
   return (
     <div className="flex h-8 shrink-0 items-center justify-between px-3 text-text-tertiary">
@@ -129,13 +129,11 @@ export function AgentTaskField({
     external ? undefined : taskVariableFilter,
   )
   const [isFocus, setIsFocus] = useState(false)
-  const setFocus = useCallback(() => setIsFocus(true), [])
-  const setBlur = useCallback(() => setIsFocus(false), [])
-  const outputEditTrigger = useMemo(
-    () =>
-      outputEditHandle ? { handle: outputEditHandle, reservedNames: reservedOutputNames } : null,
-    [outputEditHandle, reservedOutputNames],
-  )
+  const setFocus = () => setIsFocus(true)
+  const setBlur = () => setIsFocus(false)
+  const outputEditTrigger = outputEditHandle
+    ? { handle: outputEditHandle, reservedNames: reservedOutputNames }
+    : null
 
   // The graph traversal allocates a fresh tree. Keep variable token context stable while typing.
   const [variableSnapshot, setVariableSnapshot] = useState(() =>
@@ -147,19 +145,10 @@ export function AgentTaskField({
       : availableVars
   if (variableRules && ruleVariables !== variableSnapshot) setVariableSnapshot(ruleVariables)
 
-  const selectableVariables = useMemo(
-    () => variableRules?.selectableVariables(ruleVariables),
-    [ruleVariables, variableRules],
-  )
-  const filterVar = useCallback(
-    (_variable: Var, selector: ValueSelector) =>
-      !variableRules || variableRules.canSelect(selector, ruleVariables),
-    [ruleVariables, variableRules],
-  )
-  const getWarning = useCallback(
-    (selector: ValueSelector) => variableRules?.getWarning(selector, ruleVariables),
-    [ruleVariables, variableRules],
-  )
+  const selectableVariables = variableRules?.selectableVariables(ruleVariables)
+  const filterVar = (_variable: Var, selector: ValueSelector) =>
+    !variableRules || variableRules.canSelect(selector, ruleVariables)
+  const getWarning = (selector: ValueSelector) => variableRules?.getWarning(selector, ruleVariables)
   const taskError = external ? undefined : getAgentTaskVariableError(value, t)
   const warnings = variableRules
     ? matchNotSystemVars([value]).flatMap((selector) => {

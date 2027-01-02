@@ -28,7 +28,7 @@ export function WorkflowSubagentCallsProvider({
   const fallback = retryable ? (
     <CallLogLoadError loading={index.isFetching} onRetry={() => void index.refetch()} />
   ) : index.isRefetching && nodeExecutionIds ? (
-    <CallLogLoading />
+    <CallLogLoading announce />
   ) : null
 
   return (

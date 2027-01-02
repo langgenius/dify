@@ -13,7 +13,7 @@ import {
 } from '@langgenius/dify-ui/slider'
 import { Switch } from '@langgenius/dify-ui/switch'
 import { produce } from 'immer'
-import { memo, useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MemoryRole } from '../../../types'
 import Field from './field'
@@ -76,54 +76,42 @@ const MemoryConfig = ({
   const windowInputId = useId()
   const windowSize = payload?.window?.size ?? WINDOW_SIZE_DEFAULT
   const windowSizeLabel = t(($) => $[`${i18nPrefix}.windowSize`], { ns: 'workflow' })
-  const handleMemoryEnabledChange = useCallback(
-    (enabled: boolean) => {
-      onChange(enabled ? defaultMemory : undefined)
-    },
-    [defaultMemory, onChange],
-  )
-  const handleWindowEnabledChange = useCallback(
-    (enabled: boolean) => {
+  const handleMemoryEnabledChange = (enabled: boolean) => {
+    onChange(enabled ? defaultMemory : undefined)
+  }
+  const handleWindowEnabledChange = (enabled: boolean) => {
+    const newPayload = produce(config.data || defaultMemory, (draft) => {
+      if (!draft.window) draft.window = { enabled: false, size: WINDOW_SIZE_DEFAULT }
+
+      draft.window.enabled = enabled
+    })
+
+    onChange(newPayload)
+  }
+
+  const handleWindowSizeChange = (size: number | null) => {
+    if (size === null) return
+    const newPayload = produce(payload || defaultMemory, (draft) => {
+      if (!draft.window) draft.window = { enabled: true, size: WINDOW_SIZE_DEFAULT }
+      draft.window.size = size
+    })
+    onChange(newPayload)
+  }
+
+  const handleRolePrefixChange = (role: MemoryRole) => {
+    return (value: string) => {
       const newPayload = produce(config.data || defaultMemory, (draft) => {
-        if (!draft.window) draft.window = { enabled: false, size: WINDOW_SIZE_DEFAULT }
-
-        draft.window.enabled = enabled
-      })
-
-      onChange(newPayload)
-    },
-    [config, defaultMemory, onChange],
-  )
-
-  const handleWindowSizeChange = useCallback(
-    (size: number | null) => {
-      if (size === null) return
-      const newPayload = produce(payload || defaultMemory, (draft) => {
-        if (!draft.window) draft.window = { enabled: true, size: WINDOW_SIZE_DEFAULT }
-        draft.window.size = size
-      })
-      onChange(newPayload)
-    },
-    [payload, defaultMemory, onChange],
-  )
-
-  const handleRolePrefixChange = useCallback(
-    (role: MemoryRole) => {
-      return (value: string) => {
-        const newPayload = produce(config.data || defaultMemory, (draft) => {
-          if (!draft.role_prefix) {
-            draft.role_prefix = {
-              user: '',
-              assistant: '',
-            }
+        if (!draft.role_prefix) {
+          draft.role_prefix = {
+            user: '',
+            assistant: '',
           }
-          draft.role_prefix[role] = value
-        })
-        onChange(newPayload)
-      }
-    },
-    [config, defaultMemory, onChange],
-  )
+        }
+        draft.role_prefix[role] = value
+      })
+      onChange(newPayload)
+    }
+  }
   return (
     <div className={cn(className)}>
       <Field
@@ -219,4 +207,4 @@ const MemoryConfig = ({
     </div>
   )
 }
-export default memo(MemoryConfig)
+export default MemoryConfig

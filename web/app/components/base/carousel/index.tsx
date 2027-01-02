@@ -5,7 +5,7 @@ import { useDirection } from '@langgenius/dify-ui/direction-provider'
 import Autoplay from 'embla-carousel-autoplay'
 import Fade from 'embla-carousel-fade'
 import useEmblaCarousel from 'embla-carousel-react'
-import { useCallback, useImperativeHandle, useSyncExternalStore } from 'react'
+import { useImperativeHandle, useSyncExternalStore } from 'react'
 import { CarouselContext, useCarousel } from './context'
 
 const getSelectedIndex = (api: NonNullable<CarouselApi>) => api.selectedScrollSnap()
@@ -17,19 +17,16 @@ function useEmblaValue<T>(
   getValue: (api: NonNullable<CarouselApi>) => T,
   fallback: T,
 ): T {
-  const subscribe = useCallback(
-    (onStoreChange: () => void) => {
-      if (!api) return () => {}
-      api.on('reInit', onStoreChange)
-      api.on('select', onStoreChange)
-      return () => {
-        api.off('reInit', onStoreChange)
-        api.off('select', onStoreChange)
-      }
-    },
-    [api],
-  )
-  const getSnapshot = useCallback(() => (api ? getValue(api) : fallback), [api, fallback, getValue])
+  const subscribe = (onStoreChange: () => void) => {
+    if (!api) return () => {}
+    api.on('reInit', onStoreChange)
+    api.on('select', onStoreChange)
+    return () => {
+      api.off('reInit', onStoreChange)
+      api.off('select', onStoreChange)
+    }
+  }
+  const getSnapshot = () => (api ? getValue(api) : fallback)
   return useSyncExternalStore(subscribe, getSnapshot)
 }
 
@@ -51,13 +48,13 @@ function Carousel({
   const canScrollPrev = useEmblaValue(api, getCanScrollPrev, false)
   const canScrollNext = useEmblaValue(api, getCanScrollNext, false)
 
-  const scrollPrev = useCallback(() => {
+  const scrollPrev = () => {
     api?.scrollPrev()
-  }, [api])
+  }
 
-  const scrollNext = useCallback(() => {
+  const scrollNext = () => {
     api?.scrollNext()
-  }, [api])
+  }
 
   useImperativeHandle(ref, () => ({
     carouselRef,

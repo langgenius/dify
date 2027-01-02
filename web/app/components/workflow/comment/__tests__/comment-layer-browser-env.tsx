@@ -6,7 +6,6 @@ import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { renderWorkflowBrowserComponent as render } from '../../__tests__/workflow-browser-test-env'
 import CommentManager from '../../comment-manager'
 import { WorkflowCanvas } from '../../shortcuts/workflow-canvas'
-import { ControlMode } from '../../types'
 import { WorkflowCommentLayer } from '../workflow-comment-layer'
 import { author } from './comment-layer-fake-server'
 import { seedMentionableUsers } from './comment-query-data'
@@ -16,7 +15,7 @@ import 'reactflow/dist/style.css'
 
 export async function renderLayer({
   hideResolved = false,
-  controlMode = ControlMode.Pointer,
+  isCommentMode = false,
   direction = 'ltr',
   avatarUrl = null,
   queryClient = createConsoleQueryWrapper({
@@ -25,7 +24,7 @@ export async function renderLayer({
   }).queryClient,
 }: {
   hideResolved?: boolean
-  controlMode?: ControlMode
+  isCommentMode?: boolean
   direction?: 'ltr' | 'rtl'
   avatarUrl?: string | null
   queryClient?: QueryClient
@@ -49,7 +48,7 @@ export async function renderLayer({
       queryClient,
       resource: { kind: 'app', appId: TEST_APP_ID, mode: 'workflow', collaborationEnabled: true },
       initialStoreState: {
-        controlMode,
+        isCommentMode,
         showUserComments: true,
         showResolvedComments: !hideResolved,
       },

@@ -6,23 +6,23 @@ import { customI18nHmrPlugin } from './plugins/vite/custom-i18n-hmr.ts'
 import { documentPlugin } from './plugins/vite/document.ts'
 import { i18nAnalysisPlugin } from './plugins/vite/i18n-analysis.ts'
 import { routesFromManifest } from './plugins/vite/i18n-analysis/routes.ts'
-import { i18nLocaleBundlesPlugin } from './plugins/vite/i18n-locale-bundles.ts'
+import { i18nLocaleFilesPlugin } from './plugins/vite/i18n-locale-files.ts'
 import { getRootClientInjectTarget } from './plugins/vite/inject-target.ts'
-import { partialNamespaceLocales } from './plugins/vite/partial-namespaces.ts'
 import { extractRouteManifest, routeManifestPlugin } from './plugins/vite/route-manifest.ts'
 import { spaDevPlugin } from './plugins/vite/spa-html.ts'
 import { loadServerEnvFiles } from './server/load-env.ts'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const isCI = !!process.env.CI
+const coverageSourceExtensions = ['js', 'jsx', 'ts', 'tsx', 'mjs', 'mts', 'cjs', 'cts'] as const
+const coverageOnlyExecuted = process.env.DIFY_TEST_COVERAGE_ONLY_EXECUTED === 'true'
 // For builds whose revision another build already checks. Only the exact value `true` opts out.
 const skipI18nAnalysis = process.env.DIFY_SKIP_I18N_ANALYSIS === 'true'
-const localeBundles = () =>
-  i18nLocaleBundlesPlugin({
+const localeFiles = () =>
+  i18nLocaleFilesPlugin({
     localesDir: fileURLToPath(new URL('./i18n/locales', import.meta.url)),
     locales: languages.languages.filter(({ supported }) => supported).map(({ value }) => value),
     defaultLocale: 'en-US',
-    partialNamespaceLocales,
   })
 const rootClientInjectTarget = getRootClientInjectTarget(projectRoot)
 // Spec harnesses read mutable locals while rendering and expect every rerender to see the new value,
@@ -48,7 +48,6 @@ const forceRerunTriggers = [
   '**/web/public/embed{,.min}.js',
   '**/web/public/logo/logo.svg',
   '**/web/index.html',
-  '**/web/public/agent-faces/**',
   '**/web/i18n/locales/*/{skill,deployments}.json',
   '**/web/i18n/lib.client.ts',
   '**/web/app/routes/title.ts',
@@ -88,24 +87,10 @@ export default defineConfig(({ mode }) => {
           // renames half of the files, and returning visitors download them again.
           chunkImportMap: true,
           rolldownOptions: {
-            experimental: {
-              chunkImportMap: {
-                // The map is part of every HTML response. Single translation files import nothing, so a
-                // change to one already stops at the mapped file that imports it.
-                include: /^(?!i18n-)/,
-              },
-            },
             // `inlineChunks` requires an explicit value; nothing imports the exports of our entry.
             preserveEntrySignatures: false,
             output: {
               codeSplitting: {
-                // Gives translations names of their own; `layout` and others also name code.
-                groups: [
-                  {
-                    test: /\/i18n\/locales\/.+\.json$/,
-                    name: (id) => id.replace(/^.*\/locales\/([^/]+)\/([^/]+)\.json$/, 'i18n-$1-$2'),
-                  },
-                ],
                 // Code shared by lazy routes otherwise becomes hundreds of tiny files, which queue up on
                 // HTTP/1.1 because browsers open six connections per host. Copies share one module state.
                 inlineChunks: { maxSize: 30 * 1024 },
@@ -120,7 +105,7 @@ export default defineConfig(({ mode }) => {
 
       if (isTest)
         return [
-          localeBundles(),
+          localeFiles(),
           routeManifestPlugin(projectRoot),
           react({ compiler: true, exclude: compilerTestExclude }),
         ]
@@ -131,7 +116,7 @@ export default defineConfig(({ mode }) => {
       ])
 
       return [
-        localeBundles(),
+        localeFiles(),
         routeManifestPlugin(projectRoot),
         !skipI18nAnalysis &&
           i18nAnalysisPlugin({
@@ -196,12 +181,16 @@ export default defineConfig(({ mode }) => {
       coverage: {
         provider: 'v8',
         // Unit uploads establish the full source denominator; browser uploads add executed code.
-        include:
-          process.env.DIFY_TEST_COVERAGE_ONLY_EXECUTED === 'true'
-            ? undefined
-            : ['**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts}'],
+        include: coverageOnlyExecuted
+          ? undefined
+          : [`**/*.{${coverageSourceExtensions.join(',')}}`],
         reporter: isCI ? ['json', 'json-summary'] : ['text', 'html', 'json', 'json-summary'],
         exclude: [
+          // When `include` is unset so Vitest skips scanning untested files, exclude non-JS/TS
+          // assets (JSON, CSS, SVG, etc.) so V8 coverage does not try to AST-parse or report them.
+          ...(coverageOnlyExecuted
+            ? [`**/!(${coverageSourceExtensions.map((ext) => `*.${ext}`).join('|')})`]
+            : []),
           // Test infrastructure and examples do not belong in the source denominator.
           '**/{__tests__,__mocks__}/**',
           '**/*.{spec,test}.*',
@@ -215,10 +204,9 @@ export default defineConfig(({ mode }) => {
           '.*/**',
           '**/dist/**',
           '{coverage,build,out}/**',
-          // Keep public/embed.js, but omit its minified copy and vendored workers, editor, and Agent Faces assets.
+          // Keep public/embed.js, but omit its minified copy and vendored workers/editor.
           'public/**/*.min.{js,mjs}',
           'public/vs/**',
-          'public/agent-faces/**',
         ],
       },
       projects: [
@@ -261,7 +249,6 @@ export default defineConfig(({ mode }) => {
               'dayjs/plugin/timezone',
               'dayjs/plugin/utc',
               'es-toolkit/function',
-              'foxact/use-local-storage',
               'jotai/react/utils',
               'nuqs/adapters/react-router/v8',
               'react-dom/client',

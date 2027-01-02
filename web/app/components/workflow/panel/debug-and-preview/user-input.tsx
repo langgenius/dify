@@ -35,7 +35,7 @@ const UserInput = () => {
     >
       <div className="px-4 pt-3 pb-4">
         {visibleVariables.map((variable, index) => (
-          <div key={variable.variable} className="mb-4 last-of-type:mb-0">
+          <div key={`${variable.variable}:${variable.type}`} className="mb-4 last-of-type:mb-0">
             <FormItem
               focusOnMount={index === 0}
               payload={variable}

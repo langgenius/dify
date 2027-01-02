@@ -8,6 +8,7 @@ import { MutationCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
+import { emojiCatalogOptions } from '@/app/components/base/icon-picker/emoji-data'
 import { toast } from '@/app/notifications'
 import { AgentPermission } from '@/features/agent-v2/acl'
 import { AccessMode } from '@/models/access-control'
@@ -620,6 +621,32 @@ describe('Agent access surface cards', () => {
       await waitFor(() => {
         expect(dialog).toHaveTextContent("routeSegment: 'agent'")
       })
+    })
+
+    it('should offer Agent Faces for the web app icon', async () => {
+      const user = userEvent.setup()
+      const agent = createAgent({
+        site: {
+          ...createAgent().site!,
+          icon_type: 'emoji',
+          icon: 'face:f000',
+          icon_background: '#F37200',
+        },
+      })
+      const queryClient = renderWithQueryClient(
+        <WebAppAccessCard agent={agent} agentId="agent-1" isLoading={false} />,
+        { agent },
+      )
+      queryClient.setQueryData(emojiCatalogOptions.queryKey, [])
+      await user.click(
+        screen.getByRole('button', { name: 'agentV2.agentDetail.access.webApp.actions.settings' }),
+      )
+      await user.click(await screen.findByRole('button', { name: 'app.iconPicker.title' }))
+
+      expect(await screen.findByRole('tab', { name: 'app.iconPicker.faces' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      )
     })
 
     it('should save settings through the backing app id and invalidate agent detail', async () => {

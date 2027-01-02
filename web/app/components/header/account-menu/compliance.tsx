@@ -12,7 +12,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/too
 import { isDefinedError } from '@orpc/client'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useQueryState } from 'nuqs'
-import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import PremiumBadge from '@/app/components/base/premium-badge'
 import { getBillingErrorMessage } from '@/app/components/billing/billing-error'
@@ -147,7 +146,7 @@ function ComplianceDocRowItem({ icon, label, docName }: ComplianceDocRowItemProp
     docName === DocName.GDPR ||
     (plan !== undefined && whichPlanCanDownloadCompliance[docName].includes(plan))
 
-  const handleSelect = useCallback(() => {
+  const handleSelect = () => {
     if (isCurrentPlanCanDownload) {
       if (!isPending) downloadCompliance({ query: { doc_name: docName } })
       return
@@ -155,15 +154,7 @@ function ComplianceDocRowItem({ icon, label, docName }: ComplianceDocRowItemProp
 
     if (isFreePlan) setPricing('open')
     else setSettingsDestination('billing')
-  }, [
-    docName,
-    downloadCompliance,
-    isCurrentPlanCanDownload,
-    isFreePlan,
-    isPending,
-    setSettingsDestination,
-    setPricing,
-  ])
+  }
 
   const upgradeTooltip: Record<CloudPlan, string> = {
     sandbox: t(($) => $['compliance.sandboxUpgradeTooltip'], { ns: 'common' }),

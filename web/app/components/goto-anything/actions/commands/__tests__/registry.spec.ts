@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { SlashCommand } from '../types'
 import { SlashCommandRegistry } from '../registry'
 import { createCommandContext } from './context'

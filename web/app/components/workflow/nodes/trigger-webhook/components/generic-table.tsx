@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@langgenius/dify-ui/select'
-import { memo, useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
 
 // Tiny utility to judge whether a cell value is effectively present
@@ -216,38 +216,32 @@ const GenericTable = ({
     return getDisplayRows(data, emptyRowData, readonly)
   }, [data, emptyRowData, readonly])
 
-  const removeRow = useCallback(
-    (dataIndex: number) => {
-      if (readonly) return
-      if (dataIndex < 0 || dataIndex >= data.length) return // ignore virtual rows
-      const newData = data.filter((_, i) => i !== dataIndex)
+  const removeRow = (dataIndex: number) => {
+    if (readonly) return
+    if (dataIndex < 0 || dataIndex >= data.length) return // ignore virtual rows
+    const newData = data.filter((_, i) => i !== dataIndex)
+    onChange(newData)
+  }
+
+  const updateRow = (dataIndex: number | null, key: string, value: unknown) => {
+    if (readonly) return
+
+    if (dataIndex !== null && dataIndex < data.length) {
+      // Editing existing configured row
+      const newData = [...data]
+      newData[dataIndex] = { ...newData[dataIndex], [key]: value }
       onChange(newData)
-    },
-    [data, readonly, onChange],
-  )
+      return
+    }
 
-  const updateRow = useCallback(
-    (dataIndex: number | null, key: string, value: unknown) => {
-      if (readonly) return
-
-      if (dataIndex !== null && dataIndex < data.length) {
-        // Editing existing configured row
-        const newData = [...data]
-        newData[dataIndex] = { ...newData[dataIndex], [key]: value }
-        onChange(newData)
-        return
-      }
-
-      // Editing the trailing UI-only empty row: create a new configured row
-      const newRow = { ...emptyRowData, [key]: value }
-      const next = [...data, newRow]
-      onChange(next)
-    },
-    [data, emptyRowData, onChange, readonly],
-  )
+    // Editing the trailing UI-only empty row: create a new configured row
+    const newRow = { ...emptyRowData, [key]: value }
+    const next = [...data, newRow]
+    onChange(next)
+  }
 
   // Determine the primary identifier column just once
-  const primaryKey = useMemo(() => getPrimaryKey(columns), [columns])
+  const primaryKey = getPrimaryKey(columns)
 
   const renderCell = (column: ColumnConfig, row: GenericTableRow, dataIndex: number | null) => {
     const value = row[column.key]
@@ -367,4 +361,4 @@ const GenericTable = ({
   )
 }
 
-export default memo(GenericTable)
+export default GenericTable

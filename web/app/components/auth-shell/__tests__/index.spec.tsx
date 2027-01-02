@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react'
-import { renderWithConsoleQuery as render } from '@/test/console/query-data'
+import { renderWithConsoleQuery as render } from '@/test/console/render'
 import { AuthShell } from '..'
 
 describe('AuthShell', () => {

@@ -124,7 +124,7 @@ const CollectionSection = ({
     getServerMissingObserverSnapshot,
   )
   const isMounted = !deferMount || isMissingObserver || intersected
-  const pages = useMemo(() => buildCarouselPages(plugins, itemsPerPage), [itemsPerPage, plugins])
+  const pages = buildCarouselPages(plugins, itemsPerPage)
   const hasMultiplePages = pages.length > 1
   const isPartnersCollection = PARTNER_COLLECTION_NAMES.has(collection.name)
 

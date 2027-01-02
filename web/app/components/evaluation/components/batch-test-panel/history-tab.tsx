@@ -91,9 +91,9 @@ const HistoryTab = ({ resourceType, resourceId }: EvaluationResourceProps) => {
       ),
   })
   const records = useMemo(() => logsQuery.data?.data ?? [], [logsQuery.data?.data])
-  const memberNameById = useMemo(() => {
-    return new Map((membersData?.accounts ?? []).map((member) => [member.id, member.name]))
-  }, [membersData?.accounts])
+  const memberNameById = new Map(
+    (membersData?.accounts ?? []).map((member) => [member.id, member.name]),
+  )
   const statusLabels: Record<string, string> = {
     pending: t(($) => $['history.status.pending']),
     running: t(($) => $['history.status.running']),

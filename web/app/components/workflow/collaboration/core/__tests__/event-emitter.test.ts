@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { EventEmitter } from '../event-emitter'
 
 describe('EventEmitter', () => {

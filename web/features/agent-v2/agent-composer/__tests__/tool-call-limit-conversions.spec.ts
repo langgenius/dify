@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { AgentSoulConfigFormState } from '../form-state'
 import { agentSoulConfigToFormState, formStateToAgentSoulConfig } from '../conversions'
 import { defaultAgentSoulConfigFormState } from '../form-state'

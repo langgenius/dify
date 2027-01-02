@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
+from opentelemetry.trace import NonRecordingSpan, SpanContext, use_span
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
@@ -58,11 +59,12 @@ def test_the_caller_is_read_as_what_it_is(sqlite_session: Session) -> None:
 def test_application_context_keeps_identity_after_request_and_session_end(sqlite_session: Session) -> None:
     init_request_context()
     try:
-        ctx = make_ctx(sqlite_session)
-        ctx._workspace = make_tenant()
-        snapshot = ctx.request_context
-        assert snapshot.request_id
-        assert snapshot.trace_id
+        with use_span(NonRecordingSpan(SpanContext(1, 2, False))):
+            ctx = make_ctx(sqlite_session)
+            ctx._workspace = make_tenant()
+            snapshot = ctx.request_context
+            assert snapshot.request_id
+            assert snapshot.trace_id == "0" * 31 + "1"
     finally:
         clear_request_context()
     sqlite_session.close()

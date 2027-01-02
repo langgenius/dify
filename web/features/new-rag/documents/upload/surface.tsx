@@ -5,7 +5,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { FileDrop } from '@langgenius/dify-ui/file-drop'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { knowledgeFsUploadEnabledAtom } from '@/features/knowledge-fs-availability/state'
@@ -104,7 +104,7 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
   const { canUpload } = documentUploadAvailability(canWrite, uploadAvailable)
   const formOpen = canUpload && uploadRequest === '1'
 
-  const refreshDocuments = useCallback(() => {
+  const refreshDocuments = () => {
     void Promise.allSettled([
       invalidateQueryKeys(
         queryClient,
@@ -126,33 +126,30 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
           ]
         : []),
     ])
-  }, [deploymentEdition, knowledgeSpaceId, queryClient])
+  }
 
-  const close = useCallback(() => {
+  const close = () => {
     resetProgress()
     setFormInitialFiles([])
     void setUploadRequest(null)
-  }, [resetProgress, setUploadRequest])
+  }
 
-  const openUpload = useCallback(
-    (files: File[]) => {
-      if (!supportBatchUpload && files.length > 1) {
-        toast.error(
-          tDatasetCreation(($) => $['stepOne.uploader.validation.filesNumber'], { filesNumber: 1 }),
-        )
-        return
-      }
-      resetProgress()
-      setFormInitialFiles(files)
-      void setUploadRequest('1')
-    },
-    [resetProgress, setUploadRequest, supportBatchUpload, tDatasetCreation],
-  )
+  const openUpload = (files: File[]) => {
+    if (!supportBatchUpload && files.length > 1) {
+      toast.error(
+        tDatasetCreation(($) => $['stepOne.uploader.validation.filesNumber'], { filesNumber: 1 }),
+      )
+      return
+    }
+    resetProgress()
+    setFormInitialFiles(files)
+    void setUploadRequest('1')
+  }
 
-  const cancel = useCallback(() => {
+  const cancel = () => {
     discardAllStagedFiles()
     close()
-  }, [close, discardAllStagedFiles])
+  }
 
   useEffect(() => {
     if (uploadRequest !== '1' || canUpload) return
@@ -160,173 +157,142 @@ export function DocumentUploadSurface({ children }: { children: ReactNode }) {
     void setUploadRequest(null)
   }, [canUpload, discardAllStagedFiles, setUploadRequest, uploadRequest])
 
-  const formatExclusionDetails = useCallback(
-    (exclusions: Array<{ filename: string; reasonKey: UploadExclusionReasonKey }>) => {
-      const detailItems = exclusions.slice(0, 3).map(({ filename, reasonKey }) => {
-        const reason =
-          reasonKey === 'fileSize'
-            ? t(($) => $['documentUploadExclusion.fileSize'], {
-                size: fileSizeLimitMb,
-              })
-            : t(($) => $[`documentUploadExclusion.${reasonKey}`])
-        return `${filename} (${reason})`
-      })
-      if (exclusions.length > detailItems.length)
-        detailItems.push(
-          t(($) => $['documentUploadExclusion.more'], {
-            ns: 'knowledgeDocuments',
-            count: exclusions.length - detailItems.length,
-          }),
-        )
-      return detailItems.join('; ')
-    },
-    [t],
-  )
+  const formatExclusionDetails = (
+    exclusions: Array<{ filename: string; reasonKey: UploadExclusionReasonKey }>,
+  ) => {
+    const detailItems = exclusions.slice(0, 3).map(({ filename, reasonKey }) => {
+      const reason =
+        reasonKey === 'fileSize'
+          ? t(($) => $['documentUploadExclusion.fileSize'], {
+              size: fileSizeLimitMb,
+            })
+          : t(($) => $[`documentUploadExclusion.${reasonKey}`])
+      return `${filename} (${reason})`
+    })
+    if (exclusions.length > detailItems.length)
+      detailItems.push(
+        t(($) => $['documentUploadExclusion.more'], {
+          ns: 'knowledgeDocuments',
+          count: exclusions.length - detailItems.length,
+        }),
+      )
+    return detailItems.join('; ')
+  }
 
-  const checkUploadQuota = useCallback(
-    async (isActive?: () => boolean) => {
-      const failureKey = await getKnowledgeFsUploadQuotaFailure(queryClient)
-      if (isActive && !isActive()) return false
-      if (!failureKey) return true
-      toast.error(tError(($) => $[failureKey]))
+  const checkUploadQuota = async (isActive?: () => boolean) => {
+    const failureKey = await getKnowledgeFsUploadQuotaFailure(queryClient)
+    if (isActive && !isActive()) return false
+    if (!failureKey) return true
+    toast.error(tError(($) => $[failureKey]))
+    return false
+  }
+
+  const uploadFiles = async (files: File[]): Promise<boolean> => {
+    if (!canUpload || !files.length) return false
+    if (!supportBatchUpload && files.length > 1) {
+      toast.error(
+        tDatasetCreation(($) => $['stepOne.uploader.validation.filesNumber'], { filesNumber: 1 }),
+      )
       return false
-    },
-    [queryClient, tError],
-  )
-
-  const uploadFiles = useCallback(
-    async (files: File[]): Promise<boolean> => {
-      if (!canUpload || !files.length) return false
-      if (!supportBatchUpload && files.length > 1) {
-        toast.error(
-          tDatasetCreation(($) => $['stepOne.uploader.validation.filesNumber'], { filesNumber: 1 }),
-        )
+    }
+    const uploadableFiles: File[] = []
+    const localExclusions: Array<{
+      filename: string
+      reasonKey: UploadExclusionReasonKey
+    }> = []
+    for (const file of files) {
+      const issue = documentUploadIssue(file, fileSizeLimitMb)
+      if (issue) localExclusions.push({ filename: file.name, reasonKey: issue })
+      else uploadableFiles.push(file)
+    }
+    if (!uploadableFiles.length) {
+      toast.error(
+        t(($) => $.documentUploadRejected, {
+          ns: 'knowledgeDocuments',
+          details: formatExclusionDetails(localExclusions),
+        }),
+      )
+      return false
+    }
+    try {
+      const outcome = await uploadStagedFiles(uploadableFiles, async () => {
+        if (!(await checkUploadQuota())) return false
+        if ((await ensureModelReady({ capability: 'ingest', intent: 'upload' })).status !== 'ready')
+          return false
+        await stageFiles(uploadableFiles)
+        return true
+      })
+      if (outcome === 'canceled') return false
+      if (outcome === 'partial') {
+        // The form stays open and explains each rejected file where it is listed.
+        if (completedUploadCount(uploadableFiles)) refreshDocuments()
         return false
       }
-      const uploadableFiles: File[] = []
-      const localExclusions: Array<{
-        filename: string
-        reasonKey: UploadExclusionReasonKey
-      }> = []
-      for (const file of files) {
-        const issue = documentUploadIssue(file, fileSizeLimitMb)
-        if (issue) localExclusions.push({ filename: file.name, reasonKey: issue })
-        else uploadableFiles.push(file)
-      }
-      if (!uploadableFiles.length) {
-        toast.error(
-          t(($) => $.documentUploadRejected, {
+      const exclusionDetails = formatExclusionDetails(localExclusions)
+      if (localExclusions.length)
+        toast.warning(
+          t(($) => $.documentUploadPartial, {
             ns: 'knowledgeDocuments',
-            details: formatExclusionDetails(localExclusions),
+            accepted: uploadableFiles.length,
+            details: exclusionDetails,
+            excluded: localExclusions.length,
           }),
         )
-        return false
-      }
-      try {
-        const outcome = await uploadStagedFiles(uploadableFiles, async () => {
-          if (!(await checkUploadQuota())) return false
-          if (
-            (await ensureModelReady({ capability: 'ingest', intent: 'upload' })).status !== 'ready'
-          )
-            return false
-          await stageFiles(uploadableFiles)
-          return true
-        })
-        if (outcome === 'canceled') return false
-        if (outcome === 'partial') {
-          // The form stays open and explains each rejected file where it is listed.
-          if (completedUploadCount(uploadableFiles)) refreshDocuments()
-          return false
-        }
-        const exclusionDetails = formatExclusionDetails(localExclusions)
-        if (localExclusions.length)
-          toast.warning(
-            t(($) => $.documentUploadPartial, {
-              ns: 'knowledgeDocuments',
-              accepted: uploadableFiles.length,
-              details: exclusionDetails,
-              excluded: localExclusions.length,
-            }),
-          )
-        else toast.success(t(($) => $.documentUploadStarted, { ns: 'knowledgeDocuments' }))
-        refreshDocuments()
-        return true
-      } catch (error) {
-        const completed = completedUploadCount(uploadableFiles)
-        if (completed) refreshDocuments()
-        if (getHttpErrorStatus(error) === 403) {
-          cancel()
-          denyWrite()
-        } else {
-          const failureKey = await knowledgeFsRequestFailureMessageKey(error)
-          const reason = failureKey
-            ? tError(($) => $[failureKey])
-            : describeRequestError(
-                error,
-                t(($) => $.documentUploadFailed),
-              )
-          toast.error(
-            completed
-              ? t(($) => $.documentUploadIncomplete, {
-                  ns: 'knowledgeDocuments',
-                  completed,
-                  remaining: uploadableFiles.length - completed,
-                  reason,
-                })
-              : reason,
-          )
-        }
-        return false
-      }
-    },
-    [
-      cancel,
-      canUpload,
-      checkUploadQuota,
-      completedUploadCount,
-      denyWrite,
-      describeRequestError,
-      ensureModelReady,
-      formatExclusionDetails,
-      refreshDocuments,
-      stageFiles,
-      supportBatchUpload,
-      t,
-      tDatasetCreation,
-      tError,
-      uploadStagedFiles,
-    ],
-  )
-
-  const onFilesAdded = useCallback(
-    async (files: File[]) => {
-      try {
-        await stageFiles(files, checkUploadQuota)
-      } catch (error) {
-        if (error instanceof DocumentStagingCanceledError) return
+      else toast.success(t(($) => $.documentUploadStarted, { ns: 'knowledgeDocuments' }))
+      refreshDocuments()
+      return true
+    } catch (error) {
+      const completed = completedUploadCount(uploadableFiles)
+      if (completed) refreshDocuments()
+      if (getHttpErrorStatus(error) === 403) {
+        cancel()
+        denyWrite()
+      } else {
         const failureKey = await knowledgeFsRequestFailureMessageKey(error)
+        const reason = failureKey
+          ? tError(($) => $[failureKey])
+          : describeRequestError(
+              error,
+              t(($) => $.documentUploadFailed),
+            )
         toast.error(
-          failureKey
-            ? tError(($) => $[failureKey])
-            : describeRequestError(
-                error,
-                t(($) => $.documentUploadFailed),
-              ),
+          completed
+            ? t(($) => $.documentUploadIncomplete, {
+                ns: 'knowledgeDocuments',
+                completed,
+                remaining: uploadableFiles.length - completed,
+                reason,
+              })
+            : reason,
         )
-        throw error
       }
-    },
-    [checkUploadQuota, describeRequestError, stageFiles, t, tError],
-  )
+      return false
+    }
+  }
 
-  const onSubmit = useCallback(
-    async (files: File[]) => {
-      const uploaded = await uploadFiles(files)
-      if (uploaded) close()
-      return uploaded
-    },
-    [close, uploadFiles],
-  )
+  const onFilesAdded = async (files: File[]) => {
+    try {
+      await stageFiles(files, checkUploadQuota)
+    } catch (error) {
+      if (error instanceof DocumentStagingCanceledError) return
+      const failureKey = await knowledgeFsRequestFailureMessageKey(error)
+      toast.error(
+        failureKey
+          ? tError(($) => $[failureKey])
+          : describeRequestError(
+              error,
+              t(($) => $.documentUploadFailed),
+            ),
+      )
+      throw error
+    }
+  }
+
+  const onSubmit = async (files: File[]) => {
+    const uploaded = await uploadFiles(files)
+    if (uploaded) close()
+    return uploaded
+  }
 
   const deliverFiles = (files: File[]) => {
     if (formOpen) formRef.current?.addFiles(files)

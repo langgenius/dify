@@ -24,7 +24,7 @@ const ALLOWED_ROUTE_SPREAD_IDENTIFIERS = new Set([
 const ALLOWED_ROUTE_ARRAY_WRAPPERS = new Set(['withConsoleErrorBoundary'])
 const VALID_STARTUP_SHELLS = new Set(['auth', 'main', 'detail', 'none'])
 const VALID_STARTUP_KEYS = new Set(['shell', 'panel', 'requireSession', 'agentV2Only'])
-const VALID_I18N_PRELOADS = new Set(['bundle', 'namespaces', 'none'])
+const VALID_I18N_PRELOADS = new Set(['bundle', 'none'])
 
 type ParsedModule = {
   filePath: string

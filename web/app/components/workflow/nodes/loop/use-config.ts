@@ -11,7 +11,7 @@ import type {
 } from './types'
 import { useQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { isChatflowAtom } from '@/app/components/workflow/editor-resource/state'
 import { useStore } from '@/app/components/workflow/store/workflow'
@@ -47,15 +47,12 @@ const useConfig = (id: string, payload: LoopNodeType) => {
   useEffect(() => {
     inputsRef.current = inputs
   }, [inputs])
-  const handleInputsChange = useCallback(
-    (newInputs: LoopNodeType) => {
-      inputsRef.current = newInputs
-      setInputs(newInputs)
-    },
-    [setInputs],
-  )
+  const handleInputsChange = (newInputs: LoopNodeType) => {
+    inputsRef.current = newInputs
+    setInputs(newInputs)
+  }
 
-  const filterInputVar = useCallback((varPayload: Var) => canUseAsLoopInput(varPayload), [])
+  const filterInputVar = (varPayload: Var) => canUseAsLoopInput(varPayload)
 
   // output
   const { getLoopNodeChildren } = useWorkflowGraph()
@@ -98,101 +95,74 @@ const useConfig = (id: string, payload: LoopNodeType) => {
     nodeId: id,
   })
 
-  const changeErrorResponseMode = useCallback(
-    (item: { value: unknown }) => {
-      handleInputsChange(updateErrorHandleMode(inputsRef.current, item.value as ErrorHandleMode))
-    },
-    [handleInputsChange],
-  )
+  const changeErrorResponseMode = (item: { value: unknown }) => {
+    handleInputsChange(updateErrorHandleMode(inputsRef.current, item.value as ErrorHandleMode))
+  }
 
-  const handleAddCondition = useCallback<HandleAddCondition>(
-    (valueSelector, varItem) => {
-      handleInputsChange(
-        addBreakCondition({
-          inputs: inputsRef.current,
-          valueSelector,
-          variable: varItem,
-          isVarFileAttribute: !!getIsVarFileAttribute(valueSelector),
-        }),
-      )
-    },
-    [getIsVarFileAttribute, handleInputsChange],
-  )
-
-  const handleRemoveCondition = useCallback<HandleRemoveCondition>(
-    (conditionId) => {
-      handleInputsChange(removeBreakCondition(inputsRef.current, conditionId))
-    },
-    [handleInputsChange],
-  )
-
-  const handleUpdateCondition = useCallback<HandleUpdateCondition>(
-    (conditionId, newCondition) => {
-      handleInputsChange(updateBreakCondition(inputsRef.current, conditionId, newCondition))
-    },
-    [handleInputsChange],
-  )
-
-  const handleToggleConditionLogicalOperator =
-    useCallback<HandleToggleConditionLogicalOperator>(() => {
-      handleInputsChange(toggleConditionOperator(inputsRef.current))
-    }, [handleInputsChange])
-
-  const handleAddSubVariableCondition = useCallback<HandleAddSubVariableCondition>(
-    (conditionId: string, key?: string) => {
-      handleInputsChange(addSubVariableCondition(inputsRef.current, conditionId, key))
-    },
-    [handleInputsChange],
-  )
-
-  const handleRemoveSubVariableCondition = useCallback(
-    (conditionId: string, subConditionId: string) => {
-      handleInputsChange(removeSubVariableCondition(inputsRef.current, conditionId, subConditionId))
-    },
-    [handleInputsChange],
-  )
-
-  const handleUpdateSubVariableCondition = useCallback<HandleUpdateSubVariableCondition>(
-    (conditionId, subConditionId, newSubCondition) => {
-      handleInputsChange(
-        updateSubVariableCondition(inputsRef.current, conditionId, subConditionId, newSubCondition),
-      )
-    },
-    [handleInputsChange],
-  )
-
-  const handleToggleSubVariableConditionLogicalOperator =
-    useCallback<HandleToggleSubVariableConditionLogicalOperator>(
-      (conditionId) => {
-        handleInputsChange(toggleSubVariableConditionOperator(inputsRef.current, conditionId))
-      },
-      [handleInputsChange],
+  const handleAddCondition: HandleAddCondition = (valueSelector, varItem) => {
+    handleInputsChange(
+      addBreakCondition({
+        inputs: inputsRef.current,
+        valueSelector,
+        variable: varItem,
+        isVarFileAttribute: !!getIsVarFileAttribute(valueSelector),
+      }),
     )
+  }
 
-  const handleUpdateLoopCount = useCallback(
-    (value: number) => {
-      handleInputsChange(updateLoopCount(inputsRef.current, value))
-    },
-    [handleInputsChange],
-  )
+  const handleRemoveCondition: HandleRemoveCondition = (conditionId) => {
+    handleInputsChange(removeBreakCondition(inputsRef.current, conditionId))
+  }
 
-  const handleAddLoopVariable = useCallback(() => {
+  const handleUpdateCondition: HandleUpdateCondition = (conditionId, newCondition) => {
+    handleInputsChange(updateBreakCondition(inputsRef.current, conditionId, newCondition))
+  }
+
+  const handleToggleConditionLogicalOperator: HandleToggleConditionLogicalOperator = () => {
+    handleInputsChange(toggleConditionOperator(inputsRef.current))
+  }
+
+  const handleAddSubVariableCondition: HandleAddSubVariableCondition = (
+    conditionId: string,
+    key?: string,
+  ) => {
+    handleInputsChange(addSubVariableCondition(inputsRef.current, conditionId, key))
+  }
+
+  const handleRemoveSubVariableCondition = (conditionId: string, subConditionId: string) => {
+    handleInputsChange(removeSubVariableCondition(inputsRef.current, conditionId, subConditionId))
+  }
+
+  const handleUpdateSubVariableCondition: HandleUpdateSubVariableCondition = (
+    conditionId,
+    subConditionId,
+    newSubCondition,
+  ) => {
+    handleInputsChange(
+      updateSubVariableCondition(inputsRef.current, conditionId, subConditionId, newSubCondition),
+    )
+  }
+
+  const handleToggleSubVariableConditionLogicalOperator: HandleToggleSubVariableConditionLogicalOperator =
+    (conditionId) => {
+      handleInputsChange(toggleSubVariableConditionOperator(inputsRef.current, conditionId))
+    }
+
+  const handleUpdateLoopCount = (value: number) => {
+    handleInputsChange(updateLoopCount(inputsRef.current, value))
+  }
+
+  const handleAddLoopVariable = () => {
     handleInputsChange(addLoopVariable(inputsRef.current))
-  }, [handleInputsChange])
+  }
 
-  const handleRemoveLoopVariable = useCallback(
-    (id: string) => {
-      handleInputsChange(removeLoopVariable(inputsRef.current, id))
-    },
-    [handleInputsChange],
-  )
+  const handleRemoveLoopVariable = (id: string) => {
+    handleInputsChange(removeLoopVariable(inputsRef.current, id))
+  }
 
-  const handleUpdateLoopVariable = useCallback(
-    (id: string, updateData: any) => {
-      handleInputsChange(updateLoopVariable(inputsRef.current, id, updateData))
-    },
-    [handleInputsChange],
-  )
+  const handleUpdateLoopVariable = (id: string, updateData: any) => {
+    handleInputsChange(updateLoopVariable(inputsRef.current, id, updateData))
+  }
 
   return {
     readOnly,

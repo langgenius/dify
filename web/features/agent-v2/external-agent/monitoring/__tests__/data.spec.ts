@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { ExternalMonitoringResponse } from '@dify/contracts/api/console/external-agents/types.gen'
 import { describe, expect, it } from 'vite-plus/test'
 import { getMonitoringRows, getMonitoringWindow } from '../data'

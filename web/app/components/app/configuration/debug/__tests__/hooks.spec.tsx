@@ -92,13 +92,32 @@ describe('configuration debug hooks', () => {
     expect(otherApp.result.current.multipleModelConfigs).toEqual([])
   })
 
-  it.each(['{', 'null'])('should fall back to default settings for stored value %s', (value) => {
-    localStorage.setItem('app-debug-with-single-or-multiple-models', value)
-
+  it('keeps this session when another tab changes the same app', () => {
+    const key = 'app-debug-with-single-or-multiple-models'
     const { result } = renderHook(() => useDebugWithSingleOrMultipleModel('app-1'))
+    act(() => result.current.handleMultipleModelConfigsChange(true, []))
 
-    expect(result.current.debugWithMultipleModel).toBe(false)
-    expect(result.current.multipleModelConfigs).toEqual([])
+    act(() => {
+      localStorage.setItem(key, JSON.stringify({ 'app-1': { multiple: false, configs: [] } }))
+      window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }))
+    })
+
+    expect(result.current.debugWithMultipleModel).toBe(true)
+    const reopened = renderHook(() => useDebugWithSingleOrMultipleModel('app-1'))
+    expect(reopened.result.current.debugWithMultipleModel).toBe(false)
+  })
+
+  it('keeps settings that another tab stored for other apps', () => {
+    const { result } = renderHook(() => useDebugWithSingleOrMultipleModel('app-1'))
+    localStorage.setItem(
+      'app-debug-with-single-or-multiple-models',
+      JSON.stringify({ 'app-2': { multiple: true, configs: [] }, 'app-3': null }),
+    )
+
+    act(() => result.current.handleMultipleModelConfigsChange(true, []))
+
+    const otherApp = renderHook(() => useDebugWithSingleOrMultipleModel('app-2'))
+    expect(otherApp.result.current.debugWithMultipleModel).toBe(true)
   })
 
   it('should derive chat config data from the debug context', () => {

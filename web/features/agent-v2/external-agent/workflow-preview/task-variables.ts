@@ -1,6 +1,6 @@
 import type { Field } from '@/app/components/workflow/nodes/llm/types'
 import type { NodeOutPutVar, ValueSelector, Var } from '@/app/components/workflow/types'
-import { matchNotSystemVars } from '@/app/components/workflow/nodes/_base/components/variable/utils'
+import { matchNotSystemVars } from '@/app/components/workflow/nodes/_base/components/variable/node-used-vars'
 import { isSpecialVar } from '@/app/components/workflow/nodes/_base/components/variable/var-prefix'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { VarType } from '@/app/components/workflow/types'

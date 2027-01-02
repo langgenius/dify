@@ -1,7 +1,7 @@
 import type { ContextMenuActions } from '@langgenius/dify-ui/context-menu'
 import type { ComponentProps, ReactNode } from 'react'
 import { ContextMenu, ContextMenuTrigger } from '@langgenius/dify-ui/context-menu'
-import { useCallback, useRef } from 'react'
+import { useRef } from 'react'
 import { EdgeContextmenu } from './edge-contextmenu'
 import { NodeContextmenu } from './node-contextmenu'
 import { PanelContextmenu } from './panel-contextmenu'
@@ -20,13 +20,13 @@ export function WorkflowContextmenu({
   const workflowStore = useWorkflowStore()
   const actionsRef = useRef<ContextMenuActions | null>(null)
 
-  const clearContextMenuTarget = useCallback(() => {
+  const clearContextMenuTarget = () => {
     workflowStore.setState({ contextMenuTarget: undefined })
-  }, [workflowStore])
+  }
 
-  const closeContextMenu = useCallback(() => {
+  const closeContextMenu = () => {
     actionsRef.current?.close()
-  }, [])
+  }
 
   return (
     <ContextMenu

@@ -170,14 +170,13 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         self._root_runtime_state = root_runtime_state if root_runtime_state is not None else runtime_state
         self._root_graph_config = root_graph_config if root_graph_config is not None else init_params.graph_config
 
-    def _session_branch_id(self) -> str:
-        """Name a parallel branch from the engine's public container ledger.
+    def _session_branch_id(self, *, include_serial_iterations: bool = False) -> str:
+        """Identify the session's Iteration path from the engine's container ledger.
 
         Pre: the engine bound this execution ID and the factory retained the
-        run's root runtime state. Post: each parallel iteration item has its own
-        stable ancestor/index path; sequential loops do not split its session.
-        Branches never merge histories or workspaces. Missing/inconsistent child
-        lineage fails closed. Direct root/single-node execution uses empty scope.
+        run's root runtime state. Post: Workflow uses every Iteration item,
+        Chatflow only parallel items. Loop steps never split a session. Missing
+        or inconsistent child lineage fails closed. Root executions use no path.
         """
         execution = self.runtime_state.graph_execution
         if not isinstance(execution, GraphExecution):
@@ -190,13 +189,20 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             ),
             ROOT_FRAME_ID,
         )
+        if frame_id == ROOT_FRAME_ID:
+            return ""
         frames = {frame.frame_id: frame for frame in self._root_runtime_state.container_frames()}
         runs = {run.invocation_id: run for run in self._root_runtime_state.container_runs()}
-        graph_nodes = {
-            node["id"]: node["data"]
-            for node in self._root_graph_config.get("nodes", [])
-            if isinstance(node, Mapping) and "id" in node and isinstance(node.get("data"), Mapping)
-        }
+        parallel_ids: set[str] = set()
+        if not include_serial_iterations:
+            parallel_ids = {
+                node["id"]
+                for node in self._root_graph_config.get("nodes", [])
+                if isinstance(node, Mapping)
+                and "id" in node
+                and isinstance(node.get("data"), Mapping)
+                and node["data"].get("is_parallel")
+            }
         branches: list[tuple[str, int]] = []
         visited: set[str] = set()
         while frame_id != ROOT_FRAME_ID:
@@ -207,7 +213,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             run = runs.get(frame.parent_invocation_id)
             if run is None:
                 raise ValueError("Workflow Agent container invocation is unavailable")
-            if isinstance(run, IterationRunState) and graph_nodes.get(run.node_id, {}).get("is_parallel"):
+            if isinstance(run, IterationRunState) and (include_serial_iterations or run.node_id in parallel_ids):
                 if not isinstance(frame, IterationFrameState):
                     raise ValueError("Workflow Agent iteration lineage does not match")
                 branches.append((run.node_id, frame.index))
@@ -340,6 +346,13 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 conversation_id=conversation_id,
                 workflow_tool_invocation_id=dify_ctx.workflow_tool_invocation_id,
             )
+            # Freeze one path for both config selection and allocation. Resumed
+            # callers may predate Iteration isolation and own the unbranched key.
+            session_branch = ""
+            if existing_scope is not None:
+                session_branch = existing_scope.session_branch
+            elif dify_ctx.workflow_tool_invocation_id is None and (conversation_id or workflow_run_id):
+                session_branch = self._session_branch_id(include_serial_iterations=not conversation_id)
             bundle = self._binding_resolver.resolve(
                 tenant_id=dify_ctx.tenant_id,
                 app_id=dify_ctx.app_id,
@@ -347,7 +360,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                 node_id=self._node_id,
                 binding_id=existing_scope.workflow_agent_binding_id if existing_scope is not None else None,
                 snapshot_id=existing_scope.agent_config_snapshot_id if existing_scope is not None else None,
-                conversation_id=conversation_id if dify_ctx.workflow_tool_invocation_id is None else None,
+                conversation_id=conversation_id,
+                workflow_tool_invocation_id=dify_ctx.workflow_tool_invocation_id,
                 workflow_run_id=workflow_run_id,
                 node_execution_id=self.execution_id,
                 continue_agent_session=(
@@ -360,13 +374,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
                     if existing_scope is not None
                     else self.node_data.agent_session_generation
                 ),
-                session_branch=(
-                    existing_scope.session_branch
-                    if existing_scope is not None
-                    else self._session_branch_id()
-                    if conversation_id and dify_ctx.workflow_tool_invocation_id is None
-                    else ""
-                ),
+                session_branch=session_branch,
             )
         except WorkflowAgentBindingError as error:
             yield self._failure_event(
@@ -410,9 +418,7 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
             workflow_tool_invocation_id=dify_ctx.workflow_tool_invocation_id,
             continue_agent_session=self.node_data.continue_agent_session,
             session_generation=self.node_data.agent_session_generation,
-            session_branch=(
-                self._session_branch_id() if conversation_id and dify_ctx.workflow_tool_invocation_id is None else ""
-            ),
+            session_branch=session_branch,
         )
         process_data[CONTINUE_AGENT_SESSION_KEY] = session_scope.continue_agent_session
         process_data[AGENT_SESSION_GENERATION_KEY] = session_scope.session_generation

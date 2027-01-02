@@ -9,12 +9,6 @@ import OperationMenu from '../action'
 const mockDownloadBlob = vi.fn()
 const mockDownloadPlugin = vi.fn()
 
-vi.mock('next-themes', () => ({
-  useTheme: () => ({
-    theme: 'light',
-  }),
-}))
-
 vi.mock('@/service/marketplace', () => ({
   marketplaceQuery: {
     downloadPlugin: {

@@ -661,7 +661,7 @@ export function useTaskRuntimeController({
   }, [activeTasks, failedTaskPollGenerationsRef, blockedFailedTaskPollVersionsRef])
 
   useEffect(() => {
-    if (permissionDenied || !tasksOpen || !readOrderedFailedTasks().length) return
+    if (permissionDenied || !tasksOpen || !failedTaskPollSignature) return
     let canceled = false
     let timeout: number | undefined
     const cancelRequests = new Set<() => void>()
@@ -770,7 +770,7 @@ export function useTaskRuntimeController({
       for (const taskId of terminalReconciliationControllersRef.current.keys())
         cancelTerminalReconciliation(taskId)
     },
-    [cancelTerminalReconciliation, knowledgeSpaceId, terminalReconciliationControllersRef],
+    [cancelTerminalReconciliation, terminalReconciliationControllersRef],
   )
 
   const observers = {

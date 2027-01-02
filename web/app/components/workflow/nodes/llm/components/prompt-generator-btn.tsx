@@ -3,7 +3,7 @@ import type { GenRes } from '@/service/debug'
 import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import GetAutomaticResModal from '@/app/components/app/configuration/config/automatic/get-automatic-res'
 import { getEditorResourceId } from '@/app/components/workflow/editor-resource/resource'
@@ -21,13 +21,10 @@ type Props = {
 const PromptGeneratorBtn = ({ className, onGenerated, nodeId, editorId, currentPrompt }: Props) => {
   const { t } = useTranslation(['appDebug'])
   const [showAutomatic, setShowAutomatic] = useState(false)
-  const handleAutomaticRes = useCallback(
-    (res: GenRes) => {
-      onGenerated?.(res.modified)
-      setShowAutomatic(false)
-    },
-    [onGenerated],
-  )
+  const handleAutomaticRes = (res: GenRes) => {
+    onGenerated?.(res.modified)
+    setShowAutomatic(false)
+  }
   const resource = useAtomValue(editorResourceAtom)
   const resourceId = getEditorResourceId(resource)
   return (
@@ -55,4 +52,4 @@ const PromptGeneratorBtn = ({ className, onGenerated, nodeId, editorId, currentP
   )
 }
 
-export default memo(PromptGeneratorBtn)
+export default PromptGeneratorBtn

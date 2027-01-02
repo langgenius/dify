@@ -24,7 +24,7 @@ import {
 import { sysVarValuesQueryOptions } from '@/service/workflow-queries'
 import { TEST_APP_ID } from '@/test/console/ids'
 import { createTestQueryClient } from '@/test/query-client'
-import useLastRun from '../use-last-run'
+import { lastRunHooks } from '../use-last-run'
 
 const externalRun = vi.hoisted(() =>
   vi.fn<
@@ -64,6 +64,9 @@ vi.mock('../../../../../../hooks/use-checklist', () => ({
     warningNodes: [],
   }),
 }))
+
+const useLastRun = lastRunHooks[BlockEnum.Agent]
+const useIterationLastRun = lastRunHooks[BlockEnum.Iteration]
 
 describe('useLastRun', () => {
   const agentResource = {
@@ -522,7 +525,7 @@ describe('useLastRun', () => {
     }
     const { result } = renderWorkflowCanvasHook(
       () => ({
-        ...useLastRun({
+        ...useIterationLastRun({
           id: 'iteration',
           resource: {
             kind: 'app',

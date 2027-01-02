@@ -15,7 +15,7 @@ import {
 } from '@langgenius/dify-ui/select'
 import { Textarea } from '@langgenius/dify-ui/textarea'
 import { produce } from 'immer'
-import { memo, useCallback, useEffect, useId, useMemo, useRef } from 'react'
+import { memo, useEffect, useId, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import FileUploaderInAttachmentWrapper from '@/app/components/base/file-uploader/file-uploader-in-attachment'
 import TextGenerationImageUploader from '@/app/components/base/image-uploader/text-generation-image-uploader'
@@ -57,7 +57,7 @@ const FormItem = ({
   const focusTargetRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
   useEffect(() => {
     if (focusOnMount) focusTargetRef.current?.focus()
-  }, [focusOnMount, type])
+  }, [focusOnMount])
   const fileSettings = useHooksStore((s) => s.fileSettings)
   const jsonSchemaPlaceholder = useMemo(() => {
     const schema = (payload as any)?.json_schema
@@ -65,29 +65,23 @@ const FormItem = ({
     return typeof schema === 'string' ? schema : JSON.stringify(schema, null, 2)
   }, [payload])
 
-  const handleArrayItemChange = useCallback(
-    (index: number) => {
-      return (newValue: any) => {
-        const newValues = produce(value, (draft: any) => {
-          draft[index] = newValue
-        })
-        onChange(newValues)
-      }
-    },
-    [value, onChange],
-  )
+  const handleArrayItemChange = (index: number) => {
+    return (newValue: any) => {
+      const newValues = produce(value, (draft: any) => {
+        draft[index] = newValue
+      })
+      onChange(newValues)
+    }
+  }
 
-  const handleArrayItemRemove = useCallback(
-    (index: number) => {
-      return () => {
-        const newValues = produce(value, (draft: any) => {
-          draft.splice(index, 1)
-        })
-        onChange(newValues)
-      }
-    },
-    [value, onChange],
-  )
+  const handleArrayItemRemove = (index: number) => {
+    return () => {
+      const newValues = produce(value, (draft: any) => {
+        draft.splice(index, 1)
+      })
+      onChange(newValues)
+    }
+  }
   const nodeKey = (() => {
     if (typeof payload.label === 'object') {
       const { nodeType, nodeName, variable, isChatVar } = payload.label
@@ -146,14 +140,11 @@ const FormItem = ({
 
     return value ? [value] : []
   }, [payload.variable, value])
-  const handleSingleFileChange = useCallback(
-    (files: FileEntity[]) => {
-      if (payload.variable === '#files#') onChange(files)
-      else if (files.length) onChange(files[0])
-      else onChange(null)
-    },
-    [onChange, payload.variable],
-  )
+  const handleSingleFileChange = (files: FileEntity[]) => {
+    if (payload.variable === '#files#') onChange(files)
+    else if (files.length) onChange(files[0])
+    else onChange(null)
+  }
 
   return (
     <div className={cn(className)}>

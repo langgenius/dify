@@ -1,5 +1,5 @@
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Lightbox, LightboxContent, LightboxTrigger } from '@/app/components/base/lightbox'
 
@@ -91,4 +91,4 @@ const ImageGallery = ({ srcs, onPreviewOpenChange }: Props) => {
   )
 }
 
-export default memo(ImageGallery)
+export default ImageGallery

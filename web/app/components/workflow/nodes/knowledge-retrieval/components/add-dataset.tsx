@@ -1,5 +1,5 @@
 import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/api/console/datasets/types.gen'
-import { memo, useCallback, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import SelectDataset from '@/app/components/app/configuration/dataset-config/select-dataset'
 
@@ -13,13 +13,10 @@ const AddDataset = ({ selectedIds, modal, onChange }: Props) => {
   const { t } = useTranslation(['common', 'workflow'])
   const [isShowModal, setIsShowModal] = useState(false)
 
-  const handleSelect = useCallback(
-    (datasets: DatasetDetailWithPartialMembersResponse[]) => {
-      onChange(datasets)
-      setIsShowModal(false)
-    },
-    [onChange],
-  )
+  const handleSelect = (datasets: DatasetDetailWithPartialMembersResponse[]) => {
+    onChange(datasets)
+    setIsShowModal(false)
+  }
   return (
     <div>
       <button

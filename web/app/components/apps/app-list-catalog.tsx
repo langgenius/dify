@@ -20,7 +20,7 @@ import {
   useSuspenseInfiniteQuery,
   useSuspenseQuery,
 } from '@tanstack/react-query'
-import { Suspense, useCallback, useDeferredValue, useMemo, useState } from 'react'
+import { Suspense, useDeferredValue, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DeleteAppForm } from '@/app/components/app/delete-app-form'
 import { InfiniteScrollSentinel } from '@/app/components/base/infinite-scroll-sentinel'
@@ -128,17 +128,14 @@ function AppListCatalogContent({
       meta: { errorToast: false },
     }),
   )
-  const openDeleteDialog = useCallback(
-    (app: Pick<AppPartial, 'id' | 'name'>, item: HTMLLIElement | null) =>
-      deleteDialog.openWithPayload({
-        ...app,
-        adjacentFocusTargets: getAdjacentResourceCardEntries(item),
-        fallbackFocus: { current: null },
-      }),
-    [deleteDialog],
-  )
+  const openDeleteDialog = (app: Pick<AppPartial, 'id' | 'name'>, item: HTMLLIElement | null) =>
+    deleteDialog.openWithPayload({
+      ...app,
+      adjacentFocusTargets: getAdjacentResourceCardEntries(item),
+      fallbackFocus: { current: null },
+    })
 
-  const apps = useMemo(() => appListPages.flatMap(({ data: pageApps }) => pageApps), [appListPages])
+  const apps = appListPages.flatMap(({ data: pageApps }) => pageApps)
   const workflowOnlineUserAppIds = useMemo(() => {
     const appIds = new Set<string>()
     apps.forEach((app) => {

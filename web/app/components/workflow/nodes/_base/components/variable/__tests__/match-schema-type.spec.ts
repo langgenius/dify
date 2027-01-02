@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import matchTheSchemaType from '../match-schema-type'
 
 describe('match the schema type', () => {

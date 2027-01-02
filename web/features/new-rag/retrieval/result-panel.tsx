@@ -1,7 +1,7 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Translation, useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { knowledgeFsTaskRecoveryPath } from '../knowledge-fs-task-error'
@@ -104,27 +104,26 @@ function RetrievalResultSession() {
     }))
   }
 
-  const jumpToResearchCitation = useCallback(
-    (citationIndex: number) => {
-      if (!selectedResearchTaskId || citationIndex < 0 || citationIndex >= currentEvidence.length)
-        return
-      setShowAll(true)
-      setSelectedCitation((current) => ({
-        citationIndex,
-        requestId: (current?.requestId ?? 0) + 1,
-        taskId: selectedResearchTaskId,
-      }))
-    },
-    [currentEvidence.length, selectedResearchTaskId],
-  )
+  const jumpToResearchCitation = (citationIndex: number) => {
+    if (!selectedResearchTaskId || citationIndex < 0 || citationIndex >= currentEvidence.length)
+      return
+    setShowAll(true)
+    setSelectedCitation((current) => ({
+      citationIndex,
+      requestId: (current?.requestId ?? 0) + 1,
+      taskId: selectedResearchTaskId,
+    }))
+  }
 
+  const visibleEvidenceCount = visibleEvidence.length
   useEffect(() => {
     if (selectedCitationIndex === undefined || !selectedCitation) return
+    if (selectedCitationIndex >= visibleEvidenceCount) return
     const target = document.getElementById(`research-evidence-${selectedCitationIndex + 1}`)
     if (!target) return
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
     target.focus({ preventScroll: true })
-  }, [selectedCitation, selectedCitationIndex, visibleEvidence.length])
+  }, [selectedCitation, selectedCitationIndex, visibleEvidenceCount])
 
   return (
     <>

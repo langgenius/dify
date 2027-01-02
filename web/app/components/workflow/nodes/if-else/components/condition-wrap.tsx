@@ -15,7 +15,7 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@langgenius/dify-ui/menu'
 import { noop } from 'es-toolkit/function'
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ReactSortable } from 'react-sortablejs'
 import { useKeyboardSortable } from '@/app/components/base/keyboard-sortable/use-keyboard-sortable'
@@ -82,15 +82,12 @@ const ConditionWrap = ({
     onChange: (items) => handleSortCase(items.map((item) => ({ ...item, id: item.case_id }))),
     disabled: readOnly || isSubVariable,
   })
-  const sortableCases = useMemo(
-    () => keyboardSort.items.map((item) => ({ ...item, id: item.case_id })),
-    [keyboardSort.items],
-  )
+  const sortableCases = keyboardSort.items.map((item) => ({ ...item, id: item.case_id }))
   const casesLength = cases.length
 
-  const filterNumberVar = useCallback((varPayload: Var) => {
+  const filterNumberVar = (varPayload: Var) => {
     return varPayload.type === VarType.number
-  }, [])
+  }
 
   const subVarOptions = SUB_VARIABLES.map((item) => ({
     name: item,

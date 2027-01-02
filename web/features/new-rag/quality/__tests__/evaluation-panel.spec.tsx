@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { toast } from '@/app/notifications'
 import { createHttpError } from '@/service/http-error'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { KnowledgeSpaceTestProvider } from '@/test/knowledge-space'
 import { EvaluationReport, QualityEvaluationPanel } from '../quality-evaluation-panel'
 

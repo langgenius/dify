@@ -150,7 +150,10 @@ async function renderLogs(
 }
 
 it('copies Workflow list filters including custom time range into export and resets on clear', async () => {
-  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true })
+  vi.useFakeTimers({
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    shouldAdvanceTime: true,
+  })
   vi.setSystemTime(new Date('2026-11-24T12:00:00Z'))
   onTestFinished(() => {
     vi.useRealTimers()
@@ -184,9 +187,11 @@ it('copies Workflow list filters including custom time range into export and res
     .getByRole('dialog', { name: identityLabel })
     .getByRole('searchbox', { name: 'common.operation.search' })
     .fill('042')
+  await vi.advanceTimersByTimeAsync(300)
   await page.getByRole('option', { name: /^customer-042\b/ }).click()
   await userEvent.keyboard('{Escape}')
   await screen.getByRole('searchbox', { name: 'common.operation.search' }).fill('report')
+  await vi.advanceTimersByTimeAsync(500)
   await expect.poll(() => latestListQuery()?.keyword).toBe('report')
   const listFilters = latestListQuery()
   expect(listFilters).toMatchObject({
@@ -243,6 +248,7 @@ it('copies Workflow list filters including custom time range into export and res
   const picker = page.getByRole('dialog', { name: identityLabel })
   const pickerSearch = picker.getByRole('searchbox', { name: 'common.operation.search' })
   await pickerSearch.fill('customer-')
+  await vi.advanceTimersByTimeAsync(300)
   await picker.getByRole('option', { name: /^customer-001\b/ }).click()
   await expect.poll(latestPreviewQuery).toMatchObject({
     end_user_ids: [olderEndUserId, endUserId],

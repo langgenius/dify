@@ -4,8 +4,8 @@ import { VAR_SHOW_NAME_MAP } from '@/app/components/workflow/constants'
 import { Type } from '@/app/components/workflow/nodes/llm/types'
 import { VarType } from '@/app/components/workflow/types'
 import { checkKeys } from '@/utils/var'
-import { structFieldToVarType } from './utils'
 import { isSpecialVar } from './var-prefix'
+import { structFieldToVarType, varTypeToStructType } from './var-type'
 
 export const getVariableDisplayName = (
   variable: string,
@@ -242,4 +242,104 @@ export const filterReferenceVars = (vars: NodeOutPutVar[], searchText: string) =
         vars: node.vars.filter((variable) => matchesVariableSearch(variable, searchTextLower)),
       }
     })
+}
+
+const NESTED_VARIABLE_TYPES: readonly VarType[] = [VarType.object, VarType.file]
+
+const hasStructuredOutputChildren = (itemData: Var): boolean =>
+  itemData.type === VarType.object &&
+  Boolean((itemData.children as StructuredOutput)?.schema?.properties)
+
+const hasNestedVarChildren = (itemData: Var): boolean =>
+  NESTED_VARIABLE_TYPES.includes(itemData.type) &&
+  Array.isArray(itemData.children) &&
+  itemData.children.length > 0
+
+export const getVariableStructuredOutput = (itemData: Var): StructuredOutput | null => {
+  if (hasStructuredOutputChildren(itemData)) return itemData.children as StructuredOutput
+  if (!hasNestedVarChildren(itemData)) return null
+
+  const properties: Record<string, Field> = {}
+  for (const child of itemData.children as Var[])
+    properties[child.variable] = { type: varTypeToStructType(child.type) }
+
+  return {
+    schema: {
+      type: Type.object,
+      properties,
+      required: [],
+      additionalProperties: false,
+    },
+  }
+}
+
+export const resolveVariableValueSelector = ({
+  itemData,
+  isFlat,
+  isSupportFileVar,
+  nodeId,
+  objPath,
+  filterVar,
+}: {
+  itemData: Var
+  isFlat?: boolean
+  isSupportFileVar?: boolean
+  nodeId: string
+  objPath: string[]
+  filterVar?: (payload: Var, selector: ValueSelector) => boolean
+}): ValueSelector | undefined => {
+  const isStructureOutput = hasStructuredOutputChildren(itemData)
+  const isFile = itemData.type === VarType.file && !isStructureOutput
+  const isSys = itemData.variable.startsWith('sys.')
+  const isEnv = itemData.variable.startsWith('env.')
+  const isChatVar = itemData.variable.startsWith('conversation.')
+  const isRagVariable = itemData.isRagVariable
+
+  return getValueSelector({
+    itemData,
+    isFlat,
+    isSupportFileVar,
+    isFile,
+    isSys,
+    isEnv,
+    isChatVar,
+    isRagVariable,
+    nodeId,
+    objPath,
+    filterVar,
+  })
+}
+
+export type FlattenedStructuredField = {
+  key: string
+  name: string
+  valueSelector: ValueSelector
+  field: Field
+}
+
+const MAX_STRUCTURED_FIELD_DEPTH = 10
+
+export const flattenStructuredFields = (
+  rootSelector: ValueSelector,
+  payload: StructuredOutput,
+): FlattenedStructuredField[] => {
+  const result: FlattenedStructuredField[] = []
+
+  const visit = (properties: Record<string, Field>, prefix: ValueSelector, depth: number) => {
+    if (depth > MAX_STRUCTURED_FIELD_DEPTH) return
+    for (const [name, field] of Object.entries(properties)) {
+      const valueSelector = [...prefix, name]
+      result.push({
+        key: valueSelector.join('.'),
+        name,
+        valueSelector,
+        field,
+      })
+      if (depth < MAX_STRUCTURED_FIELD_DEPTH && field.type === Type.object && field.properties)
+        visit(field.properties, valueSelector, depth + 1)
+    }
+  }
+
+  visit(payload.schema.properties, rootSelector, 1)
+  return result
 }

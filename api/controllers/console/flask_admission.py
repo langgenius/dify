@@ -63,7 +63,7 @@ def console_personal_account_admission[T, **P, R](
         context = AccountRequestContext(
             account_id=account.id,
             request_id=get_request_id(),
-            trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
+            trace_id=get_trace_id() or None,
         )
         return view(self, context, *args, **kwargs)
 

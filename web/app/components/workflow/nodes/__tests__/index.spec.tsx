@@ -57,7 +57,7 @@ vi.mock('../_base/components/workflow-panel', async () => {
   }: {
     id: string
     data: { type: BlockEnum }
-    children: ReactElement
+    children: () => ReactElement
   }) => {
     const [initialType] = React.useState(data.type)
 
@@ -65,7 +65,7 @@ vi.mock('../_base/components/workflow-panel', async () => {
       <div>
         <div>{`base-panel:${id}:${data.type}`}</div>
         <div>{`base-panel-initial:${initialType}`}</div>
-        {children}
+        {children()}
       </div>
     )
   }

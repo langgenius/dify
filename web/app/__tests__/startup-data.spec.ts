@@ -14,6 +14,7 @@ import { getRootI18n } from '@/i18n/instance'
 import { consoleQuery } from '@/service/console'
 import { prefetchQuery } from '@/service/prefetch-query'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
+import { createDeferred } from '@/test/deferred'
 import { getQueryClient } from '../get-query-client'
 import { appRoutes } from '../routes/router'
 import {
@@ -23,6 +24,8 @@ import {
   pageDataLoader,
   systemFeaturesLoader,
 } from '../routes/startup-loaders'
+
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
 
 vi.mock('@/features/agent-v2/feature-flag', () => ({ isAgentV2Enabled: () => true }))
 
@@ -356,13 +359,25 @@ describe('startup data loaders', () => {
 
     it('keeps waiting for the other content when one request fails', async () => {
       startUp()
-      fetchMock.mockImplementation(async (input) => {
-        if (isStarred(input)) return json({ message: 'Forbidden' }, 403)
-        await new Promise((resolve) => setTimeout(resolve, 100))
-        return json(listPage)
+      const listResponse = createDeferred<Response>()
+      let loaderSettled = false
+      fetchMock.mockImplementation((input) =>
+        isStarred(input)
+          ? Promise.resolve(json({ message: 'Forbidden' }, 403))
+          : listResponse.promise,
+      )
+
+      const loading = runLoader(loader).then((result) => {
+        loaderSettled = true
+        return result
       })
 
-      await expect(runLoader(loader)).resolves.toBeNull()
+      await vi.waitFor(() => expect(getStatus(starred)).toBe('error'))
+      expect(getStatus()).toBe('pending')
+      expect(loaderSettled).toBe(false)
+
+      listResponse.resolve(json(listPage))
+      await expect(loading).resolves.toBeNull()
 
       expect(getStatus(starred)).toBe('error')
       expect(getStatus()).toBe('success')

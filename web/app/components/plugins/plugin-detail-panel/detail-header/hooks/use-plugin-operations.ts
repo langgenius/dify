@@ -3,7 +3,6 @@ import type { PluginDetail } from '../../../types'
 import type { ModalStates } from './use-detail-header-state'
 import type { UpdatePluginPayload } from '@/app/components/plugins/types'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useCallback } from 'react'
 import { trackEvent } from '@/app/components/base/amplitude/utils'
 import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
 import { consoleQuery } from '@/service/console'
@@ -44,15 +43,12 @@ export const usePluginOperations = ({
   const isFromMarketplace = detail.source === PluginSource.marketplace
   const { id, plugin_id } = detail
   const { category, name } = detail.declaration || detail
-  const handlePluginUpdated = useCallback(
-    async (isDelete?: boolean) => {
-      void invalidateQueryKeys(queryClient, [
-        consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
-      ])
-      await onUpdate?.(isDelete)
-    },
-    [onUpdate, queryClient],
-  )
+  const handlePluginUpdated = async (isDelete?: boolean) => {
+    void invalidateQueryKeys(queryClient, [
+      consoleQuery.workspaces.current.plugin.list.installations.ids.post.key(),
+    ])
+    await onUpdate?.(isDelete)
+  }
 
   const handleUpdate = async () => {
     if (isFromMarketplace) {

@@ -1,6 +1,6 @@
 import { zSsoProtocol } from '@dify/contracts/api/console/system-features/zod.gen'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { memo, useCallback, useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
@@ -73,4 +73,4 @@ const ExternalMemberSSOAuth = () => {
   return <LoadingPlaceholder />
 }
 
-export default memo(ExternalMemberSSOAuth)
+export default ExternalMemberSSOAuth

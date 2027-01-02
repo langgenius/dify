@@ -3,8 +3,8 @@ import type { TriggerDefaultValue, TriggerWithProvider } from '../types'
 import type { TriggerPluginActionPreviewPayload } from './action-item'
 import { createPreviewCardHandle, PreviewCard } from '@langgenius/dify-ui/preview-card'
 import { useQuery } from '@tanstack/react-query'
-import { memo, useEffect, useMemo, useState } from 'react'
-import { useGetLanguage } from '@/context/i18n'
+import { useEffect, useMemo, useState } from 'react'
+import { useGetLanguage } from '@/context/language'
 import { allTriggerPluginsQueryOptions } from '@/service/trigger-queries'
 import { TriggerPluginActionPreviewCard } from './action-item'
 import TriggerPluginItem from './item'
@@ -107,4 +107,4 @@ const TriggerPluginList = ({
   )
 }
 
-export default memo(TriggerPluginList)
+export default TriggerPluginList

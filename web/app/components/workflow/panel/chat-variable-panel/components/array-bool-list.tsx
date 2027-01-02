@@ -1,7 +1,6 @@
 import { Button } from '@langgenius/dify-ui/button'
 import { cn } from '@langgenius/dify-ui/cn'
 import { produce } from 'immer'
-import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import RemoveButton from '@/app/components/workflow/nodes/_base/components/remove-button'
 import BoolValue from './bool-value'
@@ -15,36 +14,30 @@ type Props = {
 const ArrayValueList = ({ className, list, onChange }: Props) => {
   const { t } = useTranslation(['workflow'])
 
-  const handleChange = useCallback(
-    (index: number) => {
-      return (value: boolean) => {
-        const newList = produce(list, (draft) => {
-          draft[index] = value
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleChange = (index: number) => {
+    return (value: boolean) => {
+      const newList = produce(list, (draft) => {
+        draft[index] = value
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleItemRemove = useCallback(
-    (index: number) => {
-      return () => {
-        const newList = produce(list, (draft) => {
-          draft.splice(index, 1)
-        })
-        onChange(newList)
-      }
-    },
-    [list, onChange],
-  )
+  const handleItemRemove = (index: number) => {
+    return () => {
+      const newList = produce(list, (draft) => {
+        draft.splice(index, 1)
+      })
+      onChange(newList)
+    }
+  }
 
-  const handleItemAdd = useCallback(() => {
+  const handleItemAdd = () => {
     const newList = produce(list, (draft) => {
       draft.push(false)
     })
     onChange(newList)
-  }, [list, onChange])
+  }
 
   return (
     <div className={cn('w-full space-y-2', className)}>
@@ -62,4 +55,4 @@ const ArrayValueList = ({ className, list, onChange }: Props) => {
     </div>
   )
 }
-export default memo(ArrayValueList)
+export default ArrayValueList

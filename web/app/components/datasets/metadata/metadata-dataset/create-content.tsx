@@ -4,7 +4,7 @@ import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Input } from '@langgenius/dify-ui/input'
 import { RadioGroup, RadioItem } from '@langgenius/dify-ui/radio-group'
 import { noop } from 'es-toolkit/function'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DataType } from '../types'
 import Field from './field'
@@ -24,12 +24,12 @@ export function CreateContent({ onClose = noop, hasBack, onBack, onSave }: Props
 
   const [name, setName] = useState('')
 
-  const handleSave = useCallback(() => {
+  const handleSave = () => {
     onSave({
       type,
       name,
     })
-  }, [onSave, type, name])
+  }
 
   return (
     <div className="px-3 pt-3.5 pb-4">

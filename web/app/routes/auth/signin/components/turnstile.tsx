@@ -11,30 +11,24 @@ import { useResolvedTheme } from '@/features/theme/hooks'
 
 const TURNSTILE_SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 
-// Official Cloudflare Turnstile supported language codes; unsupported locales fall back to 'auto'.
+// Official Cloudflare Turnstile supported language codes.
 const TURNSTILE_LANGUAGE_BY_LOCALE = {
   'ar-TN': 'ar',
-  'az-AZ': 'auto',
   'de-DE': 'de',
   'en-US': 'en',
   'es-ES': 'es',
-  'fa-IR': 'fa',
   'fr-FR': 'fr',
-  'hi-IN': 'hi',
   'id-ID': 'id',
   'it-IT': 'it',
   'ja-JP': 'ja',
   'ko-KR': 'ko',
-  'lo-LA': 'auto',
   'nl-NL': 'nl',
   'pl-PL': 'pl',
   'pt-BR': 'pt-br',
   'ro-RO': 'ro',
   'ru-RU': 'ru',
-  'sl-SI': 'sl',
   'th-TH': 'th',
   'tr-TR': 'tr',
-  'uk-UA': 'uk',
   'vi-VN': 'vi',
   'zh-Hans': 'zh-cn',
   'zh-Hant': 'zh-tw',
@@ -45,7 +39,7 @@ type TurnstileLanguage = (typeof TURNSTILE_LANGUAGE_BY_LOCALE)[Locale]
 type TurnstileAction = 'signin_code' | 'signin_code_verify'
 
 const getTurnstileLanguage = (locale: Locale): TurnstileLanguage =>
-  TURNSTILE_LANGUAGE_BY_LOCALE[locale] ?? 'auto'
+  TURNSTILE_LANGUAGE_BY_LOCALE[locale]
 
 export type TurnstileRenderOptions = {
   sitekey: string

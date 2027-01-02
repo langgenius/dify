@@ -1,7 +1,7 @@
 import type { Var } from '../../types'
 import type { Authorization, Body, HttpNodeType, Method, Timeout } from './types'
 import { produce } from 'immer'
-import { useCallback, useEffect, useEffectEvent, useMemo } from 'react'
+import { useEffect, useEffectEvent, useMemo } from 'react'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
 import { useStore } from '../../store/workflow'
@@ -52,46 +52,37 @@ const useConfig = (id: string, payload: HttpNodeType) => {
 
   const isDataReady = Boolean(hasDefaultConfig && Array.isArray(inputs.body?.data))
 
-  const syncDefaultConfig = useEffectEvent(() => {
-    if (!hasDefaultConfig || readOnly) return
+  const syncDefaultConfig = useEffectEvent((config: typeof defaultConfig) => {
+    if (!config || Object.keys(config).length === 0 || readOnly) return
     setInputs(inputs)
   })
 
   useEffect(() => {
-    syncDefaultConfig()
+    syncDefaultConfig(defaultConfig)
   }, [defaultConfig])
 
-  const handleMethodChange = useCallback(
-    (method: Method) => {
+  const handleMethodChange = (method: Method) => {
+    const newInputs = produce(inputs, (draft: HttpNodeType) => {
+      draft.method = method
+    })
+    setInputs(newInputs)
+  }
+
+  const handleUrlChange = (url: string) => {
+    const newInputs = produce(inputs, (draft: HttpNodeType) => {
+      draft.url = url
+    })
+    setInputs(newInputs)
+  }
+
+  const handleFieldChange = (field: string) => {
+    return (value: string) => {
       const newInputs = produce(inputs, (draft: HttpNodeType) => {
-        draft.method = method
+        ;(draft as any)[field] = value
       })
       setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
-
-  const handleUrlChange = useCallback(
-    (url: string) => {
-      const newInputs = produce(inputs, (draft: HttpNodeType) => {
-        draft.url = url
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
-
-  const handleFieldChange = useCallback(
-    (field: string) => {
-      return (value: string) => {
-        const newInputs = produce(inputs, (draft: HttpNodeType) => {
-          ;(draft as any)[field] = value
-        })
-        setInputs(newInputs)
-      }
-    },
-    [inputs, setInputs],
-  )
+    }
+  }
 
   const {
     list: headers,
@@ -109,65 +100,50 @@ const useConfig = (id: string, payload: HttpNodeType) => {
     toggleIsKeyValueEdit: toggleIsParamKeyValueEdit,
   } = useKeyValueList(inputs.params, handleFieldChange('params'))
 
-  const setBody = useCallback(
-    (data: Body) => {
-      const newInputs = produce(inputs, (draft: HttpNodeType) => {
-        draft.body = data
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const setBody = (data: Body) => {
+    const newInputs = produce(inputs, (draft: HttpNodeType) => {
+      draft.body = data
+    })
+    setInputs(newInputs)
+  }
 
-  const setAuthorization = useCallback(
-    (authorization: Authorization) => {
-      const newInputs = produce(inputs, (draft: HttpNodeType) => {
-        draft.authorization = authorization
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const setAuthorization = (authorization: Authorization) => {
+    const newInputs = produce(inputs, (draft: HttpNodeType) => {
+      draft.authorization = authorization
+    })
+    setInputs(newInputs)
+  }
 
-  const setTimeout = useCallback(
-    (timeout: Timeout) => {
-      const newInputs = produce(inputs, (draft: HttpNodeType) => {
-        draft.timeout = timeout
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const setTimeout = (timeout: Timeout) => {
+    const newInputs = produce(inputs, (draft: HttpNodeType) => {
+      draft.timeout = timeout
+    })
+    setInputs(newInputs)
+  }
 
-  const filterVar = useCallback((varPayload: Var) => {
+  const filterVar = (varPayload: Var) => {
     const textVariableTypes: readonly VarType[] = [VarType.string, VarType.number, VarType.secret]
 
     return textVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
-  const handleCurlImport = useCallback(
-    (newNode: HttpNodeType) => {
-      const newInputs = produce(inputs, (draft: HttpNodeType) => {
-        draft.method = newNode.method
-        draft.url = newNode.url
-        draft.headers = newNode.headers
-        draft.params = newNode.params
-        draft.body = normalizeBody(newNode.body)
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleCurlImport = (newNode: HttpNodeType) => {
+    const newInputs = produce(inputs, (draft: HttpNodeType) => {
+      draft.method = newNode.method
+      draft.url = newNode.url
+      draft.headers = newNode.headers
+      draft.params = newNode.params
+      draft.body = normalizeBody(newNode.body)
+    })
+    setInputs(newInputs)
+  }
 
-  const handleSSLVerifyChange = useCallback(
-    (checked: boolean) => {
-      const newInputs = produce(inputs, (draft: HttpNodeType) => {
-        draft.ssl_verify = checked
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleSSLVerifyChange = (checked: boolean) => {
+    const newInputs = produce(inputs, (draft: HttpNodeType) => {
+      draft.ssl_verify = checked
+    })
+    setInputs(newInputs)
+  }
 
   return {
     readOnly,

@@ -34,7 +34,7 @@ import {
   SheetTitle,
 } from '@langgenius/dify-ui/sheet'
 import { Switch } from '@langgenius/dify-ui/switch'
-import { memo, useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { getIconClassName } from '../utils/get-icon'
@@ -248,45 +248,36 @@ function DatasetMetadataDrawerContent({
   const { t } = useTranslation(['common', 'dataset'])
   const [isShowRenameModal, setIsShowRenameModal] = useState(false)
   const [currPayload, setCurrPayload] = useState<MetadataItemWithValueLength | null>(null)
-  const handleRename = useCallback((payload: MetadataItemWithValueLength) => {
+  const handleRename = (payload: MetadataItemWithValueLength) => {
     return () => {
       setCurrPayload(payload)
       setIsShowRenameModal(true)
     }
-  }, [])
+  }
 
   const [open, setOpen] = useState(false)
-  const handleAdd = useCallback(
-    async (data: BuiltInMetadataItem) => {
-      await onAdd(data)
-      setOpen(false)
-    },
-    [onAdd],
-  )
+  const handleAdd = async (data: BuiltInMetadataItem) => {
+    await onAdd(data)
+    setOpen(false)
+  }
 
-  const handleRenamed = useCallback(
-    async (name: string) => {
-      const item = userMetadata.find((p) => p.id === currPayload?.id)
-      if (item) {
-        await onRename({
-          ...item,
-          name,
-        })
-      }
-      setIsShowRenameModal(false)
-    },
-    [userMetadata, currPayload?.id, onRename],
-  )
+  const handleRenamed = async (name: string) => {
+    const item = userMetadata.find((p) => p.id === currPayload?.id)
+    if (item) {
+      await onRename({
+        ...item,
+        name,
+      })
+    }
+    setIsShowRenameModal(false)
+  }
 
-  const handleDelete = useCallback(
-    (payload: MetadataItemWithValueLength) => {
-      return async () => {
-        await onRemove(payload.id)
-        toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
-      }
-    },
-    [onRemove, t],
-  )
+  const handleDelete = (payload: MetadataItemWithValueLength) => {
+    return async () => {
+      await onRemove(payload.id)
+      toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+    }
+  }
 
   return (
     <>
@@ -370,4 +361,4 @@ function DatasetMetadataDrawerContent({
     </>
   )
 }
-export default memo(DatasetMetadataDrawer)
+export default DatasetMetadataDrawer

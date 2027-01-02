@@ -2,14 +2,14 @@ import type { ComponentProps, ReactNode } from 'react'
 import type { PluginDetail } from '../../types'
 import type { Collection } from '@/app/components/tools/types'
 import { createDialogHandle } from '@langgenius/dify-ui/dialog'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, waitFor as rtlWaitFor, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
   getStepByStepTourTargetSelector,
   STEP_BY_STEP_TOUR_TARGETS,
 } from '@/app/components/step-by-step-tour/target-registry'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createDeferred } from '@/test/deferred'
 import { createPluginEntity } from '@/test/fixtures/plugin'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
@@ -141,6 +141,8 @@ let builtinTools: Collection[]
 const observers: IntersectionObserverCallback[] = []
 
 const render = createNuqsTestRenderer(renderWithConsoleQuery)
+const waitFor: typeof rtlWaitFor = (callback, options) =>
+  rtlWaitFor(callback, vi.isFakeTimers() ? options : { interval: 1, ...options })
 
 const renderPanel = async (
   category: ComponentProps<typeof PluginsPanel>['category'],
@@ -231,8 +233,8 @@ describe('Plugin list panel', () => {
   })
 
   it('applies tag filters to both installed tools and the marketplace handoff', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime, delay: null })
     plugins = [
       createPlugin('search-plugin', 'Search Plugin', ['search']),
       createPlugin('rag-plugin', 'Rag Plugin', ['rag']),
@@ -257,7 +259,7 @@ describe('Plugin list panel', () => {
   })
 
   it('switches between builtin and installed plugin details and clears the selection when closed', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     plugins = [createPlugin('tool-plugin', 'Tool Plugin')]
     builtinTools = [createBuiltinTool('builtin-tool', 'Builtin Tool')]
     await renderPanel(PluginCategoryEnum.tool)
@@ -328,8 +330,8 @@ describe('Plugin list panel', () => {
   )
 
   it('debounces search changes and filters installed and builtin tools while forwarding marketplace search', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime, delay: null })
     plugins = [
       createPlugin('alpha-plugin', 'Alpha Plugin'),
       createPlugin('beta-plugin', 'Beta Plugin'),
@@ -350,8 +352,8 @@ describe('Plugin list panel', () => {
   })
 
   it('ignores the spaces around a search', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime, delay: null })
     plugins = [createPlugin('tool-plugin', 'Tool Plugin')]
     await renderPanel(PluginCategoryEnum.tool)
 
@@ -369,8 +371,8 @@ describe('Plugin list panel', () => {
   })
 
   it('keeps the previous results and the marketplace on screen while a search loads', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime, delay: null })
     const search = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
     plugins = [createPlugin('alpha-plugin', 'Alpha Plugin')]
     await renderPanel(PluginCategoryEnum.tool)
@@ -392,8 +394,8 @@ describe('Plugin list panel', () => {
   })
 
   it('waits for the full list after an empty search instead of reporting nothing installed', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime, delay: null })
     const fullList = createDeferred<{ plugins: ReturnType<typeof createPluginEntity>[] }>()
     requests.list.mockRejectedValueOnce(new Error('Unavailable'))
     await renderPanel(PluginCategoryEnum.trigger)
@@ -455,8 +457,8 @@ describe('Plugin list panel', () => {
   })
 
   it('preserves the selected plugin details when filtering hides its card', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime, delay: null })
     plugins = [createPlugin('tool-plugin', 'Tool Plugin')]
     await renderPanel(PluginCategoryEnum.tool)
     await user.click(pluginButton('Tool Plugin'))
@@ -470,8 +472,8 @@ describe('Plugin list panel', () => {
   })
 
   it('keeps category marketplace search available without presenting a no-installation prompt for unmatched searches', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1 })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime, delay: null })
     plugins = [createPlugin('trigger', 'Trigger Plugin', [], PluginCategoryEnum.trigger)]
     await renderPanel(PluginCategoryEnum.trigger)
     await search(user, 'missing')

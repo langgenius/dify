@@ -516,9 +516,7 @@ export function AgentEnvEditor() {
   const setEnvVariableKey = useSetAtom(setEnvVariableKeyAtom)
   const setEnvVariableScope = useSetAtom(setEnvVariableScopeAtom)
   const setEnvVariableValue = useSetAtom(setEnvVariableValueAtom)
-  const starterVariableRef = useRef<EnvVariable | undefined>(undefined)
-  if (!starterVariableRef.current) starterVariableRef.current = createEnvVariable()
-  const starterVariable = starterVariableRef.current
+  const [starterVariable] = useState(createEnvVariable)
   const [focusedVariable, setFocusedVariable] = useState<{ id: string; field: 'key' | 'value' }>()
   const envImportInputRef = useRef<HTMLInputElement>(null)
 

@@ -42,6 +42,10 @@ it('shows the card of the hovered contact next to its row', async () => {
 })
 
 it('keeps contact rows as list options and leaves the card closed for the keyboard', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   await page.viewport(1000, 700)
   const { client } = await renderRecipients([])
   const combobox = page.getByRole('combobox')
@@ -54,12 +58,17 @@ it('keeps contact rows as list options and leaves the card closed for the keyboa
   expect(element.tagName).toBe('DIV')
   expect(element.hasAttribute('tabindex') && element.getAttribute('tabindex') !== '-1').toBe(false)
   await expect.element(combobox).toHaveAttribute('aria-activedescendant', element.id)
-  await new Promise((resolve) => setTimeout(resolve, 400))
+  // Outlast PreviewCardTrigger's 150ms open delay to prove keyboard focus never opens the card.
+  await vi.advanceTimersByTimeAsync(400)
   expect(document.querySelector('.w-60')).toBeNull()
   client.clear()
 })
 
 it('keeps the card open while the pointer is on it and closes it after the pointer leaves', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   await page.viewport(1000, 700)
   const { client, observe } = await renderRecipients([])
   const combobox = page.getByRole('combobox')
@@ -68,16 +77,19 @@ it('keeps the card open while the pointer is on it and closes it after the point
   await userEvent.click(combobox)
   const card = page.getByRole('group', { name: 'contacts.details.channels', includeHidden: true })
   await page.getByRole('option', { name: /^Evan Zhang/ }).hover()
+  await vi.advanceTimersByTimeAsync(150)
   await expect.element(card).toBeVisible()
 
   await card.hover()
-  await new Promise((resolve) => setTimeout(resolve, 400))
+  // Outlast PreviewCardTrigger's 150ms close delay to prove hovering the card keeps it open.
+  await vi.advanceTimersByTimeAsync(400)
   await expect.element(card).toBeVisible()
   await card.click()
   await expect.element(page.getByRole('listbox')).toBeVisible()
   await expect.element(card).toBeVisible()
 
   await page.getByRole('heading', { includeHidden: true }).hover()
+  await vi.advanceTimersByTimeAsync(150)
   await expect.element(card).not.toBeInTheDocument()
   expect(observe).not.toHaveBeenCalled()
   client.clear()

@@ -16,7 +16,7 @@ import {
   PasswordFieldToggle,
 } from '@langgenius/dify-ui/password-field'
 import { useMutation } from '@tanstack/react-query'
-import { useCallback, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { validPassword } from '@/config'
@@ -103,24 +103,21 @@ export function Component() {
     return '/signin'
   }
 
-  const handleChangePassword = useCallback(
-    async (formValues: PasswordFormValues) => {
-      if (isSubmitting) return
-      try {
-        await resetPassword({
-          body: {
-            token,
-            new_password: formValues.password,
-            password_confirm: formValues.confirmPassword,
-          },
-        })
-        setShowSuccess(true)
-      } catch (error) {
-        console.error(error)
-      }
-    },
-    [isSubmitting, resetPassword, token],
-  )
+  const handleChangePassword = async (formValues: PasswordFormValues) => {
+    if (isSubmitting) return
+    try {
+      await resetPassword({
+        body: {
+          token,
+          new_password: formValues.password,
+          password_confirm: formValues.confirmPassword,
+        },
+      })
+      setShowSuccess(true)
+    } catch (error) {
+      console.error(error)
+    }
+  }
 
   return (
     <>

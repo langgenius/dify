@@ -524,7 +524,6 @@ function ActivityDrawerBody() {
     </Button>
   )
   const rangeTriggerRef = useRef<HTMLButtonElement>(null)
-  const restoreFilterFocusRef = useRef(false)
   const now = dayjs()
   const dateFormatter = useMemo(
     () =>
@@ -587,10 +586,11 @@ function ActivityDrawerBody() {
         ? t(($) => $['overview.system'], { ns: 'knowledgeOverview' })
         : members.find((member) => `member:${member.id}` === operator)?.name || operator.slice(7)
   const clearFilters = () => {
-    restoreFilterFocusRef.current = true
     setRange('today')
     setDates(activityDatesForRange('today'))
     setOperator('all')
+    // The clear button unmounts once activity matches again.
+    rangeTriggerRef.current?.focus({ preventScroll: true })
   }
 
   const handleRangeChange = (nextRange: ActivityRange) => {
@@ -602,12 +602,6 @@ function ActivityDrawerBody() {
     setDates(nextDates)
     setRange('custom')
   }
-
-  useEffect(() => {
-    if (!restoreFilterFocusRef.current) return
-    restoreFilterFocusRef.current = false
-    rangeTriggerRef.current?.focus({ preventScroll: true })
-  }, [range])
 
   return (
     <>

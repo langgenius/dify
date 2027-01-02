@@ -14,13 +14,13 @@ import {
 import { createConsoleQueryWrapper, seedAppDslVersion } from '@/test/console/query-data'
 import { seedToolProviders } from '@/test/console/tool-providers'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
-import GetCodeGeneratorResModal from '../get-code-generator-res'
+import { GetCodeGeneratorResModal } from '../get-code-generator-res'
 
 const mockGenerateRule = vi.fn()
 const mockToastError = vi.fn()
 
 let mockInstructionTemplate: { data: string } | undefined
-vi.mock('@/app/components/app/configuration/toast', () => ({
+vi.mock('@/app/notifications', () => ({
   toast: {
     error: (...args: unknown[]) => mockToastError(...args),
   },
@@ -134,6 +134,33 @@ describe('GetCodeGeneratorResModal', () => {
     await user.type(screen.getByRole('spinbutton', { name: 'Temperature' }), '0.2')
     await user.tab()
     expect(localStorage.getItem('auto-gen-model')).toContain('"temperature":0.2')
+  })
+
+  it('keeps a disabled model parameter disabled after reopening', async () => {
+    const user = userEvent.setup()
+    const modal = (
+      <GetCodeGeneratorResModal
+        flowId="flow-1"
+        nodeId="node-1"
+        modelMode="chat"
+        isShow
+        codeLanguages={CodeLanguage.python3}
+        onClose={mockOnClose}
+        onFinished={mockOnFinished}
+      />
+    )
+    const openModelSettings = () =>
+      user.click(screen.getByRole('button', { name: /modelProvider.modelSettings/ }))
+
+    const { unmount } = render(modal)
+    await openModelSettings()
+    await user.click(screen.getByRole('switch', { name: /Temperature/ }))
+    expect(screen.getByRole('switch', { name: /Temperature/ })).not.toBeChecked()
+
+    unmount()
+    render(modal)
+    await openModelSettings()
+    expect(screen.getByRole('switch', { name: /Temperature/ })).not.toBeChecked()
   })
 
   it('should preserve an intentionally cleared template instruction', async () => {

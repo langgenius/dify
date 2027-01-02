@@ -2,7 +2,7 @@ import type { ReactElement } from 'react'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AccessMode } from '@/models/access-control'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { EnvironmentAccessControl } from '../deployed-environment-access-points/environment-access-control'
 
 const mocks = vi.hoisted(() => ({

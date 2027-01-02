@@ -1,5 +1,6 @@
 import type { FragmentStreamEventResponse } from '@dify/contracts/api/console/apps/types.gen'
 import type { ReactFlowInstance } from 'reactflow'
+import type { Locator } from 'vite-plus/test/browser'
 import { page, userEvent } from 'vite-plus/test/browser'
 import { startVoiceRecorder } from '@/app/components/base/voice-input/recorder'
 import { consoleQuery } from '@/service/console'
@@ -15,6 +16,71 @@ import { WorkflowCanvas } from '../../shortcuts/workflow-canvas'
 import PointAndTalk from '../index'
 import { fake } from './point-and-talk-api'
 import 'reactflow/dist/style.css'
+
+function useTimers(withIntervals = false) {
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: withIntervals
+      ? ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']
+      : ['setTimeout', 'clearTimeout', 'Date'],
+  })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+}
+
+async function holdPointer(
+  target: Locator,
+  ms: number,
+  position?: { x: number; y: number },
+  during?: () => Promise<void>,
+) {
+  const bounds = target.element().getBoundingClientRect()
+  const coords = position
+    ? { x: bounds.left + position.x, y: bounds.top + position.y }
+    : { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 }
+  await userEvent.pointer({ coords, keys: '[MouseLeft>]' })
+  try {
+    await vi.advanceTimersByTimeAsync(ms)
+    await during?.()
+  } finally {
+    await userEvent.pointer('[/MouseLeft]')
+  }
+}
+
+function clarificationStream(clarification: string) {
+  return async function* (): AsyncGenerator<FragmentStreamEventResponse> {
+    yield {
+      event: 'result',
+      provider: 'plugin',
+      model: 'demo',
+      plan: { operations: [], clarification },
+    }
+  }
+}
+
+function renderStage(
+  {
+    nodes = [],
+    voiceEnabled = true,
+    close = vi.fn(),
+    defaultViewport,
+  }: {
+    nodes?: ReturnType<typeof createNode>[]
+    voiceEnabled?: boolean
+    close?: () => void
+    defaultViewport?: { x: number; y: number; zoom: number }
+  } = {},
+  options?: Parameters<typeof renderWorkflowBrowserComponent>[1],
+) {
+  return renderWorkflowBrowserComponent(
+    <div style={{ width: 900, height: 650, position: 'relative' }}>
+      <WorkflowCanvas defaultNodes={nodes} defaultViewport={defaultViewport} />
+      <PointAndTalk voiceEnabled={voiceEnabled} appId={TEST_APP_ID} close={close} />
+    </div>,
+    options,
+  )
+}
 
 const microphone = vi.hoisted(() => ({ level: 0 }))
 // boundary: device access and MP3 encoding are tested in the shared recorder suite.
@@ -33,26 +99,23 @@ vi.mock('@/app/components/base/voice-input/recorder', () => ({
 
 // spec: workflow-point-and-talk/follow-speech-and-processing-at-the-chosen-point
 it('reacts to microphone levels and contracts into a loader until the plan arrives', async () => {
+  useTimers()
   await page.viewport(1000, 750)
   const pending = createDeferred<{ text: string }>()
   fake.console.apps.byAppId.workflowDictation.post.mockReturnValueOnce(pending.promise)
-  const screen = await renderWorkflowBrowserComponent(
-    <div style={{ width: 900, height: 650, position: 'relative' }}>
-      <WorkflowCanvas defaultNodes={[]} />
-      <PointAndTalk voiceEnabled appId={TEST_APP_ID} close={vi.fn()} />
-    </div>,
-  )
+  const screen = await renderStage()
   const picker = screen.getByRole('button', { name: 'workflow.pointAndTalk.hint' })
   expect(getComputedStyle(picker.element()).cursor).toContain('data:image/svg+xml')
-  const press = Promise.resolve(picker.click({ position: { x: 450, y: 360 }, delay: 1600 }))
-  await expect.element(screen.getByRole('status')).toHaveTextContent('common.voiceInput.speaking')
+  await holdPointer(picker, 180, { x: 450, y: 360 }, async () => {
+    await expect.element(screen.getByRole('status')).toHaveTextContent('common.voiceInput.speaking')
+    const canvas = document.querySelector('canvas')!
+    await expect.poll(() => paintedPixelCount(canvas)).toBeGreaterThan(0)
+    const quiet = paintedPixelCount(canvas)
+    microphone.level = 200
+    await expect.poll(() => paintedPixelCount(canvas)).toBeGreaterThan(quiet * 2)
+    expect(canvas.parentElement?.parentElement?.getBoundingClientRect().width).toBe(224)
+  })
   const canvas = document.querySelector('canvas')!
-  await expect.poll(() => paintedPixelCount(canvas)).toBeGreaterThan(0)
-  const quiet = paintedPixelCount(canvas)
-  microphone.level = 200
-  await expect.poll(() => paintedPixelCount(canvas)).toBeGreaterThan(quiet * 2)
-  expect(canvas.parentElement?.parentElement?.getBoundingClientRect().width).toBe(224)
-  await press
   await expect.element(screen.getByText('common.voiceInput.converting')).toBeVisible()
   await expect
     .poll(() => canvas.parentElement?.parentElement?.getBoundingClientRect().width)
@@ -70,25 +133,14 @@ it('reacts to microphone levels and contracts into a loader until the plan arriv
 
 // spec: workflow-point-and-talk/type-without-speech-recognition
 it('keeps a long press and subsequent clarification text-only without a speech model', async () => {
+  useTimers()
   await page.viewport(1000, 750)
   vi.mocked(startVoiceRecorder).mockClear()
   fake.console.apps.byAppId.workflowFragment.post.mockImplementationOnce(
-    async function* (): AsyncGenerator<FragmentStreamEventResponse> {
-      yield {
-        event: 'result',
-        provider: 'plugin',
-        model: 'demo',
-        plan: { operations: [], clarification: 'Which node?' },
-      }
-    },
+    clarificationStream('Which node?'),
   )
-  const screen = await renderWorkflowBrowserComponent(
-    <div style={{ width: 900, height: 650, position: 'relative' }}>
-      <WorkflowCanvas defaultNodes={[]} />
-      <PointAndTalk voiceEnabled={false} appId={TEST_APP_ID} close={vi.fn()} />
-    </div>,
-  )
-  await screen.getByRole('button', { name: 'workflow.pointAndTalk.textHint' }).click({ delay: 400 })
+  const screen = await renderStage({ voiceEnabled: false })
+  await holdPointer(screen.getByRole('button', { name: 'workflow.pointAndTalk.textHint' }), 400)
   expect(startVoiceRecorder).not.toHaveBeenCalled()
   const input = screen.getByRole('textbox')
   await expect
@@ -106,31 +158,16 @@ it('keeps a long press and subsequent clarification text-only without a speech m
 
 // spec: workflow-point-and-talk/clarify-by-voice-or-text
 it('keeps questions and replies separate and commits once after a typed and a spoken clarification', async () => {
+  useTimers()
   await page.viewport(1000, 750)
   const endpoints = fake.console.apps.byAppId
   const generate = endpoints.workflowFragment.post
-  for (const clarification of ['Which node?', 'Where should it go?']) {
-    generate.mockImplementationOnce(
-      async function* (): AsyncGenerator<FragmentStreamEventResponse> {
-        yield {
-          event: 'result',
-          provider: 'plugin',
-          model: 'demo',
-          plan: { operations: [], clarification },
-        }
-      },
-    )
-  }
+  for (const clarification of ['Which node?', 'Where should it go?'])
+    generate.mockImplementationOnce(clarificationStream(clarification))
   endpoints.workflowDictation.post.mockReturnValueOnce({ text: 'Here' })
   const nodes = [createNode({ id: 's', data: { title: 'Search' } })]
   const close = vi.fn()
-  const screen = await renderWorkflowBrowserComponent(
-    <div style={{ width: 900, height: 650, position: 'relative' }}>
-      <WorkflowCanvas defaultNodes={nodes} />
-      <PointAndTalk voiceEnabled appId={TEST_APP_ID} close={close} />
-    </div>,
-    { historyStore: { nodes, edges: [] } },
-  )
+  const screen = await renderStage({ nodes, close }, { historyStore: { nodes, edges: [] } })
   await screen
     .getByRole('button', { name: 'workflow.pointAndTalk.hint' })
     .click({ position: { x: 100, y: 440 } })
@@ -160,7 +197,7 @@ it('keeps questions and replies separate and commits once after a typed and a sp
   expect(screen.store.temporal.getState().pastStates).toHaveLength(0)
   await screen
     .getByRole('button', { name: 'workflow.pointAndTalk.holdToTalk' })
-    .click({ delay: 200 })
+    .click({ delay: 20 })
   await expect.poll(() => close.mock.calls.length).toBe(1)
   expect(generate.mock.calls[2]?.[0].body).toMatchObject({
     instruction: 'Here',
@@ -170,6 +207,7 @@ it('keeps questions and replies separate and commits once after a typed and a sp
       { instruction: 'Search', clarification: 'Where should it go?' },
     ],
   })
+  await vi.advanceTimersByTimeAsync(500)
   await expect
     .poll(() => screen.store.getState().workflowHistory?.nodes[0]?.position)
     .toEqual({ x: 100, y: 440 })
@@ -182,23 +220,9 @@ it('discards a late voice reply when the author cancels clarification', async ()
   const endpoints = fake.console.apps.byAppId
   const pending = createDeferred<{ text: string }>()
   endpoints.workflowDictation.post.mockReturnValueOnce(pending.promise)
-  endpoints.workflowFragment.post.mockImplementationOnce(
-    async function* (): AsyncGenerator<FragmentStreamEventResponse> {
-      yield {
-        event: 'result',
-        model: 'demo',
-        provider: 'plugin',
-        plan: { operations: [], clarification: 'Which node?' },
-      }
-    },
-  )
+  endpoints.workflowFragment.post.mockImplementationOnce(clarificationStream('Which node?'))
   const close = vi.fn()
-  const screen = await renderWorkflowBrowserComponent(
-    <div style={{ width: 900, height: 650, position: 'relative' }}>
-      <WorkflowCanvas defaultNodes={[]} />
-      <PointAndTalk voiceEnabled appId={TEST_APP_ID} close={close} />
-    </div>,
-  )
+  const screen = await renderStage({ close })
   const picker = screen.getByRole('button', { name: 'workflow.pointAndTalk.hint' })
   const bounds = picker.element().getBoundingClientRect()
   await picker.click({ position: { x: 850, y: 600 } })
@@ -214,7 +238,7 @@ it('discards a late voice reply when the author cancels clarification', async ()
   expect(rect.bottom).toBeGreaterThan(bounds.top + 600)
   await screen
     .getByRole('button', { name: 'workflow.pointAndTalk.holdToTalk' })
-    .click({ delay: 200 })
+    .click({ delay: 20 })
   await expect.element(screen.getByText('common.voiceInput.converting')).toBeVisible()
   await expect.poll(() => panel.getBoundingClientRect().width).toBeLessThan(48)
   const dot = document
@@ -232,20 +256,24 @@ it('discards a late voice reply when the author cancels clarification', async ()
 
 // spec: workflow-point-and-talk/edit-existing-nodes
 it('moves the node automatically at the zoom-adjusted point after dictation', async () => {
+  useTimers()
   await page.viewport(1000, 750)
   const nodes = [createNode({ id: 's', data: { title: 'Search' } })]
   const close = vi.fn()
-  const screen = await renderWorkflowBrowserComponent(
-    <div style={{ width: 900, height: 650, position: 'relative' }}>
-      <WorkflowCanvas defaultNodes={nodes} defaultViewport={{ x: 20, y: 10, zoom: 2 }} />
-      <PointAndTalk voiceEnabled appId={TEST_APP_ID} close={close} />
-    </div>,
+  const screen = await renderStage(
+    { nodes, close, defaultViewport: { x: 20, y: 10, zoom: 2 } },
     { historyStore: { nodes, edges: [] } },
   )
-  await screen.getByRole('button', { name: 'workflow.pointAndTalk.hint' }).click({
-    position: { x: 700, y: 510 },
-    delay: 400,
-  })
+  await holdPointer(
+    screen.getByRole('button', { name: 'workflow.pointAndTalk.hint' }),
+    180,
+    { x: 700, y: 510 },
+    async () => {
+      await expect
+        .element(screen.getByRole('status'))
+        .toHaveTextContent('common.voiceInput.speaking')
+    },
+  )
   await expect.poll(() => close.mock.calls.length).toBe(1)
   await expect.element(screen.getByRole('textbox')).not.toBeInTheDocument()
   const endpoints = fake.console.apps.byAppId
@@ -255,6 +283,7 @@ it('moves the node automatically at the zoom-adjusted point after dictation', as
     origin: { x: 340, y: 250 },
     nodes: [{ id: 's', position: { x: 0, y: 0 } }],
   })
+  await vi.advanceTimersByTimeAsync(500)
   await expect
     .poll(() => screen.store.getState().workflowHistory?.nodes[0]?.position)
     .toEqual({ x: 340, y: 250 })
@@ -265,11 +294,8 @@ it('moves the node automatically at the zoom-adjusted point after dictation', as
 it('offers supported reasoning settings and sends the selection only for the edit', async () => {
   const { queryClient } = createConsoleQueryWrapper({ appDslVersion: '0.6.0' })
   const nodes = [createNode({ id: 's' })]
-  const screen = await renderWorkflowBrowserComponent(
-    <div style={{ width: 900, height: 650, position: 'relative' }}>
-      <WorkflowCanvas defaultNodes={nodes} />
-      <PointAndTalk voiceEnabled={false} appId={TEST_APP_ID} close={vi.fn()} />
-    </div>,
+  const screen = await renderStage(
+    { nodes, voiceEnabled: false },
     { queryClient, historyStore: { nodes, edges: [] } },
   )
   queryClient.setQueryData(
@@ -297,6 +323,7 @@ it('offers supported reasoning settings and sends the selection only for the edi
 
 // spec: workflow-point-and-talk/inspect-generation-activity
 it('shows measured output and recent calls without obstructing cancellation at the canvas edge', async () => {
+  useTimers(true)
   await page.viewport(1000, 750)
   const tools = createDeferred<void>()
   const pending = createDeferred<void>()
@@ -320,17 +347,13 @@ it('shows measured output and recent calls without obstructing cancellation at t
     },
   )
   const close = vi.fn()
-  const screen = await renderWorkflowBrowserComponent(
-    <div style={{ width: 900, height: 650, position: 'relative' }}>
-      <WorkflowCanvas defaultNodes={[]} />
-      <PointAndTalk voiceEnabled={false} appId={TEST_APP_ID} close={close} />
-    </div>,
-  )
+  const screen = await renderStage({ voiceEnabled: false, close })
   await screen
     .getByRole('button', { name: 'workflow.pointAndTalk.textHint' })
     .click({ position: { x: 885, y: 640 } })
   await screen.getByRole('textbox').fill('Add search')
   await screen.getByRole('button', { name: 'workflowGenerator.workflowGenerator.generate' }).click()
+  await vi.advanceTimersByTimeAsync(200)
   const activity = screen.getByRole('button', { name: /^workflow\.pointAndTalk\.activity / })
   await expect.element(activity).toHaveAccessibleName(/42 workflow.pointAndTalk.tokensPerSecond/)
   const cancel = screen.getByRole('button', { name: 'common.operation.cancel' })
@@ -339,6 +362,8 @@ it('shows measured output and recent calls without obstructing cancellation at t
     cancel.element().getBoundingClientRect().top,
   )
   tools.resolve()
+  await Promise.resolve()
+  await vi.advanceTimersByTimeAsync(200)
   await expect
     .element(
       activity.getByText('workflow.blocks.start → workflow.blocks.llm → workflow.blocks.end'),
@@ -362,6 +387,7 @@ it('shows measured output and recent calls without obstructing cancellation at t
   expect(close).not.toHaveBeenCalled()
   await cancel.hover()
   await activity.hover()
+  await vi.advanceTimersByTimeAsync(300)
   await expect.element(details).toBeVisible()
   await cancel.click()
   pending.resolve()
@@ -374,6 +400,7 @@ it('shows measured output and recent calls without obstructing cancellation at t
 it.each(['cancel', 'disconnect', 'complete'])(
   'writes real nodes and connections before completion and keeps them on %s',
   async (reason) => {
+    useTimers()
     await page.viewport(1000, 750)
     const nextOperation = createDeferred<void>()
     const pending = createDeferred<void>()
@@ -467,6 +494,7 @@ it.each(['cancel', 'disconnect', 'complete'])(
     expect(flow!.getEdges()).toHaveLength(1)
     expect(screen.getByRole('alert').all()).toHaveLength(reason === 'disconnect' ? 1 : 0)
     expect(fake.console.apps.byAppId.workflowDictation.post).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(500)
     await expect.poll(() => screen.store.getState().workflowHistory?.edges.length).toBe(1)
   },
 )

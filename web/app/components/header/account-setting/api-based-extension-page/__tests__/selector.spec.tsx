@@ -2,7 +2,7 @@ import type { ApiBasedExtensionResponse } from '@dify/contracts/api/console/api-
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { renderWithConsoleQuery as renderWithoutUrlState } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutUrlState } from '@/test/console/render'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import { ApiBasedExtensionSelector } from '../selector'
 

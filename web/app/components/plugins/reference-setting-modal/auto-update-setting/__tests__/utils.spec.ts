@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { convertLocalSecondsToUTCDaySeconds, convertUTCDaySecondsToLocalSeconds } from '../utils'
 
 describe('auto-update daily clock conversion', () => {

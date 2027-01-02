@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { consoleClient } from '@/service/console'
 import { AppSourceType, textToAudioStream } from '@/service/share'
 

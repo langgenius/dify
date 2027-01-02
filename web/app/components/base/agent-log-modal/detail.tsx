@@ -2,7 +2,7 @@ import type { IChatItem } from '@/app/components/base/chat/chat/type'
 import { cn } from '@langgenius/dify-ui/cn'
 import { useQuery } from '@tanstack/react-query'
 import { uniq } from 'es-toolkit/array'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { toast } from '@/app/notifications'
@@ -90,16 +90,10 @@ function AgentLogContent({
       refetchOnWindowFocus: false,
     }),
   )
-  const tools = useMemo(
-    () =>
-      uniq(
-        (runDetail?.iterations ?? []).flatMap((iteration) =>
-          iteration.tool_calls
-            .map((tool) => tool.tool_name)
-            .filter((name): name is string => !!name),
-        ),
-      ),
-    [runDetail],
+  const tools = uniq(
+    (runDetail?.iterations ?? []).flatMap((iteration) =>
+      iteration.tool_calls.map((tool) => tool.tool_name).filter((name): name is string => !!name),
+    ),
   )
 
   // The query opts out of the cache toast, so its failure is reported here once per error.

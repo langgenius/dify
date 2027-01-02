@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { localizeKnowledgeRetrievalV2Error } from '../error-message'
 
 const t = (key: string) => key

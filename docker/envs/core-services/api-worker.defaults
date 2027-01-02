@@ -124,6 +124,11 @@ LOG_DATEFORMAT=${LOG_DATEFORMAT-%Y-%m-%d %H:%M:%S}
 # DEBUG=false
 # FLASK_DEBUG=false
 # ENABLE_REQUEST_LOGGING=False
+# Only trust gateways that always replace X-Request-ID. Leave both settings empty to generate IDs locally.
+# Set immediate peer CIDRs (comma-separated), a shared HMAC secret for X-Dify-Request-ID-Proof, or both.
+# When both are set, both checks must pass.
+# REQUEST_ID_TRUSTED_PROXY_CIDRS=
+# REQUEST_ID_TRUSTED_PROXY_SECRET=
 # Application-level Agent tracing; also enable the collector in dify-agent.env.
 # OPS_AGENT_TRACE_ENABLED=false
 # ENABLE_APPLICATION_TRACE_RECONCILE_TASK=true

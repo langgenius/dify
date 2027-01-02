@@ -129,6 +129,7 @@ def azure_keyvault_config(config_overrides: Callable[..., None]) -> None:
     )
 
 
+# spec: tenant-key-management/azure-key-vault-requires-a-vault-url
 @pytest.mark.usefixtures("fake_key_client")
 def test_missing_vault_url_raises(config_overrides: Callable[..., None]) -> None:
     config_overrides(AZURE_KEYVAULT_VAULT_URL=None)
@@ -136,6 +137,7 @@ def test_missing_vault_url_raises(config_overrides: Callable[..., None]) -> None
         AzureKeyVaultKeyProvider()
 
 
+# spec: tenant-key-management/azure-key-vault-tenant-key-provisioning
 @pytest.mark.usefixtures("fake_key_client")
 def test_encrypt_decrypt_roundtrip() -> None:
     provider = AzureKeyVaultKeyProvider()

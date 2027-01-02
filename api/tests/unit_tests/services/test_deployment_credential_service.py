@@ -15,6 +15,7 @@ from extensions.storage.opendal_storage import OpenDALStorage
 from libs.credential_cipher import CredentialKeyUnavailableError
 from libs.key_providers.deployment_local import LocalDeploymentKeyBackend
 from models.model import DifySetup
+from services.deployment_credential_composition import build_deployment_credential_service
 from services.deployment_credential_service import DeploymentCredentialService, DeploymentKeyLease
 
 
@@ -53,6 +54,13 @@ def credential_service(sqlite_session_factory: sessionmaker[Session]) -> tuple[D
     with sqlite_session_factory.begin() as session:
         session.add(DifySetup(version="test", instance_id="00000000-0000-0000-0000-000000000001"))
     return service, storage
+
+
+def test_build_deployment_credential_service_reads_through_the_session_factory() -> None:
+    service = build_deployment_credential_service()
+
+    with pytest.raises(CredentialKeyUnavailableError, match="Deployment identity is unavailable"):
+        service.build_cipher()
 
 
 def test_runtime_before_initialization_does_not_create_material(

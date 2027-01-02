@@ -235,7 +235,7 @@ Web uses native Oxlint rules to discourage deprecated APIs and new handwritten r
   and `self` property access.
 - `no-restricted-imports` rejects new value imports from common HTTP packages
   (including Ky, Axios, Undici and Node http/https). Type-only imports remain allowed.
-  Existing legacy-service and localStorage import/access restrictions remain active.
+  Existing legacy-service, localStorage and sessionStorage import/access restrictions remain active.
   Retired wrapper modules (`@/service/datasets`, `@/service/tools`, `@/service/plugins`)
   are also restricted so they are not reintroduced; use `consoleQuery`, `consoleClient`,
   or `marketplaceQuery`.

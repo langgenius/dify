@@ -49,4 +49,4 @@ const HelpLine = () => {
   )
 }
 
-export default memo(HelpLine)
+export default HelpLine

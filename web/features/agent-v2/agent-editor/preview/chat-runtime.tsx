@@ -3,7 +3,7 @@ import type { ReactNode, Ref } from 'react'
 import type { AgentChatMessageSender, AgentPreviewChatController } from './chat-conversation'
 import type { AnswerActionPosition } from '@/app/components/base/chat/chat/answer/operation'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { consoleQuery } from '@/service/console'
 import { getFormattedAgentDebugChatTree } from './chat-history'
@@ -71,13 +71,10 @@ export function AgentChatRuntime({
   onSaveDraftBeforeRun,
 }: AgentChatRuntimeProps) {
   const [currentSession, setCurrentSession] = useState<CurrentChatSession | null>(null)
-  const handleClearChatListChange = useCallback(
-    (nextClearChatList: boolean) => {
-      if (!nextClearChatList) setCurrentSession(null)
-      onClearChatListChange(nextClearChatList)
-    },
-    [onClearChatListChange],
-  )
+  const handleClearChatListChange = (nextClearChatList: boolean) => {
+    if (!nextClearChatList) setCurrentSession(null)
+    onClearChatListChange(nextClearChatList)
+  }
   const historyQuery = useQuery(
     consoleQuery.agent.byAgentId.chatMessages.get.queryOptions({
       input: conversationId
@@ -103,25 +100,19 @@ export function AgentChatRuntime({
     ? CURRENT_SESSION_KEY
     : (sessionOfConversation?.conversationSessionKey ??
       `${conversationId}-${historyQuery.dataUpdatedAt}`)
-  const handleCurrentSessionConversationIdChange = useCallback(
-    (sessionConversationId: string) => {
-      setCurrentSession((current) => {
-        if (current?.conversationId === sessionConversationId) return current
-        return sessionConversationId === conversationId
-          ? { conversationId: sessionConversationId, inputSessionKey, conversationSessionKey }
-          : {
-              conversationId: sessionConversationId,
-              inputSessionKey: CURRENT_SESSION_KEY,
-              conversationSessionKey: CURRENT_SESSION_KEY,
-            }
-      })
-    },
-    [conversationId, conversationSessionKey, inputSessionKey],
-  )
-  const initialChatTree = useMemo(
-    () => getFormattedAgentDebugChatTree(historyQuery.data?.data ?? []),
-    [historyQuery.data?.data],
-  )
+  const handleCurrentSessionConversationIdChange = (sessionConversationId: string) => {
+    setCurrentSession((current) => {
+      if (current?.conversationId === sessionConversationId) return current
+      return sessionConversationId === conversationId
+        ? { conversationId: sessionConversationId, inputSessionKey, conversationSessionKey }
+        : {
+            conversationId: sessionConversationId,
+            inputSessionKey: CURRENT_SESSION_KEY,
+            conversationSessionKey: CURRENT_SESSION_KEY,
+          }
+    })
+  }
+  const initialChatTree = getFormattedAgentDebugChatTree(historyQuery.data?.data ?? [])
   if (conversationId && historyQuery.isPending && !sessionOfConversation) {
     return <LoadingPlaceholder className="h-full" />
   }

@@ -3,7 +3,7 @@ import type { OutputVar } from '../../../code/types'
 import { Field, FieldError } from '@langgenius/dify-ui/field'
 import { Input } from '@langgenius/dify-ui/input'
 import { produce } from 'immer'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
 import { checkKey, replaceSpaceWithUnderscoreInVarNameInput } from '@/utils/var'
@@ -74,27 +74,21 @@ const OutputVarList = ({ readonly, outputs, outputKeyOrders, onChange, onRemove 
     [list, onChange, outputs],
   )
 
-  const handleVarTypeChange = useCallback(
-    (index: number) => {
-      return (value: VarType) => {
-        const key = list[index]!.variable
-        const newOutputs = produce(outputs, (draft) => {
-          draft[key]!.type = value
-        })
-        onChange(newOutputs)
-      }
-    },
-    [list, onChange, outputs],
-  )
+  const handleVarTypeChange = (index: number) => {
+    return (value: VarType) => {
+      const key = list[index]!.variable
+      const newOutputs = produce(outputs, (draft) => {
+        draft[key]!.type = value
+      })
+      onChange(newOutputs)
+    }
+  }
 
-  const handleVarRemove = useCallback(
-    (index: number) => {
-      return () => {
-        onRemove(index)
-      }
-    },
-    [onRemove],
-  )
+  const handleVarRemove = (index: number) => {
+    return () => {
+      onRemove(index)
+    }
+  }
 
   return (
     <div className="space-y-2">
@@ -136,4 +130,4 @@ const OutputVarList = ({ readonly, outputs, outputKeyOrders, onChange, onRemove 
     </div>
   )
 }
-export default memo(OutputVarList)
+export default OutputVarList

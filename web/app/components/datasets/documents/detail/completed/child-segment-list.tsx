@@ -124,10 +124,7 @@ const ChildChunkItem = ({
         e.stopPropagation()
         onClickSlice?.(childChunk)
       }}
-      offsetOptions={({ rects }) => ({
-        mainAxis: isFullDocMode ? -rects.floating.width : 12 - rects.floating.width,
-        crossAxis: (20 - rects.floating.height) / 2,
-      })}
+      actionPlacement={isFullDocMode ? 'inside' : 'overhang'}
     />
   )
 }

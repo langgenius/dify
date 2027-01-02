@@ -8,9 +8,11 @@ from io import BytesIO
 from uuid import uuid4
 
 import pytest
-from flask import Flask
+from flask import Flask, request_finished
 from flask_login import LoginManager, user_logged_in
 from flask_restx import Namespace, Resource
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.trace import SpanKind
 from sqlalchemy import Engine, delete, event, select, text
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
@@ -22,6 +24,8 @@ from controllers.service_api.flask_admission import (
     service_api_end_user_admission,
 )
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
+from core.logging.context import LoggingContext, get_logging_context
+from extensions import ext_request_logging
 from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi
 from machinery.context import AppRequestContext, ServiceApiAccountRequestContext, ServiceApiEndUserContext
@@ -54,6 +58,7 @@ def _shared_admission_app(fetch_from: WhereisUserArg) -> Flask:
     app = Flask(__name__)
     app.config["TESTING"] = True
     LoginManager(app)
+    ext_request_logging.init_app(app)
     fetch_user_arg = FetchUserArg(fetch_from=fetch_from, required=False)
     namespace = Namespace("admission", path="/")
 
@@ -152,6 +157,54 @@ def admission_app(
     finally:
         user_logged_in.disconnect(record_login, sender=app)
         session_proxy.remove()
+
+
+@pytest.mark.parametrize("admission_app", [(AppMode.WORKFLOW, "app", WhereisUserArg.JSON)], indirect=True)
+def test_service_admission_correlates_only_resolved_identities(
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session], config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(ENABLE_OTEL=True, REQUEST_ID_TRUSTED_PROXY_CIDRS="192.0.2.1/32")
+    _publish(admission_app, sqlite_session_factory, credential_source="workspace")
+    tracer = TracerProvider().get_tracer(__name__)
+    snapshots: list[LoggingContext] = []
+
+    def capture(_sender: Flask, **_extra: object) -> None:
+        snapshots.append(get_logging_context())
+
+    client = admission_app.flask.test_client()
+    with request_finished.connected_to(capture, admission_app.flask):
+        for route, user_type in (
+            ("account-only", "account"),
+            ("legacy-account-only", "account"),
+            ("scalar", "enduser"),
+            ("legacy", "enduser"),
+            ("app-only", "service"),
+        ):
+            headers = {"Authorization": f"Bearer {admission_app.token}", "X-Request-ID": route}
+            with tracer.start_as_current_span(route, kind=SpanKind.SERVER) as span:
+                response = client.post(
+                    f"/{route}",
+                    headers=headers,
+                    json={"user": "external-user"},
+                    environ_overrides={"REMOTE_ADDR": "192.0.2.1"},
+                )
+            assert response.status_code == 200
+            assert get_logging_context() == LoggingContext()
+            context = snapshots.pop()
+            assert context.attributes() == {"request_id": route, "app_id": admission_app.app_id}
+            assert isinstance(span, ReadableSpan)
+            assert span.attributes is not None
+            assert span.attributes["dify.request_id"] == route
+            assert span.attributes["dify.app_id"] == admission_app.app_id
+            assert span.attributes["dify.tenant_id"] == context.identity.tenant_id == admission_app.tenant_id
+            assert span.attributes["dify.user_type"] == context.identity.user_type == user_type
+            if user_type == "service":
+                assert not context.identity.user_id
+                assert "dify.user_id" not in span.attributes
+            else:
+                expected = admission_app.account_id if user_type == "account" else response.get_json()["end_user_id"]
+                assert span.attributes["dify.user_id"] == context.identity.user_id == expected
+            assert admission_app.token not in str(span.attributes)
 
 
 def _publish(

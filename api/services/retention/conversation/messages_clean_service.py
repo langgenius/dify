@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, TypedDict, cast
 import sqlalchemy as sa
 from sqlalchemy import delete, select, tuple_
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from configs import dify_config
-from extensions.ext_database import db
+from core.db.session_factory import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.model import (
     App,
@@ -370,7 +370,7 @@ class MessagesCleanService:
             batch_deleted_messages = 0
 
             # Step 1: Fetch a batch of messages using cursor
-            with sessionmaker(bind=db.engine, expire_on_commit=False).begin() as session:
+            with session_factory.create_session() as session, session.begin():
                 fetch_messages_start = time.monotonic()
                 msg_stmt = (
                     select(Message.id, Message.app_id, Message.created_at)
@@ -484,7 +484,7 @@ class MessagesCleanService:
                 for message in messages:
                     if message.id in selected_ids and message.app_id in app_to_tenant:
                         fence_external_parent(app_to_tenant[message.app_id], ExternalDeletionKind.MESSAGE, message.id)
-                with sessionmaker(bind=db.engine, expire_on_commit=False).begin() as session:
+                with session_factory.create_session() as session, session.begin():
                     delete_relations_start = time.monotonic()
                     # Delete related records first
                     self._batch_delete_message_relations(session, message_ids_to_delete)

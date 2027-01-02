@@ -60,7 +60,9 @@ class TestSyncWorkspaceMemberRemoval:
 
         [task] = queue.tasks
         assert UUID(str(task.pop("task_id"))).version == 4
-        assert before <= datetime.fromisoformat(str(task.pop("created_at"))) <= after
+        created_at = datetime.fromisoformat(str(task.pop("created_at")))
+        assert created_at.tzinfo is not None
+        assert before <= created_at <= after
         assert task == {
             "workspace_id": "ws-1",
             "member_id": "member-1",

@@ -1,7 +1,7 @@
 import type { RagPipelineDatasourceProviderResponse } from '@dify/contracts/api/console/rag/types.gen'
 import type { OnSelectBlock, ToolWithProvider } from '../types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useEffect, useMemo } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { selectToolsWithProvider } from '@/app/components/tools/utils/query-select'
 import { useMarketplace } from '@/features/marketplace/client'
 import { consoleQuery } from '@/service/console'
@@ -105,19 +105,10 @@ export function ToolPanel({
       enabled: enableMarketplace && !inRAGPipeline,
     }),
   )
-  const normalizedBuiltInTools = useMemo(
-    () => normalizeToolList(buildInTools, basePath),
-    [buildInTools],
-  )
-  const normalizedCustomTools = useMemo(
-    () => normalizeToolList(customTools, basePath),
-    [customTools],
-  )
-  const normalizedWorkflowTools = useMemo(
-    () => normalizeToolList(workflowTools, basePath),
-    [workflowTools],
-  )
-  const normalizedMcpTools = useMemo(() => normalizeToolList(mcpTools, basePath), [mcpTools])
+  const normalizedBuiltInTools = normalizeToolList(buildInTools, basePath)
+  const normalizedCustomTools = normalizeToolList(customTools, basePath)
+  const normalizedWorkflowTools = normalizeToolList(workflowTools, basePath)
+  const normalizedMcpTools = normalizeToolList(mcpTools, basePath)
 
   useEffect(() => {
     workflowStore.setState((state) => {

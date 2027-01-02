@@ -1,5 +1,4 @@
 import { Button } from '@langgenius/dify-ui/button'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type IModalFootProps = {
@@ -21,4 +20,4 @@ const ModalFoot = ({ onConfirm, onCancel, confirmType = 'button' }: IModalFootPr
     </div>
   )
 }
-export default memo(ModalFoot)
+export default ModalFoot

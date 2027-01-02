@@ -4,9 +4,7 @@ import {
   PreviewCardContent,
   PreviewCardTrigger,
 } from '@langgenius/dify-ui/preview-card'
-
-const linkClassName =
-  'rounded-xs font-medium text-text-accent underline decoration-text-accent/70 decoration-1 underline-offset-[0.2em] outline-offset-2 outline-state-accent-solid transition-colors hover:decoration-current hover:decoration-2 active:opacity-80 focus-visible:outline-2 focus-visible:outline-solid data-popup-open:decoration-current data-popup-open:decoration-2'
+import { TextLink } from '@langgenius/dify-ui/text-link'
 
 export function PreviewCardHeroDemo() {
   return (
@@ -16,7 +14,7 @@ export function PreviewCardHeroDemo() {
         <PreviewCardTrigger
           href="https://example.com/members/ada-lovelace"
           onClick={(event) => event.preventDefault()}
-          className={linkClassName}
+          render={<TextLink />}
         >
           Ada Lovelace
         </PreviewCardTrigger>

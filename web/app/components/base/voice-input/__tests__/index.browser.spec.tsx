@@ -6,6 +6,7 @@ import { render } from 'vitest-browser-react'
 import { createMicrophoneFixture, paintedPixelCount } from '@/test/browser-media'
 import { createDeferred } from '@/test/deferred'
 import { apiError, setupFakeApi } from '@/test/fake-api'
+import { act } from '@/test/react-act'
 import VoiceInput from '../index'
 
 // The contract requires a UUID app id.
@@ -294,9 +295,13 @@ it('stops at the ten-minute limit and publishes the visible result', async () =>
   const screen = await renderCaller()
   await waitForRecording(screen)
   await expect.element(screen.getByRole('timer')).toHaveTextContent('00:00')
-  await vi.advanceTimersByTimeAsync(595_000)
+  await act(() => {
+    vi.advanceTimersByTime(595_000)
+  })
   await expect.element(screen.getByRole('button', { name: 'common.voiceInput.stop' })).toBeVisible()
-  await vi.advanceTimersByTimeAsync(5_000)
+  await act(() => {
+    vi.advanceTimersByTime(5_000)
+  })
   await expect.element(screen.getByText('common.voiceInput.converting')).toBeVisible()
   await expect.poll(() => fake.console.apps.byAppId.audioToText.post.mock.calls.length).toBe(1)
   response.resolve({ text: 'transcribed text' })

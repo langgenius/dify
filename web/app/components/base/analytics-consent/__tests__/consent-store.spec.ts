@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { getAnalyticsConsentFromCookie, getAnalyticsConsentFromEvent } from '../consent-store'
 
 describe('analytics consent store', () => {

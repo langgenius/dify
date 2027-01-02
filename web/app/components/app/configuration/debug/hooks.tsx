@@ -2,14 +2,14 @@ import type { ModelAndParameter } from './types'
 import type { ChatConfig, ChatItem } from '@/app/components/base/chat/types'
 import type { EventEmitterValue } from '@/context/event-emitter'
 import { cloneDeep } from 'es-toolkit/object'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { SupportUploadFileTypes } from '@/app/components/workflow/types'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext, useEventEmitterSubscription } from '@/context/event-emitter'
 import { AgentStrategy } from '@/types/app'
 import { promptVariablesToUserInputsForm } from '@/utils/model-config'
-import { useDebugModelConfigsStorage } from './storage'
+import { debugModelConfigsStorage } from './storage'
 import { ORCHESTRATE_CHANGED } from './types'
 
 export const useDebugEventSubscription = (onEvent: (event: EventEmitterValue) => void) => {
@@ -17,37 +17,20 @@ export const useDebugEventSubscription = (onEvent: (event: EventEmitterValue) =>
 }
 
 export const useDebugWithSingleOrMultipleModel = (appId: string) => {
-  const [debugWithSingleOrMultipleModelConfigs, setDebugWithSingleOrMultipleModelConfigs] =
-    useDebugModelConfigsStorage()
+  // Read once: another tab debugging the same app must not swap the models under this session.
+  const [session, setSession] = useState(() => {
+    const stored = debugModelConfigsStorage.get()[appId]
+    return { multiple: stored?.multiple || false, configs: stored?.configs || [] }
+  })
 
-  const [debugWithMultipleModel, setDebugWithMultipleModel] = useState(
-    debugWithSingleOrMultipleModelConfigs[appId]?.multiple || false,
-  )
-
-  const [multipleModelConfigs, setMultipleModelConfigs] = useState(
-    debugWithSingleOrMultipleModelConfigs[appId]?.configs || [],
-  )
-
-  const handleMultipleModelConfigsChange = useCallback(
-    (multiple: boolean, modelConfigs: ModelAndParameter[]) => {
-      const value = {
-        multiple,
-        configs: modelConfigs,
-      }
-      const nextConfigs = {
-        ...debugWithSingleOrMultipleModelConfigs,
-        [appId]: value,
-      }
-      setDebugWithSingleOrMultipleModelConfigs(nextConfigs)
-      setDebugWithMultipleModel(value.multiple)
-      setMultipleModelConfigs(value.configs)
-    },
-    [appId, debugWithSingleOrMultipleModelConfigs, setDebugWithSingleOrMultipleModelConfigs],
-  )
+  const handleMultipleModelConfigsChange = (multiple: boolean, configs: ModelAndParameter[]) => {
+    setSession({ multiple, configs })
+    debugModelConfigsStorage.set((current) => ({ ...current, [appId]: { multiple, configs } }))
+  }
 
   return {
-    debugWithMultipleModel,
-    multipleModelConfigs,
+    debugWithMultipleModel: session.multiple,
+    multipleModelConfigs: session.configs,
     handleMultipleModelConfigsChange,
   }
 }
@@ -147,11 +130,11 @@ export const useConfigFromDebugContext = () => {
 export const useFormattingChangedDispatcher = () => {
   const { eventEmitter } = useEventEmitterContextContext()
 
-  const dispatcher = useCallback(() => {
+  const dispatcher = () => {
     eventEmitter?.emit({
       type: ORCHESTRATE_CHANGED,
     })
-  }, [eventEmitter])
+  }
 
   return dispatcher
 }

@@ -3,7 +3,7 @@ import type { BadgeTone } from '@langgenius/dify-ui/badge'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Button, buttonVariants } from '@langgenius/dify-ui/button'
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useId } from 'react'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useFormatTimeFromNow } from '@/hooks/use-format-time-from-now'
@@ -46,15 +46,15 @@ export function AgentDifyctlPatCard() {
 
   const isMutating = isIssuing || isDisabling
 
-  const handleIssue = useCallback(() => {
+  const handleIssue = () => {
     if (!agentId) return
     issuePat({ params: { agent_id: agentId } })
-  }, [agentId, issuePat])
+  }
 
-  const handleDisable = useCallback(() => {
+  const handleDisable = () => {
     if (!agentId) return
     disablePat({ params: { agent_id: agentId } })
-  }, [agentId, disablePat])
+  }
 
   if (!agentId) return null
   if (patQuery.isError && isNotFoundError(patQuery.error)) return null

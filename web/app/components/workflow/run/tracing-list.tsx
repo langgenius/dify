@@ -2,7 +2,7 @@ import type { MouseEvent } from 'react'
 import type { ExternalTraceRun } from './external-trace-row'
 import type { AgentLogItemWithChildren, NodeTracing } from '@/types/workflow'
 import { cn } from '@langgenius/dify-ui/cn'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getHoveredParallelId } from './get-hovered-parallel-id'
 import { useCollapsedNodes } from './hooks'
@@ -46,13 +46,13 @@ const TracingList = ({
   )
   const [hoveredParallel, setHoveredParallel] = useState<string | null>(null)
 
-  const handleParallelMouseEnter = useCallback((id: string) => {
+  const handleParallelMouseEnter = (id: string) => {
     setHoveredParallel(id)
-  }, [])
+  }
 
-  const handleParallelMouseLeave = useCallback((e: MouseEvent) => {
+  const handleParallelMouseLeave = (e: MouseEvent) => {
     setHoveredParallel(getHoveredParallelId(e.relatedTarget))
-  }, [])
+  }
 
   const renderNode = (node: NodeTracing) => {
     const isParallelFirstNode = !!node.parallelDetail?.isParallelStartNode

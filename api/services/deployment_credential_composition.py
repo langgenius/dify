@@ -10,7 +10,7 @@ from redis.lock import Lock
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from extensions.ext_database import db
+from core.db.session_factory import get_session_maker
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from libs.credential_cipher import BoundCredentialCipher, CredentialKeyUnavailableError
@@ -96,9 +96,7 @@ def build_deployment_credential_service(
         )
     else:
         raise CredentialKeyUnavailableError("Deployment credential backend is unavailable")
-    return DeploymentCredentialService(
-        session_maker or sessionmaker(bind=db.engine, expire_on_commit=False), backend, _initialization_lock
-    )
+    return DeploymentCredentialService(session_maker or get_session_maker(), backend, _initialization_lock)
 
 
 def build_deployment_credential_cipher(

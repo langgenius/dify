@@ -281,6 +281,21 @@ class TestWorkflowRunRestoreInit:
 
 
 # ---------------------------------------------------------------------------
+# Test _get_session_maker Method
+# ---------------------------------------------------------------------------
+
+
+class TestGetSessionMaker:
+    """Tests for WorkflowRunRestore._get_session_maker method."""
+
+    def test_defaults_to_shared_session_factory(self, sqlite_session_factory: sessionmaker[Session]) -> None:
+        """Without an injected maker the service should use the shared session factory."""
+        restore = WorkflowRunRestore()
+
+        assert restore._get_session_maker() is sqlite_session_factory
+
+
+# ---------------------------------------------------------------------------
 # Test _get_workflow_run_repo Method
 # ---------------------------------------------------------------------------
 

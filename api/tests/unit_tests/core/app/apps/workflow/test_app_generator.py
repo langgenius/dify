@@ -1164,6 +1164,9 @@ class _DebugRun:
         assert self.executed_entity.extras["trace_session_id"] == trace_session_id
         assert len(self.repository_session_makers) == 2
         assert all(factory.kw["bind"] is session.get_bind() for factory in self.repository_session_makers)
+        assert all(
+            factory.kw["expire_on_commit"] == session.expire_on_commit for factory in self.repository_session_makers
+        )
         assert len(self.draft_sessions) == 1
         assert self.draft_sessions[0] is session
 
@@ -1578,7 +1581,11 @@ class TestAppGeneratorExtraCases:
                 )
 
         @pytest.fixture
-        def debug_run(self, monkeypatch: pytest.MonkeyPatch, sqlite_generator_session: Session) -> _DebugRun:
+        def debug_run(
+            self,
+            monkeypatch: pytest.MonkeyPatch,
+            sqlite_generator_session: Session,
+        ) -> _DebugRun:
             """Stop a single-step run at the execution boundary and record the sessions it hands out."""
             generator = WorkflowAppGenerator(
                 execution_driver=WorkflowRunAgg.run, knowledge_retrieval=make_knowledge_retriever()
@@ -1629,6 +1636,7 @@ class TestAppGeneratorExtraCases:
             monkeypatch.setattr(generator, "_generate", execute)
             return run
 
+        @pytest.mark.usefixtures("unbound_session_factory")
         def test_single_iteration_generate_includes_trace_session_id_in_extras(
             self, debug_run: _DebugRun, sqlite_session: Session
         ) -> None:
@@ -1645,6 +1653,7 @@ class TestAppGeneratorExtraCases:
 
             debug_run.assert_trace_session_and_database_sessions("session-1", sqlite_session)
 
+        @pytest.mark.usefixtures("unbound_session_factory")
         def test_single_loop_generate_includes_trace_session_id_in_extras(
             self, debug_run: _DebugRun, sqlite_session: Session
         ) -> None:

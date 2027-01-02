@@ -1,6 +1,5 @@
 import type { JSX } from 'react'
 import { skipToken, useQuery } from '@tanstack/react-query'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SearchInput } from '@/app/components/base/search-input'
 import { consoleQuery } from '@/service/console'
@@ -38,4 +37,4 @@ const Filter = ({ appId, queryParams, setQueryParams, children }: IFilterProps) 
     </div>
   )
 }
-export default memo(Filter)
+export default Filter

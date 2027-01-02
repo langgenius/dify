@@ -13,7 +13,7 @@ import {
   parseDatasetsRouteQuery,
 } from '@/app/components/datasets/list/queries'
 import { learnDifyQueryOptions } from '@/app/components/explore/learn-dify/queries'
-import { isLearnDifyHidden } from '@/app/components/explore/learn-dify/storage'
+import { learnDifyHiddenStorage } from '@/app/components/explore/learn-dify/storage'
 import {
   parsePublishedAppsUrlQuery,
   publishedAppsInfiniteOptions,
@@ -109,7 +109,7 @@ const FEATURE_QUERIES: FeatureQueries = {
 /** Like `FEATURE_QUERIES`, for a section that keeps its own place, so the page does not wait for it. */
 const SECTION_QUERIES: FeatureQueries = {
   '/': ({ enable_learn_app }, { locale }) =>
-    enable_learn_app && !isLearnDifyHidden() ? [learnDifyQueryOptions(locale)] : [],
+    enable_learn_app && !learnDifyHiddenStorage.get() ? [learnDifyQueryOptions(locale)] : [],
 }
 
 const pageRoutes = Object.keys(PAGE_QUERIES).map((path) => ({ path: path as PageDataRoute }))
@@ -139,8 +139,7 @@ export function getLinkQueries(
 
 /**
  * Requests the queries of a page that is being opened, and settles when they do, except for those of
- * `SECTION_QUERIES`. The page's components join these requests and show the errors, so failures stay
- * silent here.
+ * `SECTION_QUERIES`. The page's components join these requests and show the errors.
  */
 export async function requestPageQueries(
   queryClient: QueryClient,
@@ -148,11 +147,7 @@ export async function requestPageQueries(
   context: PageContext,
 ) {
   const request = (queries: PrefetchQuery[]) =>
-    Promise.all(
-      queries.map((query) =>
-        prefetchQuery(queryClient, query, { meta: { ...query.meta, errorToast: false } }),
-      ),
-    )
+    Promise.all(queries.map((query) => prefetchQuery(queryClient, query)))
   const requestFeatureQueries = async () => {
     const getFeatureQueries = FEATURE_QUERIES[route]
     const getSectionQueries = SECTION_QUERIES[route]

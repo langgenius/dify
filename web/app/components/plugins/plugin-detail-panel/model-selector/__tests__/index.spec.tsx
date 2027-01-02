@@ -15,10 +15,8 @@ import {
   createModelCreditsFixture,
   createProviderSummaryFixture,
 } from '@/test/console/model-provider'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderConsole,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderConsole } from '@/test/console/render'
 import { createNuqsTestRenderer } from '@/test/nuqs-testing'
 import ModelParameterModal from '../index'
 

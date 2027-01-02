@@ -39,16 +39,20 @@ const ContextBlockComponent = ({
   canNotAddContext,
 }: ContextBlockComponentProps) => {
   const { t } = useTranslation(['common'])
-  const [ref, isSelected] = useSelectOrDelete(nodeKey, DELETE_CONTEXT_BLOCK_COMMAND, {
-    notifyOnRangeDelete: true,
-  })
+  const [ref, isSelected] = useSelectOrDelete<HTMLSpanElement>(
+    nodeKey,
+    DELETE_CONTEXT_BLOCK_COMMAND,
+    {
+      notifyOnRangeDelete: true,
+    },
+  )
   const [triggerRef, open, setOpen] = useTrigger<HTMLButtonElement>()
   const { eventEmitter } = useEventEmitterContextContext()
   const [localDatasets, setLocalDatasets] = useState<Dataset[]>(datasets)
 
   return (
-    <div
-      className={`group inline-flex h-6 items-center rounded-[5px] border border-transparent bg-util-colors-purple-purple-50 ps-1 pe-0.5 text-util-colors-purple-purple-700 hover:bg-util-colors-purple-purple-100 ${open ? 'bg-util-colors-purple-purple-100' : ''} ${isSelected && 'border-util-colors-purple-purple-400!'} `}
+    <span
+      className={`group inline-flex h-5 items-center rounded-[5px] border border-transparent bg-util-colors-purple-purple-50 ps-1 pe-0.5 text-util-colors-purple-purple-700 hover:bg-util-colors-purple-purple-100 ${open ? 'bg-util-colors-purple-purple-100' : ''} ${isSelected && 'border-util-colors-purple-purple-400!'} `}
       ref={ref}
     >
       {eventEmitter && <DatasetUpdates eventEmitter={eventEmitter} onUpdate={setLocalDatasets} />}
@@ -56,9 +60,9 @@ const ContextBlockComponent = ({
         className="me-1 i-custom-vender-solid-files-file-05 h-3.5 w-3.5"
         data-testid="file-icon"
       />
-      <div className="me-1 text-xs font-medium">
+      <span className="me-1 text-xs font-medium">
         {t(($) => $['promptEditor.context.item.title'], { ns: 'common' })}
-      </div>
+      </span>
       {!canNotAddContext && (
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger
@@ -66,7 +70,7 @@ const ContextBlockComponent = ({
               <button
                 type="button"
                 aria-label={t(($) => $['promptEditor.context.item.title'], { ns: 'common' })}
-                className={`flex h-4.5 w-4.5 items-center justify-center rounded border-none p-0 text-[11px] font-semibold ${open ? 'bg-[#6938EF] text-text-primary-on-surface' : 'bg-background-default-lighter group-hover:bg-components-panel-bg group-hover:shadow-xs'} `}
+                className={`flex size-4 items-center justify-center rounded border-none p-0 text-[11px] font-semibold ${open ? 'bg-[#6938EF] text-text-primary-on-surface' : 'bg-background-default-lighter group-hover:bg-components-panel-bg group-hover:shadow-xs'} `}
                 ref={triggerRef}
                 onClick={(e) => e.preventDefault()}
               >
@@ -123,7 +127,7 @@ const ContextBlockComponent = ({
           </PopoverContent>
         </Popover>
       )}
-    </div>
+    </span>
   )
 }
 

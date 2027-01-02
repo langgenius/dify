@@ -6,7 +6,7 @@ import { Button } from '@langgenius/dify-ui/button'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { createMenuHandle } from '@langgenius/dify-ui/menu'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PermissionLevel } from '@/models/permission'
 import { ApiKeyDialogContent } from '../authorize/api-key-dialog'
@@ -241,4 +241,4 @@ const ConnectionSelector = ({ dataSource }: { dataSource: ConnectionSelectorData
   )
 }
 
-export default memo(ConnectionSelector)
+export default ConnectionSelector

@@ -1,6 +1,5 @@
 import type { StartNodeType } from './types'
 import type { InputVar, NodePanelProps } from '@/app/components/workflow/types'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ConfigVarModal from '@/app/components/app/configuration/config-var/config-modal'
 import Field from '@/app/components/workflow/nodes/_base/components/field'
@@ -112,4 +111,4 @@ const Panel = ({ id, data }: NodePanelProps<StartNodeType>) => {
   )
 }
 
-export default memo(Panel)
+export default Panel

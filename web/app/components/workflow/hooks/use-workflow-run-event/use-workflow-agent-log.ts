@@ -5,6 +5,7 @@ import { zConsoleCallLogDetail } from '@dify/contracts/api/console/apps/zod.gen'
 import { produce } from 'immer'
 import { useCallback } from 'react'
 import { z } from 'zod'
+import { isActiveCall } from '@/app/components/base/chat/call-status'
 import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
 import { isPendingCall } from '../preview-call-status'
 
@@ -48,12 +49,7 @@ const agentLogItemFromStream = (data: AgentLogStreamData): AgentLogItem => ({
 
 export function needsCallConfirmation(call: ConsoleCallLogDetail) {
   const status = call.status_details.lifecycle_status
-  return (
-    status === 'queued' ||
-    status === 'dispatching' ||
-    status === 'running' ||
-    status === 'stop_unconfirmed'
-  )
+  return isActiveCall(status) || status === 'stop_unconfirmed'
 }
 
 function recordSubagentCall(trace: NodeTracing, snapshot: ConsoleCallLogDetail) {

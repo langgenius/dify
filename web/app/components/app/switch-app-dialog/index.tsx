@@ -34,12 +34,7 @@ import { Input } from '@langgenius/dify-ui/input'
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconPicker,
-  IconPickerContent,
-  IconPickerIcon,
-  IconPickerTrigger,
-} from '@/app/components/base/icon-picker'
+import { IconPicker, IconPickerContent, IconPickerTrigger } from '@/app/components/base/icon-picker'
 import AppsFull from '@/app/components/billing/apps-full-in-dialog'
 import { getCountQuota, isQuotaReached } from '@/app/components/billing/quota'
 import { consoleQuery } from '@/service/console'
@@ -154,12 +149,10 @@ function SwitchAppSession({
             </FieldsetLegend>
             <IconPicker value={appIcon} onValueChange={setAppIcon}>
               <IconPickerTrigger
+                size="xl"
                 disabled={isPending}
                 aria-label={t(($) => $['iconPicker.title'], { ns: 'app' })}
-                className="shrink-0 rounded-[10px]"
-              >
-                <IconPickerIcon size="large" />
-              </IconPickerTrigger>
+              />
               <IconPickerContent />
             </IconPicker>
             <Field

@@ -16,7 +16,7 @@ import {
 } from '@langgenius/dify-ui/password-field'
 import { useMutation } from '@tanstack/react-query'
 import Cookies from 'js-cookie'
-import { useCallback, useRef } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useLocale } from '#i18n'
@@ -62,46 +62,40 @@ export function Component() {
   const pageTitle = t(($) => $.changePassword, { ns: 'login' })
   useDocumentTitle(pageTitle)
 
-  const handleSubmit = useCallback(
-    async (formValues: PasswordFormValues) => {
-      if (isPending) return
-      try {
-        const res = await register({
-          body: {
-            token,
-            new_password: formValues.password,
-            password_confirm: formValues.confirmPassword,
-            language: locale,
-            timezone: getBrowserTimezone(),
-          },
+  const handleSubmit = async (formValues: PasswordFormValues) => {
+    if (isPending) return
+    try {
+      const res = await register({
+        body: {
+          token,
+          new_password: formValues.password,
+          password_confirm: formValues.confirmPassword,
+          language: locale,
+          timezone: getBrowserTimezone(),
+        },
+      })
+      const { result } = res
+      if (result === 'success') {
+        const utmInfo = parseUtmInfo()
+        rememberCreateAppExternalAttribution({ utmInfo })
+        // Defer the Amplitude event until the user ID is attached. The app context
+        // external sync replays it after setUserId runs once the redirect lands on /apps.
+        // Firing it here would record it under an anonymous Amplitude profile.
+        rememberRegistrationSuccess({ method: 'email', utmInfo })
+
+        sendGAEvent(utmInfo ? 'user_registration_success_with_utm' : 'user_registration_success', {
+          method: 'email',
+          ...utmInfo,
+          entry_mode: 'console',
         })
-        const { result } = res
-        if (result === 'success') {
-          const utmInfo = parseUtmInfo()
-          rememberCreateAppExternalAttribution({ utmInfo })
-          // Defer the Amplitude event until the user ID is attached. The app context
-          // external sync replays it after setUserId runs once the redirect lands on /apps.
-          // Firing it here would record it under an anonymous Amplitude profile.
-          rememberRegistrationSuccess({ method: 'email', utmInfo })
+        Cookies.remove('utm_info') // Clean up: remove utm_info cookie
 
-          sendGAEvent(
-            utmInfo ? 'user_registration_success_with_utm' : 'user_registration_success',
-            {
-              method: 'email',
-              ...utmInfo,
-              entry_mode: 'console',
-            },
-          )
-          Cookies.remove('utm_info') // Clean up: remove utm_info cookie
-
-          replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
-        }
-      } catch (error) {
-        console.error(error)
+        replaceLoginRedirect(resolvePostLoginRedirect(searchParams), navigate, basePath)
       }
-    },
-    [token, register, locale, navigate, searchParams, isPending],
-  )
+    } catch (error) {
+      console.error(error)
+    }
+  }
 
   return (
     <div className="flex flex-col">

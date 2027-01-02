@@ -1,22 +1,58 @@
 import type { consoleRouterContract } from '@dify/contracts/console'
+import type { marketplaceRouterContract } from '@dify/contracts/marketplace'
 import type {
   AnyContractProcedure,
   AnyContractRouter,
   InferSchemaInput,
   InferSchemaOutput,
 } from '@orpc/contract'
+import type { OpenAPIHandler } from '@orpc/openapi/fetch'
 import type { Mock } from 'vite-plus/test'
-import { contractLoaders } from '@dify/contracts/api/console/orpc.gen'
-import { marketplaceRouterContract } from '@dify/contracts/marketplace'
-import { ContractProcedure, ValidationError } from '@orpc/contract'
-import { SmartCoercionPlugin } from '@orpc/json-schema'
-import { OpenAPIHandler } from '@orpc/openapi/fetch'
-import { implement, ORPCError } from '@orpc/server'
-import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4'
+import { ORPCError } from '@orpc/client'
 import { beforeEach, onTestFinished, vi } from 'vite-plus/test'
 import { API_PREFIX, PUBLIC_API_PREFIX } from '@/config'
 import { MARKETPLACE_API_PREFIX } from '@/features/marketplace/api'
 import { repeatedQueryArrayRules } from '@/service/console/openapi-url'
+
+type ContractRuntime = {
+  ContractProcedure: typeof import('@orpc/contract').ContractProcedure
+  ValidationError: typeof import('@orpc/contract').ValidationError
+  SmartCoercionPlugin: typeof import('@orpc/json-schema').SmartCoercionPlugin
+  OpenAPIHandler: typeof OpenAPIHandler
+  implement: typeof import('@orpc/server').implement
+  ZodToJsonSchemaConverter: typeof import('@orpc/zod/zod4').ZodToJsonSchemaConverter
+}
+
+let contractRuntimePromise: Promise<ContractRuntime> | undefined
+
+/** Loads the oRPC server/schema runtime only when a test actually uses contract handlers. */
+function loadContractRuntime(): Promise<ContractRuntime> {
+  return (contractRuntimePromise ??= Promise.all([
+    import('@orpc/contract'),
+    import('@orpc/json-schema'),
+    import('@orpc/openapi/fetch'),
+    import('@orpc/server'),
+    import('@orpc/zod/zod4'),
+  ]).then(([contract, jsonSchema, openapiFetch, server, zod4]) => ({
+    ContractProcedure: contract.ContractProcedure,
+    ValidationError: contract.ValidationError,
+    SmartCoercionPlugin: jsonSchema.SmartCoercionPlugin,
+    OpenAPIHandler: openapiFetch.OpenAPIHandler,
+    implement: server.implement,
+    ZodToJsonSchemaConverter: zod4.ZodToJsonSchemaConverter,
+  })))
+}
+
+let consoleContractLoadersPromise:
+  | Promise<Partial<Record<string, () => Promise<AnyContractRouter>>>>
+  | undefined
+
+function loadConsoleContractLoaders() {
+  return (consoleContractLoadersPromise ??= import('@dify/contracts/api/console/orpc.gen').then(
+    ({ contractLoaders }) =>
+      contractLoaders as Partial<Record<string, () => Promise<AnyContractRouter>>>,
+  ))
+}
 
 /** Loads only the segments a test handles; the whole contract would slow every browser spec. */
 async function loadConsoleContractForSegment(segment: string): Promise<AnyContractRouter> {
@@ -24,11 +60,19 @@ async function loadConsoleContractForSegment(segment: string): Promise<AnyContra
     const { consoleRouterContract: contract } = await import('@dify/contracts/console')
     return { enterprise: contract.enterprise }
   }
-  const load = (contractLoaders as Partial<Record<string, () => Promise<AnyContractRouter>>>)[
-    segment
-  ]
+  const loaders = await loadConsoleContractLoaders()
+  const load = loaders[segment]
   if (!load) throw new Error(`Console contract segment "${segment}" is not configured.`)
   return load()
+}
+
+let marketplaceContractPromise: Promise<Record<string, unknown>> | undefined
+
+/** Loads the marketplace contract only when a test registers `marketplace` handlers. */
+function loadMarketplaceContract(): Promise<Record<string, unknown>> {
+  return (marketplaceContractPromise ??= import('@dify/contracts/marketplace').then(
+    ({ marketplaceRouterContract: contract }) => contract as Record<string, unknown>,
+  ))
 }
 
 type HandlerResult<T> = T | Promise<T>
@@ -281,12 +325,15 @@ function splitCustomMethods(path: string) {
     .join('/')
 }
 
-function withSplitCustomMethods(procedure: AnyContractProcedure): AnyContractProcedure {
+function withSplitCustomMethods(
+  procedure: AnyContractProcedure,
+  ContractProcedureClass: ContractRuntime['ContractProcedure'],
+): AnyContractProcedure {
   const def = procedure['~orpc']
   const path = def.route.path
   if (!path || !path.split('/').some((segment) => customMethodSegment.test(segment)))
     return procedure
-  return new ContractProcedure({
+  return new ContractProcedureClass({
     ...def,
     route: { ...def.route, path: splitCustomMethods(path) as `/${string}` },
   })
@@ -309,6 +356,7 @@ function sentParts(input: unknown) {
 function implementLeaves(
   contracts: Record<string, unknown>,
   leaves: Array<[string[], AnyHandler]>,
+  runtime: ContractRuntime,
 ) {
   const router: Record<string, unknown> = {}
   for (const [path, handler] of leaves) {
@@ -324,25 +372,39 @@ function implementLeaves(
     // Without an input schema oRPC passes the raw decoded request (transport headers, empty
     // parts); record only what the client actually sent so spies can be asserted exactly.
     const hasInput = Boolean((procedure as AnyContractProcedure)['~orpc'].inputSchema)
-    node[path.at(-1)!] = implement(
-      withSplitCustomMethods(procedure as AnyContractProcedure),
-    ).handler(({ input, context }: { input: unknown; context: unknown }) => {
-      const result = handler(hasInput ? input : sentParts(input))
-      noteHeld((context as RequestContext).flight, result)
-      return result
-    })
+    node[path.at(-1)!] = runtime
+      .implement(
+        withSplitCustomMethods(procedure as AnyContractProcedure, runtime.ContractProcedure),
+      )
+      .handler(({ input, context }: { input: unknown; context: unknown }) => {
+        const result = handler(hasInput ? input : sentParts(input))
+        noteHeld((context as RequestContext).flight, result)
+        return result
+      })
   }
   return router
 }
 
-async function buildConsoleRouter(leaves: Array<[string[], AnyHandler]>) {
+async function buildConsoleHandler(
+  leaves: Array<[string[], AnyHandler]>,
+  report: (problem: string) => void,
+) {
   const segments = [...new Set(leaves.map(([path]) => path[0]!))]
   // Load segments exactly as the app's client does, including the merged enterprise contract.
-  const contracts = Object.assign(
-    {},
-    ...(await Promise.all(segments.map((segment) => loadConsoleContractForSegment(segment)))),
-  ) as Record<string, unknown>
-  return implementLeaves(contracts, leaves)
+  const [runtime, loadedSegments] = await Promise.all([
+    loadContractRuntime(),
+    Promise.all(segments.map((segment) => loadConsoleContractForSegment(segment))),
+  ])
+  const contracts = Object.assign({}, ...loadedSegments) as Record<string, unknown>
+  return createContractHandler(implementLeaves(contracts, leaves, runtime), report, runtime)
+}
+
+async function buildMarketplaceHandler(
+  leaves: Array<[string[], AnyHandler]>,
+  report: (problem: string) => void,
+) {
+  const [runtime, contract] = await Promise.all([loadContractRuntime(), loadMarketplaceContract()])
+  return createContractHandler(implementLeaves(contract, leaves, runtime), report, runtime)
 }
 
 // Flask's `request.is_json`: the API reads a body as JSON only under these media types, and
@@ -428,10 +490,18 @@ function acceptsFormBody(procedure: unknown) {
   return hasFileField(shape?.body)
 }
 
-function createContractHandler(router: Record<string, unknown>, report: (problem: string) => void) {
-  return new OpenAPIHandler(router as never, {
+function createContractHandler(
+  router: Record<string, unknown>,
+  report: (problem: string) => void,
+  runtime: ContractRuntime,
+) {
+  return new runtime.OpenAPIHandler(router as never, {
     // Query strings and path params arrive as text; the Python API coerces them by schema.
-    plugins: [new SmartCoercionPlugin({ schemaConverters: [new ZodToJsonSchemaConverter()] })],
+    plugins: [
+      new runtime.SmartCoercionPlugin({
+        schemaConverters: [new runtime.ZodToJsonSchemaConverter()],
+      }),
+    ],
     clientInterceptors: [
       async ({ next, input, procedure, context, ...options }) => {
         const requestContext = context as RequestContext
@@ -495,7 +565,7 @@ function createContractHandler(router: Record<string, unknown>, report: (problem
             throw error
           }
           if (!(error instanceof ORPCError)) throw error
-          if (error.cause instanceof ValidationError) {
+          if (error.cause instanceof runtime.ValidationError) {
             report(
               `${request.method} ${request.url.pathname}: ${error.message} ${JSON.stringify(error.cause.issues)}`,
             )
@@ -880,7 +950,7 @@ export function installFakeApi<const T extends FakeApi>(api: T): FakeApiHandle<T
         return [path, (input) => spies.get(key)!(input)]
       })
   let consoleHandler: Promise<OpenAPIHandler<Record<never, never>>> | undefined
-  let marketplaceHandler: OpenAPIHandler<Record<never, never>> | undefined
+  let marketplaceHandler: Promise<OpenAPIHandler<Record<never, never>>> | undefined
   const addHandlers = (contract: 'console' | 'marketplace', tree: unknown) => {
     for (const [path, handler] of collectLeaves((tree ?? {}) as HandlerTree)) {
       const key = `${contract}:${path.join('.')}`
@@ -900,14 +970,9 @@ export function installFakeApi<const T extends FakeApi>(api: T): FakeApiHandle<T
   addHandlers('console', api.console)
   addHandlers('marketplace', api.marketplace)
   const getConsoleHandler = () =>
-    (consoleHandler ??= buildConsoleRouter(leavesOf('console')).then((router) =>
-      createContractHandler(router, report),
-    ))
+    (consoleHandler ??= buildConsoleHandler(leavesOf('console'), report))
   const getMarketplaceHandler = () =>
-    (marketplaceHandler ??= createContractHandler(
-      implementLeaves(marketplaceRouterContract, leavesOf('marketplace')),
-      report,
-    ))
+    (marketplaceHandler ??= buildMarketplaceHandler(leavesOf('marketplace'), report))
 
   type SpiedRoute = FakeRoute & { spy: Mock<FakeRoute['handler']> }
   let routes: SpiedRoute[] = []
@@ -968,13 +1033,12 @@ export function installFakeApi<const T extends FakeApi>(api: T): FakeApiHandle<T
         contentType: request.headers.get('content-type') ?? undefined,
         flight,
       }
-      const { matched, response } = await getMarketplaceHandler().handle(
-        splitRequestCustomMethods(request.clone()),
-        {
-          prefix: prefixPath('marketplace'),
-          context,
-        },
-      )
+      const { matched, response } = await (
+        await getMarketplaceHandler()
+      ).handle(splitRequestCustomMethods(request.clone()), {
+        prefix: prefixPath('marketplace'),
+        context,
+      })
       if (context.networkFailed) throw networkError()
       if (matched) return response
     }

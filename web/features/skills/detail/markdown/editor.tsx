@@ -13,6 +13,7 @@ import type {
 import type { MarkdownProps } from '@/app/components/base/markdown'
 import { cn } from '@langgenius/dify-ui/cn'
 import { SegmentedControl, SegmentedControlItem } from '@langgenius/dify-ui/segmented-control'
+import { useMergedRefs } from '@langgenius/dify-ui/use-merged-refs'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { visit } from 'unist-util-visit'
@@ -783,6 +784,9 @@ export function MarkdownLiveBodyEditor({
     sourceOffset: number
   } | null>(null)
   const previewRef = useRef<HTMLDivElement>(null)
+  // The editor element mounts empty each time it replaces the preview.
+  const [editorElement, setEditorElement] = useState<HTMLDivElement | null>(null)
+  const mergedEditorRef = useMergedRefs(editorRef, setEditorElement)
   const [focused, setFocused] = useState(false)
   const [selectionLineBlank, setSelectionLineBlank] = useState<boolean>()
   const [placeholderPosition, setPlaceholderPosition] = useState<{
@@ -898,16 +902,16 @@ export function MarkdownLiveBodyEditor({
   }, [body, focused])
 
   useLayoutEffect(() => {
-    const root = editorRef.current
-    if (!root) return
+    if (!editorElement) return
     const revisionChanged = renderedContentRevisionRef.current !== contentRevision
-    if (renderedBodyRef.current === body && root.childNodes.length > 0 && !revisionChanged) return
-    if (root.ownerDocument.activeElement === root && !revisionChanged) return
+    if (renderedBodyRef.current === body && editorElement.childNodes.length > 0 && !revisionChanged)
+      return
+    if (editorElement.ownerDocument.activeElement === editorElement && !revisionChanged) return
 
-    renderMarkdownLiveEditorContent(root, body)
+    renderMarkdownLiveEditorContent(editorElement, body)
     renderedBodyRef.current = body
     renderedContentRevisionRef.current = contentRevision
-  }, [body, contentRevision, editorRef, focused])
+  }, [body, contentRevision, editorElement])
 
   useLayoutEffect(() => {
     if (!focused) return
@@ -986,7 +990,7 @@ export function MarkdownLiveBodyEditor({
       )}
       {!showRenderedPreview && (
         <div
-          ref={editorRef}
+          ref={mergedEditorRef}
           contentEditable
           role="textbox"
           aria-label={placeholder}

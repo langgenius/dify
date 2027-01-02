@@ -154,7 +154,11 @@ def test_last_used_records_bearer_authentication_not_creation(client: FlaskClien
     assert client.get("/openapi/v1/workspaces", headers=headers).status_code == 200
     used = client.get(BASE).get_json()["data"][0]["last_used_at"]
     assert used.endswith("Z")
-    assert datetime.fromisoformat(used) >= datetime.fromisoformat(created["created_at"])
+    used_at = datetime.fromisoformat(used)
+    created_at = datetime.fromisoformat(created["created_at"])
+    assert used_at.tzinfo is not None
+    assert created_at.tzinfo is not None
+    assert used_at >= created_at
     assert (
         client.get(
             "/openapi/v1/workspaces", headers={**headers, "Authorization": f"Bearer {secret}invalid"}
@@ -287,9 +291,11 @@ def test_create_pat_with_365_day_expiration(client: FlaskClient) -> None:
     response = client.post(BASE, json={"name": "year-long", "expiration": "365_days"})
     assert response.status_code == 201, response.get_json()
     created = response.get_json()
-    assert datetime.fromisoformat(created["expires_at"]) - datetime.fromisoformat(created["created_at"]) == timedelta(
-        days=365
-    )
+    expires_at = datetime.fromisoformat(created["expires_at"])
+    created_at = datetime.fromisoformat(created["created_at"])
+    assert expires_at.tzinfo is not None
+    assert created_at.tzinfo is not None
+    assert expires_at - created_at == timedelta(days=365)
 
 
 def test_retrying_create_with_the_same_key_returns_the_original_pat(client: FlaskClient) -> None:

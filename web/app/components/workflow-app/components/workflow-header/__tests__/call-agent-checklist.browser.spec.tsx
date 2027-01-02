@@ -15,9 +15,9 @@ import { renderWorkflowBrowserComponent } from '@/app/components/workflow/__test
 import { CUSTOM_NODE } from '@/app/components/workflow/constants'
 import DatasetsDetailProvider from '@/app/components/workflow/datasets-detail-store/provider'
 import { BlockEnum } from '@/app/components/workflow/types'
+import { AppToaster } from '@/app/notifications/app-toaster'
 import { EventEmitterContextProvider } from '@/context/event-emitter-provider'
 import { consoleQuery } from '@/service/console'
-import { appWorkflowQueryOptions } from '@/service/workflow-queries'
 import { createFeaturesFixture } from '@/test/console/features-fixture'
 import { TEST_AGENT_ID, TEST_APP_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
@@ -27,9 +27,10 @@ import { createWorkflowResponseFixture } from '@/test/fixtures/workflow-response
 import { createTestNavigation } from '@/test/navigation'
 import WorkflowHeader from '../index'
 
+const features = createFeaturesFixture({ evaluation_enabled: true })
 const fake = setupFakeApi({
   console: {
-    features: { get: () => createFeaturesFixture() },
+    features: { get: () => features },
     apps: {
       byAppId: {
         workflows: {
@@ -72,25 +73,30 @@ function RefreshDraft() {
   )
 }
 
-async function renderChecklist(withCanvas = false) {
+async function renderChecklist({ withCanvas = false, published = true } = {}) {
   await page.viewport(1100, 800)
   const { NavigationProvider } = createTestNavigation({ url: `/app/${TEST_APP_ID}/workflow` })
   const { nodes, edges } = createGraph()
   const onSelectionChange = vi.fn()
   const { queryClient } = createConsoleQueryWrapper({
     appDslVersion: '0.6.0',
-    features: createFeaturesFixture(),
+    features,
     workspacePermissionKeys: [],
   })
   queryClient.setQueryData(consoleQuery.workspaces.current.agentProviders.get.queryKey(), [])
+  // PublishedWorkflowApi returns null before the first publish, omitted from the generated response.
   queryClient.setQueryData(
-    appWorkflowQueryOptions(TEST_APP_ID).queryKey,
-    createWorkflowResponseFixture(),
+    consoleQuery.apps.byAppId.workflows.publish.get.key({
+      type: 'query',
+      input: { params: { app_id: TEST_APP_ID } },
+    }),
+    published ? createWorkflowResponseFixture() : null,
   )
   const screen = await renderWorkflowBrowserComponent(
     <NavigationProvider>
       <NuqsTestingAdapter>
         <EventEmitterContextProvider>
+          <AppToaster />
           <TooltipProvider>
             <DatasetsDetailProvider nodes={nodes}>
               <FeaturesProvider>
@@ -275,6 +281,51 @@ it.each([
   },
 )
 
+async function rejectEvaluationPublish(error: ReturnType<typeof apiError>) {
+  const post = () => {
+    throw error
+  }
+  fake.use({ console: { apps: { byAppId: { workflows: { publish: { evaluation: { post } } } } } } })
+  const { publish, checklist, screen } = await renderChecklist({ published: false })
+  await publish.click()
+  await screen
+    .getByRole('button', { name: 'workflow.common.publishAsEvaluationWorkflow', exact: true })
+    .click()
+  const toast = page.getByRole('region', { name: 'common.toast.notifications' }).getByRole('dialog')
+  return { checklist, toast }
+}
+
+it('shows the rejection message when evaluation publication fails outside the checklist', async () => {
+  const message = 'You cannot publish this evaluation workflow.'
+  const { checklist, toast } = await rejectEvaluationPublish(
+    apiError({ status: 403, code: 'forbidden', message }),
+  )
+  await expect.element(toast).toBeVisible()
+  await expect.element(toast).toMatchTextContent(message)
+  await expect.element(checklist).not.toBeInTheDocument()
+})
+
+it('opens the checklist without a duplicate error toast when a called agent becomes unavailable during evaluation publication', async () => {
+  const { checklist, toast } = await rejectEvaluationPublish(
+    apiError({
+      status: 400,
+      code: 'bad_request',
+      message: 'Publication rejected',
+      details: {
+        details: {
+          reason: 'invalid_call_agent_references',
+          status: 'invalid',
+          findings: [finding('disabled', 'Evaluation reviewer')],
+        },
+      },
+    }),
+  )
+  await expect
+    .element(checklist.getByText('Evaluation reviewer · agentRoster.external.filters.disabled'))
+    .toBeVisible()
+  await expect.element(toast).not.toBeInTheDocument()
+})
+
 it('rechecks the synced draft and stops before publication if it has changed', async () => {
   const { publish, update, checklist } = await renderChecklist()
   await publish.click()
@@ -325,7 +376,7 @@ it('clears the injected checklist and publication blocker when the saved draft r
       },
     },
   })
-  const { screen, publish, update, checklist } = await renderChecklist(true)
+  const { screen, publish, update, checklist } = await renderChecklist({ withCanvas: true })
   await expect.element(screen.getByText('Original')).toBeVisible()
   await publish.click()
   await expect.element(update).toBeDisabled()

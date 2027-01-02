@@ -22,7 +22,6 @@ import { produce, setAutoFreeze } from 'immer'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import PromptValuePanel from '@/app/components/app/configuration/prompt-value-panel'
-import { toast } from '@/app/components/app/configuration/toast'
 import TextGeneration from '@/app/components/app/text-generate/item'
 import AgentLogModal from '@/app/components/base/agent-log-modal'
 import { useFeatures, useFeaturesStore } from '@/app/components/base/features/hooks'
@@ -32,6 +31,7 @@ import {
   ModelTypeEnum,
 } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import { useDefaultModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import { toast } from '@/app/notifications'
 import { DEFAULT_CHAT_PROMPT_CONFIG, DEFAULT_COMPLETION_PROMPT_CONFIG } from '@/config'
 import { useDebugConfigurationContext } from '@/context/debug-configuration'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
@@ -310,7 +310,6 @@ const Debug = ({
       onError() {
         setIsResponding(false)
       },
-      onNotifyError: (message) => toast.error(message),
     })
   }
 
@@ -346,27 +345,24 @@ const Debug = ({
   )
   const hasActiveProvider =
     isPreview || !!textGenerationModelList?.some((provider) => provider.status === 'active')
-  const handleChangeToSingleModel = useCallback(
-    (item: ModelAndParameter) => {
-      const currentProvider = textGenerationModelList?.find(
-        (modelItem) => modelItem.provider === item.provider,
-      )
-      const currentModel = currentProvider?.models.find((model) => model.model === item.model)
+  const handleChangeToSingleModel = (item: ModelAndParameter) => {
+    const currentProvider = textGenerationModelList?.find(
+      (modelItem) => modelItem.provider === item.provider,
+    )
+    const currentModel = currentProvider?.models.find((model) => model.model === item.model)
 
-      modelParameterParams.setModel({
-        modelId: item.model,
-        provider: item.provider,
-        mode:
-          typeof currentModel?.model_properties.mode === 'string'
-            ? currentModel.model_properties.mode
-            : undefined,
-        features: currentModel?.features ?? undefined,
-      })
-      modelParameterParams.onCompletionParamsChange(item.parameters)
-      onMultipleModelConfigsChange(false, [])
-    },
-    [modelParameterParams, onMultipleModelConfigsChange, textGenerationModelList],
-  )
+    modelParameterParams.setModel({
+      modelId: item.model,
+      provider: item.provider,
+      mode:
+        typeof currentModel?.model_properties.mode === 'string'
+          ? currentModel.model_properties.mode
+          : undefined,
+      features: currentModel?.features ?? undefined,
+    })
+    modelParameterParams.onCompletionParamsChange(item.parameters)
+    onMultipleModelConfigsChange(false, [])
+  }
 
   const handleVisionConfigInMultipleModel = useCallback(() => {
     if (debugWithMultipleModel && mode) {
@@ -394,24 +390,19 @@ const Debug = ({
 
   useEffect(() => {
     handleVisionConfigInMultipleModel()
-  }, [multipleModelConfigs, mode, handleVisionConfigInMultipleModel])
+  }, [handleVisionConfigInMultipleModel])
 
   const [selectedLogItem, setSelectedLogItem] = useState<IChatItem>()
   const [logModalWidth, setLogModalWidth] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
   const singleChatContainerRef = useRef<HTMLDivElement>(null)
 
-  const handleOpenLog = useCallback(
-    (item: IChatItem) => {
-      const container =
-        debugWithMultipleModel || mode === 'completion'
-          ? ref.current
-          : singleChatContainerRef.current
-      if (container) setLogModalWidth(document.body.clientWidth - (container.clientWidth + 16) - 8)
-      setSelectedLogItem(item)
-    },
-    [debugWithMultipleModel, mode],
-  )
+  const handleOpenLog = (item: IChatItem) => {
+    const container =
+      debugWithMultipleModel || mode === 'completion' ? ref.current : singleChatContainerRef.current
+    if (container) setLogModalWidth(document.body.clientWidth - (container.clientWidth + 16) - 8)
+    setSelectedLogItem(item)
+  }
 
   useEffect(() => {
     if (!selectedLogItem) return

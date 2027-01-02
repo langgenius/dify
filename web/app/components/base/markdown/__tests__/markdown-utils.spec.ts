@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 /**
  * Helper to (re)load the module with a mocked config value.
  * We need to reset modules because the tested module imports

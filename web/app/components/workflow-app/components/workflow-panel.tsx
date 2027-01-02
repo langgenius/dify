@@ -1,7 +1,7 @@
 import type { PanelProps } from '@/app/components/workflow/panel'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useAtomValue } from 'jotai'
-import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
 import { useExportAppDsl } from '@/app/components/app/use-export-app-dsl'
 import { selectEvaluationEntryVisible } from '@/app/components/evaluation/entry'
 import { useWorkflowAppSelector as useStore } from '@/app/components/workflow-app/store/workflow'
@@ -73,7 +73,7 @@ const WorkflowPanelOnRight = ({ appId }: { appId: string }) => {
   const showDebugAndPreviewPanel = useStore((s) => s.showDebugAndPreviewPanel)
   const showChatVariablePanel = useStore((s) => s.showChatVariablePanel)
   const showGlobalVariablePanel = useStore((s) => s.showGlobalVariablePanel)
-  const controlMode = useStore((s) => s.controlMode)
+  const isCommentMode = useStore((s) => s.isCommentMode)
 
   return (
     <>
@@ -107,7 +107,7 @@ const WorkflowPanelOnRight = ({ appId }: { appId: string }) => {
           <GlobalVariablePanel />
         </Suspense>
       )}
-      {controlMode === 'comment' && <CommentsPanel />}
+      {isCommentMode && <CommentsPanel />}
     </>
   )
 }
@@ -153,4 +153,4 @@ const WorkflowPanel = () => {
   return <Panel {...panelProps} />
 }
 
-export default memo(WorkflowPanel)
+export default WorkflowPanel

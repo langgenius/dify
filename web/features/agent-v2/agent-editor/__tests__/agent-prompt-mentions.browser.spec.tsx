@@ -26,6 +26,7 @@ import { AgentCallAgents } from '../configuration/call-agents'
 import { AgentConfigApiContextProvider } from '../configuration/config-context'
 import { AgentPromptEditor } from '../configuration/prompt-editor'
 import { createAgentPromptEnvironment } from './agent-prompt-editor-test-env'
+import { connectExternalAgent, externalAgentConnection } from './external-agent-connection'
 
 vi.unmock('react-i18next')
 
@@ -124,6 +125,7 @@ const fake = setupFakeApi({
       },
     },
     externalAgents: {
+      ...externalAgentConnection(externalAgent.target.id),
       capabilities: { get: () => createExternalAgentCapabilities() },
       byAgentId: {
         get: () =>
@@ -402,6 +404,22 @@ it('keeps the caret text available to retry when adding an Agent fails', async (
   await expect.element(picker.getByRole('alert')).toBeVisible()
   expect(readPrompt()).toBe('@')
   await expect.element(roster.getByText('No agents yet', { exact: true })).toBeVisible()
+})
+
+it('inserts the connected external Agent at the original @ and makes it callable', async () => {
+  fake.console.agent.byAgentId.composer.callAgents.get.mockReturnValueOnce({
+    items: [nativeAgent],
+    has_more: false,
+    can_connect_external: true,
+  })
+  const { editor, picker, readPrompt, roster, onAdd } = await setup({ canConnect: true })
+  await editor.fill('Review  now')
+  await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}@')
+  await connectExternalAgent(picker)
+  await expect.element(editor.getByText(externalAgent.name, { exact: true })).toBeVisible()
+  await expect.element(roster.getByText(externalAgent.name, { exact: true })).toBeVisible()
+  await expect.poll(readPrompt).toBe(`Review ${promptReference(externalAgent)} now`)
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(externalAgent.target)
 })
 
 it('opens Connect external agent from the Prompt picker and returns to Prompt on dismissal', async () => {

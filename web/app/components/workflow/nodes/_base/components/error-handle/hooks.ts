@@ -63,47 +63,44 @@ export const useErrorHandle = (id: string, data: CommonNodeType) => {
   const { handleNodeDataUpdateWithSyncDraft } = useNodeDataUpdate()
   const { handleEdgeDeleteByDeleteBranch } = useEdgesInteractions()
 
-  const handleErrorHandleTypeChange = useCallback(
-    (value: ErrorHandleTypeEnum, data: CommonNodeType) => {
-      if (data.error_strategy === value) return
+  const handleErrorHandleTypeChange = (value: ErrorHandleTypeEnum, data: CommonNodeType) => {
+    if (data.error_strategy === value) return
 
-      if (value === ErrorHandleTypeEnum.none) {
-        handleNodeDataUpdateWithSyncDraft({
-          id,
-          data: {
-            error_strategy: undefined,
-            default_value: undefined,
-          },
-        })
-        setCollapsed(true)
-        handleEdgeDeleteByDeleteBranch(id, ErrorHandleTypeEnum.failBranch)
-      }
+    if (value === ErrorHandleTypeEnum.none) {
+      handleNodeDataUpdateWithSyncDraft({
+        id,
+        data: {
+          error_strategy: undefined,
+          default_value: undefined,
+        },
+      })
+      setCollapsed(true)
+      handleEdgeDeleteByDeleteBranch(id, ErrorHandleTypeEnum.failBranch)
+    }
 
-      if (value === ErrorHandleTypeEnum.failBranch) {
-        handleNodeDataUpdateWithSyncDraft({
-          id,
-          data: {
-            error_strategy: value,
-            default_value: undefined,
-          },
-        })
-        setCollapsed(false)
-      }
+    if (value === ErrorHandleTypeEnum.failBranch) {
+      handleNodeDataUpdateWithSyncDraft({
+        id,
+        data: {
+          error_strategy: value,
+          default_value: undefined,
+        },
+      })
+      setCollapsed(false)
+    }
 
-      if (value === ErrorHandleTypeEnum.defaultValue) {
-        handleNodeDataUpdateWithSyncDraft({
-          id,
-          data: {
-            error_strategy: value,
-            default_value: getDefaultValue(data),
-          },
-        })
-        setCollapsed(false)
-        handleEdgeDeleteByDeleteBranch(id, ErrorHandleTypeEnum.failBranch)
-      }
-    },
-    [id, handleNodeDataUpdateWithSyncDraft, handleEdgeDeleteByDeleteBranch],
-  )
+    if (value === ErrorHandleTypeEnum.defaultValue) {
+      handleNodeDataUpdateWithSyncDraft({
+        id,
+        data: {
+          error_strategy: value,
+          default_value: getDefaultValue(data),
+        },
+      })
+      setCollapsed(false)
+      handleEdgeDeleteByDeleteBranch(id, ErrorHandleTypeEnum.failBranch)
+    }
+  }
 
   return {
     collapsed,

@@ -1,5 +1,5 @@
 import { act, waitFor } from '@testing-library/react'
-import { renderHookWithConsoleQuery } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery } from '@/test/console/render'
 import { useDatasetList, useInvalidDatasetList } from '../use-dataset-list'
 
 const listDatasets = vi.hoisted(() => vi.fn())

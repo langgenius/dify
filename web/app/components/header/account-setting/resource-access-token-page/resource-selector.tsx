@@ -121,10 +121,7 @@ export default function ResourceSelector({
 
     return candidates
   }, [datasetsQuery.data?.pages, initialResources])
-  const resourceCandidates = useMemo(
-    () => [...appCandidates, ...knowledgeCandidates],
-    [appCandidates, knowledgeCandidates],
-  )
+  const resourceCandidates = [...appCandidates, ...knowledgeCandidates]
   const filteredAppCandidates = useMemo(() => {
     const keyword = resourceSearchText.trim().toLowerCase()
     if (!keyword) return appCandidates

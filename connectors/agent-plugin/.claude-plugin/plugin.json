@@ -9,7 +9,7 @@
   },
   "homepage": "https://dify.ai",
   "repository": "https://github.com/langgenius/dify",
-  "license": "LicenseRef-Dify-Open-Source-License",
+  "license": "Apache-2.0",
   "keywords": [
     "dify",
     "workflow",

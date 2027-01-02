@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { ORPCError } from '@orpc/client'
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { getRequestErrorMessage } from '@/service/http-error'

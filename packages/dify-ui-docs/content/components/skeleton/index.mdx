@@ -12,9 +12,9 @@ import { SkeletonMatchContentDemo } from './demos/match-content'
 
 ## Usage guidelines
 
-- **Use it when the size is known**: Show a skeleton for a first load that fills a known layout. Keep the previous content on screen while it refreshes, and use `Spinner` when the size is unknown.
-- **Keep the layout still**: Give the skeleton the same container, padding, gap and number of rows as the content, so nothing moves when the content arrives.
-- **Announce a wait once**: Skeletons are hidden from assistive technology, and one inside content that is already on screen needs nothing more. When a skeleton stands in for a whole view, wrap it in one `role="status"` with a localized name.
+- **Use it when the size is known**: Show a skeleton for a first load. Keep the previous content on screen while it refreshes, and use `Spinner` when the size is unknown.
+- **Share the layout**: Put the skeleton where the content goes, so both have the same spacing and typography, and show as many rows as the content.
+- **Announce a wait once**: Skeletons are hidden from assistive technology. When one stands in for a whole view, wrap it in a single `role="status"` with a localized name.
 
 ## Anatomy
 
@@ -27,16 +27,16 @@ import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
 <SkeletonText />
 ```
 
-Skeletons own their color and motion. What depends on the content is yours: its size, shape and place.
-
 - `Skeleton` stands in for a shape. Pass its size and radius.
-- `SkeletonText` stands in for one line of text. Pass the typography class of that line, which sets the height, and a width.
+- `SkeletonText` stands in for one line of text. Pass a width; its height follows the typography around it. Where nothing around it sets one, pass the typography class of that line.
+
+Color and motion are fixed.
 
 ## Examples
 
 ### Match the content
 
-Both states use the same row, so switching between them moves nothing.
+The row stays the same; only what fills it changes.
 
 <Demo preview={<SkeletonMatchContentDemo />}>
   <include meta='title="match-content.tsx"'>./demos/match-content.tsx</include>

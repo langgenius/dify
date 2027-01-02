@@ -1,6 +1,5 @@
 import { Badge } from '@langgenius/dify-ui/badge'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -24,4 +23,4 @@ const ChunkingModeLabel = ({ isGeneralMode, isQAMode }: Props) => {
     </Badge>
   )
 }
-export default memo(ChunkingModeLabel)
+export default ChunkingModeLabel

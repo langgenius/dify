@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { toggleControlSpaceId } from '../config-helpers'
 
 describe('knowledge-retrieval-v2/config-helpers', () => {

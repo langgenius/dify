@@ -3,7 +3,7 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import timedelta
 from queue import Queue
 from threading import Thread
-from types import SimpleNamespace, TracebackType
+from types import TracebackType
 from typing import Self
 from unittest.mock import MagicMock, Mock, patch
 
@@ -627,17 +627,15 @@ class TestMCPClientWithAuthRetry:
         assert client.authorization_code == "initial-code"
         assert client._has_retried is False
 
+    # spec: mcp-client/runtime-401-triggers-token-refresh-and-single-transparent-retry
     @patch("services.tools.mcp_tools_manage_service.MCPToolManageService")
     def test_handle_auth_error_success(
         self,
         mock_service_class: MagicMock,
         auth_client: MCPClientWithAuthRetry,
         provider: MCPProviderEntity,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
     ) -> None:
-        monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
-
         mock_service = mock_service_class.return_value
         new_provider = make_provider(
             credentials={
@@ -702,11 +700,9 @@ class TestMCPClientWithAuthRetry:
         mock_service_class: MagicMock,
         auth_client: MCPClientWithAuthRetry,
         provider: MCPProviderEntity,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
     ) -> None:
         """Test auth error handling when no token is received."""
-        monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
         mock_service = mock_service_class.return_value
 
         new_provider = make_provider(credentials={})
@@ -724,11 +720,9 @@ class TestMCPClientWithAuthRetry:
         self,
         mock_service_class: MagicMock,
         auth_client: MCPClientWithAuthRetry,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
     ) -> None:
         """Test auth error handling when a generic exception occurs."""
-        monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
         service = mock_service_class.return_value
 
         def fail_statement(*_args, **_kwargs) -> None:
@@ -756,11 +750,9 @@ class TestMCPClientWithAuthRetry:
         self,
         mock_service_class: MagicMock,
         auth_client: MCPClientWithAuthRetry,
-        monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
     ) -> None:
         """Test that MCPAuthError during refresh is propagated as is."""
-        monkeypatch.setattr("core.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
         mock_service = mock_service_class.return_value
         mock_service.auth_with_actions.side_effect = MCPAuthError("Refresh failed")
 
@@ -781,6 +773,7 @@ class TestMCPClientWithAuthRetry:
         mock_func.assert_called_once_with("arg1", kwarg1="val1")
         assert auth_client._has_retried is False
 
+    # spec: mcp-client/runtime-401-triggers-token-refresh-and-single-transparent-retry
     @patch.object(MCPClientWithAuthRetry, "_handle_auth_error")
     @patch.object(MCPClientWithAuthRetry, "_initialize")
     def test_execute_with_retry_success_on_retry_initialized(
@@ -954,6 +947,7 @@ def test_no_session_control() -> None:
         MCPClient("http://127.0.0.1:1/mcp").list_tools()
 
 
+# spec: mcp-client/paginated-tool-discovery-stops-on-cursor-loop-or-10-000-tool-limit
 @pytest.mark.parametrize("cursors", [("opaque-A", "opaque-A"), ("opaque-A", "opaque-B", "opaque-A")])
 def test_repeated_cursor_is_a_bounded_error(cursors: tuple[str, ...]) -> None:
     pages = {
@@ -1025,6 +1019,7 @@ def test_exact_tool_limit_on_terminal_page(page_sizes: tuple[int, ...]) -> None:
         assert len(requests) == len(page_sizes)
 
 
+# spec: mcp-client/paginated-tool-discovery-stops-on-cursor-loop-or-10-000-tool-limit
 @pytest.mark.parametrize("next_cursor", [None, "more"])
 @pytest.mark.parametrize("page_sizes", [(10_001,), (9_999, 2)], ids=["oversized-page", "accumulated-overflow"])
 def test_tool_limit_overflow_never_returns_partial_inventory(
@@ -1062,6 +1057,7 @@ def test_exact_tool_limit_with_continuation_fails_without_fetching_again(
         assert len(requests) == (1 if first_page_size == 10_000 else 2)
 
 
+# spec: mcp-client/paginated-tool-discovery-stops-on-cursor-loop-or-10-000-tool-limit
 @pytest.mark.parametrize("auth_retry", [False, True], ids=["base-client", "auth-retry-client"])
 def test_empty_pages_exhaust_request_budget_without_extra_request_or_auth_retry(auth_retry: bool) -> None:
     client = MCPClientWithAuthRetry("http://127.0.0.1:1/mcp") if auth_retry else MCPClient("http://127.0.0.1:1/mcp")

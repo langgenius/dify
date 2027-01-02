@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 const HitHistoryNoData = () => {
@@ -18,4 +17,4 @@ const HitHistoryNoData = () => {
   )
 }
 
-export default memo(HitHistoryNoData)
+export default HitHistoryNoData

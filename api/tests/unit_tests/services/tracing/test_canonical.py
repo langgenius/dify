@@ -175,6 +175,7 @@ def test_caller_trace_id_names_the_trace_and_is_kept_verbatim() -> None:
     assert trace.external_trace_id == "caller-trace"
 
 
+# spec: tracing-delivery/chatflow-workflow-trace-hangs-under-the-message-root-span
 def test_chatflow_run_hangs_under_its_message_and_orders_nodes_parent_first() -> None:
     record = _workflow_record(message_id=MESSAGE_ID, metadata={"trace_session_id": "session-1"})
 
@@ -229,6 +230,7 @@ def test_failed_node_marks_its_span_as_error() -> None:
     assert (llm.status, llm.error) == (SpanStatus.ERROR, "model timeout")
 
 
+# spec: tracing-delivery/deterministic-trace-and-span-identity-across-retries
 def test_workflow_tool_calls_and_retries_resolve_predecessors_within_each_invocation() -> None:
     record = _workflow_record(message_id=None, metadata={})
     nodes = [
@@ -282,6 +284,7 @@ def test_workflow_tool_calls_and_retries_resolve_predecessors_within_each_invoca
     assert CanonicalTraceBuilder().build(record) == trace
 
 
+# spec: tracing-delivery/workflow-hierarchy-wraps-iteration-and-loop-rounds-and-drops-cyclic-or-ambiguous-parents
 @pytest.mark.parametrize("container_type", ["iteration", "loop"])
 def test_workflow_tool_container_rounds_stay_with_their_own_invocation(container_type: str) -> None:
     record = _workflow_record(message_id=None, metadata={})
@@ -326,6 +329,7 @@ def test_workflow_tool_container_rounds_stay_with_their_own_invocation(container
         assert spans[span_id_for(f"{invocation}-llm")].parent_span_id == wrapper.span_id
 
 
+# spec: tracing-delivery/auxiliary-operation-attaches-to-its-message-trace-root
 def test_tool_call_joins_its_message_trace_as_a_fragment() -> None:
     trace = CanonicalTraceBuilder().build(_tool_record(trace_event_id="event-1"))
 

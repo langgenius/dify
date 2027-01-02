@@ -57,29 +57,23 @@ export function CreatorFilter({ value, onChange }: CreatorFilterProps) {
   const hasRefetchError = isError && data !== undefined
   const selectionAtLimit = value.length >= CREATOR_FILTER_MAX_SELECTION
 
-  const creators = useMemo(() => {
-    return [...(data?.accounts ?? [])]
-      .filter((member) => member.status !== 'pending')
-      .sort((left, right) => {
-        if (left.id === currentUserId) return -1
-        if (right.id === currentUserId) return 1
-        return left.name.localeCompare(right.name)
-      })
-  }, [currentUserId, data?.accounts])
+  const creators = [...(data?.accounts ?? [])]
+    .filter((member) => member.status !== 'pending')
+    .sort((left, right) => {
+      if (left.id === currentUserId) return -1
+      if (right.id === currentUserId) return 1
+      return left.name.localeCompare(right.name)
+    })
 
   const creatorsById = useMemo(
     () => new Map(creators.map((creator) => [creator.id, creator])),
     [creators],
   )
 
-  const creatorItems = useMemo(
-    () =>
-      creators.map((creator) => ({
-        value: creator.id,
-        label: creator.name,
-      })),
-    [creators],
-  )
+  const creatorItems = creators.map((creator) => ({
+    value: creator.id,
+    label: creator.name,
+  }))
 
   const clearSelection = () => {
     onChange([])

@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { Mock } from 'vite-plus/test'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { resolveZendeskLocale } from '../locale'
@@ -155,7 +157,7 @@ describe('Zendesk runtime', () => {
     { input: 'zh-Hans', expected: 'zh-cn' },
     { input: 'zh-Hant', expected: 'zh-tw' },
     { input: 'ja-JP', expected: 'ja' },
-    { input: 'lo-LA', expected: 'en-us' },
+    { input: 'fa-IR', expected: 'en-us' },
     { input: '', expected: 'en-us' },
     { input: undefined, expected: 'en-us' },
   ])('maps Dify locale $input to Zendesk locale $expected', ({ input, expected }) => {

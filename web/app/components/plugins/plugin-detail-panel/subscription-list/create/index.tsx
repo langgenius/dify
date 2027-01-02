@@ -9,7 +9,7 @@ import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/inf
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@langgenius/dify-ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@langgenius/dify-ui/tooltip'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadError } from '@/app/components/base/load-error'
 import { toast } from '@/app/notifications'
@@ -83,20 +83,18 @@ export const CreateSubscriptionButton = ({
 
   const [clientSettingsDialog] = useState(() => createDialogHandle())
 
-  const buttonTextMap = useMemo(() => {
-    return {
-      [SupportedCreationMethods.OAUTH]: t(($) => $['subscription.createButton.oauth'], {
-        ns: 'pluginTrigger',
-      }),
-      [SupportedCreationMethods.APIKEY]: t(($) => $['subscription.createButton.apiKey'], {
-        ns: 'pluginTrigger',
-      }),
-      [SupportedCreationMethods.MANUAL]: t(($) => $['subscription.createButton.manual'], {
-        ns: 'pluginTrigger',
-      }),
-      [DEFAULT_METHOD]: t(($) => $['subscription.empty.button'], { ns: 'pluginTrigger' }),
-    }
-  }, [t])
+  const buttonTextMap = {
+    [SupportedCreationMethods.OAUTH]: t(($) => $['subscription.createButton.oauth'], {
+      ns: 'pluginTrigger',
+    }),
+    [SupportedCreationMethods.APIKEY]: t(($) => $['subscription.createButton.apiKey'], {
+      ns: 'pluginTrigger',
+    }),
+    [SupportedCreationMethods.MANUAL]: t(($) => $['subscription.createButton.manual'], {
+      ns: 'pluginTrigger',
+    }),
+    [DEFAULT_METHOD]: t(($) => $['subscription.empty.button'], { ns: 'pluginTrigger' }),
+  }
 
   const methodDescriptionMap = {
     [SupportedCreationMethods.OAUTH]: t(
@@ -198,17 +196,17 @@ export const CreateSubscriptionButton = ({
     methodType === DEFAULT_METHOD ||
     (methodType === SupportedCreationMethods.OAUTH && supportedMethods.length === 1)
 
-  const showCreateModal = useCallback(
-    (createInfo: { type: SupportedCreationMethods; builder?: TriggerSubscriptionBuilder }) => {
-      setSelectedCreateInfo(createInfo)
-      setIsCreateModalOpen(true)
-    },
-    [],
-  )
+  const showCreateModal = (createInfo: {
+    type: SupportedCreationMethods
+    builder?: TriggerSubscriptionBuilder
+  }) => {
+    setSelectedCreateInfo(createInfo)
+    setIsCreateModalOpen(true)
+  }
 
-  const hideCreateModal = useCallback(() => {
+  const hideCreateModal = () => {
     setIsCreateModalOpen(false)
-  }, [])
+  }
 
   const onChooseCreateType = async (type: SupportedCreationMethods) => {
     if (type === SupportedCreationMethods.OAUTH) {

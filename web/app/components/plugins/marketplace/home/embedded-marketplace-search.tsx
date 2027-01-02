@@ -2,7 +2,7 @@ import type { MarketplaceTemplate } from '@dify/contracts/marketplace'
 import type { MarketplaceSearchSelection } from './marketplace-search-autocomplete'
 import type { Plugin } from '@/app/components/plugins/types'
 import { createDialogHandle, Dialog } from '@langgenius/dify-ui/dialog'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useLocale, useTranslation } from '#i18n'
 import { useSearchPluginText } from '../atoms'
@@ -39,23 +39,20 @@ export default function EmbeddedMarketplaceSearch() {
   const [pluginHandle] = useState(() => createDialogHandle<Plugin>())
   const [templateHandle] = useState(() => createDialogHandle<MarketplaceTemplate>())
 
-  const handleSuggestionSelect = useCallback(
-    (selection: MarketplaceSearchSelection) => {
-      if (selection.kind === 'plugin') {
-        if (navigation.openPlugin(selection.plugin)) return { preserveQuery: true }
-        pluginHandle.openWithPayload(normalizePlugin(toPluginCard(selection.plugin)))
-        return
-      }
+  const handleSuggestionSelect = (selection: MarketplaceSearchSelection) => {
+    if (selection.kind === 'plugin') {
+      if (navigation.openPlugin(selection.plugin)) return { preserveQuery: true }
+      pluginHandle.openWithPayload(normalizePlugin(toPluginCard(selection.plugin)))
+      return
+    }
 
-      if (navigation.openTemplate(selection.template)) return { preserveQuery: true }
-      if (templateDetailRoute) {
-        templateDetailRoute.open(selection.template)
-        return
-      }
-      templateHandle.openWithPayload(selection.template)
-    },
-    [navigation, pluginHandle, templateDetailRoute, templateHandle],
-  )
+    if (navigation.openTemplate(selection.template)) return { preserveQuery: true }
+    if (templateDetailRoute) {
+      templateDetailRoute.open(selection.template)
+      return
+    }
+    templateHandle.openWithPayload(selection.template)
+  }
 
   return (
     <>

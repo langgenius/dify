@@ -11,7 +11,7 @@ import {
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { toJpeg, toPng, toSvg } from 'html-to-image'
 import { useAtomValue } from 'jotai'
-import { memo, useCallback, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getNodesBounds, useReactFlow } from 'reactflow'
 import { Lightbox, LightboxContent } from '@/app/components/base/lightbox'
@@ -71,7 +71,7 @@ async function captureWorkflow(
   })
 }
 
-const ExportImage = memo(() => {
+const ExportImage = () => {
   const { t } = useTranslation(['workflow'] as const)
   const { nodesReadOnly, getNodesReadOnly } = useNodesReadOnly()
   const reactFlow = useReactFlow()
@@ -234,6 +234,6 @@ const ExportImage = memo(() => {
       </Lightbox>
     </>
   )
-})
+}
 
 export { ExportImage }

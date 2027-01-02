@@ -14,7 +14,7 @@ import {
 import { IconButton } from '@langgenius/dify-ui/icon-button'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@langgenius/dify-ui/tabs'
 import { useQuery } from '@tanstack/react-query'
-import { lazy, memo, Suspense, useId, useRef } from 'react'
+import { lazy, Suspense, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import TrialAppAccessBoundary from '@/features/app-access-error/trial-boundary'
@@ -303,4 +303,4 @@ function TryApp({
     </Dialog>
   )
 }
-export default memo(TryApp)
+export default TryApp

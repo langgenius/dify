@@ -1,5 +1,7 @@
 import { resolveIntegrationsTitle } from '../integrations-title'
 
+vi.mock('@/i18n/locale-files', () => import('@/test/locale-files'))
+
 describe('integrations route metadata', () => {
   it.each([
     [['model-provider'], 'Model Provider · Integrations'],

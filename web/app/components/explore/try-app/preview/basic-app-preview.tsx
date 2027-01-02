@@ -19,7 +19,7 @@ import type { PromptVariable } from '@/types/app'
 import { useMediaQuery } from '@langgenius/dify-ui/use-media-query'
 import { useQuery } from '@tanstack/react-query'
 import { noop } from 'es-toolkit/function'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import Config from '@/app/components/app/configuration/config'
 import Debug from '@/app/components/app/configuration/debug'
 import { FeaturesProvider } from '@/app/components/base/features/context'
@@ -711,4 +711,4 @@ const BasicAppPreview = ({ appId, appDetail }: Props) => {
     </ConfigContext>
   )
 }
-export default memo(BasicAppPreview)
+export default BasicAppPreview

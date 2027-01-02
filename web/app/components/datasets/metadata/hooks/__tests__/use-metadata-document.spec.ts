@@ -1,6 +1,6 @@
 import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import { act, waitFor } from '@testing-library/react'
-import { renderHookWithConsoleQuery as renderHook } from '@/test/console/query-data'
+import { renderHookWithConsoleQuery as renderHook } from '@/test/console/render'
 import { DataType } from '../../types'
 import useMetadataDocument from '../use-metadata-document'
 

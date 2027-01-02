@@ -98,30 +98,24 @@ export const useFontSize = () => {
   const [fontSize, setFontSize] = useState(DEFAULT_FONT_SIZE)
   const [fontSizeSelectorShow, setFontSizeSelectorShow] = useState(false)
 
-  const handleFontSize = useCallback(
-    (fontSize: string) => {
+  const handleFontSize = (fontSize: string) => {
+    editor.update(() => {
+      const selection = $getSelection()
+
+      if ($isRangeSelection(selection)) $patchStyleText(selection, { 'font-size': fontSize })
+    })
+  }
+
+  const handleOpenFontSizeSelector = (newFontSizeSelectorShow: boolean) => {
+    if (newFontSizeSelectorShow) {
       editor.update(() => {
         const selection = $getSelection()
 
-        if ($isRangeSelection(selection)) $patchStyleText(selection, { 'font-size': fontSize })
+        if ($isRangeSelection(selection)) $setSelection(selection.clone())
       })
-    },
-    [editor],
-  )
-
-  const handleOpenFontSizeSelector = useCallback(
-    (newFontSizeSelectorShow: boolean) => {
-      if (newFontSizeSelectorShow) {
-        editor.update(() => {
-          const selection = $getSelection()
-
-          if ($isRangeSelection(selection)) $setSelection(selection.clone())
-        })
-      }
-      setFontSizeSelectorShow(newFontSizeSelectorShow)
-    },
-    [editor],
-  )
+    }
+    setFontSizeSelectorShow(newFontSizeSelectorShow)
+  }
 
   useEffect(() => {
     return mergeRegister(

@@ -1,7 +1,7 @@
 import type { Var, Variable } from '../../types'
 import type { TemplateTransformNodeType } from './types'
 import { produce } from 'immer'
-import { useCallback, useEffect, useEffectEvent, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
 import useNodeCrud from '@/app/components/workflow/nodes/_base/hooks/use-node-crud'
 import { useNodesReadOnly } from '../../hooks/use-workflow'
@@ -15,13 +15,10 @@ const useConfig = (id: string, payload: TemplateTransformNodeType) => {
 
   const { inputs, setInputs: doSetInputs } = useNodeCrud<TemplateTransformNodeType>(id, payload)
   const inputsRef = useRef(inputs)
-  const setInputs = useCallback(
-    (newPayload: TemplateTransformNodeType) => {
-      doSetInputs(newPayload)
-      inputsRef.current = newPayload
-    },
-    [doSetInputs],
-  )
+  const setInputs = (newPayload: TemplateTransformNodeType) => {
+    doSetInputs(newPayload)
+    inputsRef.current = newPayload
+  }
 
   const { availableVars } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
@@ -33,64 +30,52 @@ const useConfig = (id: string, payload: TemplateTransformNodeType) => {
     setInputs,
   })
 
-  const handleVarListChange = useCallback(
-    (newList: Variable[]) => {
-      const newInputs = produce(inputsRef.current, (draft) => {
-        draft.variables = newList
-      })
-      setInputs(newInputs)
-    },
-    [setInputs],
-  )
+  const handleVarListChange = (newList: Variable[]) => {
+    const newInputs = produce(inputsRef.current, (draft) => {
+      draft.variables = newList
+    })
+    setInputs(newInputs)
+  }
 
-  const handleAddVariable = useCallback(
-    (payload: Variable) => {
-      const newInputs = produce(inputsRef.current, (draft) => {
-        draft.variables.push(payload)
-      })
-      setInputs(newInputs)
-    },
-    [setInputs],
-  )
+  const handleAddVariable = (payload: Variable) => {
+    const newInputs = produce(inputsRef.current, (draft) => {
+      draft.variables.push(payload)
+    })
+    setInputs(newInputs)
+  }
 
   // rename var in code
-  const handleVarNameChange = useCallback(
-    (oldName: string, newName: string) => {
-      const newInputs = produce(inputsRef.current, (draft) => {
-        draft.template = draft.template.replaceAll(`{{ ${oldName} }}`, `{{ ${newName} }}`)
-      })
-      setInputs(newInputs)
-    },
-    [setInputs],
-  )
+  const handleVarNameChange = (oldName: string, newName: string) => {
+    const newInputs = produce(inputsRef.current, (draft) => {
+      draft.template = draft.template.replaceAll(`{{ ${oldName} }}`, `{{ ${newName} }}`)
+    })
+    setInputs(newInputs)
+  }
 
-  const initTemplateConfig = useEffectEvent(() => {
+  const initTemplateConfig = useEffectEvent((config: typeof defaultConfig) => {
     if (inputs.template) return
 
-    const isReady = defaultConfig && Object.keys(defaultConfig).length > 0
+    const isReady = config && Object.keys(config).length > 0
     if (isReady) {
       setInputs({
         ...inputs,
-        ...defaultConfig,
+        ...config,
       })
     }
   })
 
   useEffect(() => {
-    initTemplateConfig()
+    initTemplateConfig(defaultConfig)
   }, [defaultConfig])
 
-  const handleCodeChange = useCallback(
-    (template: string) => {
-      const newInputs = produce(inputsRef.current, (draft) => {
-        draft.template = template
-      })
-      setInputs(newInputs)
-    },
-    [setInputs],
-  )
+  const handleCodeChange = (template: string) => {
+    const newInputs = produce(inputsRef.current, (draft) => {
+      draft.template = template
+    })
+    setInputs(newInputs)
+  }
 
-  const filterVar = useCallback((varPayload: Var) => {
+  const filterVar = (varPayload: Var) => {
     const supportedVariableTypes: readonly VarType[] = [
       VarType.string,
       VarType.number,
@@ -105,7 +90,7 @@ const useConfig = (id: string, payload: TemplateTransformNodeType) => {
     ]
 
     return supportedVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
   return {
     readOnly,

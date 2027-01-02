@@ -4,7 +4,7 @@ import type { ResourceVarInputs } from '@/app/components/workflow/nodes/_base/ty
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { produce } from 'immer'
 import { useAtomValue } from 'jotai'
-import { useCallback, useEffect, useEffectEvent, useMemo } from 'react'
+import { useEffect, useEffectEvent, useMemo } from 'react'
 import { FormTypeEnum } from '@/app/components/header/account-setting/model-provider-page/declarations'
 import {
   generateAgentToolValue,
@@ -70,10 +70,10 @@ export const useStrategyInfo = (strategyProviderName?: string, strategyName?: st
     strategyProvider.isLoading,
   ])
   const { refetch: refetchProvider } = strategyProvider
-  const refetch = useCallback(() => {
+  const refetch = () => {
     if (!strategyProviderName) return
     return Promise.all([refetchProvider(), refetchMarketplace()])
-  }, [refetchMarketplace, refetchProvider, strategyProviderName])
+  }
   return {
     strategyProvider,
     strategy,
@@ -114,16 +114,13 @@ const useConfig = (id: string, payload: AgentNodeType) => {
     return res
   }, [inputs.agent_parameters, currentStrategy?.parameters])
 
-  const getParamVarType = useCallback(
-    (paramName: string) => {
-      const isVariable = currentStrategy?.parameters?.some(
-        (param) => param.name === paramName && param.type === FormTypeEnum.any,
-      )
-      if (isVariable) return VarKindType.variable
-      return VarKindType.constant
-    },
-    [currentStrategy?.parameters],
-  )
+  const getParamVarType = (paramName: string) => {
+    const isVariable = currentStrategy?.parameters?.some(
+      (param) => param.name === paramName && param.type === FormTypeEnum.any,
+    )
+    if (isVariable) return VarKindType.variable
+    return VarKindType.constant
+  }
 
   const onFormChange = (value: Record<string, unknown>) => {
     const res: ResourceVarInputs = { ...inputs.agent_parameters }
@@ -195,7 +192,7 @@ const useConfig = (id: string, payload: AgentNodeType) => {
 
   // vars
 
-  const filterMemoryPromptVar = useCallback((varPayload: Var) => {
+  const filterMemoryPromptVar = (varPayload: Var) => {
     const supportedVariableTypes: readonly VarType[] = [
       VarType.arrayObject,
       VarType.array,
@@ -209,7 +206,7 @@ const useConfig = (id: string, payload: AgentNodeType) => {
     ]
 
     return supportedVariableTypes.includes(varPayload.type)
-  }, [])
+  }
 
   const { availableVars, availableNodesWithParent } = useAvailableVarList(id, {
     onlyLeafNodeVar: false,
@@ -248,15 +245,12 @@ const useConfig = (id: string, payload: AgentNodeType) => {
     })
   }, [inputs.output_schema])
 
-  const handleMemoryChange = useCallback(
-    (newMemory?: Memory) => {
-      const newInputs = produce(inputs, (draft) => {
-        draft.memory = newMemory
-      })
-      setInputs(newInputs)
-    },
-    [inputs, setInputs],
-  )
+  const handleMemoryChange = (newMemory?: Memory) => {
+    const newInputs = produce(inputs, (draft) => {
+      draft.memory = newMemory
+    })
+    setInputs(newInputs)
+  }
   const isChatflow = useAtomValue(isChatflowAtom)
   return {
     readOnly,

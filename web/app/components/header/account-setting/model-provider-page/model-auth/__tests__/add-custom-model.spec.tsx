@@ -9,7 +9,7 @@ import {
   renderCredentialComponent,
 } from '../../__tests__/credential-test-env'
 import { ConfigurationMethodEnum, CustomConfigurationStatusEnum } from '../../declarations'
-import { modelProviderDetailsQueryOptions } from '../../utils'
+import { modelProviderDetailsQueryOptions } from '../../query-options'
 import AddCustomModel from '../add-custom-model'
 
 const requests = vi.hoisted(() => ({ activate: vi.fn() }))

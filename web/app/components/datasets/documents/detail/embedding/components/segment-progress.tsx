@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type SegmentProgressProps = {
@@ -7,22 +6,20 @@ type SegmentProgressProps = {
   percent: number
 }
 
-const SegmentProgress = memo(
-  ({ completedSegments, totalSegments, percent }: SegmentProgressProps) => {
-    const { t } = useTranslation(['datasetDocuments'])
+const SegmentProgress = ({ completedSegments, totalSegments, percent }: SegmentProgressProps) => {
+  const { t } = useTranslation(['datasetDocuments'])
 
-    const completed = completedSegments ?? '--'
-    const total = totalSegments ?? '--'
+  const completed = completedSegments ?? '--'
+  const total = totalSegments ?? '--'
 
-    return (
-      <div className="flex w-full items-center">
-        <span className="system-xs-medium text-text-secondary">
-          {`${t(($) => $['embedding.segments'], { ns: 'datasetDocuments' })} ${completed}/${total} · ${percent}%`}
-        </span>
-      </div>
-    )
-  },
-)
+  return (
+    <div className="flex w-full items-center">
+      <span className="system-xs-medium text-text-secondary">
+        {`${t(($) => $['embedding.segments'], { ns: 'datasetDocuments' })} ${completed}/${total} · ${percent}%`}
+      </span>
+    </div>
+  )
+}
 
 SegmentProgress.displayName = 'SegmentProgress'
 

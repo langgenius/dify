@@ -7,12 +7,12 @@ import type { UninstallPluginDialogPayload } from './uninstall-plugin-dialog'
 import { createAlertDialogHandle } from '@langgenius/dify-ui/alert-dialog'
 import { useQueryClient } from '@tanstack/react-query'
 import { useDebouncedValue } from 'foxact/use-debounced-value'
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { isSearchResultEmpty } from '@/app/components/base/search-input/search-state'
 import useRefreshPluginList from '@/app/components/plugins/install-plugin/hooks/use-refresh-plugin-list'
 import PluginDetailPanel from '@/app/components/plugins/plugin-detail-panel'
 import ProviderDetail from '@/app/components/tools/provider/detail'
-import { useGetLanguage } from '@/context/i18n'
+import { useGetLanguage } from '@/context/language'
 import { useMarketplace } from '@/features/marketplace/client'
 import { renderI18nObject } from '@/i18n/metadata'
 import { invalidateInstalledPluginList } from '@/service/plugin-refresh'
@@ -84,15 +84,13 @@ const PluginsPanel = ({
   const [selection, setSelection] = useState<Selection>()
   const [filters, setFilters] = useState<FilterState>({ tags: [], searchQuery: '' })
   const debouncedFilters = useDebouncedValue(filters, FILTER_DEBOUNCE_MS)
-  const appliedFilters = useMemo(
-    () => ({ ...debouncedFilters, searchQuery: debouncedFilters.searchQuery.trim() }),
-    [debouncedFilters],
-  )
+  const appliedFilters = { ...debouncedFilters, searchQuery: debouncedFilters.searchQuery.trim() }
   const { searchQuery, tags } = appliedFilters
-  const requestFilters = useMemo(
-    () => ({ language: normalizePluginCategoryListLanguage(locale), query: searchQuery, tags }),
-    [locale, searchQuery, tags],
-  )
+  const requestFilters = {
+    language: normalizePluginCategoryListLanguage(locale),
+    query: searchQuery,
+    tags,
+  }
   const list = useInstalledPluginList({
     category,
     filters: requestFilters,

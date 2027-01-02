@@ -1,6 +1,6 @@
 import type { Var } from '../../../types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Input from '@/app/components/workflow/nodes/_base/components/input-support-select-var'
 import useAvailableVarList from '@/app/components/workflow/nodes/_base/hooks/use-available-var-list'
@@ -52,4 +52,4 @@ const ExtractInput = ({ nodeId, readOnly, value, onChange }: Props) => {
     </div>
   )
 }
-export default memo(ExtractInput)
+export default ExtractInput

@@ -1,6 +1,5 @@
 import type { PluginDetail } from '@/app/components/plugins/types'
 import { cn } from '@langgenius/dify-ui/cn'
-import { memo } from 'react'
 import PluginIcon from './plugin-icon'
 
 const MAX_DISPLAY_COUNT = 14
@@ -24,4 +23,4 @@ const PluginsSelected = ({ className, plugins, pluginsById }: Props) => {
     </div>
   )
 }
-export default memo(PluginsSelected)
+export default PluginsSelected

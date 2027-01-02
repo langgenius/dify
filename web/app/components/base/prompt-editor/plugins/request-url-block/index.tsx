@@ -1,8 +1,9 @@
 import type { RequestURLBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import { $insertNodes, COMMAND_PRIORITY_EDITOR } from 'lexical'
+import { COMMAND_PRIORITY_EDITOR } from 'lexical'
 import { memo, useEffect } from 'react'
+import { $insertInlineBlockNode } from '../inline-trigger-menu/match'
 import { DELETE_REQUEST_URL_BLOCK_COMMAND, INSERT_REQUEST_URL_BLOCK_COMMAND } from './commands'
 import { $createRequestURLBlockNode, RequestURLBlockNode } from './node'
 
@@ -19,7 +20,7 @@ const RequestURLBlock = memo(({ onInsert, onDelete }: RequestURLBlockType) => {
         () => {
           const contextBlockNode = $createRequestURLBlockNode()
 
-          $insertNodes([contextBlockNode])
+          $insertInlineBlockNode(contextBlockNode)
           if (onInsert) onInsert()
 
           return true

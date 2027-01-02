@@ -64,17 +64,11 @@ export function MemberSelector({ value, onSelect, exclude }: Props) {
 
   const { data } = useQuery(consoleQuery.workspaces.current.members.get.queryOptions({ input: {} }))
 
-  const membersById = useMemo(
-    () => new Map((data?.accounts ?? []).map((account) => [account.id, account])),
-    [data?.accounts],
-  )
+  const membersById = new Map((data?.accounts ?? []).map((account) => [account.id, account]))
 
   const selectedMember = value ? (membersById.get(value) ?? null) : null
 
-  const members = useMemo(
-    () => (data?.accounts ?? []).filter((account) => !exclude?.includes(account.id)),
-    [data?.accounts, exclude],
-  )
+  const members = (data?.accounts ?? []).filter((account) => !exclude?.includes(account.id))
 
   const memberItems = useMemo(
     () =>

@@ -1,6 +1,5 @@
 import type { WebhookHeader } from '../types'
 import type { ColumnConfig, GenericTableRow } from './generic-table'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import GenericTable from './generic-table'
 
@@ -71,4 +70,4 @@ const HeaderTable = ({ readonly = false, headers = [], onChange }: HeaderTablePr
   )
 }
 
-export default memo(HeaderTable)
+export default HeaderTable

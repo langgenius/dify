@@ -1,5 +1,6 @@
 import type { WorkflowGeneratorIntent, WorkflowGeneratorMode } from './types'
 import { create } from 'zustand'
+import { generatedWorkflowHistoryStorage } from './storage'
 
 type WorkflowGeneratorStore = {
   isOpen: boolean
@@ -35,14 +36,7 @@ type WorkflowGeneratorStore = {
  * the versions they were comparing.
  */
 const resetNewAppHistory = (mode: WorkflowGeneratorMode) => {
-  const storageKey = `${mode}-new`
-  try {
-    sessionStorage.removeItem(`workflow-gen-${storageKey}-versions`)
-    sessionStorage.removeItem(`workflow-gen-${storageKey}-version-index`)
-  } catch {
-    // sessionStorage can throw in privacy-restricted contexts; the stale
-    // state will still flush on tab close, so swallowing here is fine.
-  }
+  generatedWorkflowHistoryStorage(`${mode}-new`).reset()
 }
 
 export const useWorkflowGeneratorStore = create<WorkflowGeneratorStore>((set) => ({

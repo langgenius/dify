@@ -7,11 +7,14 @@ import type {
 } from '@dify/contracts/api/console/workspaces/types.gen'
 import type { ComponentProps } from 'react'
 import { render } from 'vitest-browser-react'
+import { getAccessControlTemplateLanguage } from '@/i18n/language'
+import { prefetchQuery } from '@/service/prefetch-query'
 import { TEST_ROLE_ID, TEST_WORKSPACE_ID } from '@/test/console/ids'
 import { createConsoleQueryWrapper } from '@/test/console/query-data'
 import { createAccessPolicyFixture } from '@/test/fixtures/access-policy'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { ACCOUNT_SETTING_TAB } from '../../constants'
+import { permissionSetListOptions, roleCatalogOptions, roleListOptions } from '../queries'
 import { PageHarness } from './page-harness'
 
 type SystemFeatures = NonNullable<Parameters<typeof createConsoleQueryWrapper>[0]>['systemFeatures']
@@ -249,12 +252,15 @@ export async function renderPage({
   systemFeatures,
   features,
   retry = false,
+  prefetch = false,
 }: {
   tab?: ComponentProps<typeof PageHarness>['initialTab']
   systemFeatures?: SystemFeatures
   features?: Features
   /** Repeats failed requests the way the app does. */
   retry?: boolean
+  /** Preloads the Suspense role/catalog queries so tests that do not assert skeletons skip React's fallback throttle. */
+  prefetch?: boolean
 } = {}) {
   const { queryClient, wrapper: Providers } = createConsoleQueryWrapper({
     systemFeatures: { deployment_edition: 'CLOUD', rbac_enabled: true, ...systemFeatures },
@@ -268,6 +274,16 @@ export async function renderPage({
     queryClient.setDefaultOptions({
       queries: { ...queryClient.getDefaultOptions().queries, retry: 3, retryDelay: 60_000 },
     })
+  if (prefetch) {
+    const language = getAccessControlTemplateLanguage('en-US')
+    await Promise.all([
+      prefetchQuery(queryClient, roleListOptions(language)),
+      prefetchQuery(queryClient, permissionSetListOptions('app', language)),
+      prefetchQuery(queryClient, permissionSetListOptions('dataset', language)),
+      prefetchQuery(queryClient, permissionSetListOptions('agent', language)),
+      prefetchQuery(queryClient, roleCatalogOptions()),
+    ])
+  }
   const screen = await render(
     <Providers>
       <UrlProvider>

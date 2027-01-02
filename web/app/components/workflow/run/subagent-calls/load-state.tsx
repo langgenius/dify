@@ -14,12 +14,13 @@ export function CallLogLoadError({ onRetry, loading }: { onRetry: () => void; lo
   )
 }
 
-export function CallLogLoading() {
+// Only the owner of a loading region announces it. Rows may load concurrently.
+export function CallLogLoading({ announce = false }: { announce?: boolean }) {
   const { t } = useTranslation(['common'])
 
   return (
     <div
-      role="status"
+      role={announce ? 'status' : undefined}
       className="flex h-8 items-center gap-1.5 px-3 system-xs-regular text-text-tertiary"
     >
       <span

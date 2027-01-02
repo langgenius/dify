@@ -2,7 +2,7 @@ import type { SelectorParam } from 'i18next'
 import type { ModelConfig, Node, NodeOutPutVar, PromptItem, Variable } from '../../../types'
 import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
 import { useTimeout } from '@langgenius/dify-ui/use-timeout'
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
@@ -92,27 +92,17 @@ const ConfigPromptItem = ({
   const itemWithoutId = payload.id ? undefined : payload
   const isJinja = payload.edition_type === EditionType.jinja2
 
-  const handleRoleChange = useCallback(
-    (role: PromptRole) => onChange(id, { role }, itemWithoutId),
-    [id, itemWithoutId, onChange],
-  )
-  const handlePromptChange = useCallback(
-    (text: string) => onChange(id, isJinja ? { jinja2_text: text } : { text }, itemWithoutId),
-    [id, isJinja, itemWithoutId, onChange],
-  )
-  const handleEditionTypeChange = useCallback(
-    (edition_type: EditionType) => onChange(id, { edition_type }, itemWithoutId),
-    [id, itemWithoutId, onChange],
-  )
-  const handleRemove = useCallback(() => onRemove(id), [id, onRemove])
+  const handleRoleChange = (role: PromptRole) => onChange(id, { role }, itemWithoutId)
+  const handlePromptChange = (text: string) =>
+    onChange(id, isJinja ? { jinja2_text: text } : { text }, itemWithoutId)
+  const handleEditionTypeChange = (edition_type: EditionType) =>
+    onChange(id, { edition_type }, itemWithoutId)
+  const handleRemove = () => onRemove(id)
 
-  const handleGenerated = useCallback(
-    (prompt: string) => {
-      handlePromptChange(prompt)
-      rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
-    },
-    [handlePromptChange, rerenderTimeout, setControlPromptEditorRerenderKey],
-  )
+  const handleGenerated = (prompt: string) => {
+    handlePromptChange(prompt)
+    rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
+  }
 
   return (
     <Editor

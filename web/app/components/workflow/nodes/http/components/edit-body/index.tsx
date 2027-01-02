@@ -4,9 +4,9 @@ import { cn } from '@langgenius/dify-ui/cn'
 import { Field, FieldItem } from '@langgenius/dify-ui/field'
 import { Fieldset, FieldsetLegend } from '@langgenius/dify-ui/fieldset'
 import { Radio, RadioGroup } from '@langgenius/dify-ui/radio-group'
-import { uniqueId } from 'es-toolkit/compat'
+import uniqueId from 'es-toolkit/compat/uniqueId'
 import { produce } from 'immer'
-import { memo, useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import InputWithVar from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import { VarType } from '@/app/components/workflow/types'
@@ -63,32 +63,26 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
     },
   })
 
-  const handleTypeChange = useCallback(
-    (newType: BodyType) => {
-      const keyValueBodyTypes: readonly BodyType[] = [
-        BodyType.formData,
-        BodyType.xWwwFormUrlencoded,
-      ]
+  const handleTypeChange = (newType: BodyType) => {
+    const keyValueBodyTypes: readonly BodyType[] = [BodyType.formData, BodyType.xWwwFormUrlencoded]
 
-      const hasKeyValue = keyValueBodyTypes.includes(newType)
-      onChange({
-        type: newType,
-        data: hasKeyValue
-          ? [
-              {
-                id: uniqueId(UNIQUE_ID_PREFIX),
-                type: BodyPayloadValueType.text,
-                key: '',
-                value: '',
-              },
-            ]
-          : [],
-      })
-    },
-    [onChange],
-  )
+    const hasKeyValue = keyValueBodyTypes.includes(newType)
+    onChange({
+      type: newType,
+      data: hasKeyValue
+        ? [
+            {
+              id: uniqueId(UNIQUE_ID_PREFIX),
+              type: BodyPayloadValueType.text,
+              key: '',
+              value: '',
+            },
+          ]
+        : [],
+    })
+  }
 
-  const handleAddBody = useCallback(() => {
+  const handleAddBody = () => {
     const newPayload = produce(payload, (draft) => {
       ;(draft.data as BodyPayload).push({
         id: uniqueId(UNIQUE_ID_PREFIX),
@@ -98,17 +92,14 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
       })
     })
     onChange(newPayload)
-  }, [onChange, payload])
+  }
 
-  const handleBodyPayloadChange = useCallback(
-    (newList: KeyValueType[]) => {
-      const newPayload = produce(payload, (draft) => {
-        draft.data = newList as BodyPayload
-      })
-      onChange(newPayload)
-    },
-    [onChange, payload],
-  )
+  const handleBodyPayloadChange = (newList: KeyValueType[]) => {
+    const newPayload = produce(payload, (draft) => {
+      draft.data = newList as BodyPayload
+    })
+    onChange(newPayload)
+  }
 
   const filterOnlyFileVariable = (varPayload: Var) => {
     const fileVariableTypes: readonly VarType[] = [VarType.file, VarType.arrayFile]
@@ -116,39 +107,33 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
     return fileVariableTypes.includes(varPayload.type)
   }
 
-  const handleBodyValueChange = useCallback(
-    (value: string) => {
-      const newBody = produce(payload, (draft: Body) => {
-        if ((draft.data as BodyPayload).length === 0) {
-          ;(draft.data as BodyPayload).push({
-            id: uniqueId(UNIQUE_ID_PREFIX),
-            type: BodyPayloadValueType.text,
-            key: '',
-            value: '',
-          })
-        }
-        ;(draft.data as BodyPayload)[0]!.value = value
-      })
-      onChange(newBody)
-    },
-    [onChange, payload],
-  )
+  const handleBodyValueChange = (value: string) => {
+    const newBody = produce(payload, (draft: Body) => {
+      if ((draft.data as BodyPayload).length === 0) {
+        ;(draft.data as BodyPayload).push({
+          id: uniqueId(UNIQUE_ID_PREFIX),
+          type: BodyPayloadValueType.text,
+          key: '',
+          value: '',
+        })
+      }
+      ;(draft.data as BodyPayload)[0]!.value = value
+    })
+    onChange(newBody)
+  }
 
-  const handleFileChange = useCallback(
-    (value: ValueSelector | string) => {
-      const newBody = produce(payload, (draft: Body) => {
-        if ((draft.data as BodyPayload).length === 0) {
-          ;(draft.data as BodyPayload).push({
-            id: uniqueId(UNIQUE_ID_PREFIX),
-            type: BodyPayloadValueType.file,
-          })
-        }
-        ;(draft.data as BodyPayload)[0]!.file = value as ValueSelector
-      })
-      onChange(newBody)
-    },
-    [onChange, payload],
-  )
+  const handleFileChange = (value: ValueSelector | string) => {
+    const newBody = produce(payload, (draft: Body) => {
+      if ((draft.data as BodyPayload).length === 0) {
+        ;(draft.data as BodyPayload).push({
+          id: uniqueId(UNIQUE_ID_PREFIX),
+          type: BodyPayloadValueType.file,
+        })
+      }
+      ;(draft.data as BodyPayload)[0]!.file = value as ValueSelector
+    })
+    onChange(newBody)
+  }
 
   return (
     <div>
@@ -234,4 +219,4 @@ const EditBody = ({ readonly, nodeId, payload, onChange }: Props) => {
     </div>
   )
 }
-export default memo(EditBody)
+export default EditBody

@@ -10,6 +10,8 @@ import { consoleQuery } from '@/service/console'
 import { mockEmojiData, renderWithEmoji as testingLibraryRender } from '@/test/emoji-picker'
 import EditPipelineInfo from '../edit-pipeline-info'
 
+vi.mock('@tanstack/react-virtual')
+
 const render = (ui: ReactElement<{ onClose: () => void }>) =>
   testingLibraryRender(
     <Dialog open onOpenChange={(open) => !open && ui.props.onClose()}>

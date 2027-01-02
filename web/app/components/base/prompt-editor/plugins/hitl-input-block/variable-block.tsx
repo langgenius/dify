@@ -128,7 +128,7 @@ const HITLInputVariableBlockComponent = ({
 
   return (
     <PreviewCard>
-      <PreviewCardTrigger render={<div>{Item}</div>} />
+      <PreviewCardTrigger render={<span className="inline-flex">{Item}</span>} />
       <PreviewCardPortal>
         <PreviewCardPositioner>
           <PreviewCardPopup>

@@ -1,4 +1,3 @@
-import { memo } from 'react'
 import { useStore } from '../../store'
 import LinkEditorComponent from './component'
 import { useOpenLink } from './hooks'
@@ -15,4 +14,4 @@ const LinkEditorPlugin = ({ containerElement }: LinkEditorPluginProps) => {
   return <LinkEditorComponent containerElement={containerElement} />
 }
 
-export default memo(LinkEditorPlugin)
+export default LinkEditorPlugin

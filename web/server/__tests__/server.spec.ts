@@ -417,18 +417,14 @@ describe('SPA document', () => {
         '/assets/entry.js',
         '/assets/page.js',
         '/assets/page.css',
-        '/assets/de.js',
-        '/assets/de-bundle.js',
+        '/assets/i18n/de-DE.1a.json',
       ],
       routes: [
         ['/signin', [0, 1, 2]],
         ['/app/:appId/logs', [0]],
         ['/install', [0]],
       ],
-      translations: [
-        { routes: ['/signin'], files: { 'de-DE': 3 } },
-        { routes: ['/app/:appId/logs'], files: { 'de-DE': 4 } },
-      ],
+      translations: { routes: ['/app/:appId/logs'], files: { 'de-DE': 3 } },
     }
     const map = '<script type="importmap">{}</script>'
     const source = `<head>${map}<script type="dify/route-preloads">${JSON.stringify(preloads)}</script></head>`
@@ -441,8 +437,14 @@ describe('SPA document', () => {
       )
 
     expect(hrefs('/signin')).toEqual(['/assets/entry.js', '/assets/page.js', '/assets/page.css'])
-    expect(hrefs('/signin', 'de-DE')).toContain('/assets/de.js')
-    expect(hrefs('/app/123/logs', 'de-DE')).toEqual(['/assets/entry.js', '/assets/de-bundle.js'])
+    expect(hrefs('/signin', 'de-DE')).toEqual(hrefs('/signin'))
+    expect(hrefs('/app/123/logs', 'de-DE')).toEqual([
+      '/assets/entry.js',
+      '/assets/i18n/de-DE.1a.json',
+    ])
+    expect(injectRoutePreloads(source, { pathname: '/app/123/logs', locale: 'de-DE' })).toContain(
+      '<link rel="preload" as="fetch" crossorigin href="/assets/i18n/de-DE.1a.json">',
+    )
     expect(hrefs('/install', 'de-DE')).toEqual(['/assets/entry.js'])
     expect(hrefs('/unknown')).toEqual([])
     expect(injectRoutePreloads(source, undefined)).toBe(`<head>${map}</head>`)

@@ -10,8 +10,8 @@ import { seedToolProviders } from '@/test/console/tool-providers'
 import { seedTriggerPlugins } from '@/test/console/trigger-plugins'
 import { BlockClassification } from '../../block-selector/types'
 import { useAvailableBlocks } from '../../hooks/use-available-blocks'
+import { useNodeMetaData } from '../../hooks/use-node-meta-data'
 import { useNodesInteractions } from '../../hooks/use-nodes-interactions'
-import { useNodeMetaData } from '../../hooks/use-nodes-meta-data'
 import { NodeActionsMenu } from '../index'
 
 vi.mock('../../hooks/use-available-blocks', async (importOriginal) => {
@@ -34,14 +34,9 @@ vi.mock('../../hooks/use-nodes-interactions', async (importOriginal) => {
   }
 })
 
-vi.mock('../../hooks/use-nodes-meta-data', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../hooks/use-nodes-meta-data')>()
-
-  return {
-    ...actual,
-    useNodeMetaData: vi.fn(),
-  }
-})
+vi.mock('../../hooks/use-node-meta-data', () => ({
+  useNodeMetaData: vi.fn(),
+}))
 
 let workflowTools: ToolProviderListResponse = []
 

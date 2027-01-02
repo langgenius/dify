@@ -88,12 +88,8 @@ function DocumentMetadataCardContent() {
   const selectField = useSetAtom(selectMetadataFieldAtom)
   const updateDraftValue = useSetAtom(updateMetadataDraftValueAtom)
   const locale = i18n.resolvedLanguage ?? i18n.language
-  const entries = useMemo(
-    () =>
-      editableDocumentMetadataEntries(document.userMetadata).sort(([left], [right]) =>
-        left.localeCompare(right),
-      ),
-    [document.userMetadata],
+  const entries = editableDocumentMetadataEntries(document.userMetadata).sort(([left], [right]) =>
+    left.localeCompare(right),
   )
   const metadataFieldsQuery = useQuery({
     ...knowledgeFsMetadataFieldsQueryOptions(controlSpaceId),

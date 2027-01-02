@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { ChunkingMode } from '@/models/datasets'
 import { formatPreviewChunks } from '../utils'
 

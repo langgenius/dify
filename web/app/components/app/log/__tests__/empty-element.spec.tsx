@@ -6,10 +6,8 @@ import type {
 import { screen, waitFor } from '@testing-library/react'
 import { AccessMode } from '@/models/access-control'
 import { consoleQuery } from '@/service/console'
-import {
-  createConsoleQueryClient,
-  renderWithConsoleQuery as renderWithoutRouter,
-} from '@/test/console/query-data'
+import { createConsoleQueryClient } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithoutRouter } from '@/test/console/render'
 import { installFakeApi } from '@/test/fake-api'
 import {
   createAppDetailFixture,

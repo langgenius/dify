@@ -390,6 +390,26 @@ def test_service_openapi_documents_app_multipart_contracts(openapi_json: OpenAPI
     assert pipeline_schema["required"] == ["file"]
 
 
+def test_service_openapi_documents_blocking_retriever_resources(openapi_json: OpenAPIJSONLoader) -> None:
+    from controllers.service_api import bp as service_api_bp
+
+    payload = json.loads(openapi_json(service_api_bp, "/v1/openapi.json", True))
+    resource = payload["components"]["schemas"]["BlockingRetrieverResourceResponse"]
+
+    assert resource["required"] == ["position"]
+    assert resource.get("additionalProperties") is not True
+    assert {
+        "retriever_from",
+        "page",
+        "doc_metadata",
+        "title",
+        "files",
+        "document_asset_id",
+        "document_revision",
+        "document_version",
+    } <= resource["properties"].keys()
+
+
 def test_service_openapi_documents_non_json_response_media_types(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.service_api import bp as service_api_bp
 

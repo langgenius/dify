@@ -18,14 +18,14 @@ import {
   PopoverTrigger,
 } from '@langgenius/dify-ui/popover'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import { PROVIDER_WITH_PRESET_TONE, STOP_PARAMETER_RULE } from '@/config'
 import { ModelStatusEnum } from '../declarations'
 import { useTextGenerationCurrentProviderAndModelAndModelList } from '../hooks'
 import { ModelSelector, SplitModelSelector } from '../model-selector'
-import { modelParameterRulesQueryOptions } from '../utils'
+import { modelParameterRulesQueryOptions } from '../query-options'
 import { ModelSettingsTrigger } from './model-settings-trigger'
 import ParameterItem from './parameter-item'
 import PresetsParameter from './presets-parameter'
@@ -105,12 +105,8 @@ const ModelParameterModal = ({
   const isRulesLoading = canFetchParameterRules && !!provider && !!modelId && isLoading
   const selectableModelList = modelList ?? activeTextGenerationModelList
 
-  const parameterRules: ModelParameterRule[] = useMemo(() => {
-    return parameterRulesData?.data || []
-  }, [parameterRulesData])
-  const supportedPresetParameterNames = useMemo(() => {
-    return parameterRules.map((parameterRule) => parameterRule.name)
-  }, [parameterRules])
+  const parameterRules: ModelParameterRule[] = parameterRulesData?.data || []
+  const supportedPresetParameterNames = parameterRules.map((parameterRule) => parameterRule.name)
 
   const handleParamChange = (key: string, value: ParameterValue) => {
     onCompletionParamsChange({

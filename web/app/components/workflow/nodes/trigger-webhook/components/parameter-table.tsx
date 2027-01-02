@@ -1,6 +1,5 @@
 import type { WebhookParameter } from '../types'
 import type { ColumnConfig, GenericTableRow } from './generic-table'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { VarType } from '@/app/components/workflow/types'
 import { createParameterTypeOptions, normalizeParameterType } from '../utils/parameter-type-utils'
@@ -25,8 +24,8 @@ const ParameterTable = ({
 }: ParameterTableProps) => {
   const { t } = useTranslation(['workflowIntegrations'])
 
-  // Memoize typeOptions to prevent unnecessary re-renders that cause Select state resets
-  const typeOptions = useMemo(() => createParameterTypeOptions(contentType), [contentType])
+  // React Compiler keeps this array stable; a new one on every render would reset the Select state.
+  const typeOptions = createParameterTypeOptions(contentType)
 
   // Define columns based on component type - matching prototype design
   const columns: ColumnConfig[] = [

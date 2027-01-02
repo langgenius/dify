@@ -1,5 +1,5 @@
 import type { HeaderProps } from '@/app/components/workflow/header'
-import { memo, useMemo } from 'react'
+import { useMemo } from 'react'
 import Header from '@/app/components/workflow/header'
 import InputFieldButton from './input-field-button'
 import Publisher from './publisher'
@@ -26,4 +26,4 @@ const RagPipelineHeader = () => {
   return <Header {...headerProps} />
 }
 
-export default memo(RagPipelineHeader)
+export default RagPipelineHeader

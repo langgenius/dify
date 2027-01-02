@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from flask import Flask
 from flask.testing import FlaskClient
 from redis.client import Pipeline
-from sqlalchemy import event
+from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
@@ -143,7 +143,7 @@ def harness(
         CONSOLE_API_URL="https://console.example.com",
         COOKIE_DOMAIN="",
     )
-    from services import app_task_service, web_migration_service
+    from services import web_migration_service
 
     def execute_pipeline(pipeline: "Pipeline[bytes]") -> list[object]:
         for command, _options in pipeline.command_stack:
@@ -152,7 +152,6 @@ def harness(
         return []
 
     monkeypatch.setattr(Pipeline, "execute", execute_pipeline)
-    monkeypatch.setattr(type(app_task_service.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
     oauth = make_oauth_harness(sqlite_session_factory, monkeypatch)
     elapsed = 0.0
 
@@ -1476,6 +1475,7 @@ def test_chatbot_completion_releases_ownership_fence_before_notifying_subscriber
     harness: ClaimHarness,
     monkeypatch: pytest.MonkeyPatch,
     redis_transport: tuple[RedisClientWrapper, MagicMock],
+    sqlite_engine: Engine,
 ) -> None:
     from core.app.apps import base_app_queue_manager
     from core.app.apps.base_app_queue_manager import PublishFrom
@@ -1483,11 +1483,13 @@ def test_chatbot_completion_releases_ownership_fence_before_notifying_subscriber
     from core.app.entities.queue_entities import QueueMessageEndEvent
     from core.app.entities.task_entities import MessageEndStreamResponse
     from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
+    from events.event_handlers import update_provider_when_message_created
     from events.message_event import message_was_created
     from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
     from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
     from models.model import Message
 
+    monkeypatch.setattr(type(update_provider_when_message_created.db), "engine", property(lambda _: sqlite_engine))
     base = harness.oauth.base
     conversation_id, message_id, _, _ = persist_migration_history(harness, base.context)
     configure_chatbot(harness)
@@ -1588,14 +1590,18 @@ def test_chatbot_admission_preserves_trusted_app_default_file_grants(harness: Cl
                 )
 
 
-def test_chatbot_claim_rejects_stale_message_creation_and_history_reads(harness: ClaimHarness) -> None:
+def test_chatbot_claim_rejects_stale_message_creation_and_history_reads(
+    harness: ClaimHarness, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
+) -> None:
     from core.app.apps.chat.app_generator import ChatAppGenerator
+    from core.memory import token_buffer_memory
     from core.memory.token_buffer_memory import TokenBufferMemory
     from core.model_manager import ModelInstance
     from models.model import Message
     from repositories.conversation_access import ConversationAccessDeniedError
     from services.errors.conversation import ConversationNotExistsError
 
+    monkeypatch.setattr(type(token_buffer_memory.db), "engine", property(lambda _: sqlite_engine))
     base = harness.oauth.base
     conversation_id, _, _, _ = persist_migration_history(harness, base.context)
     configure_chatbot(harness)

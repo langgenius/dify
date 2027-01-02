@@ -1,7 +1,7 @@
 import type { VarType } from '@/app/components/workflow/types'
 import { Badge } from '@langgenius/dify-ui/badge'
 import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type ConditionCommonVariableSelectorProps = {
@@ -21,13 +21,10 @@ const ConditionCommonVariableSelector = ({
   const [open, setOpen] = useState(false)
 
   const selected = variables.find((v) => v.value === value)
-  const handleChange = useCallback(
-    (v: string) => {
-      onChange(v)
-      setOpen(false)
-    },
-    [onChange],
-  )
+  const handleChange = (v: string) => {
+    onChange(v)
+    setOpen(false)
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

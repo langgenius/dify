@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useAtomValueRawSync, useSetAtom } from 'jotai'
-import { useCallback, useLayoutEffect } from 'react'
+import { useLayoutEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/app/notifications'
 import { deploymentEditionAtom } from '@/features/system-features/state'
@@ -40,7 +40,7 @@ export function DocumentTaskRuntimeController() {
       documentPermissionDenied || auxiliaryReadPermissionDenied || sourcePermissionDenied,
   })
 
-  const refreshDocuments = useCallback(() => {
+  const refreshDocuments = () => {
     void Promise.allSettled([
       invalidateQueryKeys(
         queryClient,
@@ -62,11 +62,9 @@ export function DocumentTaskRuntimeController() {
           ]
         : []),
     ])
-  }, [deploymentEdition, knowledgeSpaceId, queryClient])
-  const notifyTaskFailed = useCallback(
-    () => toast.error(t(($) => $.taskFailedNotification, { ns: 'knowledgeTasks' })),
-    [t],
-  )
+  }
+  const notifyTaskFailed = () =>
+    toast.error(t(($) => $.taskFailedNotification, { ns: 'knowledgeTasks' }))
   const { acceptTaskSnapshot, observers, resetFailedPollBlocks } = useTaskRuntimeController({
     auxiliaryTaskReadGuard,
     denyAuxiliaryTaskRead,

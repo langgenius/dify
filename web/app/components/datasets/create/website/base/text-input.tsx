@@ -1,5 +1,4 @@
 import type { ChangeEvent } from 'react'
-import { memo, useCallback } from 'react'
 
 type Props = {
   value: string | number
@@ -11,24 +10,21 @@ type Props = {
 const MIN_VALUE = 0
 
 const Input = ({ value, onChange, placeholder = '', isNumber = false }: Props) => {
-  const handleChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => {
-      const value = e.target.value
-      if (isNumber) {
-        let numberValue = Number.parseInt(value, 10) // integer only
-        if (Number.isNaN(numberValue)) {
-          onChange('')
-          return
-        }
-        if (numberValue < MIN_VALUE) numberValue = MIN_VALUE
-
-        onChange(numberValue)
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value
+    if (isNumber) {
+      let numberValue = Number.parseInt(value, 10) // integer only
+      if (Number.isNaN(numberValue)) {
+        onChange('')
         return
       }
-      onChange(value)
-    },
-    [isNumber, onChange],
-  )
+      if (numberValue < MIN_VALUE) numberValue = MIN_VALUE
+
+      onChange(numberValue)
+      return
+    }
+    onChange(value)
+  }
 
   const otherOption = (() => {
     if (isNumber) {
@@ -49,4 +45,4 @@ const Input = ({ value, onChange, placeholder = '', isNumber = false }: Props) =
     />
   )
 }
-export default memo(Input)
+export default Input

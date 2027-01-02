@@ -3,7 +3,7 @@ import type { InstallBundleCompleteCallback } from '../index'
 import { Button } from '@langgenius/dify-ui/button'
 import { Checkbox } from '@langgenius/dify-ui/checkbox'
 import { CheckboxGroup } from '@langgenius/dify-ui/checkbox-group'
-import { memo, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { usePluginAccess } from '@/app/components/plugins/plugin-access'
 import { useMarketplace } from '@/features/marketplace/client'
@@ -219,4 +219,4 @@ const Install = ({
     </CheckboxGroup>
   )
 }
-export default memo(Install)
+export default Install

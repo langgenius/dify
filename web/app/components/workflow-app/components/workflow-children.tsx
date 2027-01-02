@@ -2,7 +2,7 @@ import type {
   BlockDefaultValue,
   TriggerDefaultValue,
 } from '@/app/components/workflow/block-selector/types'
-import { lazy, memo, Suspense, useCallback } from 'react'
+import { lazy, Suspense } from 'react'
 import { START_INITIAL_POSITION } from '@/app/components/workflow/constants'
 import { useHooksStore } from '@/app/components/workflow/hooks-store/store'
 import { useAutoGenerateWebhookUrl } from '@/app/components/workflow/hooks/use-auto-generate-webhook-url'
@@ -58,84 +58,71 @@ const WorkflowChildren = () => {
 
   const autoGenerateWebhookUrl = useAutoGenerateWebhookUrl()
 
-  const handleCloseOnboarding = useCallback(() => {
+  const handleCloseOnboarding = () => {
     handleOnboardingClose()
-  }, [handleOnboardingClose])
+  }
 
-  const handleSelectStartNode = useCallback(
-    (nodeType: BlockEnum, toolConfig?: BlockDefaultValue) => {
-      if (!canEdit) return
+  const handleSelectStartNode = (nodeType: BlockEnum, toolConfig?: BlockDefaultValue) => {
+    if (!canEdit) return
 
-      const { nodes, setNodes, setEdges } = collaborativeWorkflow.getState()
-      if (nodes.some((node) => node.data.type !== BlockEnum.StartPlaceholder)) {
-        handleOnboardingClose()
-        return
-      }
+    const { nodes, setNodes, setEdges } = collaborativeWorkflow.getState()
+    if (nodes.some((node) => node.data.type !== BlockEnum.StartPlaceholder)) {
+      handleOnboardingClose()
+      return
+    }
 
-      const nodeDefault = availableNodesMetaData.nodesMap?.[nodeType]
-      if (!nodeDefault?.defaultValue) return
+    const nodeDefault = availableNodesMetaData.nodesMap?.[nodeType]
+    if (!nodeDefault?.defaultValue) return
 
-      const baseNodeData = { ...nodeDefault.defaultValue }
+    const baseNodeData = { ...nodeDefault.defaultValue }
 
-      const mergedNodeData = (() => {
-        if (nodeType !== BlockEnum.TriggerPlugin || !toolConfig) {
-          return {
-            ...baseNodeData,
-            ...toolConfig,
-          }
-        }
-
-        const triggerNodeData = getTriggerPluginNodeData(
-          toolConfig as TriggerDefaultValue,
-          baseNodeData.title,
-          baseNodeData.desc,
-        )
-
+    const mergedNodeData = (() => {
+      if (nodeType !== BlockEnum.TriggerPlugin || !toolConfig) {
         return {
           ...baseNodeData,
-          ...triggerNodeData,
-          config: {
-            ...(baseNodeData as { config?: Record<string, any> }).config,
-            ...triggerNodeData.config,
-          },
+          ...toolConfig,
         }
-      })()
+      }
 
-      const { newNode } = generateNewNode({
-        data: {
-          ...mergedNodeData,
-        } as any,
-        position: START_INITIAL_POSITION,
-      })
+      const triggerNodeData = getTriggerPluginNodeData(
+        toolConfig as TriggerDefaultValue,
+        baseNodeData.title,
+        baseNodeData.desc,
+      )
 
-      if (!setNodes([newNode])) return
-      setEdges([])
-
-      setShowOnboarding?.(false)
-      setHasSelectedStartNode?.(true)
-      setShouldAutoOpenStartNodeSelector?.(true)
-
-      handleSyncWorkflowDraft(true, false, {
-        onSuccess: () => {
-          autoGenerateWebhookUrl(newNode.id)
+      return {
+        ...baseNodeData,
+        ...triggerNodeData,
+        config: {
+          ...(baseNodeData as { config?: Record<string, any> }).config,
+          ...triggerNodeData.config,
         },
-        onError: () => {
-          console.error('Failed to save node to draft')
-        },
-      })
-    },
-    [
-      availableNodesMetaData,
-      autoGenerateWebhookUrl,
-      canEdit,
-      collaborativeWorkflow,
-      handleOnboardingClose,
-      handleSyncWorkflowDraft,
-      setHasSelectedStartNode,
-      setShouldAutoOpenStartNodeSelector,
-      setShowOnboarding,
-    ],
-  )
+      }
+    })()
+
+    const { newNode } = generateNewNode({
+      data: {
+        ...mergedNodeData,
+      } as any,
+      position: START_INITIAL_POSITION,
+    })
+
+    if (!setNodes([newNode])) return
+    setEdges([])
+
+    setShowOnboarding?.(false)
+    setHasSelectedStartNode?.(true)
+    setShouldAutoOpenStartNodeSelector?.(true)
+
+    handleSyncWorkflowDraft(true, false, {
+      onSuccess: () => {
+        autoGenerateWebhookUrl(newNode.id)
+      },
+      onError: () => {
+        console.error('Failed to save node to draft')
+      },
+    })
+  }
 
   return (
     <>
@@ -159,4 +146,4 @@ const WorkflowChildren = () => {
   )
 }
 
-export default memo(WorkflowChildren)
+export default WorkflowChildren

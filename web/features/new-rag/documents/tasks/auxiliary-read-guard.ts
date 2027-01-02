@@ -1,4 +1,3 @@
-import { useRefWithInit } from '@langgenius/dify-ui/use-ref-with-init'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { taskVersionIsAfter } from '../model'
 
@@ -46,8 +45,7 @@ export function useAuxiliaryTaskReadGuard({
   documentPermissionDenied: boolean
   refetchDocuments: RefetchDocuments
 }) {
-  const guardRef = useRefWithInit(createAuxiliaryTaskReadGuard)
-  const guard = guardRef.current
+  const [guard] = useState(createAuxiliaryTaskReadGuard)
   const previousDocumentPermissionDeniedRef = useRef(documentPermissionDenied)
   const denialGenerationRef = useRef(0)
   const [permissionDenied, setPermissionDenied] = useState(false)

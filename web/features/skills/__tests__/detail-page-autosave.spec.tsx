@@ -26,14 +26,16 @@ describe('SkillDetailPage autosave', () => {
         name: 'skill.skillManagement.detail.markdownSourceMode',
       }),
     )
-    await user.type(getSourceEditor(), '\nNew instructions')
-
-    await waitFor(
-      () => {
-        expect(mocks.saveDraftFileMutationFn).toHaveBeenCalled()
-      },
-      { timeout: 2500 },
-    )
+    const sourceEditor = getSourceEditor()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.change(sourceEditor, {
+        target: { value: `${sourceEditor.value}\nNew instructions` },
+      })
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+    } finally {
+      vi.useRealTimers()
+    }
 
     expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledTimes(1)
   })
@@ -92,14 +94,20 @@ describe('SkillDetailPage autosave', () => {
         name: 'skill.skillManagement.detail.markdownSourceMode',
       }),
     )
-    await user.type(getSourceEditor(), '\nMy tab changes')
+    const sourceEditor = getSourceEditor()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.change(sourceEditor, {
+        target: { value: `${sourceEditor.value}\nMy tab changes` },
+      })
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+    } finally {
+      vi.useRealTimers()
+    }
 
-    await waitFor(
-      () => {
-        expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-      },
-      { timeout: 5000 },
-    )
+    await waitFor(() => {
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    })
     expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledTimes(1)
     expect(mocks.skillDetailGetFn).toHaveBeenCalledTimes(1)
     await waitFor(() => {
@@ -118,14 +126,20 @@ describe('SkillDetailPage autosave', () => {
     )
     expect(getSourceEditor()).toHaveValue(latestDetail.files?.[0]?.content ?? '')
 
-    await user.type(getSourceEditor(), '\nMy changes after loading the latest draft')
+    const reloadedEditor = getSourceEditor()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.change(reloadedEditor, {
+        target: {
+          value: `${reloadedEditor.value}\nMy changes after loading the latest draft`,
+        },
+      })
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+    } finally {
+      vi.useRealTimers()
+    }
 
-    await waitFor(
-      () => {
-        expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledTimes(2)
-      },
-      { timeout: 2500 },
-    )
+    expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledTimes(2)
     expect(mocks.saveDraftFileMutationFn.mock.calls[1]?.[0]).toEqual(
       expect.objectContaining({
         body: expect.objectContaining({
@@ -134,7 +148,7 @@ describe('SkillDetailPage autosave', () => {
         }),
       }),
     )
-  }, 10000)
+  })
 
   it('discards live editor content when loading the latest draft after a conflict', async () => {
     const user = userEvent.setup()
@@ -166,10 +180,16 @@ describe('SkillDetailPage autosave', () => {
     })
     await user.click(livePreview)
     const liveEditor = await waitFor(() => getLiveMarkdownEditor())
-    liveEditor.textContent = '# Local unsaved content'
-    fireEvent.input(liveEditor)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      liveEditor.textContent = '# Local unsaved content'
+      fireEvent.input(liveEditor)
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+    } finally {
+      vi.useRealTimers()
+    }
 
-    expect(await screen.findByRole('alertdialog', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
     mocks.skillDetail = latestDetail
     await user.click(
       screen.getByRole('button', { name: 'skill.skillManagement.detail.saveConflictReload' }),
@@ -182,7 +202,7 @@ describe('SkillDetailPage autosave', () => {
       expect(reloadedLivePreview).toHaveTextContent('Latest content from another tab')
       expect(reloadedLivePreview).not.toHaveTextContent('Local unsaved content')
     })
-  }, 10000)
+  })
 
   it('uses conflict details from response errors without retrying autosave', async () => {
     const user = userEvent.setup()
@@ -212,14 +232,20 @@ describe('SkillDetailPage autosave', () => {
         name: 'skill.skillManagement.detail.markdownSourceMode',
       }),
     )
-    await user.type(getSourceEditor(), '\nMy response error changes')
+    const sourceEditor = getSourceEditor()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.change(sourceEditor, {
+        target: { value: `${sourceEditor.value}\nMy response error changes` },
+      })
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+    } finally {
+      vi.useRealTimers()
+    }
 
-    await waitFor(
-      () => {
-        expect(screen.getByRole('alertdialog')).toBeInTheDocument()
-      },
-      { timeout: 5000 },
-    )
+    await waitFor(() => {
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    })
     expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledTimes(1)
     await waitFor(() => {
       expect(
@@ -228,7 +254,7 @@ describe('SkillDetailPage autosave', () => {
     })
 
     expect(mocks.saveDraftFileMutationFn).toHaveBeenCalledTimes(1)
-  }, 10000)
+  })
 
   it('shows a save failure when conflict recovery cannot determine the latest timestamp', async () => {
     const user = userEvent.setup()
@@ -247,14 +273,20 @@ describe('SkillDetailPage autosave', () => {
         name: 'skill.skillManagement.detail.markdownSourceMode',
       }),
     )
-    await user.type(getSourceEditor(), '\nMy unrecoverable conflict changes')
+    const sourceEditor = getSourceEditor()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      fireEvent.change(sourceEditor, {
+        target: { value: `${sourceEditor.value}\nMy unrecoverable conflict changes` },
+      })
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+    } finally {
+      vi.useRealTimers()
+    }
 
-    await waitFor(
-      () => {
-        expect(mocks.toastError).toHaveBeenCalledWith('skill.skillManagement.detail.saveFailed')
-      },
-      { timeout: 4000 },
-    )
+    await waitFor(() => {
+      expect(mocks.toastError).toHaveBeenCalledWith('skill.skillManagement.detail.saveFailed')
+    })
     expect(screen.getByText(/skill\.skillManagement\.detail\.saveFailed/)).toBeInTheDocument()
   })
 

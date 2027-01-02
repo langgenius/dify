@@ -20,3 +20,26 @@ export function getTranslationSourceKey(
   const other = `${base}_other`
   return sourceKeys.has(other) ? other : undefined
 }
+
+/**
+ * Keys a locale must still translate: every source key, and each plural form the locale selects.
+ * i18next uses a key without a suffix as the singular, so such a key can stand in for `_one`.
+ */
+export function findMissingKeys(
+  sourceKeys: Iterable<string>,
+  keys: ReadonlySet<string>,
+  language: string,
+): string[] {
+  const required = new Set<string>()
+  for (const key of sourceKeys) {
+    required.add(key)
+    if (!key.endsWith('_other')) continue
+    const base = key.slice(0, -'_other'.length)
+    const type = base.endsWith('_ordinal') ? 'ordinal' : 'cardinal'
+    const { pluralCategories } = new Intl.PluralRules(language, { type }).resolvedOptions()
+    for (const category of pluralCategories) {
+      if (category !== 'one' || !keys.has(base)) required.add(`${base}_${category}`)
+    }
+  }
+  return [...required].filter((key) => !keys.has(key))
+}

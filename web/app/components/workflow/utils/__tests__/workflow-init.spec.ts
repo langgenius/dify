@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { IfElseNodeType } from '../../nodes/if-else/types'
 import type { IterationNodeType } from '../../nodes/iteration/types'
 import type { KnowledgeRetrievalNodeType } from '../../nodes/knowledge-retrieval/types'

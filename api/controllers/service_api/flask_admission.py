@@ -25,9 +25,9 @@ from controllers.service_api.wraps import (
     resolve_service_api_end_user,
     validate_and_get_api_token,
 )
-from core.logging.context import get_request_id, get_trace_id, set_identity_context
+from core.logging.context import get_request_id, get_trace_id
 from extensions.ext_application_services import application_services
-from extensions.otel.runtime import set_identity_span_attributes
+from extensions.otel.instrumentation import bind_authenticated_context
 from libs.external_api import document_errors
 from libs.login import current_user
 from machinery.context import (
@@ -133,6 +133,9 @@ def _admit_dataset_request[R](view: Callable[..., R]) -> Callable[..., R]:
             # only here; use cases receive the stable context instead of a LocalProxy.
             current_app.login_manager._update_request_context_with_user(account)  # type: ignore[attr-defined]
             user_logged_in.send(current_app._get_current_object(), user=current_user)  # type: ignore[attr-defined]
+            bind_authenticated_context(
+                tenant_id=context.active_workspace_id, user_id=context.account_id, user_type="account"
+            )
             if policy.require_edit_permission and not dify_config.RBAC_ENABLED and not account.has_edit_permission:
                 raise Forbidden()
             return view(context, *args, **kwargs)
@@ -252,6 +255,7 @@ def service_api_app_admission[T, **P, R](
     def admitted(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
         app = _admit_service_api_app()
         _require_service_api_owner(app.tenant_id)
+        bind_authenticated_context(tenant_id=app.tenant_id, app_id=app.app_id, user_type="service", user_id=None)
         return view(self, AppRequestContext(tenant_id=app.tenant_id, app_id=app.app_id), *args, **kwargs)
 
     document_app_token_contract(admitted, None)
@@ -275,8 +279,9 @@ def service_api_account_admission[T, **P, R](
             app_id=app.app_id,
             account_id=_require_service_api_owner(app.tenant_id),
         )
-        set_identity_context(tenant_id=context.tenant_id, user_id=context.account_id, user_type="account")
-        set_identity_span_attributes(tenant_id=context.tenant_id, user_id=context.account_id)
+        bind_authenticated_context(
+            tenant_id=context.tenant_id, app_id=context.app_id, user_id=context.account_id, user_type="account"
+        )
         return view(self, context, *args, **kwargs)
 
     document_app_token_contract(admitted, None)

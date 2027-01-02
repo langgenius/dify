@@ -5,10 +5,10 @@ import userEvent from '@testing-library/user-event'
 import { getDefaultDocumentListQuery } from '@/app/components/datasets/documents/status-filter'
 import { toast } from '@/app/notifications'
 import { AppToaster } from '@/app/notifications/app-toaster'
-import { DEFAULT_FOCUS_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
+import { PREFETCH_INTENT_DELAY_MS } from '@/hooks/use-prefetch-on-intent'
 import { consoleQuery } from '@/service/console'
 import { TEST_DATASET_ID } from '@/test/console/ids'
-import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/query-data'
+import { renderWithConsoleQuery as renderWithConsoleQueryWithoutRouter } from '@/test/console/render'
 import { createDatasetFixture } from '@/test/fixtures/dataset'
 import { createRouterTestRenderer, createTestNavigation } from '@/test/navigation'
 import { DatasetACLPermission } from '@/utils/permission'
@@ -266,7 +266,7 @@ describe('Intent prefetching', () => {
     try {
       fireEvent.focus(link)
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(DEFAULT_FOCUS_INTENT_DELAY_MS)
+        await vi.advanceTimersByTimeAsync(PREFETCH_INTENT_DELAY_MS)
       })
       expect(api.datasetDetail).toHaveBeenCalledTimes(1)
       expect(api.queries).toHaveBeenCalledTimes(1)

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import type { AppData } from '@/models/share'
 import { cn } from '@langgenius/dify-ui/cn'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { lazy, memo, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import AppUnavailable from '@/app/components/base/app-unavailable'
 import { LoadingPlaceholder } from '@/app/components/base/loading-placeholder'
 import TextGenerationApp from '@/app/components/share/text-generation'
@@ -282,4 +282,4 @@ const InstalledApp = ({ id, embedded = false }: { id: string; embedded?: boolean
     </InstalledAppFrame>
   )
 }
-export default memo(InstalledApp)
+export default InstalledApp

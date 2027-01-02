@@ -4,7 +4,7 @@ import type { FormInputItem } from '@/app/components/workflow/nodes/human-input/
 import type { Var } from '@/app/components/workflow/types'
 import { DecoratorNode } from 'lexical'
 import { HITL_INPUT_NODE_TYPE } from './commands'
-import HILTInputBlockComponent from './component'
+import LazyHITLInputBlockComponent from './lazy-component'
 
 export type HITLNodeProps = {
   variableName: string
@@ -185,7 +185,7 @@ export class HITLInputNode extends DecoratorNode<React.JSX.Element> {
 
   override decorate(): React.JSX.Element {
     return (
-      <HILTInputBlockComponent
+      <LazyHITLInputBlockComponent
         nodeKey={this.getKey()}
         varName={this.getVariableName()}
         nodeId={this.getNodeId()}

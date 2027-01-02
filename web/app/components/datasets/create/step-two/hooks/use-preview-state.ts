@@ -1,7 +1,7 @@
 import type { DocumentDetailResponse } from '@dify/contracts/api/console/datasets/types.gen'
 import type { StepTwoFile, StepTwoNotionPage } from '../types'
 import type { CrawlResultItem, DocumentItem } from '@/models/datasets'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { DataSourceType } from '@/models/datasets'
 
 type UsePreviewStateOptions = {
@@ -34,7 +34,7 @@ export const usePreviewState = (options: UsePreviewStateOptions) => {
   )
 
   // Get preview items for document picker based on data source type
-  const getPreviewPickerItems = useCallback(() => {
+  const getPreviewPickerItems = () => {
     if (dataSourceType === DataSourceType.FILE) {
       return files.map((file) => ({
         id: file.id ?? '',
@@ -57,10 +57,10 @@ export const usePreviewState = (options: UsePreviewStateOptions) => {
       }))
     }
     return []
-  }, [dataSourceType, files, notionPages, websitePages])
+  }
 
   // Get current preview value for picker
-  const getPreviewPickerValue = useCallback(() => {
+  const getPreviewPickerValue = () => {
     if (dataSourceType === DataSourceType.FILE) {
       return (
         previewFile && {
@@ -85,23 +85,20 @@ export const usePreviewState = (options: UsePreviewStateOptions) => {
       }
     }
     return { id: '', name: '', extension: '' }
-  }, [dataSourceType, previewFile, previewNotionPage, previewWebsitePage])
+  }
 
   // Handle preview change
-  const handlePreviewChange = useCallback(
-    (selected: { id: string; name: string }) => {
-      if (dataSourceType === DataSourceType.FILE) {
-        setPreviewFile(files.find((file) => file.id === selected.id))
-      } else if (dataSourceType === DataSourceType.NOTION) {
-        const selectedPage = notionPages.find((page) => page.page_id === selected.id)
-        if (selectedPage) setPreviewNotionPage(selectedPage)
-      } else if (dataSourceType === DataSourceType.WEB) {
-        const selectedPage = websitePages.find((page) => page.source_url === selected.id)
-        if (selectedPage) setPreviewWebsitePage(selectedPage)
-      }
-    },
-    [dataSourceType, files, notionPages, websitePages],
-  )
+  const handlePreviewChange = (selected: { id: string; name: string }) => {
+    if (dataSourceType === DataSourceType.FILE) {
+      setPreviewFile(files.find((file) => file.id === selected.id))
+    } else if (dataSourceType === DataSourceType.NOTION) {
+      const selectedPage = notionPages.find((page) => page.page_id === selected.id)
+      if (selectedPage) setPreviewNotionPage(selectedPage)
+    } else if (dataSourceType === DataSourceType.WEB) {
+      const selectedPage = websitePages.find((page) => page.source_url === selected.id)
+      if (selectedPage) setPreviewWebsitePage(selectedPage)
+    }
+  }
 
   return {
     // File preview

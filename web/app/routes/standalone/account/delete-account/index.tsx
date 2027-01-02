@@ -1,7 +1,7 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@langgenius/dify-ui/dialog'
-import { useCallback, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { COUNT_DOWN_TIME_MS, useSetCountdownLeftTime } from '@/app/components/signin/storage'
+import { startVerificationCodeCountdown } from '@/app/components/signin/storage'
 import CheckEmail from './components/check-email'
 import { FeedBackContent } from './components/feed-back'
 import VerifyEmail from './components/verify-email'
@@ -17,19 +17,18 @@ function DeleteAccountContent({
   onConfirm,
 }: Pick<DeleteAccountProps, 'onCancel' | 'onConfirm'>) {
   const { t } = useTranslation(['accountSettings'])
-  const setCountdownLeftTime = useSetCountdownLeftTime()
 
   const [showVerifyEmail, setShowVerifyEmail] = useState(false)
   const [showFeedbackDialog, setShowFeedbackDialog] = useState(false)
 
-  const handleEmailCheckSuccess = useCallback(async () => {
+  const handleEmailCheckSuccess = async () => {
     try {
       setShowVerifyEmail(true)
-      setCountdownLeftTime(`${COUNT_DOWN_TIME_MS}`)
+      startVerificationCodeCountdown()
     } catch (error) {
       console.error(error)
     }
-  }, [setCountdownLeftTime])
+  }
 
   if (showFeedbackDialog) return <FeedBackContent onCancel={onCancel} onConfirm={onConfirm} />
 

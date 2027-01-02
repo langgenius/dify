@@ -62,7 +62,7 @@ export function CompactTagFilter({
 }) {
   const { t } = useTranslation(['common'])
   const { data: tagList = EMPTY_TAGS } = useWorkspaceTags(type)
-  const tagOptions = useMemo(() => tagList.filter((tag) => tag.type === type), [tagList, type])
+  const tagOptions = tagList.filter((tag) => tag.type === type)
   const tagItems = useMemo(
     () => tagOptions.map((tag) => ({ value: tag.id, label: tag.name })),
     [tagOptions],
@@ -144,7 +144,7 @@ export const TagFilter = ({
   const { data: tagList = EMPTY_TAGS } = useWorkspaceTags(type)
 
   const tagById = useMemo(() => new Map(tagList.map((tag) => [tag.id, tag])), [tagList])
-  const tagOptions = useMemo(() => tagList.filter((tag) => tag.type === type), [tagList, type])
+  const tagOptions = tagList.filter((tag) => tag.type === type)
   const tagItems = useMemo(
     () => tagOptions.map((tag) => ({ value: tag.id, label: tag.name })),
     [tagOptions],

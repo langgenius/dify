@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import type { RequestErrorTranslator } from '@/service/request-error-message'
 import { createInstance } from 'i18next'
 import { describe, expect, it } from 'vite-plus/test'

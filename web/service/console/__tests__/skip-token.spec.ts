@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 /**
  * Pins how `@orpc/tanstack-query` handles `input: skipToken`, including the local patch in
  * `patches/@orpc__tanstack-query@1.16.2.patch`:

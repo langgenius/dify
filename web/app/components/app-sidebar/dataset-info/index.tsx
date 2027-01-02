@@ -2,7 +2,6 @@ import type { DatasetDetailWithPartialMembersResponse } from '@dify/contracts/ap
 import type { ReactNode } from 'react'
 import { cn } from '@langgenius/dify-ui/cn'
 import { Skeleton, SkeletonText } from '@langgenius/dify-ui/skeleton'
-import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import AppIcon from '@/app/components/base/app-icon'
 import { toChunkingMode } from '@/app/components/datasets/dataset-fields'
@@ -65,8 +64,8 @@ export function DatasetInfoSkeleton({ expand }: { expand: boolean }) {
     <DatasetInfoLayout
       expand={expand}
       icon={<Skeleton className="size-9 rounded-[10px]" />}
-      name={<SkeletonText className="w-28 system-md-semibold" />}
-      detail={<SkeletonText className="w-20 system-2xs-medium-uppercase" />}
+      name={<SkeletonText className="w-28" />}
+      detail={<SkeletonText className="w-20" />}
     />
   )
 }
@@ -130,4 +129,4 @@ const DatasetInfo = ({ expand }: DatasetInfoProps) => {
     />
   )
 }
-export default memo(DatasetInfo)
+export default DatasetInfo

@@ -1,4 +1,3 @@
-import type { AlertDialogActions } from '@langgenius/dify-ui/alert-dialog'
 import {
   AlertDialog,
   AlertDialogBody,
@@ -12,7 +11,7 @@ import {
 } from '@langgenius/dify-ui/alert-dialog'
 import { Button } from '@langgenius/dify-ui/button'
 import { useMutation } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { consoleQuery } from '@/service/console'
 import { useRequestErrorDescriber } from '@/service/use-request-error-message'
@@ -32,24 +31,25 @@ export function RemoveAnnotationDialog({
 }: RemoveAnnotationDialogProps) {
   const { t } = useTranslation(['appAnnotation', 'appDebug', 'common'])
   const describeRequestError = useRequestErrorDescriber()
-  const actionsRef = useRef<AlertDialogActions>(null)
+  const [open, setOpen] = useState(false)
   const removal = useMutation(
     consoleQuery.apps.byAppId.annotations.byAnnotationId.delete.mutationOptions({
       meta: { errorToast: false },
       onSuccess: () => {
-        actionsRef.current?.close()
+        setOpen(false)
         onRemoved()
       },
     }),
   )
   return (
     <AlertDialog
-      actionsRef={actionsRef}
-      onOpenChange={(open, details) => {
-        if (!open && removal.isPending && details.reason !== 'imperative-action') details.cancel()
+      open={open}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen && removal.isPending) details.cancel()
+        else setOpen(nextOpen)
       }}
-      onOpenChangeComplete={(open) => {
-        if (!open) removal.reset()
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) removal.reset()
       }}
     >
       <AlertDialogTrigger disabled={disabled} render={<Button variant="ghost" />}>

@@ -12,6 +12,7 @@ import { createAgentFixture } from '@/test/fixtures/agent'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { render } from '@/test/render-with-router'
 import RosterPage from '../page'
+import { difyRosterInfiniteOptions, parseDifyRosterUrlQuery } from '../queries'
 
 const research = { id: '00000000-0000-4000-8000-000000000011', name: 'Research', type: 'agent' }
 const finance = { id: '00000000-0000-4000-8000-000000000012', name: 'Finance', type: 'agent' }
@@ -76,6 +77,9 @@ async function renderRoster(
     workspacePermissionKeys,
     queryClient: client,
   })
+  const initialQuery = difyRosterInfiniteOptions(parseDifyRosterUrlQuery(searchParams))
+  if (!queryClient.getQueryData(initialQuery.queryKey))
+    await queryClient.infiniteQuery(initialQuery)
   const { wrapper: UrlState, onUrlUpdate } = createNuqsTestWrapper({
     searchParams,
     hasMemory: true,
@@ -95,6 +99,7 @@ async function renderRoster(
 
 beforeEach(() => {
   catalogTags = [research, finance]
+  onTestFinished(() => toast.dismiss())
 })
 
 it('paginates filtered Agents, restarts for a second tag and clears only the tag filter', async () => {
@@ -145,6 +150,10 @@ it('paginates filtered Agents, restarts for a second tag and clears only the tag
 })
 
 it('clears all roster filters, preserves sorting, and focuses the All status', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   const listAgents = fake.console.agent.get
   listAgents.mockImplementation((input) => {
     const query = input?.query
@@ -160,6 +169,7 @@ it('clears all roster filters, preserves sorting, and focuses the All status', a
 
   const search = page.getByRole('searchbox', { name: 'agentRoster.roster.searchLabel' })
   await search.fill('kkkkk')
+  await vi.advanceTimersByTimeAsync(650)
   const clear = page.getByRole('button', { name: 'agentRoster.roster.clearFilters' })
   await expect.element(clear).toBeVisible()
   await expect.element(page.getByText('agentRoster.roster.emptySearchDescription')).toBeVisible()

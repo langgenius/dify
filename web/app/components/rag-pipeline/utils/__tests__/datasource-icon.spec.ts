@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { resolveDatasourceIcon } from '../datasource-icon'
 
 vi.mock('@/utils/var', () => ({ basePath: '/dify' }))

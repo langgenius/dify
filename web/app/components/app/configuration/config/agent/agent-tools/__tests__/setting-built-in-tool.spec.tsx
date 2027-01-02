@@ -5,7 +5,7 @@ import { Sheet, SheetContent } from '@langgenius/dify-ui/sheet'
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { selectToolProvider } from '@/app/components/tools/utils/query-select'
-import { renderWithConsoleQuery } from '@/test/console/query-data'
+import { renderWithConsoleQuery } from '@/test/console/render'
 import { createToolProviderFixture } from '@/test/console/tool-provider-fixture'
 import { SettingBuiltInToolContent } from '../setting-built-in-tool'
 

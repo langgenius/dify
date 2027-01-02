@@ -9,7 +9,7 @@ import {
   MenuTrigger,
 } from '@langgenius/dify-ui/menu'
 import { useAtomValue } from 'jotai'
-import { Fragment, memo, useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReactFlow, useStore } from 'reactflow'
 import { editorCollaborationEnabledAtom } from '@/app/components/workflow/editor-resource/state'
@@ -287,4 +287,4 @@ const ZoomInOut = ({
   )
 }
 
-export default memo(ZoomInOut)
+export default ZoomInOut

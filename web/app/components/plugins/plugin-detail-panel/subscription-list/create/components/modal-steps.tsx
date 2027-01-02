@@ -4,7 +4,6 @@ import type {
   TriggerLogEntity,
   TriggerSubscriptionBuilder,
 } from '@/app/components/workflow/block-selector/types'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import BaseForm from '@/app/components/base/form/components/base/base-form'
 import { FormTypeEnum } from '@/app/components/base/form/types'
@@ -91,31 +90,28 @@ type SubscriptionFormProps = {
 const SubscriptionForm = ({ subscriptionFormRef, endpoint }: SubscriptionFormProps) => {
   const { t } = useTranslation(['pluginTrigger'])
 
-  const formSchemas = useMemo(
-    () => [
-      {
-        name: 'subscription_name',
-        label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
-          ns: 'pluginTrigger',
-        }),
-        type: FormTypeEnum.textInput,
-        required: true,
-      },
-      {
-        name: 'callback_url',
-        label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
-        placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
-        type: FormTypeEnum.textInput,
-        required: false,
-        default: endpoint || '',
-        disabled: true,
-        tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
-        showCopy: true,
-      },
-    ],
-    [endpoint, t],
-  )
+  const formSchemas = [
+    {
+      name: 'subscription_name',
+      label: t(($) => $['modal.form.subscriptionName.label'], { ns: 'pluginTrigger' }),
+      placeholder: t(($) => $['modal.form.subscriptionName.placeholder'], {
+        ns: 'pluginTrigger',
+      }),
+      type: FormTypeEnum.textInput,
+      required: true,
+    },
+    {
+      name: 'callback_url',
+      label: t(($) => $['modal.form.callbackUrl.label'], { ns: 'pluginTrigger' }),
+      placeholder: t(($) => $['modal.form.callbackUrl.placeholder'], { ns: 'pluginTrigger' }),
+      type: FormTypeEnum.textInput,
+      required: false,
+      default: endpoint || '',
+      disabled: true,
+      tooltip: t(($) => $['modal.form.callbackUrl.tooltip'], { ns: 'pluginTrigger' }),
+      showCopy: true,
+    },
+  ]
 
   return (
     <BaseForm
@@ -158,33 +154,27 @@ const AutoParametersForm = ({
   provider,
   credentialId,
 }: AutoParametersFormProps) => {
-  const formSchemas = useMemo(
-    () =>
-      schemas.map((schema) => {
-        const normalizedType = normalizeFormType(schema.type || FormTypeEnum.textInput)
-        return {
-          ...schema,
-          tooltip: schema.description,
-          type: normalizedType,
-          dynamicSelectParams:
-            normalizedType === FormTypeEnum.dynamicSelect
-              ? {
-                  plugin_id: pluginId,
-                  provider,
-                  action: 'provider',
-                  parameter: schema.name,
-                  credential_id: credentialId,
-                }
-              : undefined,
-          fieldClassName:
-            normalizedType === FormTypeEnum.boolean
-              ? 'flex items-center justify-between'
-              : undefined,
-          labelClassName: normalizedType === FormTypeEnum.boolean ? 'mb-0' : undefined,
-        }
-      }) as FormSchema[],
-    [schemas, pluginId, provider, credentialId],
-  )
+  const formSchemas = schemas.map((schema) => {
+    const normalizedType = normalizeFormType(schema.type || FormTypeEnum.textInput)
+    return {
+      ...schema,
+      tooltip: schema.description,
+      type: normalizedType,
+      dynamicSelectParams:
+        normalizedType === FormTypeEnum.dynamicSelect
+          ? {
+              plugin_id: pluginId,
+              provider,
+              action: 'provider',
+              parameter: schema.name,
+              credential_id: credentialId,
+            }
+          : undefined,
+      fieldClassName:
+        normalizedType === FormTypeEnum.boolean ? 'flex items-center justify-between' : undefined,
+      labelClassName: normalizedType === FormTypeEnum.boolean ? 'mb-0' : undefined,
+    }
+  }) as FormSchema[]
 
   if (!schemas.length) return null
 
@@ -215,14 +205,10 @@ const ManualPropertiesSection = ({
 }: ManualPropertiesSectionProps) => {
   const { t } = useTranslation(['pluginTrigger'])
 
-  const formSchemas = useMemo(
-    () =>
-      schemas.map((schema) => ({
-        ...schema,
-        tooltip: schema.description,
-      })) as FormSchema[],
-    [schemas],
-  )
+  const formSchemas = schemas.map((schema) => ({
+    ...schema,
+    tooltip: schema.description,
+  })) as FormSchema[]
 
   return (
     <>
