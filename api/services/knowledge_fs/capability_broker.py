@@ -4,21 +4,26 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import time
 import uuid
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import NamedTuple, Protocol, cast
+from typing import NamedTuple, Protocol
 
 import sqlalchemy as sa
-from sqlalchemy.engine import CursorResult
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
+from core.logging.context import get_request_id
 from libs.datetime_utils import naive_utc_now
 from models.enums import ApiTokenType
 from models.knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
     KnowledgeFSAppSpaceJoinStatus,
     KnowledgeFSAppSpaceJoinType,
-    KnowledgeFSAuthorizationRevision,
     KnowledgeFSControlSpace,
     KnowledgeFSControlSpaceState,
     KnowledgeFSExternalAccessPolicy,
@@ -28,6 +33,12 @@ from models.knowledge_fs import (
 from models.model import ApiToken
 from repositories.sqlalchemy_knowledge_fs_capability_issuance_reservation_repository import (
     SQLAlchemyKnowledgeFSCapabilityIssuanceReservationRepository,
+)
+from services.knowledge_fs.admission_locks import (
+    configure_postgres_wait_timeouts,
+    is_postgres_timeout_error,
+    lock_authorization_revision,
+    lock_control_space,
 )
 from services.knowledge_fs.app_admission_service import KnowledgeFSAppPrincipalProfile
 from services.knowledge_fs.cutover_runtime_gate import KnowledgeFSWorkspaceRuntimeGatePort
@@ -48,6 +59,8 @@ from services.knowledge_fs_capability import (
     CapabilityResource,
     IssuedKnowledgeFSCapability,
 )
+
+_logger = logging.getLogger(__name__)
 
 
 class KnowledgeFSCapabilityIssuerPort(Protocol):
@@ -120,6 +133,21 @@ class KnowledgeFSCapabilityBroker:
         self._product = product
         self._issuer = issuer
 
+    @contextmanager
+    def _admission_transaction(self) -> Generator[Session]:
+        """Open one bounded admission transaction and normalize wait timeouts."""
+        try:
+            with self._session_maker.begin() as session:
+                configure_postgres_wait_timeouts(
+                    session,
+                    timeout_seconds=dify_config.KNOWLEDGE_FS_TIMEOUT_SECONDS,
+                )
+                yield session
+        except DBAPIError as exc:
+            if is_postgres_timeout_error(exc):
+                raise KnowledgeFSOperationUnavailableError("KnowledgeFS capability admission timed out") from exc
+            raise
+
     def issue_interactive(
         self,
         *,
@@ -134,7 +162,8 @@ class KnowledgeFSCapabilityBroker:
         product_operation, capability_operation_id = _operation_contract(operation_id)
         issuer = self._require_issuer()
         normalized_trace_id = _trace_id(trace_id)
-        with self._session_maker.begin() as session:
+        reserved_at = time.monotonic()
+        with self._admission_transaction() as session:
             revision = _lock_authorization_revision(
                 session,
                 tenant_id=tenant_id,
@@ -168,13 +197,30 @@ class KnowledgeFSCapabilityBroker:
             )
             SQLAlchemyKnowledgeFSCapabilityIssuanceReservationRepository(session).reserve(request)
             knowledge_space_revision = space.knowledge_space_revision
-        return self._issue_reserved(
+        _emit_admission_phase(
+            phase="reserved",
+            outcome="ok",
+            operation_id=operation_id,
+            control_space_id=control_space_id,
+            trace_id=normalized_trace_id,
+            started_at=reserved_at,
+        )
+        issued = self._issue_reserved(
             issuer=issuer,
             request=request,
             operation_id=operation_id,
             knowledge_space_id=knowledge_space_id,
             knowledge_space_revision=knowledge_space_revision,
         )
+        _emit_admission_phase(
+            phase="issued",
+            outcome="ok",
+            operation_id=operation_id,
+            control_space_id=control_space_id,
+            trace_id=normalized_trace_id,
+            started_at=reserved_at,
+        )
+        return issued
 
     def issue_namespace_interactive(
         self, *, tenant_id: str, account_id: str, operation_id: str, trace_id: str | None = None
@@ -231,7 +277,8 @@ class KnowledgeFSCapabilityBroker:
         product_operation, capability_operation_id = _operation_contract(operation_id)
         issuer = self._require_issuer()
         normalized_trace_id = _trace_id(trace_id)
-        with self._session_maker.begin() as session:
+        reserved_at = time.monotonic()
+        with self._admission_transaction() as session:
             revision = _lock_authorization_revision(
                 session,
                 tenant_id=profile.tenant_id,
@@ -264,13 +311,30 @@ class KnowledgeFSCapabilityBroker:
             )
             SQLAlchemyKnowledgeFSCapabilityIssuanceReservationRepository(session).reserve(request)
             knowledge_space_revision = space.knowledge_space_revision
-        return self._issue_reserved(
+        _emit_admission_phase(
+            phase="reserved",
+            outcome="ok",
+            operation_id=operation_id,
+            control_space_id=profile.control_space_id,
+            trace_id=normalized_trace_id,
+            started_at=reserved_at,
+        )
+        issued = self._issue_reserved(
             issuer=issuer,
             request=request,
             operation_id=operation_id,
             knowledge_space_id=knowledge_space_id,
             knowledge_space_revision=knowledge_space_revision,
         )
+        _emit_admission_phase(
+            phase="issued",
+            outcome="ok",
+            operation_id=operation_id,
+            control_space_id=profile.control_space_id,
+            trace_id=normalized_trace_id,
+            started_at=reserved_at,
+        )
+        return issued
 
     def issue_app(
         self,
@@ -285,7 +349,8 @@ class KnowledgeFSCapabilityBroker:
         issuer = self._require_issuer()
         normalized_trace_id = _trace_id(trace_id)
         capability_operation = KNOWLEDGE_FS_CAPABILITY_OPERATIONS[capability_operation_id]
-        with self._session_maker.begin() as session:
+        reserved_at = time.monotonic()
+        with self._admission_transaction() as session:
             revision = _lock_authorization_revision(
                 session,
                 tenant_id=profile.tenant_id,
@@ -323,13 +388,30 @@ class KnowledgeFSCapabilityBroker:
             )
             SQLAlchemyKnowledgeFSCapabilityIssuanceReservationRepository(session).reserve(request)
             knowledge_space_revision = space.knowledge_space_revision
-        return self._issue_reserved(
+        _emit_admission_phase(
+            phase="reserved",
+            outcome="ok",
+            operation_id=operation_id,
+            control_space_id=profile.control_space_id,
+            trace_id=normalized_trace_id,
+            started_at=reserved_at,
+        )
+        issued = self._issue_reserved(
             issuer=issuer,
             request=request,
             operation_id=operation_id,
             knowledge_space_id=knowledge_space_id,
             knowledge_space_revision=knowledge_space_revision,
         )
+        _emit_admission_phase(
+            phase="issued",
+            outcome="ok",
+            operation_id=operation_id,
+            control_space_id=profile.control_space_id,
+            trace_id=normalized_trace_id,
+            started_at=reserved_at,
+        )
+        return issued
 
     def _require_issuer(self) -> KnowledgeFSCapabilityIssuerPort:
         if self._issuer is None:
@@ -345,18 +427,35 @@ class KnowledgeFSCapabilityBroker:
         knowledge_space_id: str,
         knowledge_space_revision: int,
     ) -> KnowledgeFSIssuedProductCapability:
+        terminal_started_at = time.monotonic()
         try:
             issued = issuer.issue(request)
-            with self._session_maker.begin() as session:
+            _emit_admission_phase(
+                phase="signed",
+                outcome="ok",
+                operation_id=request.operation_id,
+                control_space_id=request.control_space_id,
+                trace_id=request.trace_id,
+                started_at=terminal_started_at,
+            )
+            with self._admission_transaction() as session:
                 SQLAlchemyKnowledgeFSCapabilityIssuanceReservationRepository(session).mark_issued(
                     tenant_id=request.namespace_id,
                     grant_id=request.grant_id,
                     issued_at=datetime.fromtimestamp(issued.claims.iat, tz=UTC).replace(tzinfo=None),
                     token_expires_at=datetime.fromtimestamp(issued.claims.exp, tz=UTC).replace(tzinfo=None),
                 )
+            _emit_admission_phase(
+                phase="terminal_persisted",
+                outcome="ok",
+                operation_id=request.operation_id,
+                control_space_id=request.control_space_id,
+                trace_id=request.trace_id,
+                started_at=terminal_started_at,
+            )
         except Exception as issuance_error:
             try:
-                with self._session_maker.begin() as session:
+                with self._admission_transaction() as session:
                     SQLAlchemyKnowledgeFSCapabilityIssuanceReservationRepository(session).mark_failed(
                         tenant_id=request.namespace_id,
                         grant_id=request.grant_id,
@@ -367,6 +466,14 @@ class KnowledgeFSCapabilityBroker:
                 raise KnowledgeFSOperationUnavailableError(
                     "KnowledgeFS capability issuance terminal state could not be persisted"
                 ) from terminal_error
+            _emit_admission_phase(
+                phase="terminal_failed",
+                outcome="error",
+                operation_id=request.operation_id,
+                control_space_id=request.control_space_id,
+                trace_id=request.trace_id,
+                started_at=terminal_started_at,
+            )
             raise
         return KnowledgeFSIssuedProductCapability(
             token=issued.token,
@@ -418,30 +525,24 @@ def _lock_authorization_revision(
         )
         if pending is not None:
             raise KnowledgeFSOperationUnavailableError("KnowledgeFS upgrade document availability is still pending")
-    revision = session.scalar(
-        sa.select(KnowledgeFSAuthorizationRevision)
-        .where(
-            KnowledgeFSAuthorizationRevision.tenant_id == tenant_id,
-            KnowledgeFSAuthorizationRevision.control_space_id == control_space_id,
-        )
-        .with_for_update()
+    # Issuance is a read of authorization state: shared locks let concurrent
+    # requests for the same Space proceed while still excluding writers that
+    # change epochs, bindings, policy, or revoke reservations. The control
+    # space is locked first to preserve the global writer lock order.
+    lock_control_space(
+        session,
+        tenant_id=tenant_id,
+        control_space_id=control_space_id,
+        shared=True,
+    )
+    revision = lock_authorization_revision(
+        session,
+        tenant_id=tenant_id,
+        control_space_id=control_space_id,
+        shared=True,
     )
     if revision is None:
         raise KnowledgeFSOperationUnavailableError("KnowledgeFS authorization revision is missing")
-    result = session.execute(
-        sa.update(KnowledgeFSAuthorizationRevision)
-        .where(
-            KnowledgeFSAuthorizationRevision.id == revision.id,
-            KnowledgeFSAuthorizationRevision.membership_epoch == revision.membership_epoch,
-            KnowledgeFSAuthorizationRevision.space_acl_epoch == revision.space_acl_epoch,
-            KnowledgeFSAuthorizationRevision.external_access_epoch == revision.external_access_epoch,
-            KnowledgeFSAuthorizationRevision.content_policy_revision == revision.content_policy_revision,
-            KnowledgeFSAuthorizationRevision.revoke_sequence == revision.revoke_sequence,
-        )
-        .values({KnowledgeFSAuthorizationRevision.updated_at: sa.func.current_timestamp()})
-    )
-    if cast(CursorResult[tuple[object, ...]], result).rowcount != 1:
-        raise KnowledgeFSOperationUnavailableError("KnowledgeFS authorization revision changed during issuance")
     return KnowledgeFSAuthorizationSnapshot(
         authz_revision=CapabilityAuthzRevision(
             membership_epoch=revision.membership_epoch,
@@ -450,6 +551,31 @@ def _lock_authorization_revision(
             credential_revision=None,
         ),
         content_policy_revision=revision.content_policy_revision,
+    )
+
+
+def _emit_admission_phase(
+    *,
+    phase: str,
+    outcome: str,
+    operation_id: str,
+    control_space_id: str,
+    trace_id: str,
+    started_at: float,
+) -> None:
+    """Log sanitized admission phase timing without capability material."""
+    _logger.info(
+        "KnowledgeFS capability admission",
+        extra={
+            "knowledge_fs_admission": True,
+            "phase": phase,
+            "outcome": outcome,
+            "operation_id": operation_id,
+            "control_space_id": control_space_id,
+            "trace_id": trace_id,
+            "dify_request_id": get_request_id() or None,
+            "elapsed_ms": round((time.monotonic() - started_at) * 1000, 2),
+        },
     )
 
 

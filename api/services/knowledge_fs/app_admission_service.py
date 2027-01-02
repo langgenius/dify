@@ -17,6 +17,7 @@ from models.knowledge_fs import (
     KnowledgeFSControlSpaceState,
     KnowledgeFSExternalAccessPolicy,
 )
+from services.knowledge_fs.admission_locks import lock_authorization_revision, lock_control_space
 from services.knowledge_fs.errors import (
     KnowledgeFSAppAdmissionError,
     KnowledgeFSAppAuthorizationNotReadyError,
@@ -78,6 +79,22 @@ class KnowledgeFSAppAdmissionService:
         revoked_by_account_id: str,
     ) -> None:
         with self._session_maker.begin() as session:
+            if (
+                lock_control_space(
+                    session,
+                    tenant_id=tenant_id,
+                    control_space_id=control_space_id,
+                )
+                is None
+            ):
+                raise KnowledgeFSAppAdmissionError("KnowledgeFS control-space was not found")
+            revision = lock_authorization_revision(
+                session,
+                tenant_id=tenant_id,
+                control_space_id=control_space_id,
+            )
+            if revision is None:
+                raise KnowledgeFSAppAdmissionError("KnowledgeFS authorization revision is missing")
             join = session.scalar(
                 sa.select(AppKnowledgeFSSpaceJoin)
                 .where(
@@ -96,16 +113,6 @@ class KnowledgeFSAppAdmissionService:
             join.revision += 1
             join.revoked_at = naive_utc_now()
             join.revoked_by_account_id = revoked_by_account_id
-            revision = session.scalar(
-                sa.select(KnowledgeFSAuthorizationRevision)
-                .where(
-                    KnowledgeFSAuthorizationRevision.tenant_id == tenant_id,
-                    KnowledgeFSAuthorizationRevision.control_space_id == control_space_id,
-                )
-                .with_for_update()
-            )
-            if revision is None:
-                raise KnowledgeFSAppAdmissionError("KnowledgeFS authorization revision is missing")
             revision.external_access_epoch += 1
             self._revocations.enqueue_principal_grants(
                 session=session,
