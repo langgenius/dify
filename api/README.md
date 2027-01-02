@@ -100,8 +100,11 @@ uv sync --project api --group dev
 make test
 make test TARGET_TESTS=./api/tests/unit_tests/<path>
 make lint
+make guards
 make type-check
 ```
+
+`make guards` runs all 12 backend static guards and reports every failure. It checks committed changes against the merge base with `upstream/main`, `origin/main`, or `main`; set `GUARD_BASE_REV=<rev>` to choose a base, or `STAGED=1` to check staged changes.
 
 `make test` includes provider unit tests and runs controller tests separately. Integration suites are CI-only and are not expected to run locally. Test environment defaults live in `api/pyproject.toml` under `tool.pytest_env`; see the backend [agent guide](AGENTS.md) for package conventions.
 

@@ -68,8 +68,6 @@ General backend gaps that no rule's check covers yet; each is referenced from th
 - **Generated contract drift is repaired, not blocked.** `autofix.yml` pushes regenerated
   OpenAPI markdown and contract files; no job fails when the committed output is stale
   (DIFY-EXT-05).
-- **No single local command runs every backend guard**; `make lint` runs six of ten and stops at
-  the first failure (DIFY-TEST-01).
 - **No audit rule for delegated access in general.** Per-call audit records exist for one
   delegated surface only; other token types have no equivalent assertion (see DIFY-SEC-05).
 - **Workflow branch triggers are not checked** against the branches the deploy workflows use

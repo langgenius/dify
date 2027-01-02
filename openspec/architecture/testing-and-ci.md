@@ -17,21 +17,23 @@ See [backend testing](../../api/README.md#testing),
 listed after a failing one has not been checked yet.
 
 - Backend: `make lint` (ruff format and check, response contract lint, six guards, import
-  linter), the guards `make lint` does not run — `scripts/check_no_new_getattr.py`,
-  `scripts/check_no_new_controller_sqlalchemy.py`, `scripts/check_no_new_session_mock.py`,
-  `scripts/check_no_new_test_doubles.py` (each `uv run --project api python <script>`; without
-  `--base-rev` they compare against the merge base with main) — then `make type-check` and
+  linter), `make guards` (all 12 `scripts/check_no_*.py` guards in one pass, reporting every
+  failure; this includes the six `make lint` skips — `check_no_new_getattr.py`,
+  `check_no_new_controller_sqlalchemy.py`, `check_no_new_session_mock.py`,
+  `check_no_new_global_db_session.py`, `check_no_new_in_function_type_adapter.py`, and
+  `check_no_new_test_doubles.py`), then `make type-check` and
   `make test TARGET_TESTS=<path>`.
+- `make guards` checks committed changes against `GUARD_BASE_REV` or the merge base with
+  `upstream/main`, `origin/main`, or `main`; set `STAGED=1` to inspect staged changes instead.
 - Generated artefacts: DIFY-EXT-05.
 
 **Why.** The Python style job runs its steps in sequence and stops at the first failure: fixing
 that one and pushing reveals the next. A formatter-only difference fails CI like a bug does, and
 on a branch that deploys it blocks the deploy for everyone.
 
-**Test case.** The CI job "Python Style". Gap: no single local command runs every
-`scripts/check_no_*.py` guard and reports all failures; `make lint` runs six of the ten and stops
-at the first failure. Proposed: a `make guards` target that runs all ten with `--keep-going`
-semantics.
+**Test case.** The CI job "Python Style" runs every guard separately. `make guards` and its
+runner are covered by `api/tests/e2e_tests/contracts/commands/test_run_guards.py`, which also
+keeps the runner's guard list aligned with that job.
 
 ### DIFY-TEST-02 — Python tests use real classes and typed fakes that keep the real semantics
 

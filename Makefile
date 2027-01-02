@@ -98,6 +98,9 @@ lint:
 	@uv run --project api --dev dotenv-linter ./api/.env.example ./web/.env.example
 	@echo "✅ Linting complete"
 
+guards:
+	@uv run --project api python scripts/run_guards.py $(if $(STAGED),--staged,) $(if $(GUARD_BASE_REV),--base-rev "$(GUARD_BASE_REV)",)
+
 api-contract-lint:
 	@echo "🔎 Linting Flask response contracts..."
 	@uv run --project api --dev python api/dev/lint_response_contracts.py
@@ -227,6 +230,7 @@ help:
 	@echo "  make format         - Format code with ruff"
 	@echo "  make check          - Check code with ruff"
 	@echo "  make lint           - Format, fix, and lint code (ruff, imports, dotenv)"
+	@echo "  make guards         - Run all backend static guards and report every failure"
 	@echo "  make api-contract-lint - Check Flask response docs against returned schemas"
 	@echo "  make type-check     - Run type checks (pyrefly)"
 	@echo "  make type-check-core - Run core type checks (pyrefly)"
@@ -242,4 +246,4 @@ help:
 	@echo "  make build-push-all - Build and push all Docker images"
 
 # Phony targets
-.PHONY: build-web build-api build-sandbox-runtime push-web push-api push-sandbox-runtime build-all push-all build-push-all build-push-sandbox-runtime dev-setup prepare-docker prepare-web prepare-api dev-clean help format check lint api-contract-lint type-check test test-all
+.PHONY: build-web build-api build-sandbox-runtime push-web push-api push-sandbox-runtime build-all push-all build-push-all build-push-sandbox-runtime dev-setup prepare-docker prepare-web prepare-api dev-clean help format check lint guards api-contract-lint type-check test test-all
