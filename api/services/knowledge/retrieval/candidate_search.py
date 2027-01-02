@@ -86,7 +86,7 @@ class InternalDatasetCandidateRetriever(Protocol):
         dataset_id: str,
         query: str,
         top_k: int,
-        score_threshold: float = 0.0,
+        score_threshold: float | None = None,
         reranking_model: RerankingModelDict | None = None,
         reranking_mode: str = "reranking_model",
         weights: WeightsDict | None = None,
@@ -108,7 +108,7 @@ class CandidateReranker(Protocol):
         documents: list[Document],
         query: str,
         query_type: QueryType,
-        score_threshold: float,
+        score_threshold: float | None,
     ) -> tuple[list[Document], bool]: ...
 
 
@@ -664,7 +664,7 @@ class CandidateSearch:
             dataset_id=dataset.id,
             query=query,
             top_k=effective_top_k,
-            score_threshold=model.get("score_threshold", 0.0) if model["score_threshold_enabled"] else 0.0,
+            score_threshold=model.get("score_threshold", 0.0) if model["score_threshold_enabled"] else None,
             reranking_model=model.get("reranking_model") if model["reranking_enable"] else None,
             reranking_mode=model.get("reranking_mode") or "reranking_model",
             weights=model.get("weights"),
@@ -734,7 +734,7 @@ class CandidateSearch:
         return documents[:top_k] if top_k else documents
 
     @staticmethod
-    def calculate_vector_score(documents: list[Document], top_k: int, threshold: float) -> list[Document]:
+    def calculate_vector_score(documents: list[Document], top_k: int, threshold: float | None) -> list[Document]:
         filtered = [
             document
             for document in documents

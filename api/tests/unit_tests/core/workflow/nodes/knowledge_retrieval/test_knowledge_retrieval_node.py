@@ -328,7 +328,7 @@ def test_run_with_no_query_or_attachment() -> None:
                 dataset_ids=["dataset-8"],
                 retrieval_mode=RetrievalMode.MULTIPLE,
                 top_k=6,
-                score_threshold=0.0,
+                score_threshold=None,
                 reranking_mode="weighted_score",
                 reranking_model=None,
                 weights={

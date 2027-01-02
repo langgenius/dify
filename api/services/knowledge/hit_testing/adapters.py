@@ -543,7 +543,7 @@ class DatasetHitTestingGateway:
             query=query,
             attachment_ids=attachment_ids,
             top_k=top_k,
-            score_threshold=float(raw_threshold) if threshold_enabled else 0.0,
+            score_threshold=float(raw_threshold) if threshold_enabled else None,
             reranking_model=_reranking_model(model.get("reranking_model")) if model_reranking else None,
             reranking_mode=reranking_mode,
             weights=_weights(model.get("weights")) if weighted_reranking else None,

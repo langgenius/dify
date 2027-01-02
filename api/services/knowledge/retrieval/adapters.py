@@ -63,7 +63,7 @@ class DatasetCandidateRetriever(InternalDatasetCandidateRetriever):
         dataset_id: str,
         query: str,
         top_k: int,
-        score_threshold: float = 0.0,
+        score_threshold: float | None = None,
         reranking_model: RerankingModelDict | None = None,
         reranking_mode: str = "reranking_model",
         weights: WeightsDict | None = None,
@@ -103,7 +103,7 @@ class DataPostProcessorReranker(CandidateReranker):
         documents: list[Document],
         query: str,
         query_type: QueryType,
-        score_threshold: float,
+        score_threshold: float | None,
     ) -> tuple[list[Document], bool]:
         processor = DataPostProcessor(
             tenant_id,

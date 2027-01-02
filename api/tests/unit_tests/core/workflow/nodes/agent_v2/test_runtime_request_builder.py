@@ -1337,7 +1337,7 @@ def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config():
             "retrieval": {
                 "mode": "single",
                 "top_k": None,
-                "score_threshold": 0.0,
+                "score_threshold": None,
                 "reranking_mode": "reranking_model",
                 "reranking_enable": True,
                 "reranking_model": None,

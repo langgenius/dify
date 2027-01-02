@@ -103,7 +103,7 @@ def retrieve_app_context(
         metadata_inputs={key: str(value) for key, value in inputs.items()} if inputs else {},
         retriever_from=invoke_from.to_source(),
         top_k=retrieve_config.top_k or 0,
-        score_threshold=retrieve_config.score_threshold or 0.0,
+        score_threshold=retrieve_config.score_threshold,
         reranking_mode=retrieve_config.rerank_mode or "reranking_model",
         reranking_model=retrieve_config.reranking_model,
         weights=retrieve_config.weights,
