@@ -1,4 +1,3 @@
-import uuid
 from collections.abc import Callable
 
 import pytest
@@ -6,7 +5,6 @@ from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi._errors import ProviderNotFound
 from controllers.openapi._models import (
@@ -16,9 +14,6 @@ from controllers.openapi._models import (
     ApiToolProviderResponse,
 )
 from controllers.openapi.api_tool_providers import ApiToolProviderApi, ApiToolProvidersApi
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_bundle import ApiToolBundle
@@ -26,7 +21,7 @@ from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.errors import ApiToolProviderNotFoundError
 from core.tools.tool_manager import ApiToolProviderDetail
 from services.tools.api_tools_manage_service import ApiToolManageService
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from tests.unit_tests.controllers.openapi.conftest import openapi_context as _context
 
 _NAME = "weather"
 _ICON = {"background": "#252525", "content": "\U0001f324"}
@@ -36,24 +31,6 @@ def _handler(view: Callable[..., object]) -> Callable[..., object]:
     handler = vars(view).get("__handler__")
     assert callable(handler)
     return handler
-
-
-def _context(session: Session) -> Context:
-    subject = AccountSubject(
-        AuthContext(
-            subject_email="caller@example.com",
-            subject_issuer="dify:account",
-            account_id=uuid.uuid4(),
-            client_id="difyctl",
-            token_id=uuid.uuid4(),
-            token_type=TokenType.OAUTH_ACCOUNT,
-            expires_at=None,
-        )
-    )
-    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
-    ctx._workspace = make_tenant(tenant_id="ws")
-    ctx._caller = make_account(interface_language="en-US")
-    return ctx
 
 
 def _payload(name: str = _NAME) -> ApiToolProviderPayload:

@@ -1,6 +1,5 @@
 import hashlib
 import json
-import uuid
 from collections.abc import Callable, Iterator
 from tempfile import TemporaryDirectory
 
@@ -11,13 +10,9 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest
 
-from constants.oauth_bearer import TokenType
 from controllers.openapi import mcp_providers
 from controllers.openapi._errors import ProviderNotFound
 from controllers.openapi._models import McpProviderPayload, McpProviderResponse
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.mcp_providers import McpProviderApi, McpProviderRefreshApi, McpProvidersApi
 from core.entities.mcp_provider import IdentityMode, MCPConfiguration
 from core.helper import encrypter
@@ -31,7 +26,7 @@ from models.engine import db
 from models.tools import MCPToolProvider
 from services.tools.mcp_tools_manage_service import MCPToolManageService, ReconnectResult
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from tests.unit_tests.controllers.openapi.conftest import openapi_context as _context
 
 _PROVIDER_ID = "3f9a0b1e-1234-4a67-9abc-def012345678"
 
@@ -40,24 +35,6 @@ def _handler(view: Callable[..., object]) -> Callable[..., object]:
     handler = vars(view).get("__handler__")
     assert callable(handler)
     return handler
-
-
-def _context(session: Session) -> Context:
-    subject = AccountSubject(
-        AuthContext(
-            subject_email="caller@example.com",
-            subject_issuer="dify:account",
-            account_id=uuid.uuid4(),
-            client_id="difyctl",
-            token_id=uuid.uuid4(),
-            token_type=TokenType.OAUTH_ACCOUNT,
-            expires_at=None,
-        )
-    )
-    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
-    ctx._workspace = make_tenant(tenant_id="ws")
-    ctx._caller = make_account(interface_language="en-US")
-    return ctx
 
 
 def _payload() -> McpProviderPayload:

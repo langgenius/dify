@@ -1,4 +1,3 @@
-import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol, cast, override
@@ -8,7 +7,6 @@ from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi import model_providers
 from controllers.openapi._errors import CredentialNotFound
@@ -19,9 +17,6 @@ from controllers.openapi._models import (
     ModelRef,
 )
 from controllers.openapi._search import matches
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.model_providers import (
     ModelCredentialsApi,
     ModelProviderApi,
@@ -49,7 +44,7 @@ from services.entities.model_provider_entities import (
     SystemConfigurationResponse,
 )
 from services.model_provider.service import ModelProviderService
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from tests.unit_tests.controllers.openapi.conftest import openapi_context as _context
 
 
 def _model(
@@ -140,24 +135,6 @@ def _provider_response(
         custom_configuration=configuration,
         system_configuration=SystemConfigurationResponse(enabled=False),
     )
-
-
-def _context(session: Session) -> Context:
-    subject = AccountSubject(
-        AuthContext(
-            subject_email="caller@example.com",
-            subject_issuer="dify:account",
-            account_id=uuid.uuid4(),
-            client_id="difyctl",
-            token_id=uuid.uuid4(),
-            token_type=TokenType.OAUTH_ACCOUNT,
-            expires_at=None,
-        )
-    )
-    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
-    ctx._workspace = make_tenant(tenant_id="ws")
-    ctx._caller = make_account(interface_language="en-US")
-    return ctx
 
 
 def test_inactive_credential_hints_replace_active() -> None:

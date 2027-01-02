@@ -7,19 +7,15 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest
 
-from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi._errors import ProviderNotFound
 from controllers.openapi._models import WorkflowToolCreatePayload, WorkflowToolResponse, WorkflowToolSetPayload
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.workflow_tools import WorkflowToolApi, WorkflowToolsApi
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from tests.unit_tests.controllers.openapi.conftest import openapi_context as _context
 
 _TOOL_ID = str(uuid.uuid4())
 _APP_ID = str(uuid.uuid4())
@@ -29,24 +25,6 @@ def _handler(view: Callable[..., object]) -> Callable[..., object]:
     handler = vars(view).get("__handler__")
     assert callable(handler)
     return handler
-
-
-def _context(session: Session) -> Context:
-    subject = AccountSubject(
-        AuthContext(
-            subject_email="caller@example.com",
-            subject_issuer="dify:account",
-            account_id=uuid.uuid4(),
-            client_id="difyctl",
-            token_id=uuid.uuid4(),
-            token_type=TokenType.OAUTH_ACCOUNT,
-            expires_at=None,
-        )
-    )
-    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
-    ctx._workspace = make_tenant(tenant_id="ws")
-    ctx._caller = make_account(interface_language="en-US")
-    return ctx
 
 
 def _tool_dict() -> dict[str, object]:
