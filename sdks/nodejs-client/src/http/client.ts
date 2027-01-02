@@ -367,49 +367,28 @@ const parseResponseBody = async <TResponseType extends HttpResponseType>(
 }
 
 const mapHttpError = (response: RawHttpResponse, path: string): DifyError => {
-  const status = response.status
-  const responseBody = response.data
+  const { status, data: responseBody, requestId } = response
   const message = resolveErrorMessage(status, responseBody)
+  const options = { statusCode: status, responseBody, requestId }
 
   if (status === 401) {
-    return new AuthenticationError(message, {
-      statusCode: status,
-      responseBody,
-      requestId: response.requestId,
-    })
+    return new AuthenticationError(message, options)
   }
 
   if (status === 429) {
     const retryAfter = parseRetryAfterSeconds(response.headers['retry-after'])
-    return new RateLimitError(message, {
-      statusCode: status,
-      responseBody,
-      requestId: response.requestId,
-      retryAfter,
-    })
+    return new RateLimitError(message, { ...options, retryAfter })
   }
 
   if (status === 422) {
-    return new ValidationError(message, {
-      statusCode: status,
-      responseBody,
-      requestId: response.requestId,
-    })
+    return new ValidationError(message, options)
   }
 
   if (status === 400 && isUploadLikeRequest(path)) {
-    return new FileUploadError(message, {
-      statusCode: status,
-      responseBody,
-      requestId: response.requestId,
-    })
+    return new FileUploadError(message, options)
   }
 
-  return new APIError(message, {
-    statusCode: status,
-    responseBody,
-    requestId: response.requestId,
-  })
+  return new APIError(message, options)
 }
 
 const mapTransportError = (error: unknown, timeoutContext: TimeoutContext): DifyError => {
