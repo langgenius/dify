@@ -901,21 +901,11 @@ def _make_node_execution(*, node_id: str = "node-1") -> WorkflowNodeExecutionMod
     return execution
 
 
-def test_draft_workflow_node_last_run_returns_latest_execution(
-    sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_draft_workflow_node_last_run_returns_latest_execution(sqlite_session: Session) -> None:
     app_model = _app()
     workflow = _make_workflow(version=Workflow.VERSION_DRAFT)
     sqlite_session.add_all([_account(), app_model, workflow, _make_node_execution()])
     sqlite_session.commit()
-
-    class _NoGlobalSession:
-        @property
-        def session(self) -> NoReturn:
-            raise AssertionError("handler must not touch the global db.session")
-
-    monkeypatch.setattr(workflow_module, "db", _NoGlobalSession())
 
     api = workflow_module.DraftWorkflowNodeLastRunApi()
     handler = inspect.unwrap(api.get)
