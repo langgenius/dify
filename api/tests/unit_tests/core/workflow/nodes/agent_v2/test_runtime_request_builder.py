@@ -31,6 +31,7 @@ from clients.agent_backend import (
     DIFY_PLUGIN_TOOLS_LAYER_ID,
 )
 from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID
+from configs.extra.agent_backend_config import AgentBackendConfig
 from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
 from core.app.file_access.scope import FileAccessScope, bind_file_access_scope
 from core.app.llm.model_access import ModelRuntimeProfile
@@ -1212,7 +1213,18 @@ def test_builds_workflow_run_request_with_dify_plugin_tools_layer(monkeypatch: p
     assert layers[DIFY_EXECUTION_CONTEXT_LAYER_ID]["config"]["trace_id"] == "trace-session-1"
 
 
-def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config():
+@pytest.mark.parametrize(("content_limit", "observation_limit"), [(2000, 12000), (8000, 48000)])
+def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config(
+    monkeypatch: pytest.MonkeyPatch, content_limit: int, observation_limit: int
+):
+    monkeypatch.setenv("AGENT_KNOWLEDGE_MAX_RESULT_CONTENT_CHARS", str(content_limit))
+    monkeypatch.setenv("AGENT_KNOWLEDGE_MAX_OBSERVATION_CHARS", str(observation_limit))
+    settings = AgentBackendConfig()
+    apply_config_overrides(
+        monkeypatch,
+        AGENT_KNOWLEDGE_MAX_RESULT_CONTENT_CHARS=settings.AGENT_KNOWLEDGE_MAX_RESULT_CONTENT_CHARS,
+        AGENT_KNOWLEDGE_MAX_OBSERVATION_CHARS=settings.AGENT_KNOWLEDGE_MAX_OBSERVATION_CHARS,
+    )
     context = _context()
     snapshot = AgentConfigSnapshot(
         id="snapshot-1",
@@ -1361,8 +1373,8 @@ def test_build_maps_agent_soul_knowledge_to_knowledge_layer_config():
             },
         },
     ]
-    assert knowledge_layer["config"]["max_result_content_chars"] == 2000
-    assert knowledge_layer["config"]["max_observation_chars"] == 12000
+    assert knowledge_layer["config"]["max_result_content_chars"] == content_limit
+    assert knowledge_layer["config"]["max_observation_chars"] == observation_limit
 
 
 def test_build_runs_classic_and_agent_knowledge_together(monkeypatch: pytest.MonkeyPatch):
